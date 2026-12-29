@@ -2930,11 +2930,10 @@ extern void     rage128_3d_line(rage128_t *dev, const rage128_raster_state_t *rs
 extern void     rage128_3d_point(rage128_t *dev, const rage128_raster_state_t *rs,
                                  int thr_id, int thr_mask, const r3d_vtx_t *v,
                                  r128_jit_span_fn jfn);
-/* Lines are a Bresenham walk through the triangle rasterizer's per-pixel
-   pipeline (rage128_3d_line: one pixel per step along the major axis,
-   the last pixel drawn unless SU_POLY_LINE, SETUP_CNTL bit 18, marks a
-   line that is not the last of a polyline; Registers for CCE 3D Packets,
-   SETUP_CNTL). Every lane, the GPU capture included, runs the walk
+/* Lines are a walk through the triangle rasterizer's per-pixel pipeline
+   (rage128_3d_line: one pixel per step along the major axis, by the
+   diamond exit rule, so the pixel a line ends in is left to the line that
+   starts there). Every lane, the GPU capture included, runs the walk
    through the same span callback a triangle uses. A point is drawn as the
    square of the pixel it lies in, split into two triangles: v holds the
    two vertex triples, drawn in order. The interpreter and the GPU submit
@@ -3030,7 +3029,7 @@ extern void rage128_gpu_close(rage128_t *dev);
 extern int rage128_gpu_submit_tri(rage128_t *dev, const rage128_raster_state_t *rs,
                                   const r3d_vtx_t *a, const r3d_vtx_t *b,
                                   const r3d_vtx_t *c);
-/* Line submit: one draw whose spans are the Bresenham walk's runs, with
+/* Line submit: one draw whose spans are the line walk's runs, with
    the same return contract as rage128_gpu_submit_tri (0 = the caller
    walks it on the CPU). Point submit: the two triangles of
    r3d_point_tris, each submitted as a triangle and drawn on the CPU if

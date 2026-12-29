@@ -16725,16 +16725,13 @@ vectors_vertex_page_straddle(rage128_t *dev)
 /* ------------------------------------------------------------------ */
 /* ------------------------------------------------------------------ */
 /* 3D LINE walk: one pixel per major-axis step over the snapped        */
-/* endpoints (the datapath's Bresenham line mode), with the last pixel */
-/* gated by SETUP_CNTL[18]. Direct capture + submit on a 64-px 8888    */
-/* target at 0x300000. Legs 1/2/5 use tie-free pixel-center endpoints  */
-/* and assert the exact pixel set; the shallow/steep legs 3/4 cross    */
-/* pixel boundaries exactly at centers, so they assert only the walk   */
-/* invariants (one per major step, minor monotone) and leave the tie   */
-/* side to the device (RRG-unspecified seeding, not documented).  */
-/* The exact-set legs constrain endpoint coverage; the shallow and    */
-/* steep legs constrain one pixel per major step. The last-pel leg     */
-/* checks endpoint exclusion independently of the walk shape.          */
+/* endpoints, by the diamond exit rule: the pixel whose diamond the    */
+/* line ends in is left out, whatever SETUP_CNTL SU_POLY_LINE (bit 18) */
+/* says. Direct capture + submit on a 64-px 8888 target at 0x300000.   */
+/* Every leg checks the exact pixel set. The wanted pixels are worked  */
+/* out from the rule: the ideal minor coordinate at each major center, */
+/* a tie going to the smaller pixel. The unit line-rule covers other   */
+/* positions and directions.                                           */
 /* ------------------------------------------------------------------ */
 #define LB_A 0x00300000u
 #define LB_W 24 /* census window, pixels square */
@@ -16800,10 +16797,10 @@ lb_exact(rage128_t *dev, const int (*pts)[2], int npts, int *stray)
 }
 
 static void
-vectors_3d_line_bresenham(rage128_t *dev)
+vectors_3d_line_walk(rage128_t *dev)
 {
     int pts[17][2];
-    int n, cm, rm, stray, stray_all = 0, ok;
+    int stray, stray_all = 0, ok;
 
     flush_sync(dev);
     /* Line-walk context: 8888 target 64 px wide at 0x300000, scissor
@@ -16827,95 +16824,71 @@ vectors_3d_line_bresenham(rage128_t *dev)
     wr(dev, 0x1bcc, 0x00000000);
     wr(dev, 0x1a00, 0x00000000);
 
-    /* leg 1: 45 degrees, tie-free: exactly (k, k+1), k = 0..10 */
+    /* leg 1: 45 degrees from center to center: (k, k+1), k = 0..9; the
+       line ends in the diamond of (10, 11) */
     for (int k = 0; k <= 10; k++) {
         pts[k][0] = k;
         pts[k][1] = k + 1;
     }
     lb_line(dev, 0.5f, 1.5f, 10.5f, 11.5f);
-    ok = lb_exact(dev, pts, 11, &stray);
+    ok = lb_exact(dev, pts, 10, &stray);
     stray_all += stray;
-    check_true("3d-line: 45deg walk is 11 px, one per column", ok);
+    check_true("3d-line: 45deg walk is 10 px, one per column, end pixel left out", ok);
 
-    /* leg 2: R128_SU_POLY_LINE_NOT_LAST drops the end pel only */
+    /* leg 2: SETUP_CNTL SU_POLY_LINE changes nothing */
     wr(dev, 0x1bc4, 0x000c0000);
     lb_line(dev, 0.5f, 1.5f, 10.5f, 11.5f);
-    ok = lb_exact(dev, pts, 10, &stray) && LB_PIX(10, 11) == 0;
+    ok = lb_exact(dev, pts, 10, &stray);
     stray_all += stray;
-    check_true("3d-line: bit 18 omits the last pel (10 px)", ok);
+    check_true("3d-line: bit 18 set draws the same 10 px", ok);
     wr(dev, 0x1bc4, 0x00080000);
 
-    /* leg 3: shallow X-major, 17 columns, minor monotone 0..4 */
-    lb_line(dev, 0.5f, 0.5f, 16.5f, 4.5f);
-    lb_census(dev, &n, &cm, &rm, &stray);
-    stray_all += stray;
-    ok = n == 17 && cm == 1;
-    {
-        int prev = -1;
-
-        for (int x = 0; x <= 16 && ok; x++) {
-            int y = -1;
-
-            for (int yy = 0; yy < LB_W; yy++)
-                if (LB_PIX(x, yy) == 0xff00ff00u)
-                    y = yy;
-            ok &= y >= prev && y >= 0;
-            prev = y;
-        }
-        ok &= prev == 4 && LB_PIX(0, 0) == 0xff00ff00u;
+    /* leg 3: shallow X-major. The ideal y at the center of column k is
+       (2 + k) / 4, so row ceil((2 + k) / 4) - 1 */
+    for (int k = 0; k < 16; k++) {
+        pts[k][0] = k;
+        pts[k][1] = (k + 1) / 4;
     }
-    check_true("3d-line: shallow X-major 17 px, 1/column, monotone", ok);
+    lb_line(dev, 0.5f, 0.5f, 16.5f, 4.5f);
+    ok = lb_exact(dev, pts, 16, &stray);
+    stray_all += stray;
+    check_true("3d-line: shallow X-major 16 px, 1/column, ties to the smaller row", ok);
 
     /* leg 4: steep Y-major, the transpose */
+    for (int k = 0; k < 16; k++) {
+        pts[k][0] = (k + 1) / 4;
+        pts[k][1] = k;
+    }
     lb_line(dev, 0.5f, 0.5f, 4.5f, 16.5f);
-    lb_census(dev, &n, &cm, &rm, &stray);
+    ok = lb_exact(dev, pts, 16, &stray);
     stray_all += stray;
-    ok = n == 17 && rm == 1;
-    {
-        int prev = -1;
+    check_true("3d-line: steep Y-major 16 px, 1/row, ties to the smaller column", ok);
 
-        for (int y = 0; y <= 16 && ok; y++) {
-            int x = -1;
-
-            for (int xx = 0; xx < LB_W; xx++)
-                if (LB_PIX(xx, y) == 0xff00ff00u)
-                    x = xx;
-            ok &= x >= prev && x >= 0;
-            prev = x;
-        }
-        ok &= prev == 4 && LB_PIX(0, 0) == 0xff00ff00u;
+    /* leg 5: leg 1 reversed starts in (10, 11) and leaves out (0, 1) */
+    for (int k = 0; k < 10; k++) {
+        pts[k][0] = k + 1;
+        pts[k][1] = k + 2;
     }
-    check_true("3d-line: steep Y-major 17 px, 1/row, monotone", ok);
-
-    /* leg 5: leg 1 reversed walks the identical set */
     lb_line(dev, 10.5f, 11.5f, 0.5f, 1.5f);
-    ok = lb_exact(dev, pts, 11, &stray);
+    ok = lb_exact(dev, pts, 10, &stray);
     stray_all += stray;
-    check_true("3d-line: reversed 45deg walks the same 11 px", ok);
+    check_true("3d-line: reversed 45deg draws the other end's pixel", ok);
 
-    /* leg 7: a diagonal with pixel-boundary ties, the ideal y exactly on a pixel
-       boundary in every column (the reported symptom's shape): walk
-       invariants only, so the tie side stays unpinned */
-    lb_line(dev, 0.5f, 1.0f, 10.5f, 11.0f);
-    lb_census(dev, &n, &cm, &rm, &stray);
-    ok = n == 11 && cm == 1 && rm == 1;
-    {
-        int prev = -1;
-
-        for (int x = 0; x <= 10 && ok; x++) {
-            int y = -1;
-
-            for (int yy = 0; yy < LB_W; yy++)
-                if (LB_PIX(x, yy) == 0xff00ff00u)
-                    y = yy;
-            ok &= y >= 0 && (prev < 0 || y == prev + 1);
-            prev = y;
-        }
+    /* leg 7: a diagonal whose ideal y lies on a pixel boundary in every
+       column, so each takes the smaller row. The start lies on the center
+       of column 0 but on the tip of its diamond, so that pixel is not
+       drawn; the end is outside the diamond of (10, 10), which is. */
+    for (int k = 0; k < 10; k++) {
+        pts[k][0] = k + 1;
+        pts[k][1] = k + 1;
     }
-    check_true("3d-line: boundary-tie 45deg is 11 px, one per column", ok);
+    lb_line(dev, 0.5f, 1.0f, 10.5f, 11.0f);
+    ok = lb_exact(dev, pts, 10, &stray);
+    stray_all += stray;
+    check_true("3d-line: boundary-tie 45deg is columns 1 to 10, smaller rows", ok);
 
     /* leg 6: no leg wrote anything but its walk */
-    check_true("3d-line: control, nothing outside the walks", stray_all + stray == 0);
+    check_true("3d-line: control, nothing outside the walks", stray_all == 0);
 }
 
 /* PM4_VC_FPU_SETUP FRONTFACE_CULLING_FN [4:3] and
@@ -17151,7 +17124,7 @@ run_agp_32mb(void)
     vectors_rt_geom_key(dev, 0); /* serial reference for the threaded run */
     vectors_mpeg_mb(dev);
     vectors_mpeg_gpu_order(dev);
-    vectors_3d_line_bresenham(dev);
+    vectors_3d_line_walk(dev);
     vectors_face_fn(dev);
     close_dev(dev);
     vectors_xcrt_late_backend();
@@ -39495,10 +39468,11 @@ vectors_corner_cut(rage128_t *dev)
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
         corner_cut_tri(dev, &cases[i]);
 
-    /* a line starts in the pixel its first corner is cut to */
-    corner_cut_small(dev, "line from x = -1/32", 2, 8, 8, -0.03125f, 4.25f, 10.25f, 4.25f, 11, 0x0c08);
-    corner_cut_small(dev, "line from y = -1/32", 2, 8, 8, 4.25f, -0.03125f, 4.25f, 10.25f, 11, 0x080c);
-    corner_cut_small(dev, "line from x = 1/32", 2, 8, 8, 0.03125f, 4.25f, 10.25f, 4.25f, 11, 0x0c08);
+    /* a line starts in the pixel its first corner is cut to; it stops
+       short of the center of its last pixel and leaves that one out */
+    corner_cut_small(dev, "line from x = -1/32", 2, 8, 8, -0.03125f, 4.25f, 10.25f, 4.25f, 10, 0x0c08);
+    corner_cut_small(dev, "line from y = -1/32", 2, 8, 8, 4.25f, -0.03125f, 4.25f, 10.25f, 10, 0x080c);
+    corner_cut_small(dev, "line from x = 1/32", 2, 8, 8, 0.03125f, 4.25f, 10.25f, 4.25f, 10, 0x0c08);
     /* a point is the pixel its cut vertex lies in; on the line between
        two pixels that is the right or lower one */
     corner_cut_small(dev, "point at x = -31/32", 1, 8, 8, -0.96875f, 4.25f, 0.0f, 0.0f, 1, 0x0c07);
@@ -39680,6 +39654,239 @@ run_point_rule(int verbose)
         harness_cfg_render_threads = threads;
         dev                        = rage128_init(&ati_rage128_pro_device);
         vectors_point_rule(dev);
+        close_dev(dev);
+    }
+    harness_cfg_render_threads = 1;
+    harness_log_quiet          = quiet;
+}
+
+/* Lines by the diamond exit rule. The wanted picture comes from testing
+   every pixel of the target against the rule, line by line in drawing
+   order: along the longer axis (x at 45 degrees) the line passes the
+   pixel's center or starts inside its diamond, and does not end inside
+   it; across, the pixel holds the line at that center, ties going to the
+   smaller one, or to the larger if the line is level or upright. Red and
+   depth start with the first vertex's value at the first drawn pixel and
+   take equal steps of difference / length. Where those steps would pass
+   the second vertex's value before the last pixel, the length is taken
+   longer, so every step is smaller and the last pixel gets that value;
+   this part of the expected values is the device's model and not a
+   measured rule. */
+#define LINE_RULE_KINDS 7
+static const char *const line_rule_kind[LINE_RULE_KINDS] = {
+    "whole", "quarters", "sixteenths", "any", "level and upright", "short", "long"
+};
+
+typedef struct line_rule_px_t {
+    uint32_t id;
+    double   red, z;
+} line_rule_px_t;
+
+static void
+line_rule_want(line_rule_px_t want[32][64], uint32_t id, const int64_t a[2], const int64_t b[2],
+               int sub, const double red[2], const double z[2])
+{
+    int64_t len[2] = { llabs(b[0] - a[0]), llabs(b[1] - a[1]) };
+    int     m = len[1] > len[0], n = 0, first = 0;
+    int     dir = b[m] > a[m] ? 1 : -1;
+    uint8_t hit[32][64] = { { 0 } };
+
+    if (!len[m])
+        return;
+    /* n and first also count the pixels beyond the picture's edge */
+    for (int i = 0; i < 400; i++) {
+        int     p = dir > 0 ? i - 150 : 249 - i; /* along the line */
+        int64_t c = (int64_t) p * sub + sub / 2;
+        /* the line's other coordinate at c is v / len[m] */
+        int64_t v = a[!m] * len[m] + (c - a[m]) * dir * (b[!m] - a[!m]);
+        int64_t w = (int64_t) sub * len[m];
+        int64_t q = v >= 0 ? v / w : -((w - 1 - v) / w);
+        int64_t cc;
+        int     passes, from, to;
+
+        if (b[!m] != a[!m] && q * w == v)
+            q--;
+        cc     = q * sub + sub / 2;
+        passes = dir > 0 ? a[m] < c && c <= b[m] : a[m] > c && c >= b[m];
+        from   = llabs(a[m] - c) + llabs(a[!m] - cc) < sub / 2;
+        to     = llabs(b[m] - c) + llabs(b[!m] - cc) < sub / 2;
+        if ((!passes && !from) || to)
+            continue;
+        if (!n++)
+            first = p;
+        if (p >= 0 && q >= 0 && p < (m ? 32 : 64) && q < (m ? 64 : 32))
+            hit[m ? p : q][m ? q : p] = 1;
+    }
+    for (int y = 0; y < 32; y++)
+        for (int x = 0; x < 64; x++) {
+            double k, l = (double) len[m] / sub;
+
+            if (!hit[y][x])
+                continue;
+            if (l < n - 1)
+                l = n - 1;
+            k             = fabs((double) ((m ? y : x) - first)) / l;
+            want[y][x].id = id;
+            want[y][x].red = red[0] + (red[1] - red[0]) * k;
+            want[y][x].z   = (z[0] + (z[1] - z[0]) * k) * 65535.0;
+        }
+}
+
+static uint32_t line_rule_seed;
+
+static int
+line_rule_rand(int n)
+{
+    line_rule_seed = line_rule_seed * 1664525u + 1013904223u;
+    return (int) ((line_rule_seed >> 12) % (uint32_t) n);
+}
+
+/* Eight lines of one kind, each in its own 16x16 cell unless long, in
+   coordinates of 1/64 pixel on the target. */
+static void
+line_rule_ends(int kind, int i, int at[2][2])
+{
+    static const int step[LINE_RULE_KINDS] = { 64, 16, 4, 1, 4, 4, 1 };
+    int              cell[2] = { (i % 4) * 1024, (i / 4) * 1024 };
+
+    for (int k = 0; k < 2; k++) {
+        int range = kind == 6 ? (k ? 48 : 96) * 64 : 1024;
+        int base  = kind == 6 ? -16 * 64 : cell[k];
+
+        for (int e = 0; e < 2; e++)
+            at[e][k] = base + line_rule_rand(range / step[kind]) * step[kind];
+        if (kind == 5)
+            at[1][k] = at[0][k] + (line_rule_rand(65) - 32) * 4;
+    }
+    if (kind == 4)
+        at[1][i & 1] = at[0][i & 1];
+}
+
+static int line_rule_lines;
+
+static void
+line_rule_picture(rage128_t *dev, int kind, int sub, int rnd, int ox, int oy, int notlast,
+                  int bad[3])
+{
+    const corner_cut_t            c = { "", sub, rnd, ox, oy, { { 0.0f, 0.0f } }, 0 };
+    static rage128_raster_state_t rs;
+    static line_rule_px_t         want[32][64];
+
+    corner_cut_setup(dev, &c);
+    if (notlast)
+        wr(dev, RAGE128_SETUP_CNTL, rd(dev, RAGE128_SETUP_CNTL) | 1u << 18);
+    memset(want, 0, sizeof(want));
+    submit_hold(dev);
+    rage128_raster_state_capture(dev, &rs);
+    for (int i = 0; i < 8; i++) {
+        int       at[2][2], off[2] = { ox, oy };
+        double    red[2], z[2];
+        int64_t   p[2][2];
+        r3d_vtx_t v[2];
+
+        line_rule_ends(kind, i, at);
+        memset(v, 0, sizeof(v));
+        for (int e = 0; e < 2; e++) {
+            red[e]       = line_rule_rand(256);
+            z[e]         = line_rule_rand(1024) / 1024.0;
+            v[e].x       = (float) (at[e][0] - ox * (64 / sub)) / 64.0f;
+            v[e].y       = (float) (at[e][1] - oy * (64 / sub)) / 64.0f;
+            v[e].z       = (float) z[e];
+            v[e].rhw     = 1.0f;
+            v[e].diffuse = 0xff000000u | (uint32_t) red[e] << 16 | (uint32_t) (i + 1);
+            p[e][0]      = corner_cut(v[e].x, sub, rnd) + off[0];
+            p[e][1]      = corner_cut(v[e].y, sub, rnd) + off[1];
+        }
+        rage128_raster_submit_line(dev, &rs, &v[0], &v[1]);
+        line_rule_want(want, (uint32_t) (i + 1), p[0], p[1], sub, red, z);
+        line_rule_lines++;
+    }
+    flush_sync(dev);
+    submit_release(dev);
+    for (int y = 0; y < 32; y++)
+        for (int x = 0; x < 64; x++) {
+            uint32_t got  = ((uint32_t *) &dev->svga.vram[X64L_A])[y * 64 + x];
+            double   gotz = ((uint16_t *) &dev->svga.vram[X64L_Z])[y * 64 + x];
+
+            if ((got & 0xffff) != want[y][x].id || (got != 0) != (want[y][x].id != 0)) {
+                bad[0]++;
+                continue;
+            }
+            if (!got)
+                continue;
+            bad[1] += fabs((double) ((got >> 16) & 255) - want[y][x].red) > 1.0;
+            bad[2] += fabs(gotz - want[y][x].z) > 1.5;
+        }
+}
+
+static void
+vectors_line_rule(rage128_t *dev)
+{
+    uint64_t jr0, jr1, jt, js, jm0, jm1;
+    uint64_t gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+
+    x64l_context(dev);
+    wr(dev, RAGE128_TEX_CNTL_C, 0x00000003); /* Z test and write, no texture */
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    line_rule_seed  = 1;
+    line_rule_lines = 0;
+    for (int mode = 0; mode < 4; mode++) {
+        int sub = (mode & 1) ? 4 : 16, rnd = mode >> 1;
+
+        for (int kind = 0; kind < LINE_RULE_KINDS; kind++) {
+            /* without an offset, half of the target left of and above 0,
+               all of it there, and an offset that is no whole pixel */
+            int  off[4][2] = { { 0, 0 }, { 32 * sub, 16 * sub }, { 80 * sub, 40 * sub }, { 32 * sub + 5, 16 * sub - 1 } };
+            int  bad[3]    = { 0 };
+            char what[128];
+
+            for (int n = 0; n < 24; n++)
+                line_rule_picture(dev, kind, sub, rnd, off[n & 3][0], off[n & 3][1], (n >> 2) & 1, bad);
+            printf("line-rule 1/%d %s, %s: wrong pixels=%d red=%d depth=%d\n", sub,
+                   rnd ? "nearest" : "cut", line_rule_kind[kind], bad[0], bad[1], bad[2]);
+            snprintf(what, sizeof(what), "line-rule 1/%d %s, %s: wrong pixels", sub,
+                     rnd ? "nearest" : "cut", line_rule_kind[kind]);
+            check32(what, (uint32_t) bad[0], 0);
+            snprintf(what, sizeof(what), "line-rule 1/%d %s, %s: wrong red or depth", sub,
+                     rnd ? "nearest" : "cut", line_rule_kind[kind]);
+            check32(what, (uint32_t) (bad[1] + bad[2]), 0);
+        }
+    }
+    check32("line-rule lines compared", (uint32_t) line_rule_lines, 5376);
+
+    /* a line with one end past the range runs to the end of the range */
+    corner_cut_small(dev, "line out of the range to the right", 2, 0, 0, 10.25f, 4.25f, 1.0e9f, 4.25f, 54, 0x040a);
+
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_WINDOW_XY_OFFSET, 0);
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (rage128_jit_verify_mode(dev)) {
+        check_true("line-rule pictures reach compiled rows", jr1 > jr0);
+        check_true("line-rule JIT matches", jm1 == jm0);
+    }
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        check_true("line-rule pictures reach GPU segments", gs1 > gs0);
+        check_true("line-rule GPU matches", gb1 == gb0);
+    } else if (getenv("R128_GPU") && !strcmp(getenv("R128_GPU"), "verify"))
+        printf("SKIP line-rule GPU: verify backend unavailable\n");
+}
+
+static void
+run_line_rule(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    /* once serial, once with two render threads that share the rows */
+    for (int threads = 1; threads <= 2; threads++) {
+        rage128_t *dev;
+
+        harness_cfg_render_threads = threads;
+        dev                        = rage128_init(&ati_rage128_pro_device);
+        vectors_line_rule(dev);
         close_dev(dev);
     }
     harness_cfg_render_threads = 1;
@@ -40594,7 +40801,7 @@ static void
 run_inline_pace(void)
 {
     static const char *names[] = {"tri", "line", "point"};
-    static const uint32_t hashes[] = {0xfb22a985u, 0x7de77b7du, 0xc6fa4dfdu};
+    static const uint32_t hashes[] = {0xfb22a985u, 0x426d7b45u, 0xc6fa4dfdu};
     static rage128_raster_state_t rs;
     rage128_t *dev;
     r3d_vtx_t v[3] = {0};
@@ -42570,7 +42777,8 @@ static const char *const shard_units[] = {
     "gpu2d-verify",
     "x64legs", "synctel", "yuv-border", "clamp-border", "texture-alpha", "dither-init", "color-widen",
     "palette16",
-    "mip-level", "corner-cut", "point-rule", "sec-persp", "sec-only", "dst-1555-4444", "plane-mask-alias", "zoff-tfog",
+    "mip-level", "corner-cut", "point-rule", "line-rule",
+    "sec-persp", "sec-only", "dst-1555-4444", "plane-mask-alias", "zoff-tfog",
     "stipple-fast", "lanegap-expectedfail", "gpu-carry", "gpu-r2d", "tex-keep",
     "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks",
     "maxx-secondary", "tex-keep-wrap", "tex-cache-wrap"
@@ -43318,6 +43526,8 @@ main(int argc, char **argv)
         run_corner_cut(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("point-rule"))
         run_point_rule(argc > 1 && !strcmp(argv[1], "-v"));
+    if (unit_selected("line-rule"))
+        run_line_rule(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("sec-persp"))
         run_sec_persp(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("sec-only"))

@@ -2205,33 +2205,44 @@ rage128_3d_jit_row(r128_jit_tri_t *jt, r128_jit_span_fn jfn, int64_t e0, int64_t
     return ((uint64_t) (uint32_t) rx1 << 32) | (uint32_t) rx0;
 }
 
-/* Line walk. The setup engine draws lines with the datapath's
-   Bresenham walk: the guide says DST_Y_MAJOR and DST_LAST_PEL are
-   "written during setup engine operations" (RRG: DP_CNTL, p. 3-165 /
-   PDF 183), BRES_SIGN is set during them (RRG: DP_CNTL, p. 3-166 /
-   PDF 184), and DST_BRES_ERR, DST_BRES_INC and DST_BRES_DEC serve "line
-   and Trapezoid leading edge" (RRG: DST_BRES_ERR, p. 3-142 / PDF 160).
-   The walk takes one pixel per step along the major axis between the
-   snapped endpoints. The minor pixel is the one whose interval holds
-   the ideal minor coordinate at the major pixel's center, and an exact
-   tie takes the smaller coordinate. The tie side follows the 2D line
-   walker (rage128_2d_bres_line), which reads the garbled BRES_SIGN text
-   as stepping the minor axis on a zero error term only for X-major
-   lines with DST_Y_DIR 0 and Y-major lines with DST_X_DIR 0; that is an
-   inference, not the guide's words. It makes a line and its reverse
-   cover the same pixels. |dy| == |dx| counts as X-major (DST_Y_MAJOR 0).
-   Attributes interpolate along the major axis between the first and
-   last walked pixel centers. How the chip seeds the interpolants below
-   a pixel, and which side a 45-degree tie takes, are not documented. */
+/* Line walk: one pixel per step along the major axis, chosen by the
+   diamond exit rule. The major axis is the longer one, X when both are
+   equal. Every pixel has a diamond around its center, the points whose
+   distances in x and y add up to less than half a pixel. Along the major
+   axis a pixel is drawn if the line passes its center, or starts inside
+   its diamond, and the line does not end inside its diamond. A line that
+   starts on a center's major coordinate has not passed that center, one
+   that ends there has. On the minor axis it is the pixel the line is in at that
+   major center; exactly between two it is the one with the smaller
+   coordinate, but the one with the larger if the line is level or
+   upright.
+
+   So a segment never draws the pixel whose diamond it ends in. The next
+   segment of a polyline, which starts there, draws it, and joined
+   segments leave no gap. SETUP_CNTL SU_POLY_LINE (bit 18), which marks a
+   line that is not the last of a polyline (CCE 3D supplement,
+   SETUP_CNTL), does not change the pixels.
+
+   Attributes start with the first vertex's value at the first drawn pixel
+   and change by the same step for each further pixel, the difference
+   between the vertices divided by the line's length along the major
+   axis. On a line that starts past the center of its first pixel, that
+   step can lead beyond the second vertex's value at the last pixel; the
+   length is then raised so the last pixel gets just that value. The
+   limit is modeled.
+
+   The pixels and the color steps were measured on a Rage 128 GL and are
+   modeled for the Pro; that depth, fog and texture coordinates step as
+   colors do is modeled for both. */
 typedef struct r3d_line_t {
-    int     ymajor; /* one pixel per row (else per column)           */
+    int     ymajor; /* one pixel per row (else per column)       */
     int32_t sub;
-    int64_t ma, na;         /* snapped start, major/minor subunits           */
-    int64_t d_maj, d_min;   /* end - start; d_maj made > 0                  */
-    int32_t m0, mstep;      /* first major pixel and a->b direction          */
-    int64_t len;            /* |last - first| major pixels (weight span)     */
-    int32_t p_lo, p_hi;     /* drawn major pixel range, last-pixel rule applied */
-    int     x0, y0, x1, y1; /* pixel bbox of the walk                     */
+    int64_t ma, na;         /* snapped start, major/minor subunits       */
+    int64_t d_maj, d_min;   /* end - start; d_maj made > 0               */
+    int32_t m0, mstep;      /* first drawn major pixel, a->b direction   */
+    int64_t len;            /* major subunits over which weights run 0..1 */
+    int32_t p_lo, p_hi;     /* drawn major pixel range                   */
+    int     x0, y0, x1, y1; /* pixel bbox of the walk                    */
 } r3d_line_t;
 
 static inline int64_t
@@ -2242,60 +2253,94 @@ r3d_floor_div(int64_t n, int64_t d) /* d > 0 */
     return (n % d < 0) ? q - 1 : q;
 }
 
-/* Minor pixel of major pixel p: ceil(ideal / sub) - 1 in exact integer
-   arithmetic (== floor for a non-tie, the smaller pixel on a tie). */
+/* Minor pixel of major pixel p, in exact integer arithmetic: the floor of
+   the ideal coordinate at p's center, or on a tie of a line that is not
+   level or upright the pixel below it (ceil - 1). */
 static inline int32_t
 r3d_line_minor(const r3d_line_t *ln, int32_t p)
 {
     int64_t pc  = (int64_t) p * ln->sub + (ln->sub >> 1);
-    int64_t num = ln->na * ln->d_maj + (pc - ln->ma) * ln->d_min - 1;
+    int64_t num = ln->na * ln->d_maj + (pc - ln->ma) * ln->d_min - (ln->d_min != 0);
 
     return (int32_t) r3d_floor_div(num, (int64_t) ln->sub * ln->d_maj);
 }
 
-/* Returns 0 when the walk draws nothing (a one-pixel line whose last
-   pixel is left out). */
+/* 1 if the point (maj, min) lies inside the diamond of the pixel the line
+   takes at major pixel p. */
+static int
+r3d_line_in_diamond(const r3d_line_t *ln, int64_t maj, int64_t min, int32_t p)
+{
+    int64_t half = ln->sub >> 1;
+    int64_t dmaj = maj - ((int64_t) p * ln->sub + half);
+    int64_t dmin = min - ((int64_t) r3d_line_minor(ln, p) * ln->sub + half);
+
+    return (dmaj < 0 ? -dmaj : dmaj) + (dmin < 0 ? -dmin : dmin) < half;
+}
+
+/* Returns 0 when the line draws nothing: its ends snap to the same place,
+   or it starts and ends without leaving a diamond or passing a center. */
 static int
 r3d_line_setup(const rage128_raster_state_t *rs, const r3d_vtx_t *a,
                const r3d_vtx_t *b, r3d_line_t *ln)
 {
-    const rage128_draw_state_t *ds  = &rs->d;
-    int32_t                     axi = r3d_snap(a->x, ds->subf, ds->rnd, ds->slim) + ds->woxi;
-    int32_t                     ayi = r3d_snap(a->y, ds->subf, ds->rnd, ds->slim) + ds->woyi;
-    int32_t                     bxi = r3d_snap(b->x, ds->subf, ds->rnd, ds->slim) + ds->woxi;
-    int32_t                     byi = r3d_snap(b->y, ds->subf, ds->rnd, ds->slim) + ds->woyi;
-    int64_t                     dx = (int64_t) bxi - axi, dy = (int64_t) byi - ayi;
-    int64_t                     adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
+    const rage128_draw_state_t *ds = &rs->d;
+    int32_t                     axi, ayi, bxi, byi;
+    int64_t                     dx, dy, mb, nb, half, span;
     int32_t                     m0, m1, n_lo, n_hi;
+    int                         starts, ends;
 
-    ln->ymajor = ady > adx;
+    axi = r3d_snap(a->x, ds->subf, ds->rnd, ds->slim) + ds->woxi;
+    ayi = r3d_snap(a->y, ds->subf, ds->rnd, ds->slim) + ds->woyi;
+    bxi = r3d_snap(b->x, ds->subf, ds->rnd, ds->slim) + ds->woxi;
+    byi = r3d_snap(b->y, ds->subf, ds->rnd, ds->slim) + ds->woyi;
+    dx  = (int64_t) bxi - axi;
+    dy  = (int64_t) byi - ayi;
+
+    ln->ymajor = (dy < 0 ? -dy : dy) > (dx < 0 ? -dx : dx);
     ln->sub    = ds->sub;
     if (ln->ymajor) {
         ln->ma    = ayi;
         ln->na    = axi;
         ln->d_maj = dy;
         ln->d_min = dx;
+        mb        = byi;
+        nb        = bxi;
     } else {
         ln->ma    = axi;
         ln->na    = ayi;
         ln->d_maj = dx;
         ln->d_min = dy;
+        mb        = bxi;
+        nb        = byi;
     }
-    m0 = (int32_t) r3d_floor_div(ln->ma, ln->sub);
-    m1 = (int32_t) r3d_floor_div(ln->ma + ln->d_maj, ln->sub);
+    if (ln->d_maj == 0)
+        return 0; /* no length: d_min is 0 too */
+    ln->mstep = 1;
     if (ln->d_maj < 0) {
+        ln->mstep = -1;
         ln->d_maj = -ln->d_maj;
         ln->d_min = -ln->d_min;
-    } else if (ln->d_maj == 0)
-        ln->d_maj = 1; /* d_min is 0 too: a point, the divide is inert */
-    ln->m0    = m0;
-    ln->mstep = m1 >= m0 ? 1 : -1;
-    ln->len   = m1 >= m0 ? (int64_t) m1 - m0 : (int64_t) m0 - m1;
-    if (rs->t3d.setup_cntl & (1 << 18)) { /* SU_POLY_LINE: not the last line */
-        if (m1 == m0)
-            return 0;
-        m1 -= ln->mstep;
     }
+
+    /* Only the two end pixels need a test: the line passes the center of
+       every pixel between them. */
+    half   = ln->sub >> 1;
+    m0     = (int32_t) r3d_floor_div(ln->ma, ln->sub);
+    m1     = (int32_t) r3d_floor_div(mb, ln->sub);
+    starts = ((int64_t) m0 * ln->sub + half - ln->ma) * ln->mstep > 0
+        || r3d_line_in_diamond(ln, ln->ma, ln->na, m0);
+    ends   = (mb - ((int64_t) m1 * ln->sub + half)) * ln->mstep >= 0
+        && !r3d_line_in_diamond(ln, mb, nb, m1);
+    if (!starts)
+        m0 += ln->mstep;
+    if (!ends)
+        m1 -= ln->mstep;
+    if (((int64_t) m1 - m0) * ln->mstep < 0)
+        return 0;
+
+    ln->m0   = m0;
+    span     = ((int64_t) m1 - m0) * ln->mstep * ln->sub;
+    ln->len  = span > ln->d_maj ? span : ln->d_maj;
     ln->p_lo = m0 < m1 ? m0 : m1;
     ln->p_hi = m0 < m1 ? m1 : m0;
     n_lo     = r3d_line_minor(ln, ln->p_lo);
@@ -2375,9 +2420,10 @@ r3d_cyl_wrap(float u0, float u1, float u2, float p0, float p1, float p2,
    them.
 
    ln != NULL rasterizes a line instead. The walk supplies each row's
-   run of pixels and stand-in barycentric values (e1 counts major pixels
-   from the first walked pixel, e0 = len - e1, e2 = 0, so w1 runs 0..1
-   along the major axis and vertex c never contributes), and the
+   run of pixels and stand-in barycentric values (e1 counts major
+   subunits from the first drawn pixel, e0 = len - e1, e2 = 0, so w1 goes
+   from 0 up to at most 1 along the major axis and vertex c never
+   contributes), and the
    per-pixel pipeline, the compiled span and the GPU capture then run as
    for a triangle.
 
@@ -2482,7 +2528,7 @@ r3d_setup(rage128_t *dev, const rage128_raster_state_t *rs,
         /* Stand-in barycentric frame (see above); the walk's bounding
            box takes the place of the triangle's. The snapped coordinates
            are not used: every edge quantity below comes from the walk. */
-        area2i = ln->len > 0 ? ln->len : 1;
+        area2i = ln->len;
         axi = ayi = bxi = byi = cxi = cyi = 0;
         ax = ay = bx = by = cx = cy = 0.0f;
         x0                          = ln->x0;
@@ -2553,17 +2599,17 @@ r3d_setup(rage128_t *dev, const rage128_raster_state_t *rs,
         int64_t e0dxi, e0dyi, e1dxi, e1dyi, e2dxi, e2dyi, e0ri, e1ri, e2ri;
 
         if (ln) {
-            /* e1 counts major pixels from the first walked pixel in the
+            /* e1 counts major subunits from the first drawn pixel in the
                a -> b direction. The float copies keep the triangle's
                pixels-squared scale, so inv * e_dx equals e_dxi / area2i as
                it does for a triangle. */
-            e1dxi = ln->ymajor ? 0 : ln->mstep;
-            e1dyi = ln->ymajor ? ln->mstep : 0;
+            e1dxi = ln->ymajor ? 0 : ln->mstep * ln->sub;
+            e1dyi = ln->ymajor ? ln->mstep * ln->sub : 0;
             e0dxi = -e1dxi;
             e0dyi = -e1dyi;
             e2dxi = 0;
             e2dyi = 0;
-            e1ri  = ((int64_t) (ln->ymajor ? y0 : x0) - ln->m0) * ln->mstep;
+            e1ri  = ((int64_t) (ln->ymajor ? y0 : x0) - ln->m0) * ln->mstep * ln->sub;
             e0ri  = area2i - e1ri;
             e2ri  = 0;
             e0dx  = (float) e0dxi / (subf * subf);
@@ -3464,22 +3510,13 @@ rage128_3d_tri(rage128_t *dev, const rage128_raster_state_t *rs, int thr_id, int
 /* Rasterize one line segment: the walk of r3d_line_setup through the
    shared per-pixel pipeline. Vertex c is passed as b, so a flat-shading
    choice of the last vertex (index 2) still lands on b; its weight is
-   zero anyway. SETUP_CNTL SU_POLY_LINE (bit 18) marks a line that is not
-   the last of a polyline (CCE 3D supplement, SETUP_CNTL), and the setup
-   engine writes the matching DP_CNTL POLY_LINE bit (RRG: DP_CNTL,
-   p. 3-166 / PDF 184). The model leaves out the last pixel of such a
-   line so the shared vertex is drawn once, by the next segment; the
-   guide does not spell this out. A segment whose endpoints are equal
-   draws nothing; what the chip draws for a zero-length line is not
-   documented. */
+   zero anyway. */
 void
 rage128_3d_line(rage128_t *dev, const rage128_raster_state_t *rs, int thr_id, int thr_mask,
                 const r3d_vtx_t *a, const r3d_vtx_t *b, r128_jit_span_fn jfn)
 {
     r3d_line_t ln;
 
-    if (a->x == b->x && a->y == b->y)
-        return;
     if (!r3d_line_setup(rs, a, b, &ln))
         return;
     r3d_raster(dev, rs, thr_id, thr_mask, a, b, b, jfn, &ln);

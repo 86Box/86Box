@@ -8134,7 +8134,7 @@ static int gpu_submit_prim(rage128_t *dev, const rage128_raster_state_t *rs,
                            const r3d_vtx_t *a, const r3d_vtx_t *b,
                            const r3d_vtx_t *c, int line);
 
-/* A line is one draw record whose spans are the Bresenham walk's runs
+/* A line is one draw record whose spans are the line walk's runs
    (rage128_3d_line drives the count and capture span callbacks exactly
    as a triangle does); a rejection falls back to the CPU walk in the
    caller. */
