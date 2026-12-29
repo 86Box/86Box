@@ -180,8 +180,8 @@ struct seg_draw_t {
        (RRG: DP_DATATYPE, p. 3-168 / PDF 186). wmask is PLANE_3D_MASK_C
        (RRG: PLANE_3D_MASK_C, p. 3-260 / PDF 278), applied to the packed
        pixel after dithering, as the interpreter applies it. dither turns
-       on the 4x4 ordered dither; the host sets it only for the 16-bit
-       formats. Bit 0 of persp is clear when PRIM_TEX_CNTL_C sets the
+       on the 4x4 ordered dither; the host sets it only for ARGB1555 and
+       RGB565. Bit 0 of persp is clear when PRIM_TEX_CNTL_C sets the
        perspective disable bit (xf86-video-r128 macro
        R128_TEX_PERSPECTIVE_DISABLE):
        texture coordinates are then interpolated without the divide by

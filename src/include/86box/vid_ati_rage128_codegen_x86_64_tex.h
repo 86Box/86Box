@@ -995,22 +995,27 @@ r128_x64_emit_texel(r128_x64_emit_t *e, const r3d_stage_hdr_t *h,
             r128_x64_alu_r_r(e, 0x09, 0, X64_R11, X64_RCX);
             r128_x64_alu_r_imm(e, 1, 0, X64_R11, (int32_t) 0xff000000u);
             break;
-        case 7: /* RGB332: shift-only expansion */
+        case 7: /* RGB332, opaque. The top bits of each channel are
+                   repeated below the stored ones: red and green go to
+                   three bits, six, then eight, blue is v * 0x55. */
             r128_x64_mov_r_r(e, 0, X64_RAX, X64_R11);
             r128_x64_shift_imm(e, 5, 0, X64_RAX, 5);
-            r128_x64_alu_r_imm(e, 4, 0, X64_RAX, 7);
-            r128_x64_shift_imm(e, 4, 0, X64_RAX, 21);
+            r128_x64_shift_imm(e, 4, 0, X64_RAX, 8);
             r128_x64_mov_r_r(e, 0, X64_RCX, X64_R11);
             r128_x64_shift_imm(e, 5, 0, X64_RCX, 2);
             r128_x64_alu_r_imm(e, 4, 0, X64_RCX, 7);
-            r128_x64_shift_imm(e, 4, 0, X64_RCX, 13);
             r128_x64_alu_r_r(e, 0x09, 0, X64_RAX, X64_RCX);
-            r128_x64_mov_r_r(e, 0, X64_RCX, X64_R11);
-            r128_x64_alu_r_imm(e, 4, 0, X64_RCX, 3);
-            r128_x64_shift_imm(e, 4, 0, X64_RCX, 6);
+            r128_x64_imul_r_imm(e, X64_RAX, X64_RAX, 9);
+            r128_x64_mov_r_r(e, 0, X64_RCX, X64_RAX);
+            r128_x64_shift_imm(e, 5, 0, X64_RCX, 4);
+            r128_x64_alu_r_imm(e, 4, 0, X64_RCX, 0x0303);
+            r128_x64_shift_imm(e, 4, 0, X64_RAX, 2);
             r128_x64_alu_r_r(e, 0x09, 0, X64_RAX, X64_RCX);
-            r128_x64_alu_r_imm(e, 1, 0, X64_RAX, (int32_t) 0xff000000u);
-            r128_x64_mov_r_r(e, 0, X64_R11, X64_RAX);
+            r128_x64_shift_imm(e, 4, 0, X64_RAX, 8);
+            r128_x64_alu_r_imm(e, 4, 0, X64_R11, 3);
+            r128_x64_imul_r_imm(e, X64_R11, X64_R11, 0x55);
+            r128_x64_alu_r_r(e, 0x09, 0, X64_R11, X64_RAX);
+            r128_x64_alu_r_imm(e, 1, 0, X64_R11, (int32_t) 0xff000000u);
             break;
         case 8: /* Y8: intensity to RGB, opaque */
             r128_x64_mov_r_r(e, 0, X64_RAX, X64_R11);
@@ -1030,66 +1035,59 @@ r128_x64_emit_texel(r128_x64_emit_t *e, const r3d_stage_hdr_t *h,
             r128_x64_shift_imm(e, 4, 0, X64_R11, 16);
             r128_x64_alu_r_r(e, 0x09, 0, X64_R11, X64_RAX);
             break;
-        case 3: /* ARGB1555. The 16-bit formats expand by shifting each
-                   field to the top of its byte with the low bits zero,
-                   as the interpreter does; 1555 alpha is 0 or 0xff. */
+        case 3: /* ARGB1555. The 16-bit formats place each field at the
+                   top of its byte and repeat its top bits below, as the
+                   interpreter does; 1555 alpha is 0 or 0xff. The
+                   arithmetic shift places red and fills the alpha byte
+                   at once. */
             r128_x64_mov_r_r(e, 0, X64_RAX, X64_R11);
-            r128_x64_shift_imm(e, 5, 0, X64_RAX, 10);
-            r128_x64_alu_r_imm(e, 4, 0, X64_RAX, 0x1f);
-            r128_x64_shift_imm(e, 4, 0, X64_RAX, 19);
+            r128_x64_shift_imm(e, 4, 0, X64_RAX, 16);
+            r128_x64_shift_imm(e, 7, 0, X64_RAX, 7);
+            r128_x64_alu_r_imm(e, 4, 0, X64_RAX, (int32_t) 0xfff80000u);
             r128_x64_mov_r_r(e, 0, X64_RCX, X64_R11);
-            r128_x64_shift_imm(e, 5, 0, X64_RCX, 5);
-            r128_x64_alu_r_imm(e, 4, 0, X64_RCX, 0x1f);
-            r128_x64_shift_imm(e, 4, 0, X64_RCX, 11);
+            r128_x64_alu_r_imm(e, 4, 0, X64_RCX, 0x3e0);
+            r128_x64_shift_imm(e, 4, 0, X64_RCX, 6);
             r128_x64_alu_r_r(e, 0x09, 0, X64_RAX, X64_RCX);
-            r128_x64_mov_r_r(e, 0, X64_RCX, X64_R11);
-            r128_x64_alu_r_imm(e, 4, 0, X64_RCX, 0x1f);
-            r128_x64_shift_imm(e, 4, 0, X64_RCX, 3);
-            r128_x64_alu_r_r(e, 0x09, 0, X64_RAX, X64_RCX);
-            r128_x64_mov_r32_imm32(e, X64_RCX, 0xff000000u);
-            r128_x64_mov_r32_imm32(e, X64_RDX, 0);
-            r128_x64_test_r32_imm(e, X64_R11, 0x8000);
-            r128_x64_cmov(e, X64_CC_E, 0, X64_RCX, X64_RDX);
-            r128_x64_alu_r_r(e, 0x09, 0, X64_RAX, X64_RCX);
+            r128_x64_alu_r_imm(e, 4, 0, X64_R11, 0x1f);
+            r128_x64_shift_imm(e, 4, 0, X64_R11, 3);
+            r128_x64_alu_r_r(e, 0x09, 0, X64_RAX, X64_R11);
             r128_x64_mov_r_r(e, 0, X64_R11, X64_RAX);
+            r128_x64_shift_imm(e, 5, 0, X64_R11, 5);
+            r128_x64_alu_r_imm(e, 4, 0, X64_R11, 0x07070707);
+            r128_x64_alu_r_r(e, 0x09, 0, X64_R11, X64_RAX);
             break;
-        case 4: /* RGB565 */
+        case 4: /* RGB565, opaque. Red and blue move together: with green
+                   masked off, the two shifted copies that the multiply
+                   by 0x108 adds do not overlap. Green, still five bits
+                   up, becomes v << 10 | v << 4 and is cut to its byte. */
             r128_x64_mov_r_r(e, 0, X64_RAX, X64_R11);
-            r128_x64_shift_imm(e, 5, 0, X64_RAX, 11);
-            r128_x64_alu_r_imm(e, 4, 0, X64_RAX, 0x1f);
-            r128_x64_shift_imm(e, 4, 0, X64_RAX, 19);
-            r128_x64_mov_r_r(e, 0, X64_RCX, X64_R11);
+            r128_x64_alu_r_imm(e, 4, 0, X64_RAX, 0xf81f);
+            r128_x64_imul_r_imm(e, X64_RAX, X64_RAX, 0x108);
+            r128_x64_alu_r_imm(e, 4, 0, X64_RAX, 0x00f800f8);
+            r128_x64_mov_r_r(e, 0, X64_RCX, X64_RAX);
             r128_x64_shift_imm(e, 5, 0, X64_RCX, 5);
-            r128_x64_alu_r_imm(e, 4, 0, X64_RCX, 0x3f);
-            r128_x64_shift_imm(e, 4, 0, X64_RCX, 10);
+            r128_x64_alu_r_imm(e, 4, 0, X64_RCX, 0x00070007);
             r128_x64_alu_r_r(e, 0x09, 0, X64_RAX, X64_RCX);
-            r128_x64_mov_r_r(e, 0, X64_RCX, X64_R11);
-            r128_x64_alu_r_imm(e, 4, 0, X64_RCX, 0x1f);
-            r128_x64_shift_imm(e, 4, 0, X64_RCX, 3);
-            r128_x64_alu_r_r(e, 0x09, 0, X64_RAX, X64_RCX);
-            r128_x64_alu_r_imm(e, 1, 0, X64_RAX, (int32_t) 0xff000000u);
-            r128_x64_mov_r_r(e, 0, X64_R11, X64_RAX);
+            r128_x64_alu_r_imm(e, 4, 0, X64_R11, 0x7e0);
+            r128_x64_imul_r_imm(e, X64_R11, X64_R11, 65);
+            r128_x64_shift_imm(e, 5, 0, X64_R11, 1);
+            r128_x64_alu_r_imm(e, 4, 0, X64_R11, 0xff00);
+            r128_x64_alu_r_r(e, 0x09, 0, X64_R11, X64_RAX);
+            r128_x64_alu_r_imm(e, 1, 0, X64_R11, (int32_t) 0xff000000u);
             break;
-        default: /* 15: ARGB4444 */
+        default: /* 15: ARGB4444. The nibbles are spread to one a byte,
+                    then doubled. */
             r128_x64_mov_r_r(e, 0, X64_RAX, X64_R11);
-            r128_x64_shift_imm(e, 5, 0, X64_RAX, 12);
-            r128_x64_alu_r_imm(e, 4, 0, X64_RAX, 0xf);
-            r128_x64_shift_imm(e, 4, 0, X64_RAX, 28);
-            r128_x64_mov_r_r(e, 0, X64_RCX, X64_R11);
-            r128_x64_shift_imm(e, 5, 0, X64_RCX, 8);
-            r128_x64_alu_r_imm(e, 4, 0, X64_RCX, 0xf);
-            r128_x64_shift_imm(e, 4, 0, X64_RCX, 20);
-            r128_x64_alu_r_r(e, 0x09, 0, X64_RAX, X64_RCX);
-            r128_x64_mov_r_r(e, 0, X64_RCX, X64_R11);
-            r128_x64_shift_imm(e, 5, 0, X64_RCX, 4);
-            r128_x64_alu_r_imm(e, 4, 0, X64_RCX, 0xf);
-            r128_x64_shift_imm(e, 4, 0, X64_RCX, 12);
-            r128_x64_alu_r_r(e, 0x09, 0, X64_RAX, X64_RCX);
-            r128_x64_mov_r_r(e, 0, X64_RCX, X64_R11);
-            r128_x64_alu_r_imm(e, 4, 0, X64_RCX, 0xf);
+            r128_x64_shift_imm(e, 4, 0, X64_RAX, 8);
+            r128_x64_alu_r_r(e, 0x09, 0, X64_RAX, X64_R11);
+            r128_x64_alu_r_imm(e, 4, 0, X64_RAX, 0x00ff00ff);
+            r128_x64_mov_r_r(e, 0, X64_RCX, X64_RAX);
             r128_x64_shift_imm(e, 4, 0, X64_RCX, 4);
             r128_x64_alu_r_r(e, 0x09, 0, X64_RAX, X64_RCX);
+            r128_x64_alu_r_imm(e, 4, 0, X64_RAX, 0x0f0f0f0f);
             r128_x64_mov_r_r(e, 0, X64_R11, X64_RAX);
+            r128_x64_shift_imm(e, 4, 0, X64_R11, 4);
+            r128_x64_alu_r_r(e, 0x09, 0, X64_R11, X64_RAX);
             break;
     }
 border:

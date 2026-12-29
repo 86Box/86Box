@@ -111,29 +111,32 @@ r128_x64_soa_stage_can(const rage128_draw_state_t *ds, int st)
 }
 
 /* Block-size model for dual-stage blocks, which must fit the 16 KB
-   block (R128_X64_BLOCK_SIZE). The numbers come from the sizes mode of
-   the JIT host harness (tests/video/rage128/jit-harness), taking the worst
-   case over the inline texel datatypes, all 16 pairs of s and t wrap
-   modes and the heaviest optional stages (dither, blend, alpha test,
-   partial write mask, 24-bit Z in a 32-bit cell, perspective, the
+   block (R128_X64_BLOCK_SIZE). It is an estimate that decides which
+   states are worth compiling as a vector loop, not a guarantee: a state
+   it admits whose code still overflows the block is emitted again
+   without the vector loop, which draws the same pixels more slowly. The
+   sizes mode of the JIT host harness (tests/video/rage128/jit-harness)
+   prints the emitted length of every class and marks the states that
+   overflow, over the inline texel datatypes, all 16 pairs of s and t
+   wrap modes and the heaviest optional stages (dither, blend, alpha
+   test, partial write mask, 24-bit Z in a 32-bit cell, perspective, the
    largest combine ops).
 
-   A stage weighs the bytes its SoA pipeline adds over a no-LOD nearest
-   stage. The part every dual block shares (constant pool, prologue,
-   dual head with two nearest stages, blend, alpha test, store and
-   scalar tail) measured at most R128_X64_SOA_DUAL_BASE bytes, so the
-   two stage weights must fit in 16384 - 10538 - 256 = 5590 bytes, the
-   last term being a safety margin. The stage-0 chroma key adds a
-   weight per class (ck below), the size difference between the same
-   state with and without the key. Specular or vertex fog (693), aux
-   scissors (470) and stencil (762) add to the shared part; they are
-   same-state differences too and are added in
+   A stage weighs about the bytes its SoA pipeline adds over a no-LOD
+   nearest stage. The part every dual block shares (constant pool,
+   prologue, dual head with two nearest stages, blend, alpha test, store
+   and scalar tail) counts as R128_X64_SOA_DUAL_BASE bytes, so the two
+   stage weights must fit in what that and a margin leave of the block.
+   The stage-0 chroma key adds a weight per class (ck below), the size
+   difference between the same state with and without the key. Specular
+   or vertex fog, aux scissors and stencil add to the shared part; they
+   are same-state differences too and are added in
    r128_x64_soa_pair_weight_gated.
 
-   A trilinear stage with a bilinear texel filter weighs 7143 or 7195
-   bytes, more than the whole pair budget, so no pair holding one is
-   admitted, and its chroma-key weight cannot be measured in an
-   admitted block; the code uses 1637 for it. */
+   A trilinear stage with a bilinear texel filter weighs more than the
+   whole pair budget, so no pair holding one is admitted, and its
+   chroma-key weight cannot be measured in an admitted block; the code
+   uses the one of the mip-nearest class for it. */
 #define R128_X64_SOA_DUAL_BASE   10538
 #define R128_X64_SOA_DUAL_MARGIN 256
 

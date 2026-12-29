@@ -528,6 +528,31 @@ rr_yuv_to_argb(uint32_t a, int y, int cb, int cr)
     return (a << 24) | ((uint32_t) r << 16) | ((uint32_t) g << 8) | (uint32_t) b;
 }
 
+/* An n-bit channel to 8 bits by repeating its bits from the top down. */
+static uint32_t
+ref_rep(uint32_t v, int n)
+{
+    uint32_t out = 0;
+
+    for (int sh = 8 - n; sh > -n; sh -= n)
+        out |= sh >= 0 ? v << sh : v >> -sh;
+    return out;
+}
+
+/* A 16-bit pixel or texel (datatype 3, 4 or 15) to ARGB8888. */
+static uint32_t
+ref_widen16(uint32_t v, uint32_t dt)
+{
+    if (dt == 3)
+        return ((v & 0x8000) ? 0xff000000u : 0) | (ref_rep((v >> 10) & 31, 5) << 16)
+             | (ref_rep((v >> 5) & 31, 5) << 8) | ref_rep(v & 31, 5);
+    if (dt == 15)
+        return (ref_rep((v >> 12) & 15, 4) << 24) | (ref_rep((v >> 8) & 15, 4) << 16)
+             | (ref_rep((v >> 4) & 15, 4) << 8) | ref_rep(v & 15, 4);
+    return 0xff000000u | (ref_rep((v >> 11) & 31, 5) << 16)
+         | (ref_rep((v >> 5) & 63, 6) << 8) | ref_rep(v & 31, 5);
+}
+
 static inline uint32_t
 rr_texel(const uint8_t *texbase, uint32_t base, uint32_t mask, uint32_t lw, uint32_t dt,
          uint32_t amask, uint32_t s3tc, const uint32_t *pal, int u, int v)
@@ -611,7 +636,7 @@ rr_texel(const uint8_t *texbase, uint32_t base, uint32_t mask, uint32_t lw, uint
         case 7: /* RGB332 */
             p     = &texbase[(base + off) & mask];
             texel = *p;
-            return 0xff000000 | ((texel & 0xe0) << 16) | ((texel & 0x1c) << 11) | ((texel & 0x03) << 6);
+            return 0xff000000 | (ref_rep(texel >> 5, 3) << 16) | (ref_rep((texel >> 2) & 7, 3) << 8) | ref_rep(texel & 3, 2);
         case 8: /* Y8 */
             p     = &texbase[(base + off) & mask];
             texel = *p;
@@ -623,18 +648,15 @@ rr_texel(const uint8_t *texbase, uint32_t base, uint32_t mask, uint32_t lw, uint
         case 3: /* ARGB1555 */
             p     = &texbase[(base + off * 2) & mask];
             texel = *(const uint16_t *) p;
-            return ((texel & 0x8000) ? 0xff000000 : 0)
-                 | ((texel & 0x7c00) << 9) | ((texel & 0x03e0) << 6) | ((texel & 0x001f) << 3)
-                 | amask;
+            return ref_widen16(texel, 3) | amask;
         case 4: /* RGB565 */
             p     = &texbase[(base + off * 2) & mask];
             texel = *(const uint16_t *) p;
-            return 0xff000000 | ((texel & 0xf800) << 8) | ((texel & 0x07e0) << 5) | ((texel & 0x001f) << 3);
+            return ref_widen16(texel, 4);
         case 15: /* ARGB4444 */
             p     = &texbase[(base + off * 2) & mask];
             texel = *(const uint16_t *) p;
-            return ((texel & 0xf000) << 16) | ((texel & 0x0f00) << 12)
-                 | ((texel & 0x00f0) << 8) | ((texel & 0x000f) << 4) | amask;
+            return ref_widen16(texel, 15) | amask;
         case 6: /* ARGB8888 */
             p = &texbase[(base + off * 4) & mask];
             return *(const uint32_t *) p | amask;
@@ -1110,34 +1132,28 @@ static const uint8_t ref_bayer4[4][4] = {
     { 15,  7, 13,  5 },
 };
 
-static uint32_t
-ref_dq(uint32_t v8, uint32_t add)
+static int
+ref_bay(int px, int py)
 {
-    v8 += add;
-    return v8 > 255 ? 255 : v8;
+    return ref_bayer4[py & 3][(px + ((py >> 1) & 2)) & 3];
+}
+
+/* r3d_dither: scaled to sixteenths of a destination step, then rounded
+   by the threshold. */
+static uint32_t
+ref_dither(uint32_t v, int n, int top, int bay)
+{
+    uint32_t s = (v * ((1u << n) - 1) + (((v >> (8 - top)) + 1) << (n - top)) - 1) >> 4;
+
+    return (s + 15 - (uint32_t) bay) >> 4;
 }
 
 static uint32_t
 ref_dst_read(const uint8_t *p, uint32_t dt)
 {
-    uint32_t v;
-
-    switch (dt) {
-        case 3: /* ARGB1555 */
-            v = *(const uint16_t *) p;
-            return ((v & 0x8000) ? 0xff000000 : 0)
-                 | ((v & 0x7c00) << 9) | ((v & 0x03e0) << 6) | ((v & 0x001f) << 3);
-        case 4: /* RGB565 */
-            v = *(const uint16_t *) p;
-            return 0xff000000 | ((v & 0xf800) << 8) | ((v & 0x07e0) << 5)
-                 | ((v & 0x001f) << 3);
-        case 15: /* ARGB4444 */
-            v = *(const uint16_t *) p;
-            return ((v & 0xf000) << 16) | ((v & 0x0f00) << 12)
-                 | ((v & 0x00f0) << 8) | ((v & 0x000f) << 4);
-        default: /* 6 = ARGB8888 */
-            return *(const uint32_t *) p;
-    }
+    if (dt == 3 || dt == 4 || dt == 15)
+        return ref_widen16(*(const uint16_t *) p, dt);
+    return *(const uint32_t *) p;
 }
 
 /* Destination-surface coverage, counted at the write, not at
@@ -1479,36 +1495,28 @@ ref_span(const r128_jit_tri_t *t, const rage128_draw_state_t *d,
             uint32_t r   = (out >> 16) & 0xff;
             uint32_t g   = (out >> 8) & 0xff;
             uint32_t b   = out & 0xff;
-            int      bay = d->dither ? ref_bayer4[py & 3][px & 3] : -1;
+            int      bay = d->dither ? ref_bay(px, py) : -1;
             uint32_t raw, m;
 
             switch (d->dst_dt) {
                 case 3: /* ARGB1555 */
-                    if (bay >= 0) {
-                        r = ref_dq(r, (uint32_t) bay >> 1);
-                        g = ref_dq(g, (uint32_t) bay >> 1);
-                        b = ref_dq(b, (uint32_t) bay >> 1);
-                    }
-                    raw = ((a << 8) & 0x8000) | ((r << 7) & 0x7c00)
-                        | ((g << 2) & 0x03e0) | (b >> 3);
+                    if (bay >= 0)
+                        raw = ((a << 8) & 0x8000) | (ref_dither(r, 5, 1, bay) << 10)
+                            | (ref_dither(g, 5, 2, bay) << 5) | ref_dither(b, 5, 1, bay);
+                    else
+                        raw = ((a << 8) & 0x8000) | ((r << 7) & 0x7c00)
+                            | ((g << 2) & 0x03e0) | (b >> 3);
                     break;
-                case 15: /* ARGB4444 */
-                    if (bay >= 0) {
-                        a = ref_dq(a, (uint32_t) bay);
-                        r = ref_dq(r, (uint32_t) bay);
-                        g = ref_dq(g, (uint32_t) bay);
-                        b = ref_dq(b, (uint32_t) bay);
-                    }
+                case 15: /* ARGB4444, never dithered */
                     raw = ((a << 8) & 0xf000) | ((r << 4) & 0x0f00)
                         | (g & 0x00f0) | (b >> 4);
                     break;
                 default: /* 4 = RGB565 */
-                    if (bay >= 0) {
-                        r = ref_dq(r, (uint32_t) bay >> 1);
-                        g = ref_dq(g, (uint32_t) bay >> 2);
-                        b = ref_dq(b, (uint32_t) bay >> 1);
-                    }
-                    raw = ((r << 8) & 0xf800) | ((g << 3) & 0x07e0) | (b >> 3);
+                    if (bay >= 0)
+                        raw = (ref_dither(r, 5, 1, bay) << 11)
+                            | (ref_dither(g, 6, 2, bay) << 5) | ref_dither(b, 5, 1, bay);
+                    else
+                        raw = ((r << 8) & 0xf800) | ((g << 3) & 0x07e0) | (b >> 3);
                     break;
             }
             m = d->wmask & 0xffff;

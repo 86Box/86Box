@@ -667,6 +667,33 @@ yuv_to_argb(uint a, int y, int cb, int cr)
     return (a << 24) | (uint(r) << 16) | (uint(g) << 8) | uint(b);
 }
 
+/* 16-bit colors to ARGB8888, each channel's top bits repeated below its
+   stored bits as r3d_argb1555_to_argb, r3d_rgb565_to_rgb and
+   r3d_argb4444_to_argb do. */
+uint
+rgb1555(uint v)
+{
+    uint c = ((v & 0x7c00u) << 9) | ((v & 0x03e0u) << 6) | ((v & 0x001fu) << 3);
+
+    return ((v & 0x8000u) != 0u ? 0xff000000u : 0u) | c | ((c >> 5) & 0x00070707u);
+}
+
+uint
+rgb565(uint v)
+{
+    uint c = ((v & 0xf800u) << 8) | ((v & 0x07e0u) << 5) | ((v & 0x001fu) << 3);
+
+    return 0xff000000u | c | ((c >> 5) & 0x00070007u) | ((c >> 6) & 0x00000300u);
+}
+
+uint
+rgb4444(uint v)
+{
+    uint c = ((v & 0xf000u) << 12) | ((v & 0x0f00u) << 8) | ((v & 0x00f0u) << 4) | (v & 0x000fu);
+
+    return c * 17u;
+}
+
 /* rr_texel for every datatype the interpreter decodes, which is all of
    PRIMARY_DATATYPE but 10, CI16 (SDK: Texture Mapping, p. 6-39 / PDF
    151); code 0, the guide's 2 bpp VQ, carries the S3TC block formats
@@ -704,19 +731,17 @@ texel(uint dt, uint s3tc, uint palb, bool stgd, uint base, uint mask, uint lw,
         case 19u:
         case 3u: /* ARGB1555; 1-bit alpha is a plain MSB test */
             t = tldu16(stgd, taddr(stgd, base, mask, off * 2u));
-            return (((t & 0x8000u) != 0u) ? 0xff000000u : 0u)
-                 | ((t & 0x7c00u) << 9) | ((t & 0x03e0u) << 6)
-                 | ((t & 0x001fu) << 3) | amask;
+            return rgb1555(t) | amask;
         case 5u: { /* RGB888: 3 packed bytes per texel, LE B G R */
             uint a5 = taddr(stgd, base, mask, off * 3u);
 
             return 0xff000000u | (tldu8(stgd, a5 + 2u) << 16)
                  | (tldu8(stgd, a5 + 1u) << 8) | tldu8(stgd, a5);
         }
-        case 7u: /* RGB332: shift-only channel expansion */
+        case 7u: /* RGB332: v * 0x49 >> 1 for 3 bits, v * 0x55 for 2 */
             t = tldu8(stgd, taddr(stgd, base, mask, off));
-            return 0xff000000u | ((t & 0xe0u) << 16) | ((t & 0x1cu) << 11)
-                 | ((t & 0x03u) << 6);
+            return 0xff000000u | (((t >> 5) * 0x49u >> 1) << 16)
+                 | ((((t >> 2) & 7u) * 0x49u >> 1) << 8) | ((t & 3u) * 0x55u);
         case 8u: /* Y8 gray scale: intensity to RGB, opaque */
             t = tldu8(stgd, taddr(stgd, base, mask, off));
             return 0xff000000u | (t << 16) | (t << 8) | t;
@@ -751,13 +776,11 @@ texel(uint dt, uint s3tc, uint palb, bool stgd, uint base, uint mask, uint lw,
                                int((t >> 8) & 0xffu), int(t & 0xffu)) | amask;
         case 4u:
             t = tldu16(stgd, taddr(stgd, base, mask, off * 2u));
-            return 0xff000000u | ((t & 0xf800u) << 8) | ((t & 0x07e0u) << 5)
-                 | ((t & 0x001fu) << 3);
+            return rgb565(t);
         case 31u:
         case 15u:
             t = tldu16(stgd, taddr(stgd, base, mask, off * 2u));
-            return ((t & 0xf000u) << 16) | ((t & 0x0f00u) << 12)
-                 | ((t & 0x00f0u) << 8) | ((t & 0x000fu) << 4) | amask;
+            return rgb4444(t) | amask;
         case 22u:
         case 6u:
             return tldu32(stgd, taddr(stgd, base, mask, off * 4u)) | amask;
@@ -1164,29 +1187,28 @@ dst_read(uint daddr, uint dt, bool dstg)
 
     switch (dt) {
         case 3u:
-            return ((v & 0x8000u) != 0u ? 0xff000000u : 0u)
-                 | ((v & 0x7c00u) << 9) | ((v & 0x03e0u) << 6)
-                 | ((v & 0x001fu) << 3);
+            return rgb1555(v);
         case 15u:
-            return ((v & 0xf000u) << 16) | ((v & 0x0f00u) << 12)
-                 | ((v & 0x00f0u) << 8) | ((v & 0x000fu) << 4);
+            return rgb4444(v);
         default: /* 4 */
-            return 0xff000000u | ((v & 0xf800u) << 8) | ((v & 0x07e0u) << 5)
-                 | ((v & 0x001fu) << 3);
+            return rgb565(v);
     }
 }
 
-/* 8->n-bit truncation dither offset on one channel, saturating */
+/* r3d_dither: one 8-bit channel to n bits, the rounding term taken from
+   its top `top` bits, bay the Bayer threshold 0..15 */
 uint
-dq(uint v8, uint add)
+dither(uint v, uint n, uint top, uint bay)
 {
-    return min(v8 + add, 255u);
+    uint s = (v * ((1u << n) - 1u) + (((v >> (8u - top)) + 1u) << (n - top)) - 1u) >> 4;
+
+    return (s + 15u - bay) >> 4;
 }
 
-/* bay < 0 = dithering off. pmask is PLANE_3D_MASK_C (RRG:
-   PLANE_3D_MASK_C, p. 3-260 / PDF 278), a bitmask on the color planes;
-   the interpreter applies it to the packed pixel after dithering, not
-   to the ARGB value. */
+/* bay < 0 = dithering off; ARGB4444 is never dithered. pmask is
+   PLANE_3D_MASK_C (RRG: PLANE_3D_MASK_C, p. 3-260 / PDF 278), a bitmask
+   on the color planes; the interpreter applies it to the packed pixel
+   after dithering, not to the ARGB value. */
 void
 dst_write(uint daddr, uint dt, uint argb, int bay, uint pmask, bool dstg)
 {
@@ -1210,31 +1232,25 @@ dst_write(uint daddr, uint dt, uint argb, int bay, uint pmask, bool dstg)
 
     switch (dt) {
         case 3u: /* ARGB1555; 1-bit alpha stays a plain MSB test */
-            if (bay >= 0) {
-                r = dq(r, uint(bay) >> 1);
-                g = dq(g, uint(bay) >> 1);
-                b = dq(b, uint(bay) >> 1);
-            }
-            raw = ((a << 8) & 0x8000u) | ((r << 7) & 0x7c00u)
-                | ((g << 2) & 0x03e0u) | (b >> 3);
+            if (bay >= 0)
+                raw = ((a << 8) & 0x8000u) | (dither(r, 5u, 1u, uint(bay)) << 10)
+                    | (dither(g, 5u, 2u, uint(bay)) << 5)
+                    | dither(b, 5u, 1u, uint(bay));
+            else
+                raw = ((a << 8) & 0x8000u) | ((r << 7) & 0x7c00u)
+                    | ((g << 2) & 0x03e0u) | (b >> 3);
             break;
         case 15u: /* ARGB4444 */
-            if (bay >= 0) {
-                a = dq(a, uint(bay));
-                r = dq(r, uint(bay));
-                g = dq(g, uint(bay));
-                b = dq(b, uint(bay));
-            }
             raw = ((a << 8) & 0xf000u) | ((r << 4) & 0x0f00u)
                 | (g & 0x00f0u) | (b >> 4);
             break;
         default: /* 4 = RGB565 */
-            if (bay >= 0) {
-                r = dq(r, uint(bay) >> 1);
-                g = dq(g, uint(bay) >> 2);
-                b = dq(b, uint(bay) >> 1);
-            }
-            raw = ((r << 8) & 0xf800u) | ((g << 3) & 0x07e0u) | (b >> 3);
+            if (bay >= 0)
+                raw = (dither(r, 5u, 1u, uint(bay)) << 11)
+                    | (dither(g, 6u, 2u, uint(bay)) << 5)
+                    | dither(b, 5u, 1u, uint(bay));
+            else
+                raw = ((r << 8) & 0xf800u) | ((g << 3) & 0x07e0u) | (b >> 3);
             break;
     }
     m = pmask & 0xffffu;
@@ -1830,7 +1846,8 @@ pixel(int si, int ti, uint i)
                   | (sat_u32(col[0] * 255.0 + 0.5) << 16)
                   | (sat_u32(col[1] * 255.0 + 0.5) << 8)
                   | sat_u32(col[2] * 255.0 + 0.5);
-        uint bidx = uint(py & 3) * 4u + uint(px & 3);
+        /* the columns move by two in every second group of four rows */
+        uint bidx = uint(py & 3) * 4u + uint((px + ((py >> 1) & 2)) & 3);
 
         dst_write(daddr, DS(ti).dst_dt, outw,
                   DS(ti).dither != 0u ? int(BAYER4(bidx)) : -1,

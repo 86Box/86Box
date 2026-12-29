@@ -256,6 +256,14 @@ r128_jit_sec_w_own(const rage128_draw_state_t *ds)
     return ds->sec_en && (ds->sel_w || ds->sec_persp_diff);
 }
 
+/* Whether the block dithers: r3d_dst_write dithers ARGB 1555 and RGB 565
+   only. */
+static inline int
+r128_jit_dith_on(const rage128_draw_state_t *ds)
+{
+    return ds->dither && (ds->dst_dt == 3 || ds->dst_dt == 4);
+}
+
 /* A stage's perspective enable: the primary's, or the secondary's own
    (do_persp with the difference bit applied). */
 static inline int

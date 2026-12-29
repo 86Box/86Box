@@ -252,6 +252,28 @@ r128_a64_ushr_4s(r128_a64_emit_t *e, int vd, int vn, int sh)
     r128_a64_e32(e, 0x6F000400 | ((uint32_t) (64 - sh) << 16) | (vn << 5) | vd);
 }
 
+/* BFI: bits width-1..0 of wn into wd at lsb, the rest of wd kept. */
+static void
+r128_a64_bfi_w(r128_a64_emit_t *e, int rd, int rn, int lsb, int width)
+{
+    r128_a64_e32(e, 0x33000000 | ((uint32_t) ((32 - lsb) & 31) << 16) | ((uint32_t) (width - 1) << 10) | (rn << 5) | rd);
+}
+
+/* SBFIZ: bits width-1..0 of wn placed at lsb, sign-extended above and
+   zero below. */
+static void
+r128_a64_sbfiz_w(r128_a64_emit_t *e, int rd, int rn, int lsb, int width)
+{
+    r128_a64_e32(e, 0x13000000 | ((uint32_t) ((32 - lsb) & 31) << 16) | ((uint32_t) (width - 1) << 10) | (rn << 5) | rd);
+}
+
+/* USRA: vd += vn >> sh, lane by lane. */
+static void
+r128_a64_usra_4s(r128_a64_emit_t *e, int vd, int vn, int sh)
+{
+    r128_a64_e32(e, 0x6F001400 | ((uint32_t) (64 - sh) << 16) | (vn << 5) | vd);
+}
+
 static void
 r128_a64_shl_4s(r128_a64_emit_t *e, int vd, int vn, int sh)
 {
@@ -987,16 +1009,22 @@ r128_a64_emit_texel(r128_a64_emit_t *e, const r3d_stage_hdr_t *h,
             r128_a64_orr_w_lsl(e, 27, 27, 30, 16);
             r128_a64_orr_w_bitmask(e, 27, 27, 0xff000000u);
             break;
-        case 7: /* RGB332, opaque. Channels are shifted into place with
-                   the low bits zero; no bit replication, as in the C
-                   (the same holds for 1555, 565 and 4444 below). */
-            r128_a64_ubfx_w(e, 29, 27, 5, 3);
-            r128_a64_lsl_w(e, 29, 29, 21);
+        case 7: /* RGB332, opaque. The top bits of each channel are
+                   repeated below the stored ones, as in the C (the same
+                   holds for 1555, 565 and 4444 below). Red and green go
+                   to three bits, six, then eight in the two low bytes of
+                   w29; blue doubles from two bits to eight in w27. */
+            r128_a64_lsr_w(e, 29, 27, 5);
             r128_a64_ubfx_w(e, 30, 27, 2, 3);
-            r128_a64_orr_w_lsl(e, 29, 29, 30, 13);
-            r128_a64_and_w_bitmask(e, 30, 27, 0x3u);
-            r128_a64_orr_w_lsl(e, 29, 29, 30, 6);
-            r128_a64_orr_w_bitmask(e, 27, 29, 0xff000000u);
+            r128_a64_orr_w_lsl(e, 29, 30, 29, 8);
+            r128_a64_orr_w_lsl(e, 29, 29, 29, 3);
+            r128_a64_lsr_w(e, 30, 29, 4);
+            r128_a64_and_w_bitmask(e, 30, 30, 0x03030303u);
+            r128_a64_orr_w_lsl(e, 29, 30, 29, 2);
+            r128_a64_bfi_w(e, 27, 27, 2, 2);
+            r128_a64_bfi_w(e, 27, 27, 4, 4);
+            r128_a64_orr_w_lsl(e, 27, 27, 29, 8);
+            r128_a64_orr_w_bitmask(e, 27, 27, 0xff000000u);
             break;
         case 8: /* Y8: the byte in red, green and blue, opaque */
             r128_a64_orr_w_lsl(e, 29, 27, 27, 8);
@@ -1007,36 +1035,40 @@ r128_a64_emit_texel(r128_a64_emit_t *e, const r3d_stage_hdr_t *h,
             r128_a64_orr_w_lsl(e, 29, 27, 27, 8);
             r128_a64_orr_w_lsl(e, 27, 29, 29, 16);
             break;
-        case 3: /* ARGB1555: alpha 0xff when bit 15 is set, else 0 */
-            r128_a64_ubfx_w(e, 29, 27, 10, 5);
-            r128_a64_lsl_w(e, 29, 29, 19);
+        case 3: /* ARGB1555: alpha 0xff when bit 15 is set, else 0. The
+                   sign-extending move places red and fills the alpha
+                   byte at once. */
+            r128_a64_sbfiz_w(e, 29, 27, 9, 16);
+            r128_a64_and_w_bitmask(e, 29, 29, 0xfff80000u);
             r128_a64_ubfx_w(e, 30, 27, 5, 5);
             r128_a64_orr_w_lsl(e, 29, 29, 30, 11);
             r128_a64_ubfx_w(e, 30, 27, 0, 5);
             r128_a64_orr_w_lsl(e, 29, 29, 30, 3);
-            r128_a64_movz_w(e, 30, 0xff00, 1);
-            r128_a64_tst_w_imm(e, 27, 0x8000);
-            r128_a64_csel_w(e, 30, 30, 31, A64_NE);
+            r128_a64_lsr_w(e, 30, 29, 5); /* v >> 2 of each */
+            r128_a64_and_w_bitmask(e, 30, 30, 0x07070707u);
             r128_a64_orr_w_lsl(e, 27, 29, 30, 0);
             break;
-        case 4: /* RGB565, opaque */
-            r128_a64_ubfx_w(e, 29, 27, 11, 5);
-            r128_a64_lsl_w(e, 29, 29, 19);
-            r128_a64_ubfx_w(e, 30, 27, 5, 6);
-            r128_a64_orr_w_lsl(e, 29, 29, 30, 10);
-            r128_a64_ubfx_w(e, 30, 27, 0, 5);
-            r128_a64_orr_w_lsl(e, 29, 29, 30, 3);
+        case 4: /* RGB565, opaque. Red and blue are widened together as
+                   v << 3 | v >> 2; green, v << 2 | v >> 4, then
+                   overwrites its whole byte. */
+            r128_a64_and_w_bitmask(e, 29, 27, 0x1f);
+            r128_a64_lsr_w(e, 30, 27, 11);
+            r128_a64_orr_w_lsl(e, 29, 29, 30, 16);
+            r128_a64_lsr_w(e, 30, 29, 2);
+            r128_a64_orr_w_lsl(e, 29, 30, 29, 3);
+            r128_a64_lsr_w(e, 30, 27, 5);
+            r128_a64_bfi_w(e, 29, 30, 10, 6);
+            r128_a64_lsr_w(e, 30, 27, 9);
+            r128_a64_bfi_w(e, 29, 30, 8, 2);
             r128_a64_orr_w_bitmask(e, 27, 29, 0xff000000u);
             break;
-        default: /* 15: ARGB4444 */
-            r128_a64_ubfx_w(e, 29, 27, 12, 4);
-            r128_a64_lsl_w(e, 29, 29, 28);
-            r128_a64_ubfx_w(e, 30, 27, 8, 4);
-            r128_a64_orr_w_lsl(e, 29, 29, 30, 20);
-            r128_a64_ubfx_w(e, 30, 27, 4, 4);
-            r128_a64_orr_w_lsl(e, 29, 29, 30, 12);
-            r128_a64_ubfx_w(e, 30, 27, 0, 4);
-            r128_a64_orr_w_lsl(e, 27, 29, 30, 4);
+        default: /* 15: ARGB4444. The nibbles are spread to one a byte,
+                    then doubled. */
+            r128_a64_orr_w_lsl(e, 27, 27, 27, 8);
+            r128_a64_and_w_bitmask(e, 27, 27, 0x00ff00ffu);
+            r128_a64_orr_w_lsl(e, 27, 27, 27, 4);
+            r128_a64_and_w_bitmask(e, 27, 27, 0x0f0f0f0fu);
+            r128_a64_orr_w_lsl(e, 27, 27, 27, 4);
             break;
     }
 border:

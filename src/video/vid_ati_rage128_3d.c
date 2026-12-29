@@ -487,30 +487,78 @@ r3d_cmp(uint32_t fn, uint32_t a, uint32_t b)
     /* clang-format on */
 }
 
-/* 16 bpp direct color to ARGB8888 for datatypes 3 (aRGB 1555), 4 (RGB
-   565) and 15 (aRGB 4444) (RRG: DP_DATATYPE, p. 3-168 / PDF 186). Each
-   channel is widened by a plain shift, low bits zero; the guides do not
-   say how the chip widens a channel. The destination read, the texel
-   fetch and the chroma-key conversion share these so they agree bit for
-   bit. RGB 565 has no alpha: the callers OR in an opaque alpha byte. */
+/* 16 bpp direct color placed in ARGB8888 for datatypes 3 (aRGB 1555), 4
+   (RGB 565) and 15 (aRGB 4444) (RRG: DP_DATATYPE, p. 3-168 / PDF 186).
+   Each channel's stored bits go to the top of its byte with the low bits
+   zero; the 1555 alpha bit fills its byte. RGB 565 has no alpha. The
+   chroma-key conversion uses this form as it is: a mask built this way
+   covers stored bits only (see r3d_ck_to_argb). */
 static inline uint32_t
-r3d_argb1555_to_argb(uint32_t v)
+r3d_argb1555_place(uint32_t v)
 {
     return ((v & 0x8000) ? 0xff000000 : 0)
         | ((v & 0x7c00) << 9) | ((v & 0x03e0) << 6) | ((v & 0x001f) << 3);
 }
 
 static inline uint32_t
-r3d_rgb565_to_rgb(uint32_t v)
+r3d_rgb565_place(uint32_t v)
 {
     return ((v & 0xf800) << 8) | ((v & 0x07e0) << 5) | ((v & 0x001f) << 3);
 }
 
 static inline uint32_t
-r3d_argb4444_to_argb(uint32_t v)
+r3d_argb4444_place(uint32_t v)
 {
     return ((v & 0xf000) << 16) | ((v & 0x0f00) << 12)
         | ((v & 0x00f0) << 8) | ((v & 0x000f) << 4);
+}
+
+static inline uint32_t
+r3d_rgb332_place(uint32_t v)
+{
+    return ((v & 0xe0) << 16) | ((v & 0x1c) << 11) | ((v & 0x03) << 6);
+}
+
+/* The same formats widened to 8 bits a channel. A channel's top bits are
+   repeated below its stored bits, so full scale becomes 255 and zero
+   stays 0: 5 bits give v << 3 | v >> 2, 6 bits v << 2 | v >> 4, 4 bits
+   v * 17. The CCE 3D supplement says of 16-bit palette entries that
+   "dynamic expansion is always done" (PRIM_TEX_CNTL_C
+   PRIMARY_PSEUDOCOLOR_DATATYPE); that direct texels and the destination
+   read by blending widen the same way is modeled. The callers OR in an
+   opaque alpha byte for the formats without alpha. */
+static inline uint32_t
+r3d_argb1555_to_argb(uint32_t v)
+{
+    uint32_t c = r3d_argb1555_place(v);
+
+    return c | ((c >> 5) & 0x00070707);
+}
+
+static inline uint32_t
+r3d_rgb565_to_rgb(uint32_t v)
+{
+    uint32_t c = r3d_rgb565_place(v);
+
+    return c | ((c >> 5) & 0x00070007) | ((c >> 6) & 0x00000300);
+}
+
+static inline uint32_t
+r3d_argb4444_to_argb(uint32_t v)
+{
+    uint32_t c = r3d_argb4444_place(v);
+
+    return c | (c >> 4);
+}
+
+/* 3 bits give v << 5 | v << 2 | v >> 1, 2 bits v * 85. */
+static inline uint32_t
+r3d_rgb332_to_rgb(uint32_t v)
+{
+    uint32_t c = r3d_rgb332_place(v);
+
+    return c | ((c >> 3) & 0x001c1c00) | ((c >> 6) & 0x00030300)
+        | ((v & 0x03) * 0x15);
 }
 
 /* Destination pixel to ARGB8888, by DP_DATATYPE destination type. p
@@ -533,16 +581,17 @@ r3d_dst_read(const uint8_t *p, uint32_t dt)
 }
 
 /* Ordered-dither thresholds, the standard 4x4 Bayer matrix, used on
-   16 bpp targets when TEX_CNTL_C DITHER_EN (bit 8) is set (CCE 3D
-   supplement, TEX_CNTL_C). SCALE_3D_CNTL SCALE_DITHER (bit 1) picks
-   error diffusion (0) or table lookup (1) (SDK: Setting 3D Render
+   ARGB1555 and RGB565 targets when TEX_CNTL_C DITHER_EN (bit 8) is set
+   (CCE 3D supplement, TEX_CNTL_C). SCALE_3D_CNTL SCALE_DITHER (bit 1)
+   picks error diffusion (0) or table lookup (1) (SDK: Setting 3D Render
    States, p. 6-53 / PDF 165). Error diffusion carries an error term
    along each scanline, which rows split across raster threads cannot
-   share, so both settings use this table. DITHER_INIT, which in table
+   share, so both settings use this table; its average equals the exact
+   color, as that of error diffusion does. DITHER_INIT, which in table
    mode turns dithering off during alpha blending, is folded into the
-   draw's dither flag in r3d_draw_state_derive. The chip's table is not
-   documented; a different matrix would move only the sub-LSB noise
-   pattern, not the average color. */
+   draw's dither flag in r3d_draw_state_derive. The guides do not give
+   the chip's table: the matrix, its shift by two columns in every second
+   group of four rows, and the rounding in r3d_dither are modeled. */
 static const uint8_t r3d_bayer4[4][4] = {
     { 0,  8,  2,  10 },
     { 12, 4,  14, 6  },
@@ -550,20 +599,31 @@ static const uint8_t r3d_bayer4[4][4] = {
     { 15, 7,  13, 5  },
 };
 
-/* Add an 8->n-bit truncation dither offset (Bayer threshold scaled to the
-   discarded-bit range) to one 8-bit channel, saturating. */
-static inline uint32_t
-r3d_dq(uint32_t v8, uint32_t add)
+static inline int
+r3d_bayer(int px, int py)
 {
-    v8 += add;
-    return v8 > 255 ? 255 : v8;
+    return r3d_bayer4[py & 3][(px + ((py >> 1) & 2)) & 3];
+}
+
+/* Dither one 8-bit channel down to n bits. The channel is first scaled to
+   sixteenths of a destination step, v * (2^n - 1) / 16 with a rounding
+   term taken from its top `top` bits (two for green, one for red and
+   blue). Adding 15 - bay and dropping the four fraction bits then rounds
+   up at as many of the 16 thresholds as there are sixteenths, so the
+   average over the matrix is the scaled value. 255 gives 2^n - 1 at every
+   threshold, so nothing needs clamping. */
+static inline uint32_t
+r3d_dither(uint32_t v, int n, int top, int bay)
+{
+    uint32_t s = (v * ((1u << n) - 1) + (((v >> (8 - top)) + 1) << (n - top)) - 1) >> 4;
+
+    return (s + 15 - (uint32_t) bay) >> 4;
 }
 
 /* Write ARGB8888 to a destination pixel. bay is the Bayer threshold
-   0..15 for this pixel, or < 0 for no dithering; the threshold, scaled
-   to the bits a channel loses, is added before the channel is cut to the
-   target width. pmask is PLANE_3D_MASK_C, a bit-plane mask in
-   framebuffer format (Mesa r128 r128_state.c r128UpdateMasks packs
+   0..15 for this pixel, or < 0 for no dithering, in which case each
+   channel is cut to its top bits. pmask is PLANE_3D_MASK_C, a bit-plane
+   mask in framebuffer format (Mesa r128 r128_state.c r128UpdateMasks packs
    glColorMask per pixel depth, so all planes on is 0x0000ffff at
    16 bpp). It is applied to the packed pixel after dithering, never to
    the ARGB value. */
@@ -578,29 +638,21 @@ r3d_dst_write(uint8_t *p, uint32_t dt, uint32_t argb, int bay, uint32_t pmask)
 
     switch (dt) {
         case 3: /* ARGB1555; the 1-bit alpha is the top bit, not dithered */
-            if (bay >= 0) {
-                r = r3d_dq(r, (uint32_t) bay >> 1);
-                g = r3d_dq(g, (uint32_t) bay >> 1);
-                b = r3d_dq(b, (uint32_t) bay >> 1);
-            }
-            raw = ((a << 8) & 0x8000)
-                | ((r << 7) & 0x7c00) | ((g << 2) & 0x03e0) | (b >> 3);
+            if (bay >= 0)
+                raw = ((a << 8) & 0x8000) | (r3d_dither(r, 5, 1, bay) << 10)
+                    | (r3d_dither(g, 5, 2, bay) << 5) | r3d_dither(b, 5, 1, bay);
+            else
+                raw = ((a << 8) & 0x8000)
+                    | ((r << 7) & 0x7c00) | ((g << 2) & 0x03e0) | (b >> 3);
             goto raw16;
         case 4: /* RGB565 */
-            if (bay >= 0) {
-                r = r3d_dq(r, (uint32_t) bay >> 1);
-                g = r3d_dq(g, (uint32_t) bay >> 2);
-                b = r3d_dq(b, (uint32_t) bay >> 1);
-            }
-            raw = ((r << 8) & 0xf800) | ((g << 3) & 0x07e0) | (b >> 3);
+            if (bay >= 0)
+                raw = (r3d_dither(r, 5, 1, bay) << 11)
+                    | (r3d_dither(g, 6, 2, bay) << 5) | r3d_dither(b, 5, 1, bay);
+            else
+                raw = ((r << 8) & 0xf800) | ((g << 3) & 0x07e0) | (b >> 3);
             goto raw16;
-        case 15: /* ARGB4444 */
-            if (bay >= 0) {
-                a = r3d_dq(a, (uint32_t) bay);
-                r = r3d_dq(r, (uint32_t) bay);
-                g = r3d_dq(g, (uint32_t) bay);
-                b = r3d_dq(b, (uint32_t) bay);
-            }
+        case 15: /* ARGB4444, modeled as never dithered */
             raw = ((a << 8) & 0xf000) | ((r << 4) & 0x0f00)
                 | (g & 0x00f0) | (b >> 4);
 raw16:
@@ -913,11 +965,9 @@ r3d_texel(const uint8_t *texbase, uint32_t base, uint32_t mask, uint32_t lw, uin
                    the secondary; both stages decode it. */
             p = &texbase[(base + off * 3) & mask];
             return 0xff000000 | ((uint32_t) p[2] << 16) | ((uint32_t) p[1] << 8) | p[0];
-        case 7: /* RGB332: each channel widened by a plain shift, like the
-                   16 bpp decodes. */
-            p     = &texbase[(base + R3D_TOFF((uint32_t) u, lw)) & mask];
-            texel = *p;
-            return 0xff000000 | ((texel & 0xe0) << 16) | ((texel & 0x1c) << 11) | ((texel & 0x03) << 6);
+        case 7: /* RGB332 */
+            p = &texbase[(base + R3D_TOFF((uint32_t) u, lw)) & mask];
+            return 0xff000000 | r3d_rgb332_to_rgb(*p);
         case 8: /* Y8 gray scale: the intensity in R, G and B, opaque. */
             p     = &texbase[(base + R3D_TOFF((uint32_t) u, lw)) & mask];
             texel = *p;
@@ -1013,8 +1063,10 @@ r3d_texel_ci_raw(const uint8_t *texbase, uint32_t base, uint32_t mask, uint32_t 
 /* The chroma-key color and mask registers hold raw texel values: in
    captured Windows 2000 Direct3D traffic the driver keys RGB565 textures
    with 0x07ff (565 cyan) and mask 0xffffffff. The compare sees the texel
-   after conversion to ARGB8888, so the key and the mask go through the
-   same bit mapping as the texel; equality is kept exactly. Datatype 6
+   after conversion to ARGB8888, where the top bits of each byte are the
+   stored bits and the low bits repeat them. The key and the mask are
+   placed on the stored bits with zeros below, so the masked compare tests
+   exactly the raw bits the mask names, a partial mask included. Datatype 6
    needs no change. CI4 and CI8 pass through, because their compare uses
    the raw index (r3d_texel_ci_raw). S3TC also passes through unchanged:
    how the chip keys a compressed texel is not documented. */
@@ -1023,16 +1075,16 @@ r3d_ck_to_argb(uint32_t dt, uint32_t v)
 {
     switch (dt) {
         case 3: /* ARGB1555 */
-            return r3d_argb1555_to_argb(v);
+            return r3d_argb1555_place(v);
         case 4: /* RGB565: no opaque alpha added. The key has no alpha
                    bits, so the converted mask must not cover any. */
-            return r3d_rgb565_to_rgb(v);
+            return r3d_rgb565_place(v);
         case 15: /* ARGB4444 */
-            return r3d_argb4444_to_argb(v);
+            return r3d_argb4444_place(v);
         case 5: /* RGB888 */
             return 0xff000000 | (v & 0x00ffffff);
         case 7: /* RGB332 */
-            return 0xff000000 | ((v & 0xe0) << 16) | ((v & 0x1c) << 11) | ((v & 0x03) << 6);
+            return 0xff000000 | r3d_rgb332_place(v);
         case 8: /* Y8 */
             return 0xff000000 | ((v & 0xff) * 0x00010101u);
         case 9: /* RGB8 */
@@ -3288,7 +3340,7 @@ r3d_raster(rage128_t *dev, const rage128_raster_state_t *rs, int thr_id, int thr
                     | ((uint32_t) (col[1] * 255.0f + 0.5f) << 8)
                     | (uint32_t) (col[2] * 255.0f + 0.5f);
                 r3d_dst_write(dcell, dst_dt, out,
-                              dither ? r3d_bayer4[py & 3][px & 3] : -1, wmask);
+                              dither ? r3d_bayer(px, py) : -1, wmask);
                 if (rx0 < 0)
                     rx0 = px;
                 rx1 = px;
@@ -4708,10 +4760,10 @@ r3d_draw_state_derive(rage128_raster_state_t *rs)
        in rage128_3d_reg_write), so a Direct3D clear that narrows
        DP_WRITE_MASK does not mask the triangles drawn after it. */
     ds->wmask = rs->t3d.plane_3d_mask;
-    /* TEX_CNTL_C DITHER_EN (bit 8); dithering matters only on the 16 bpp
-       targets, which lose bits. Under table dither (SCALE_3D_CNTL
-       SCALE_DITHER, bit 1, set), DITHER_INIT (bit 3) turns dithering off
-       for alpha-blended pixels (SDK: Setting 3D Render States, p. 6-53 /
+    /* TEX_CNTL_C DITHER_EN (bit 8); ARGB8888 loses no bits, and
+       ARGB4444 is modeled as never dithered. Under table dither
+       (SCALE_3D_CNTL SCALE_DITHER, bit 1, set), DITHER_INIT (bit 3)
+       turns dithering off for alpha-blended pixels (SDK: Setting 3D Render States, p. 6-53 /
        PDF 165; CCE 3D supplement, SCALE_3D_CNTL: "in two-dimensional
        dither, setting this bit indicates that dither should be disabled
        during alpha blending operations"). Blending is a per-draw enable
@@ -4719,7 +4771,7 @@ r3d_draw_state_derive(rage128_raster_state_t *rs)
        as a whole. Mesa r128 r128_state.c r128DDInitState selects table
        dither with this bit set, so every blended Mesa draw at 16 bpp
        takes this path; the Windows drivers leave the bit clear. */
-    ds->dither = ((tc >> 8) & 1) && ds->dst_dt != 6
+    ds->dither = ((tc >> 8) & 1) && (ds->dst_dt == 3 || ds->dst_dt == 4)
         && !((rs->t3d.scale_3d_cntl & 0x0a) == 0x0a && (tc & R3D_TC_ALPHA_EN));
     /* DP_BRUSH_DATATYPE 9, the 32x32 mono pattern "for OPEN GL support"
        (RRG: DP_DATATYPE, p. 3-169 / PDF 187), is the polygon stipple:

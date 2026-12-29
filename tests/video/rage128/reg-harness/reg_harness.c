@@ -10210,9 +10210,9 @@ ck_aen_draw(rage128_t *dev, uint32_t scale, uint32_t key)
 static void
 vectors_ck_aen(rage128_t *dev)
 {
-    /* r3d_argb1555_to_argb shifts each channel into place with the low
-       bits zero: 0xfc00 -> alpha 0xff, red 0x1f << 3 */
-    const uint32_t red   = 0xff000000u | ((0x1fu << 3) << 16);
+    /* r3d_argb1555_to_argb repeats each channel's top bits below the
+       stored ones: 0xfc00 -> alpha 0xff, red 0xff */
+    const uint32_t red   = 0xffff0000u;
     const uint32_t black = 0xff000000u; /* 0x0000 with alpha forced */
     uint64_t       vr0 = 0, vt, vs, vm, vs0 = 0, vb0 = 0, vs1, vb1;
     int            gv;
@@ -37738,7 +37738,7 @@ vectors_yuv_border(rage128_t *dev)
                         uint32_t black_raw = yuv ? 0xff108080u : (dt == 4 ? 0u : 0xff000000u);
                         uint32_t black = yuv ? border_decoded(black_raw) : 0xff000000u;
                         uint32_t inside = dt == 4
-                            ? (0xff000000u | (0xf800u << 8) | (0x7e0u << 5) | (0x1fu << 3))
+                            ? 0xffffffffu
                             : ((dt == 11 || dt == 12) ? want | 0xff000000u : want);
                         uint32_t got, half;
 
@@ -37894,15 +37894,15 @@ vectors_texture_alpha(rage128_t *dev)
     static const struct {
         uint32_t dt, s3tc, raw, decoded;
     } formats[] = {
-        { 3, 0, 0x7c00u,     0x00f80000u },
-        {15, 0, 0x2f00u,     0x20f00000u },
+        { 3, 0, 0x7c00u,     0x00ff0000u },
+        {15, 0, 0x2f00u,     0x22ff0000u },
         { 6, 0, 0x20f80000u, 0x20f80000u },
         { 9, 0, 0x20u,       0x20202020u },
         {14, 0, 0x20eb8080u, 0x20ffffffu },
         { 0, 1, 0,           0x00000000u },
         { 0, 2, 0,           0x22ff0000u },
         { 0, 3, 0,           0x20ff0000u },
-        { 4, 0, 0xf800u,     0xfff80000u }
+        { 4, 0, 0xf800u,     0xffff0000u }
     };
     r3d_stage_hdr_t h;
     uint64_t jr0, jr1, jt, js, jm0, jm1;
@@ -38022,14 +38022,14 @@ run_texture_alpha(int verbose)
    bit 1, set) turns dithering off for alpha-blended pixels (SDK: Setting
    3D Render States, p. 6-53 / PDF 165; CCE 3D supplement, SCALE_3D_CNTL).
    A flat 0x878787 triangle on an RGB565 target under DITHER_EN picks up
-   the 4x4 Bayer pattern (the low bits 0x87 & 7 = 7 carry every threshold
-   over into the next 565 step); blending one/zero leaves the color as
-   is, so the dither is the only thing that can vary the 4x4 block.
-   Pixel (3, 0) carries Bayer threshold 10 and reads 0x8c51 dithered,
-   0x8430 flat; pixel (0, 0) carries threshold 0 and reads 0x8430 either
-   way. Four legs: table + DITHER_INIT + blend is flat; dropping
-   DITHER_INIT, dropping ALPHA_EN, or selecting error diffusion brings
-   the pattern back. */
+   the 4x4 Bayer pattern (0x87 is 16 and 7/16 steps of five bits, 33 and
+   6/16 of six); blending one/zero leaves the color as is, so the dither
+   is the only thing that can vary the 4x4 block. Pixel (0, 0) carries
+   Bayer threshold 0 and rounds up to 0x8c51 dithered, 0x8430 flat;
+   pixel (3, 0) carries threshold 10 and reads 0x8430 either way. Four
+   legs: table + DITHER_INIT + blend is flat; dropping DITHER_INIT,
+   dropping ALPHA_EN, or selecting error diffusion brings the pattern
+   back. */
 #define DI_PIX(x, y) (*(uint16_t *) &dev->svga.vram[X64L_A + ((y) * 64 + (x)) * 2])
 
 static void
@@ -38101,9 +38101,9 @@ vectors_dither_init(rage128_t *dev)
         printf("dither-init %s: (0,0)=%04x (3,0)=%04x distinct=%d\n",
                legs[l].name, DI_PIX(0, 0), DI_PIX(3, 0), distinct);
         snprintf(what, sizeof(what), "dither-init %s: pixel (0,0)", legs[l].name);
-        check32(what, DI_PIX(0, 0), 0x8430);
+        check32(what, DI_PIX(0, 0), legs[l].flat ? 0x8430 : 0x8c51);
         snprintf(what, sizeof(what), "dither-init %s: pixel (3,0)", legs[l].name);
-        check32(what, DI_PIX(3, 0), legs[l].flat ? 0x8430 : 0x8c51);
+        check32(what, DI_PIX(3, 0), 0x8430);
         snprintf(what, sizeof(what), "dither-init %s: distinct values in the 4x4 block",
                  legs[l].name);
         check_true(what, legs[l].flat ? distinct == 1 : distinct > 1);
@@ -38139,6 +38139,291 @@ run_dither_init(int verbose)
     harness_cfg_memory_mb = 32;
     rage128_t *dev = rage128_init(&ati_rage128_pro_device);
     vectors_dither_init(dev);
+    close_dev(dev);
+    harness_log_quiet = quiet;
+}
+
+/* 16-bit color widening and table dither.
+
+   Widening: a channel of n bits becomes 8 bits by repeating its bits from
+   the top, so full scale reads 255. wid_repeat builds that from the bit
+   string rather than from shifts of one format. It is checked on texels of
+   both stages copied to an ARGB8888 target, and on the destination a blend
+   reads, where a small ONE/ONE add moves the 16-bit result over a step
+   that a zero-filled destination would miss.
+
+   Dither: a channel v that keeps n bits is first put in sixteenths of a
+   destination step,
+     s = (v * (2^n - 1) + ((v >> 7) + 1) * 2^(n-1) - 1) >> 4,
+   green with v >> 6 and 2^(n-2), and the pixel is (s + 15 - B) >> 4 with
+   B the 4x4 Bayer threshold, whose columns move by two in every second
+   group of four rows. All 256 levels are drawn over 8 rows for 1555 and
+   565. Summed over a 4x4 block the pixel is then exactly s, and the mean
+   error over all levels is printed and held under 0.02 of a step.
+
+   Chroma key: a mask that names one raw bit of the texel compares only
+   that bit. The key is written at both register pairs with both enables
+   set, so the check holds however the two are combined. */
+static uint32_t
+wid_repeat(uint32_t v, int n)
+{
+    uint32_t out = 0;
+    int      have = 0;
+
+    while (have < 8) {
+        out = (out << n) | v;
+        have += n;
+    }
+    return (out >> (have - 8)) & 0xff;
+}
+
+static uint32_t
+wid_sixteenths(uint32_t v, int n, int green)
+{
+    uint32_t top = green ? 2 : 1;
+
+    return (v * ((1u << n) - 1) + ((v >> (8 - top)) + 1) * (1u << (n - (int) top)) - 1) / 16;
+}
+
+static uint32_t
+wid_dither(uint32_t v, int n, int green, int bay)
+{
+    return (wid_sixteenths(v, n, green) + 15 - (uint32_t) bay) / 16;
+}
+
+static uint32_t
+wid_widen(uint32_t dt, uint32_t raw)
+{
+    switch (dt) {
+        case 3:
+            return ((raw >> 15) * 0xff000000u) | (wid_repeat((raw >> 10) & 31, 5) << 16)
+                | (wid_repeat((raw >> 5) & 31, 5) << 8) | wid_repeat(raw & 31, 5);
+        case 4:
+            return 0xff000000u | (wid_repeat(raw >> 11, 5) << 16)
+                | (wid_repeat((raw >> 5) & 63, 6) << 8) | wid_repeat(raw & 31, 5);
+        case 7:
+            return 0xff000000u | (wid_repeat((raw >> 5) & 7, 3) << 16)
+                | (wid_repeat((raw >> 2) & 7, 3) << 8) | wid_repeat(raw & 3, 2);
+        default:
+            return (wid_repeat(raw >> 12, 4) << 24) | (wid_repeat((raw >> 8) & 15, 4) << 16)
+                | (wid_repeat((raw >> 4) & 15, 4) << 8) | wid_repeat(raw & 15, 4);
+    }
+}
+
+static uint32_t
+wid_cut(uint32_t dt, uint32_t argb)
+{
+    uint32_t a = argb >> 24, r = (argb >> 16) & 255, g = (argb >> 8) & 255, b = argb & 255;
+
+    if (dt == 3)
+        return ((a >> 7) << 15) | ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+    if (dt == 4)
+        return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+    return ((a >> 4) << 12) | ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+}
+
+/* Fill 64 x rows 16-bit cells and cover at least the first 32 columns. */
+static void
+wid_draw(rage128_t *dev, uint32_t argb, uint32_t fill, int rows)
+{
+    static rage128_raster_state_t rs;
+    r3d_vtx_t                     v[3];
+
+    for (int i = 0; i < 64 * rows; i++)
+        *(uint16_t *) &dev->svga.vram[X64L_A + i * 2] = (uint16_t) fill;
+    memset(v, 0, sizeof(v));
+    for (int k = 0; k < 3; k++) {
+        v[k].z       = 0.25f;
+        v[k].rhw     = 1.0f;
+        v[k].diffuse = argb;
+    }
+    v[1].x = 64.0f;
+    v[2].y = (float) (rows * 2);
+    rage128_raster_state_capture(dev, &rs);
+    rage128_raster_submit_tri(dev, &rs, &v[0], &v[1], &v[2]);
+    flush_sync(dev);
+}
+
+static void
+vectors_color_widen(rage128_t *dev)
+{
+    static const uint8_t bayer[4][4] = {
+        { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 }
+    };
+    static const uint32_t tex_dt[4] = { 3, 4, 15, 7 };
+    static const uint32_t dst_dt[3] = { 3, 4, 15 };
+    r3d_stage_hdr_t h;
+    uint64_t jr0, jr1, jt, js, jm0, jm1;
+    uint64_t gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+    int jv = rage128_jit_verify_mode(dev);
+    char what[128];
+
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+    x64l_context(dev);
+
+    /* texels, TEX_MAP_AEN set so the stored alpha shows */
+    wr(dev, RAGE128_SCALE_3D_CNTL, 2u | (1u << 30));
+    wr(dev, RAGE128_TEX_SIZE_PITCH_C, 0x22222222u);
+    wr(dev, RAGE128_PRIM_TEX_COMBINE_CNTL_C, 0x00184041u);
+    wr(dev, RAGE128_SEC_TEX_COMBINE_CNTL_C, 0x00184041u);
+    wr(dev, RAGE128_SEC_TEX_OFFSET_C(0), X64L_TEX);
+    for (int f = 0; f < 4; f++) {
+        uint32_t dt = tex_dt[f];
+
+        for (int st = 0; st < 2; st++)
+            for (int lin = 0; lin < 2; lin++) {
+                int      bad = 0;
+                uint32_t white;
+
+                wr(dev, RAGE128_PRIM_TEX_CNTL_C, (6u << 16) | (1u << 7));
+                wr(dev, st ? RAGE128_SEC_TEX_CNTL_C : RAGE128_PRIM_TEX_CNTL_C,
+                   (dt << 16) | (1u << 7) | (st ? 1u : 0u) | (lin ? 0x12u : 0u));
+                wr(dev, RAGE128_TEX_CNTL_C, st ? 0x30u : 0x10u);
+                for (uint32_t i = 0; i < 64; i++) {
+                    /* every level of every channel, channels out of step */
+                    uint32_t raw = dt == 7 ? i * 5 & 0xff : (i * 0x0841u + i * i * 0x1000u) & 0xffff;
+
+                    alpha_fill(dev, dt == 7 ? 9 : dt, 0, raw);
+                    if (border_draw(dev, st, 0.25f, 0.25f, 0, &h) != wid_widen(dt, raw))
+                        bad++;
+                }
+                snprintf(what, sizeof(what), "color-widen texel dt=%u st=%d filter=%d: wrong of 64", dt, st, lin);
+                check32(what, (uint32_t) bad, 0);
+                alpha_fill(dev, dt == 7 ? 9 : dt, 0, dt == 7 ? 0xff : 0xffff);
+                white = border_draw(dev, st, 0.25f, 0.25f, 0, &h);
+                printf("%s=%d, all ones reads %08x\n", what, bad, white);
+                snprintf(what, sizeof(what), "color-widen texel dt=%u st=%d filter=%d: all ones", dt, st, lin);
+                check32(what, white, 0xffffffffu);
+            }
+    }
+
+    /* a key mask over single raw bits, 565 and 4444 */
+    wr(dev, RAGE128_TEX_CNTL_C, 0x1010u);
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 3u << 30);
+    for (int f = 1; f < 3; f++) {
+        int bad = 0;
+
+        wr(dev, RAGE128_PRIM_TEX_CNTL_C, (tex_dt[f] << 16) | (1u << 7));
+        for (int bit = 0; bit < 16; bit++)
+            for (int set = 0; set < 2; set++) {
+                uint32_t raw = 0xa5c3u, key = set ? raw : ~raw & 0xffff;
+                uint32_t want = set ? 0x11223344u : wid_widen(tex_dt[f], raw);
+
+                wr(dev, RAGE128_CLR_CMP_CLR_3D, key);
+                wr(dev, RAGE128_CLR_CMP_MSK_3D, 1u << bit);
+                wr(dev, RAGE128_TEX_CLR_CMP_CLR_C, key);
+                wr(dev, RAGE128_TEX_CLR_CMP_MSK_C, 1u << bit);
+                alpha_fill(dev, tex_dt[f], 0, raw);
+                bad += border_draw(dev, 0, 0.25f, 0.25f, 0, &h) != want;
+            }
+        snprintf(what, sizeof(what), "color-widen key dt=%u: wrong single-bit masks", tex_dt[f]);
+        printf("%s=%d\n", what, bad);
+        check32(what, (uint32_t) bad, 0);
+    }
+    wr(dev, RAGE128_CLR_CMP_CLR_3D, 0);
+    wr(dev, RAGE128_CLR_CMP_MSK_3D, 0);
+    wr(dev, RAGE128_TEX_CLR_CMP_CLR_C, 0);
+    wr(dev, RAGE128_TEX_CLR_CMP_MSK_C, 0);
+
+    /* the destination a blend reads: ONE / ONE add, no dither */
+    wr(dev, RAGE128_SCALE_3D_CNTL, 2u);
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0x00110000u);
+    wr(dev, RAGE128_TEX_CNTL_C, 0x200u);
+    wr(dev, RAGE128_PLANE_3D_MASK_C, 0x0000ffffu);
+    for (int f = 0; f < 3; f++) {
+        uint32_t dt = dst_dt[f];
+        int      bad = 0;
+
+        wr(dev, 0x16c4, dt);
+        for (uint32_t i = 0; i < 64; i++)
+            for (uint32_t add = 0; add < 16; add += dt == 15 ? 3 : 1) {
+                uint32_t raw = (i * 0x0841u + i * i * 0x1000u) & 0xffff;
+                uint32_t src = add * 0x01010101u, w = wid_widen(dt, raw), sum = 0;
+
+                for (int sh = 0; sh < 32; sh += 8) {
+                    uint32_t v = ((w >> sh) & 255) + add;
+
+                    sum |= (v > 255 ? 255 : v) << sh;
+                }
+                wid_draw(dev, src, raw, 4);
+                bad += DI_PIX(2, 1) != wid_cut(dt, sum);
+            }
+        snprintf(what, sizeof(what), "color-widen blend destination dt=%u: wrong sums", dt);
+        printf("%s=%d\n", what, bad);
+        check32(what, (uint32_t) bad, 0);
+    }
+
+    /* table dither, every level */
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0);
+    wr(dev, RAGE128_TEX_CNTL_C, 0x100u);
+    for (int f = 0; f < 3; f++) {
+        uint32_t dt = dst_dt[f];
+        int      gn = dt == 4 ? 6 : 5, bad = 0;
+        double   err5 = 0, errg = 0;
+
+        wr(dev, 0x16c4, dt);
+        for (uint32_t v = 0; v < 256; v++) {
+            uint32_t sum5 = 0, sumg = 0;
+
+            wid_draw(dev, 0x01010101u * v, 0x1234, 8);
+            for (int y = 0; y < 8; y++)
+                for (int x = 0; x < 32; x++) {
+                    int      b    = bayer[y & 3][(x + ((y & 4) ? 2 : 0)) & 3];
+                    uint32_t rb   = wid_dither(v, 5, 0, b), g = wid_dither(v, gn, 1, b);
+                    uint32_t want = dt == 15 ? wid_cut(15, 0x01010101u * v)
+                        : dt == 4            ? (rb << 11) | (g << 5) | rb
+                                             : ((v >> 7) << 15) | (rb << 10) | (g << 5) | rb;
+
+                    bad += DI_PIX(x, y) != want;
+                    if (y < 4 && x < 4) {
+                        sum5 += DI_PIX(x, y) & 31;
+                        sumg += (DI_PIX(x, y) >> 5) & ((1 << gn) - 1);
+                    }
+                }
+            err5 += sum5 / 16.0 - v * 31 / 255.0;
+            errg += sumg / 16.0 - v * ((1 << gn) - 1) / 255.0;
+        }
+        snprintf(what, sizeof(what), "color-widen dither dt=%u: wrong cells over 256 levels", dt);
+        printf("%s=%d", what, bad);
+        check32(what, (uint32_t) bad, 0);
+        if (dt != 15) {
+            printf(", mean error blue %+.3f green %+.3f steps", err5 / 256, errg / 256);
+            snprintf(what, sizeof(what), "color-widen dither dt=%u: mean error under 0.02 step", dt);
+            check_true(what, fabs(err5 / 256) < 0.02 && fabs(errg / 256) < 0.02);
+        }
+        printf("\n");
+    }
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_SCALE_3D_CNTL, 0);
+    wr(dev, RAGE128_PLANE_3D_MASK_C, 0xffffffff);
+    wr(dev, 0x16c4, 0x00000006);
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (jv) {
+        printf("color-widen JIT: rows=%llu mismatch_rows=%llu\n",
+               (unsigned long long) (jr1 - jr0), (unsigned long long) (jm1 - jm0));
+        check_true("color-widen legs reach compiled rows", jr1 > jr0);
+        check_true("color-widen JIT matches", jm1 == jm0);
+    }
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        printf("color-widen GPU: segments=%llu mismatched=%llu\n",
+               (unsigned long long) (gs1 - gs0), (unsigned long long) (gb1 - gb0));
+        check_true("color-widen legs reach GPU segments", gs1 > gs0);
+        check_true("color-widen GPU matches", gb1 == gb0);
+    } else if (getenv("R128_GPU") && !strcmp(getenv("R128_GPU"), "verify"))
+        printf("SKIP color-widen GPU: verify backend unavailable\n");
+}
+
+static void
+run_color_widen(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    rage128_t *dev = rage128_init(&ati_rage128_pro_device);
+    vectors_color_widen(dev);
     close_dev(dev);
     harness_log_quiet = quiet;
 }
@@ -38369,9 +38654,8 @@ run_sec_only(int verbose)
    64x4 strip of 16-bit cells at the x64l target. A cell keeps the top
    bits of each 8-bit channel: 1555 is one alpha bit and five bits per
    color, 4444 four bits per channel. With TEX_CNTL_C DITHER_EN (bit 8)
-   the 4x4 Bayer threshold of the pixel, scaled to the bits a channel
-   loses (halved for a five-bit color, whole for a four-bit channel), is
-   added before the cut, and the 1555 alpha bit is not dithered. Pixel
+   a 1555 color is dithered against the 4x4 Bayer threshold of the pixel
+   (wid_dither), its alpha bit is not, and 4444 ignores the enable. Pixel
    (0, 0) has threshold 0 and pixel (3, 0) threshold 10, the first and
    last entries of row 0 of the standard matrix (the dither-init unit
    uses the same pair). A PLANE_3D_MASK_C below 0xffff keeps the
@@ -38380,17 +38664,17 @@ run_sec_only(int verbose)
    R128_JIT=verify and R128_GPU=verify every leg must reach the compiled
    rows and the GPU segments and match the interpreter. */
 static uint32_t
-dfmt_cell(uint32_t dt, uint32_t argb, uint32_t bay)
+dfmt_cell(uint32_t dt, uint32_t argb, int bay)
 {
     uint32_t ch[4] = { argb >> 24, (argb >> 16) & 0xff, (argb >> 8) & 0xff, argb & 0xff };
-    uint32_t add   = dt == 15 ? bay : bay >> 1;
     uint32_t bits  = dt == 15 ? 4 : 5;
     uint32_t cell  = dt == 15 ? 0 : (ch[0] >> 7) << 15;
 
     for (int c = dt == 15 ? 0 : 1; c < 4; c++) {
-        uint32_t v = ch[c] + add > 255 ? 255 : ch[c] + add;
+        uint32_t v = dt == 3 && bay >= 0 ? wid_dither(ch[c], 5, c == 2, bay)
+                                         : ch[c] >> (8 - bits);
 
-        cell |= (v >> (8 - bits)) << ((3 - c) * bits);
+        cell |= v << ((3 - c) * bits);
     }
     return cell;
 }
@@ -38431,7 +38715,7 @@ vectors_dst_1555_4444(rage128_t *dev)
         { "1555 alpha bit clear",     3,  0x000, 0, 0xffff, 0x7f878787u, 0 },
         { "4444 flat",                15, 0x000, 0, 0xffff, 0x87878787u, 0 },
         { "4444 dithered",            15, 0x100, 0, 0xffff, 0x87878787u, 1 },
-        { "4444 dithered saturates",  15, 0x100, 0, 0xffff, 0xfbf9f7f5u, 1 },
+        { "4444 dithered, near full", 15, 0x100, 0, 0xffff, 0xfbf9f7f5u, 1 },
         { "4444 plane mask f0f0",     15, 0x000, 0, 0xf0f0, 0x87878787u, 0 },
         { "1555 plane mask 7c1f",     3,  0x100, 0, 0x7c1f, 0x87878787u, 1 },
         /* ALPHA_EN with one / zero blending leaves the color as is and
@@ -38448,14 +38732,15 @@ vectors_dst_1555_4444(rage128_t *dev)
     x64l_context(dev);
     rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
     for (unsigned l = 0; l < sizeof(legs) / sizeof(legs[0]); l++) {
-        static const uint32_t px[2] = { 0, 3 }, bay[2] = { 0, 10 };
+        static const uint32_t px[2] = { 0, 3 };
+        static const int      bay[2] = { 0, 10 };
 
         wr(dev, 0x16c4, legs[l].dt);
         wr(dev, RAGE128_MISC_3D_STATE_CNTL, legs[l].misc);
         wr(dev, RAGE128_PLANE_3D_MASK_C, legs[l].pmask);
         dfmt_draw(dev, legs[l].tex, legs[l].argb);
         for (int k = 0; k < 2; k++) {
-            uint32_t want = dfmt_cell(legs[l].dt, legs[l].argb, legs[l].dith ? bay[k] : 0);
+            uint32_t want = dfmt_cell(legs[l].dt, legs[l].argb, legs[l].dith ? bay[k] : -1);
 
             want = (want & legs[l].pmask) | (0x1234 & ~legs[l].pmask & 0xffff);
             printf("dst-1555-4444 %s: (%u,0)=%04x want %04x\n", legs[l].name, px[k],
@@ -38591,9 +38876,9 @@ vectors_plane_mask_alias(rage128_t *dev)
     wr(dev, 0x16c4, 0x00000003);
     dfmt_draw(dev, 0, 0x87878787u);
     printf("plane-mask-alias: 1555 3D pixel under DP_WRITE_MASK ff000000 = %04x want %04x\n",
-           DI_PIX(0, 0), dfmt_cell(3, 0x87878787u, 0));
+           DI_PIX(0, 0), dfmt_cell(3, 0x87878787u, -1));
     check32("plane-mask-alias: 16 bpp 3D pixel ignores DP_WRITE_MASK", DI_PIX(0, 0),
-            dfmt_cell(3, 0x87878787u, 0));
+            dfmt_cell(3, 0x87878787u, -1));
     check32("plane-mask-alias: DP_WRITE_MASK keeps its own value",
             rd(dev, RAGE128_DP_WRITE_MASK), 0xff000000);
 
@@ -41025,7 +41310,7 @@ static const char *const shard_units[] = {
     "maxx", "ddc-edid", "i2c-hw", "bm-vip", "vcap", "aiw-board", "vga-decode", "lanegap",
     "lanegap-16mb",
     "gpu2d-verify",
-    "x64legs", "synctel", "yuv-border", "texture-alpha", "dither-init",
+    "x64legs", "synctel", "yuv-border", "texture-alpha", "dither-init", "color-widen",
     "sec-persp", "sec-only", "dst-1555-4444", "plane-mask-alias", "zoff-tfog",
     "stipple-fast", "lanegap-expectedfail", "gpu-carry", "gpu-r2d", "tex-keep",
     "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks",
@@ -41762,6 +42047,8 @@ main(int argc, char **argv)
         run_texture_alpha(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("dither-init"))
         run_dither_init(argc > 1 && !strcmp(argv[1], "-v"));
+    if (unit_selected("color-widen"))
+        run_color_widen(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("sec-persp"))
         run_sec_persp(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("sec-only"))
