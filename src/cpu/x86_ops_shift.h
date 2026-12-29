@@ -241,9 +241,9 @@
                     if (is486)                                                                                                   \
                         CLOCK_CYCLES_ALWAYS(c);                                                                                  \
                     while (c > 0) {                                                                                              \
-                        tempc = temp2 ? INT32_MIN : 0;                                                                           \
+                        tempc = temp2 ? 0x80000000 : 0;                                                                          \
                         temp2 = temp & 1;                                                                                        \
-                        temp  = (temp >> 1) | (uint32_t) tempc;                                                                  \
+                        temp  = (temp >> 1) | tempc;                                                                             \
                         c--;                                                                                                     \
                     }                                                                                                            \
                     seteal(temp);                                                                                                \
