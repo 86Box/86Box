@@ -113,7 +113,7 @@ int32_t
 emu8k_fx_wrap24(int32_t x)
 {
     const uint32_t bits = (uint32_t) x & 0xFFFFFFu;
-    return (bits & 0x800000u) ? (int32_t) (bits | 0xFF000000u) : (int32_t) bits;
+    return (bits & 0x800000u) ? ((int32_t) bits - 0x1000000) : (int32_t) bits;
 }
 
 /* Signed 24-bit right shift H(x, j). */
@@ -442,11 +442,15 @@ emu8k_fx_host_write_reg(emu8k_fx_t *fx, unsigned reg_idx, uint32_t val24)
     if (reg_idx >= EMU8K_FX_REGS)
         return;
 
-    const int32_t val = emu8k_fx_wrap24((int32_t) val24);
+    const int32_t val = emu8k_fx_wrap24((int32_t) (val24 & 0xFFFFFFu));
     fx->regs[reg_idx] = val;
     if (reg_idx == 15u) {
         fx->rf_stage_prev   = val;
         fx->rf_stage_active = val;
+    }
+    if (reg_idx <= 8u) {
+        fx->ram_is_zero  = 0u;
+        fx->quiet_frames = 0u;
     }
 }
 
@@ -488,6 +492,9 @@ emu8k_fx_analyze_idle(emu8k_fx_t *fx)
 
         switch (u->kind) {
             case FX_OP_NOP:
+                /* NOP on R9..RF still sends regs[a] into the write pipeline. */
+                if (a >= 9u && !(fx->uops[(s + 2u) & 63u].flags & FX_FLAG_READ_MEM))
+                    return;
                 continue;
             case FX_OP_G0_LOAD_IMM:
             case FX_OP_G0_ADD_IMM:
@@ -588,34 +595,41 @@ emu8k_fx_analyze_idle(emu8k_fx_t *fx)
             derived_mask |= (uint16_t) (1u << r);
     }
 
-    /* Two-pass taint check over execution order 63, 0..62: every DERIVED register
-     * must be overwritten strictly from clean (0/CONST/ACCUM/clean-DERIVED) values
-     * within one full frame. */
-    uint16_t clean_mask = (uint16_t) (0x01FFu | const_mask | accum_mask);
+    /* Two-pass symbolic cleanliness simulation over execution order 63, 0..62
+     * matching the two trailing catch-up frames (including the 2-stage RF tap
+     * pipeline and the 2-stage writeback pipeline). */
+    uint16_t clean_mask      = (uint16_t) (0x01FFu | const_mask | accum_mask);
+    uint8_t  rf_active_clean = 0u;
+    uint8_t  rf_prev_clean   = 0u;
+    uint8_t  w_due_clean     = 0u;
+    uint8_t  w_prev_clean    = 0u;
     for (int pass = 0; pass < 2; pass++) {
         for (unsigned k = 0; k < EMU8K_FX_SLOTS; k++) {
-            const unsigned              s = (k == 0u) ? 63u : (k - 1u);
-            const emu8k_fx_uop_t *const u = &fx->uops[s];
-            const uint16_t              a_bit = (uint16_t) (1u << u->a);
-            const uint16_t              q_bit = (uint16_t) (1u << u->q);
+            const unsigned              s            = (k == 0u) ? 63u : (k - 1u);
+            const emu8k_fx_uop_t *const u            = &fx->uops[s];
+            const unsigned              a            = u->a;
+            const unsigned              q            = u->q;
+            const uint16_t              a_bit        = (uint16_t) (1u << a);
+            const uint16_t              q_bit        = (q < 16u) ? (uint16_t) (1u << q) : 0u;
+            const uint8_t               a_clean      = (uint8_t) ((clean_mask >> a) & 1u);
+            const uint8_t               q_clean      = (q < 16u) ? (uint8_t) ((clean_mask >> q) & 1u) : 1u;
+            const uint8_t               rf_tap_clean = rf_active_clean;
+            uint8_t                     w_out_clean  = 1u;
 
-            if (accum_mask & a_bit)
-                continue;
-
-            int ok = 1;
             switch (u->kind) {
                 case FX_OP_NOP:
-                    continue;
+                    w_out_clean = a_clean;
+                    break;
                 case FX_OP_G0_LOAD_D:
                 case FX_OP_G0_LOAD_IMM:
                 case FX_OP_G1_LOAD_D_G8:
-                    ok = 1;
+                    w_out_clean = 1u;
+                    if (derived_mask & a_bit)
+                        clean_mask |= a_bit;
                     break;
                 case FX_OP_G0_ADD_G8:
                 case FX_OP_G0_NEG:
                 case FX_OP_G0_ABS:
-                case FX_OP_G0_ALLPASS_SUB:
-                case FX_OP_G0_ALLPASS_ADD:
                 case FX_OP_G0_ADD_IMM:
                 case FX_OP_G0_SHIFT_R:
                 case FX_OP_G0_SHIFT_L:
@@ -623,51 +637,102 @@ emu8k_fx_analyze_idle(emu8k_fx_t *fx)
                 case FX_OP_G3_SCALE_G8:
                 case FX_OP_G4_COMB_ADD:
                 case FX_OP_G5_COMB_SUB:
-                    ok = (clean_mask & a_bit) != 0u;
+                    w_out_clean = a_clean;
+                    if (derived_mask & a_bit)
+                        clean_mask = a_clean ? (uint16_t) (clean_mask | a_bit) : (uint16_t) (clean_mask & ~a_bit);
+                    break;
+                case FX_OP_G0_ALLPASS_SUB:
+                case FX_OP_G0_ALLPASS_ADD:
+                    w_out_clean = a_clean;
+                    if (a == 15u)
+                        rf_prev_clean = a_clean;
+                    if (derived_mask & a_bit)
+                        clean_mask = a_clean ? (uint16_t) (clean_mask | a_bit) : (uint16_t) (clean_mask & ~a_bit);
                     break;
                 case FX_OP_G0_MOV:
                 case FX_OP_G0_WAVE_COARSE:
-                    ok = (clean_mask & q_bit) != 0u;
+                    w_out_clean = q_clean;
+                    if (derived_mask & a_bit)
+                        clean_mask = q_clean ? (uint16_t) (clean_mask | a_bit) : (uint16_t) (clean_mask & ~a_bit);
                     break;
                 case FX_OP_G0_ADD:
                 case FX_OP_G0_SUB:
                 case FX_OP_G0_WRAP_ADD:
                 case FX_OP_G0_WAVE_FINE:
-                    ok = (clean_mask & a_bit) && (clean_mask & q_bit);
+                    {
+                        const uint8_t ok = a_clean & q_clean;
+                        w_out_clean      = ok;
+                        if (derived_mask & a_bit)
+                            clean_mask = ok ? (uint16_t) (clean_mask | a_bit) : (uint16_t) (clean_mask & ~a_bit);
+                    }
                     break;
                 case FX_OP_G0_INTERP_RF:
-                    ok = (clean_mask & a_bit) && (clean_mask & q_bit) && (clean_mask & (1u << 15));
+                    {
+                        const uint8_t ok = a_clean & q_clean & rf_tap_clean;
+                        w_out_clean      = ok;
+                        if (derived_mask & a_bit)
+                            clean_mask = ok ? (uint16_t) (clean_mask | a_bit) : (uint16_t) (clean_mask & ~a_bit);
+                    }
                     break;
                 case FX_OP_G0_BUTTERFLY:
-                    ok = (clean_mask & a_bit) && (clean_mask & q_bit);
-                    if (derived_mask & q_bit)
-                        clean_mask = ok ? (uint16_t) (clean_mask | q_bit) : (uint16_t) (clean_mask & ~q_bit);
+                    {
+                        const uint8_t ok = a_clean & q_clean;
+                        w_out_clean      = ok;
+                        if (q == 15u)
+                            rf_prev_clean = ok;
+                        if (derived_mask & q_bit)
+                            clean_mask = ok ? (uint16_t) (clean_mask | q_bit) : (uint16_t) (clean_mask & ~q_bit);
+                        if (derived_mask & a_bit)
+                            clean_mask = ok ? (uint16_t) (clean_mask | a_bit) : (uint16_t) (clean_mask & ~a_bit);
+                    }
                     break;
                 case FX_OP_G0_DIFF_D:
-                    ok = 1;
+                    w_out_clean = 1u;
+                    if (q == 15u)
+                        rf_prev_clean = 1u;
                     if (derived_mask & q_bit)
                         clean_mask |= q_bit;
+                    if (derived_mask & a_bit)
+                        clean_mask |= a_bit;
                     break;
                 case FX_OP_G6_PAIR_ADD:
                 case FX_OP_G6_PAIR_SUB:
-                    ok = (clean_mask & a_bit) && (clean_mask & (uint16_t) (1u << (u->a + 1u)));
+                    {
+                        const uint8_t ok = a_clean & (uint8_t) ((clean_mask >> (a + 1u)) & 1u);
+                        w_out_clean      = ok;
+                        if (derived_mask & a_bit)
+                            clean_mask = ok ? (uint16_t) (clean_mask | a_bit) : (uint16_t) (clean_mask & ~a_bit);
+                    }
                     break;
                 default: /* G7_VEC_ADD / G7_VEC_SUB */
-                    ok = (clean_mask & a_bit) && (clean_mask & (uint16_t) (1u << (u->a + 1u))) &&
-                         (clean_mask & q_bit) && (clean_mask & (uint16_t) (1u << (u->q + 1u)));
-                    if (derived_mask & (uint16_t) (1u << (u->a + 1u))) {
-                        const uint16_t odd_bit = (uint16_t) (1u << (u->a + 1u));
-                        clean_mask = ok ? (uint16_t) (clean_mask | odd_bit) : (uint16_t) (clean_mask & ~odd_bit);
+                    {
+                        const uint16_t odd_bit = (uint16_t) (1u << (a + 1u));
+                        const uint8_t  odd_ok  = (uint8_t) (((clean_mask >> (a + 1u)) & 1u) &
+                                                            ((clean_mask >> (q + 1u)) & 1u));
+                        const uint8_t  even_ok = a_clean & q_clean;
+                        w_out_clean            = even_ok;
+                        if (a + 1u == 15u)
+                            rf_prev_clean = odd_ok;
+                        if (derived_mask & odd_bit)
+                            clean_mask = odd_ok ? (uint16_t) (clean_mask | odd_bit)
+                                                : (uint16_t) (clean_mask & ~odd_bit);
+                        if (derived_mask & a_bit)
+                            clean_mask = even_ok ? (uint16_t) (clean_mask | a_bit)
+                                                 : (uint16_t) (clean_mask & ~a_bit);
                     }
                     break;
             }
 
-            if (derived_mask & a_bit)
-                clean_mask = ok ? (uint16_t) (clean_mask | a_bit) : (uint16_t) (clean_mask & ~a_bit);
+            w_due_clean     = w_prev_clean;
+            w_prev_clean    = w_out_clean;
+            rf_active_clean = rf_prev_clean;
+            rf_prev_clean   = (uint8_t) ((clean_mask >> 15u) & 1u);
         }
     }
 
-    if ((clean_mask & derived_mask) == derived_mask)
+    if (((clean_mask & derived_mask) == derived_mask) &&
+        rf_active_clean && rf_prev_clean &&
+        w_due_clean && w_prev_clean)
         fx->idle_capable = 1u;
 }
 
@@ -1084,7 +1149,9 @@ emu8k_fx_process_block(emu8k_fx_t *fx, const int32_t (*bus)[4], int32_t prev_bus
     for (int n = 0; n < count && !bus_any; n++)
         bus_any |= bus[n][0] | bus[n][1] | bus[n][2] | bus[n][3];
 
-    if (!bus_any && fx->idle_capable && fx->ram_is_zero && emu8k_fx_audio_state_zero(fx)) {
+    const int audio_zero = emu8k_fx_audio_state_zero(fx);
+
+    if (!bus_any && fx->idle_capable && fx->ram_is_zero && audio_zero) {
         if (out_stereo != NULL)
             memset(out_stereo, 0, (size_t) count * 2u * sizeof(int32_t));
 
@@ -1094,10 +1161,11 @@ emu8k_fx_process_block(emu8k_fx_t *fx, const int32_t (*bus)[4], int32_t prev_bus
             const uint32_t skip = (uint32_t) (count - 2);
             fx->delay_ptr       = (uint16_t) (((uint32_t) fx->delay_ptr + skip) & 0xFFFFu);
             for (unsigned k = 0; k < fx->idle_accum_count; k++) {
-                const unsigned dst = fx->idle_accum_dst[k];
-                const unsigned inc = fx->idle_accum_inc[k];
-                fx->regs[dst]      = emu8k_fx_wrap24(fx->regs[dst] +
-                                                     (int32_t) ((uint32_t) fx->regs[inc] * skip));
+                const unsigned dst      = fx->idle_accum_dst[k];
+                const unsigned inc      = fx->idle_accum_inc[k];
+                const uint32_t next_val = (uint32_t) fx->regs[dst] +
+                                          (uint32_t) fx->regs[inc] * skip;
+                fx->regs[dst]           = emu8k_fx_wrap24((int32_t) (next_val & 0xFFFFFFu));
             }
             tail = 2;
         }
@@ -1114,10 +1182,9 @@ emu8k_fx_process_block(emu8k_fx_t *fx, const int32_t (*bus)[4], int32_t prev_bus
         return;
     }
 
-    if (bus_any) {
-        fx->ram_is_zero  = 0u;
+    fx->ram_is_zero = 0u;
+    if (bus_any || !audio_zero)
         fx->quiet_frames = 0u;
-    }
 
     uint16_t ptr         = fx->delay_ptr;
     uint16_t delay_mask  = fx->delay_mask;

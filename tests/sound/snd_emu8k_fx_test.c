@@ -428,9 +428,13 @@ test_idle_fast_path_bit_exact(void)
     }
 
     int32_t prev_bus[4] = { 0, 0, 0, 0 };
-    emu8k_fx_process_block(fast, (const int32_t (*)[4]) zero, prev_bus, out, SILENT_FRAMES, 1);
+    for (int pos = 0; pos < SILENT_FRAMES; pos += 500) {
+        const int len = (SILENT_FRAMES - pos < 500) ? (SILENT_FRAMES - pos) : 500;
+        emu8k_fx_process_block(fast, (const int32_t (*)[4]) &zero[pos * 4], prev_bus, &out[pos * 2], len, 1);
+    }
 
     CHECK(fast->idle_capable == 1u);
+    CHECK(fast->ram_is_zero == 1u);
     CHECK(fast->delay_ptr == ref->delay_ptr);
     CHECK(fast->rf_stage_active == ref->rf_stage_active);
     CHECK(fast->rf_stage_prev == ref->rf_stage_prev);
@@ -459,16 +463,420 @@ test_idle_fast_path_bit_exact(void)
     free(out);
 }
 
+static int32_t
+ref_gain(int32_t x, uint32_t k, unsigned bits)
+{
+    const uint32_t mag = (x >= 0) ? (uint32_t) x : (uint32_t) (~x);
+    uint32_t       acc = 0;
+    for (unsigned i = 0; i < bits; i++) {
+        if ((k >> i) & 1u)
+            acc += mag >> (bits - i);
+    }
+    return (x >= 0) ? (int32_t) acc : -(int32_t) acc;
+}
+
+static void
+test_gain_tables_exhaustive(void)
+{
+    const int32_t zero_bus[4] = { 0, 0, 0, 0 };
+    emu8k_fx_t   *fx          = calloc(1, sizeof(*fx));
+    CHECK(fx != NULL);
+    if (!fx)
+        return;
+
+    /* Exhaustively exercise every entry of G4 low-nibble rounding table [16][16]. */
+    for (unsigned q = 0; q < 16u; q++) {
+        for (unsigned lo = 0; lo < 16u; lo++) {
+            const int32_t pos = (int32_t) (0x123450u | lo);
+            const int32_t neg = -pos - 1;
+            const uint16_t op = (uint16_t) (0x4400u | (q << 4));
+
+            emu8k_fx_reset(fx);
+            emu8k_fx_host_write_reg(fx, 4u, (uint32_t) pos & 0xFFFFFFu);
+            emu8k_fx_set_slot(fx, 10u, 0x1000u, op);
+            emu8k_fx_step_slot(fx, 10u, zero_bus, 0);
+            check_u24("G4 pos", fx->regs[4], (uint32_t) ref_gain(pos, q, 4u) & 0xFFFFFFu);
+
+            emu8k_fx_reset(fx);
+            emu8k_fx_host_write_reg(fx, 4u, (uint32_t) neg & 0xFFFFFFu);
+            emu8k_fx_set_slot(fx, 10u, 0x1000u, op);
+            emu8k_fx_step_slot(fx, 10u, zero_bus, 0);
+            check_u24("G4 neg", fx->regs[4], (uint32_t) ref_gain(neg, q, 4u) & 0xFFFFFFu);
+        }
+    }
+
+    /* Exhaustively verify G8 across all 256 gain bytes for positive and negative values. */
+    static const int32_t vals[] = { 0x12345F, 0x7FFFFF, -0x800000, -1 };
+    for (size_t v = 0; v < sizeof(vals) / sizeof(vals[0]); v++) {
+        for (unsigned c = 0; c < 256u; c++) {
+            emu8k_fx_reset(fx);
+            emu8k_fx_host_write_reg(fx, 4u, (uint32_t) vals[v] & 0xFFFFFFu);
+            emu8k_fx_set_slot(fx, 10u, 0x1000u, (uint16_t) (0x3400u | c));
+            emu8k_fx_step_slot(fx, 10u, zero_bus, 0);
+            check_u24("G8", fx->regs[4], (uint32_t) ref_gain(vals[v], c, 8u) & 0xFFFFFFu);
+        }
+    }
+
+    free(fx);
+}
+
+static void
+fill_read_nops(emu8k_fx_t *fx)
+{
+    for (unsigned s = 0; s < EMU8K_FX_SLOTS; s++)
+        emu8k_fx_set_slot(fx, s, 0x2000u, 0x8400u);
+}
+
+static void
+check_fx_state_eq(const char *label, const emu8k_fx_t *fast, const emu8k_fx_t *ref)
+{
+    CHECK(fast->delay_ptr == ref->delay_ptr);
+    CHECK(fast->rf_stage_active == ref->rf_stage_active);
+    CHECK(fast->rf_stage_prev == ref->rf_stage_prev);
+    CHECK(fast->write_stage_due == ref->write_stage_due);
+    CHECK(fast->write_stage_prev == ref->write_stage_prev);
+    CHECK(fast->read_rd_idx == ref->read_rd_idx);
+    CHECK(fast->read_wr_idx == ref->read_wr_idx);
+    CHECK(fast->prev_writes == ref->prev_writes);
+    for (unsigned r = 0; r < EMU8K_FX_REGS; r++) {
+        if (fast->regs[r] != ref->regs[r]) {
+            char msg[80];
+            snprintf(msg, sizeof(msg), "%s R%u", label, r);
+            check_u24(msg, fast->regs[r], (uint32_t) ref->regs[r] & 0xFFFFFFu);
+        } else {
+            checks++;
+        }
+    }
+    for (unsigned i = 0; i < 4u; i++)
+        CHECK(fast->read_queue[i] == ref->read_queue[i]);
+    const uint32_t words = (uint32_t) ref->delay_mask + 1u;
+    CHECK(memcmp(fast->delay_ram, ref->delay_ram, words * sizeof(int32_t)) == 0);
+}
+
+static void
+test_idle_fast_path_regressions(void)
+{
+    static const int32_t zero_bus[4] = { 0, 0, 0, 0 };
+    enum { MAX_FRAMES = 17640 };
+
+    emu8k_fx_t *ref  = calloc(1, sizeof(*ref));
+    emu8k_fx_t *fast = calloc(1, sizeof(*fast));
+    int32_t    *zero = calloc((size_t) 512 * 4u, sizeof(int32_t));
+    int32_t    *out  = calloc((size_t) 512 * 2u, sizeof(int32_t));
+    CHECK(ref != NULL && fast != NULL && zero != NULL && out != NULL);
+    if (!ref || !fast || !zero || !out) {
+        free(ref);
+        free(fast);
+        free(zero);
+        free(out);
+        return;
+    }
+
+    /* 1a. NOP on R9..RF still sends regs[a] into the write pipeline. */
+    emu8k_fx_reset(ref);
+    emu8k_fx_reset(fast);
+    fill_read_nops(ref);
+    fill_read_nops(fast);
+    emu8k_fx_set_slot(ref, 10u, 0x2000u, 0x8A00u);
+    emu8k_fx_set_slot(ref, 12u, 0x0010u, 0x0400u);
+    emu8k_fx_set_slot(ref, 20u, 0x000Fu, 0x8400u);
+    emu8k_fx_set_slot(ref, 21u, 0x2000u, 0x8201u);
+    emu8k_fx_set_slot(fast, 10u, 0x2000u, 0x8A00u);
+    emu8k_fx_set_slot(fast, 12u, 0x0010u, 0x0400u);
+    emu8k_fx_set_slot(fast, 20u, 0x000Fu, 0x8400u);
+    emu8k_fx_set_slot(fast, 21u, 0x2000u, 0x8201u);
+
+    int32_t prev_bus[4] = { 0, 0, 0, 0 };
+    for (int pos = 0; pos < 5000; pos += 500) {
+        for (int n = 0; n < 500; n++) {
+            int32_t l = 0, r = 0;
+            emu8k_fx_process_frame(ref, zero_bus, 0, &l, &r);
+        }
+        emu8k_fx_process_block(fast, (const int32_t (*)[4]) zero, prev_bus, out, 500, 1);
+    }
+    CHECK(fast->idle_capable == 0u);
+    emu8k_fx_host_write_reg(ref, 10u, 0x100000u);
+    emu8k_fx_host_write_reg(fast, 10u, 0x100000u);
+    emu8k_fx_process_block(fast, (const int32_t (*)[4]) zero, prev_bus, out, 512, 1);
+    for (int n = 0; n < 512; n++) {
+        int32_t l = 0, r = 0;
+        emu8k_fx_process_frame(ref, zero_bus, 0, &l, &r);
+        CHECK(out[n * 2] == l && out[n * 2 + 1] == r);
+        if (n >= 1)
+            CHECK(out[n * 2] == 0x1000);
+    }
+    check_fx_state_eq("idle-1a-nop-leak", fast, ref);
+
+    /* 1b. 0aFq uses the pipelined RF tap (2 slots earlier), not current RF. */
+    emu8k_fx_reset(ref);
+    emu8k_fx_reset(fast);
+    fill_read_nops(ref);
+    fill_read_nops(fast);
+    emu8k_fx_set_slot(ref, 30u, 0x2000u, 0x89AAu);
+    emu8k_fx_set_slot(ref, 0u, 0x2000u, 0x8F79u);
+    emu8k_fx_set_slot(ref, 1u, 0x2000u, 0x8FF9u);
+    emu8k_fx_set_slot(fast, 30u, 0x2000u, 0x89AAu);
+    emu8k_fx_set_slot(fast, 0u, 0x2000u, 0x8F79u);
+    emu8k_fx_set_slot(fast, 1u, 0x2000u, 0x8FF9u);
+    emu8k_fx_host_write_reg(ref, 10u, 1u);
+    emu8k_fx_host_write_reg(fast, 10u, 1u);
+
+    memset(prev_bus, 0, sizeof(prev_bus));
+    for (int pos = 0; pos < MAX_FRAMES; pos += 441) {
+        for (int n = 0; n < 441; n++) {
+            int32_t l = 0, r = 0;
+            emu8k_fx_process_frame(ref, zero_bus, 0, &l, &r);
+        }
+        emu8k_fx_process_block(fast, (const int32_t (*)[4]) zero, prev_bus, out, 441, 1);
+    }
+    CHECK(fast->idle_capable == 0u);
+    check_u24("idle-1b-rf-lag RF", fast->regs[15], 0x00693Au);
+    check_fx_state_eq("idle-1b-rf-lag", fast, ref);
+
+    /* 1c. Host write to R0..R8 while idle must clear ram_is_zero. */
+    emu8k_fx_reset(ref);
+    emu8k_fx_reset(fast);
+    fill_read_nops(ref);
+    fill_read_nops(fast);
+    emu8k_fx_set_slot(ref, 7u, 0x0010u, 0x0400u);
+    emu8k_fx_set_slot(ref, 8u, 0x2000u, 0x8430u);
+    emu8k_fx_set_slot(ref, 20u, 0x3DB8u, 0x8400u);
+    emu8k_fx_set_slot(ref, 21u, 0x2000u, 0x8201u);
+    emu8k_fx_set_slot(fast, 7u, 0x0010u, 0x0400u);
+    emu8k_fx_set_slot(fast, 8u, 0x2000u, 0x8430u);
+    emu8k_fx_set_slot(fast, 20u, 0x3DB8u, 0x8400u);
+    emu8k_fx_set_slot(fast, 21u, 0x2000u, 0x8201u);
+
+    memset(prev_bus, 0, sizeof(prev_bus));
+    for (int pos = 0; pos < 5292; pos += 441) {
+        for (int n = 0; n < 441; n++) {
+            int32_t l = 0, r = 0;
+            emu8k_fx_process_frame(ref, zero_bus, 0, &l, &r);
+        }
+        emu8k_fx_process_block(fast, (const int32_t (*)[4]) zero, prev_bus, out, 441, 1);
+    }
+    CHECK(fast->idle_capable == 1u);
+    CHECK(fast->ram_is_zero == 1u);
+
+    emu8k_fx_host_write_reg(ref, 4u, 0x123400u);
+    emu8k_fx_host_write_reg(fast, 4u, 0x123400u);
+    CHECK(fast->ram_is_zero == 0u);
+
+    int saw_delayed = 0;
+    for (int pos = 0; pos < 1000; pos += 200) {
+        emu8k_fx_process_block(fast, (const int32_t (*)[4]) zero, prev_bus, out, 200, 1);
+        for (int n = 0; n < 200; n++) {
+            int32_t l = 0, r = 0;
+            emu8k_fx_process_frame(ref, zero_bus, 0, &l, &r);
+            CHECK(out[n * 2] == l && out[n * 2 + 1] == r);
+            if (l == 0x1234)
+                saw_delayed = 1;
+        }
+    }
+    CHECK(saw_delayed == 1);
+    check_fx_state_eq("idle-1c-host-write-r4", fast, ref);
+
+    /* Finding 2. Large negative increment in 0aAq accumulator skip must not overflow. */
+    emu8k_fx_reset(ref);
+    emu8k_fx_reset(fast);
+    fill_read_nops(ref);
+    fill_read_nops(fast);
+    emu8k_fx_set_slot(ref, 10u, 0x2000u, 0x89AAu);
+    emu8k_fx_set_slot(fast, 10u, 0x2000u, 0x89AAu);
+    emu8k_fx_host_write_reg(ref, 9u, 0xDF0C9Fu);
+    emu8k_fx_host_write_reg(ref, 10u, 0x800001u);
+    emu8k_fx_host_write_reg(fast, 9u, 0xDF0C9Fu);
+    emu8k_fx_host_write_reg(fast, 10u, 0x800001u);
+
+    memset(prev_bus, 0, sizeof(prev_bus));
+    for (int pos = 0; pos < 10000; pos += 500) {
+        for (int n = 0; n < 500; n++) {
+            int32_t l = 0, r = 0;
+            emu8k_fx_process_frame(ref, zero_bus, 0, &l, &r);
+        }
+        emu8k_fx_process_block(fast, (const int32_t (*)[4]) zero, prev_bus, out, 500, 1);
+    }
+    CHECK(fast->idle_capable == 1u);
+    CHECK(fast->ram_is_zero == 1u);
+    check_fx_state_eq("idle-accum-wrap", fast, ref);
+
+    free(ref);
+    free(fast);
+    free(zero);
+    free(out);
+}
+
+static uint32_t
+xorshift32(uint32_t *state)
+{
+    uint32_t x = *state;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *state = x;
+    return x;
+}
+
+static void
+test_idle_fast_path_random_programs(void)
+{
+    static const int32_t zero_bus[4] = { 0, 0, 0, 0 };
+    static const int     blk_lens[5] = { 441, 512, 333, 497, 617 };
+
+    emu8k_fx_t *ref  = calloc(1, sizeof(*ref));
+    emu8k_fx_t *fast = calloc(1, sizeof(*fast));
+    int32_t    *zero = calloc(640u * 4u, sizeof(int32_t));
+    int32_t    *out  = calloc(640u * 2u, sizeof(int32_t));
+    CHECK(ref != NULL && fast != NULL && zero != NULL && out != NULL);
+    if (!ref || !fast || !zero || !out) {
+        free(ref);
+        free(fast);
+        free(zero);
+        free(out);
+        return;
+    }
+
+    uint32_t rng     = 0x6D2B79F5u;
+    unsigned engaged = 0;
+
+    for (unsigned prog = 0; prog < 600u; prog++) {
+        emu8k_fx_reset(ref);
+        emu8k_fx_reset(fast);
+        fill_read_nops(ref);
+        fill_read_nops(fast);
+
+        const unsigned nops = 2u + (xorshift32(&rng) % 6u);
+        for (unsigned j = 0; j < nops; j++) {
+            const unsigned s    = xorshift32(&rng) & 63u;
+            const uint16_t off  = (uint16_t) (xorshift32(&rng) & 0x3FFFu);
+            const unsigned pick = xorshift32(&rng) % ((prog & 1u) ? 12u : 14u);
+            uint16_t       word = 0x8000u;
+
+            if (pick == 0u) {
+                word = (uint16_t) (0x8000u | (((9u + (xorshift32(&rng) % 7u)) << 8)));
+            } else if (pick == 1u) {
+                const unsigned a = 9u + (xorshift32(&rng) % 7u);
+                const unsigned q = 9u + (xorshift32(&rng) % 7u);
+                word             = (uint16_t) (0x8000u | (a << 8) | 0xF0u | q);
+            } else if (pick == 2u) {
+                const unsigned a = 9u + (xorshift32(&rng) % 7u);
+                const unsigned q = 9u + (xorshift32(&rng) % 7u);
+                word             = (uint16_t) (0x8000u | (a << 8) | 0xA0u | q);
+            } else if (pick == 3u) {
+                const unsigned a = 9u + (xorshift32(&rng) % 7u);
+                const unsigned q = 9u + (xorshift32(&rng) % 7u);
+                word             = (uint16_t) (0x8000u | (a << 8) | 0xB0u | q);
+            } else if (pick == 4u) {
+                const unsigned a = 9u + (xorshift32(&rng) % 7u);
+                const unsigned q = 9u + (xorshift32(&rng) % 7u);
+                word             = (uint16_t) (0x8000u | (a << 8) | 0xE0u | q);
+            } else if (pick == 5u) {
+                const unsigned a = 9u + (xorshift32(&rng) % 7u);
+                const unsigned p = (xorshift32(&rng) & 1u) ? 0x10u : 0x20u;
+                word             = (uint16_t) (0x8000u | (a << 8) | p | (xorshift32(&rng) & 15u));
+            } else if (pick == 6u) {
+                word = (uint16_t) (0x8000u | (0x6000u) | ((10u + (xorshift32(&rng) & 5u)) << 8) |
+                                   (xorshift32(&rng) & 0xFFu));
+            } else if (pick == 7u) {
+                const unsigned a = 10u + ((xorshift32(&rng) % 3u) * 2u);
+                const unsigned q = 10u + ((xorshift32(&rng) % 3u) * 2u);
+                word             = (uint16_t) (0x8000u | 0x7000u | (a << 8) | ((xorshift32(&rng) & 15u) << 4) | q);
+            } else if (pick == 8u) {
+                /* LOAD_IMM / LOAD_D into R9..RF */
+                const unsigned a = 9u + (xorshift32(&rng) % 7u);
+                word             = (uint16_t) (0x8000u | (a << 8) | ((xorshift32(&rng) & 1u) ? 0x01u : (0x30u | (xorshift32(&rng) & 15u))));
+            } else if (pick == 9u) {
+                /* WAVE_COARSE / MOV into R9..RF */
+                const unsigned a = 9u + (xorshift32(&rng) % 7u);
+                const unsigned q = 9u + (xorshift32(&rng) % 7u);
+                word             = (uint16_t) (0x8000u | (a << 8) | ((xorshift32(&rng) & 1u) ? 0xC0u : 0x70u) | q);
+            } else if (pick == 10u) {
+                /* Audio-only delay read/comb/scale */
+                const unsigned a = xorshift32(&rng) % 9u;
+                const unsigned g = 1u + (xorshift32(&rng) % 5u);
+                word             = (uint16_t) (0x8000u | (g << 12) | (a << 8) | (xorshift32(&rng) & 0xFFu));
+            } else if (pick == 11u) {
+                /* Audio-only write slot */
+                const unsigned a = xorshift32(&rng) % 9u;
+                word             = (uint16_t) ((a << 8) | (xorshift32(&rng) & 0xFFu));
+            } else if (pick == 12u) {
+                word = (uint16_t) (xorshift32(&rng) & 0x7FFFu);
+            } else {
+                word = (uint16_t) (0x8000u | (xorshift32(&rng) & 0x7FFFu));
+            }
+
+            emu8k_fx_set_slot(ref, s, off, word);
+            emu8k_fx_set_slot(fast, s, off, word);
+        }
+
+        for (unsigned r = 9u; r < EMU8K_FX_REGS; r++) {
+            const uint32_t v = xorshift32(&rng) & 0xFFFFFFu;
+            emu8k_fx_host_write_reg(ref, r, v);
+            emu8k_fx_host_write_reg(fast, r, v);
+        }
+
+        int32_t prev_bus[4] = { 0, 0, 0, 0 };
+        int     pos         = 0;
+        int     idx         = 0;
+        int     ok          = 1;
+        while (pos < 5500) {
+            const int len = blk_lens[idx++ % 5];
+            emu8k_fx_process_block(fast, (const int32_t (*)[4]) zero, prev_bus, out, len, 1);
+            for (int n = 0; n < len; n++) {
+                int32_t l = 0, r = 0;
+                emu8k_fx_process_frame(ref, zero_bus, 0, &l, &r);
+                if (out[n * 2] != l || out[n * 2 + 1] != r)
+                    ok = 0;
+            }
+            pos += len;
+        }
+        if (fast->idle_capable && fast->ram_is_zero)
+            engaged++;
+
+        if (xorshift32(&rng) & 1u) {
+            const unsigned wr_reg = xorshift32(&rng) & 15u;
+            const uint32_t wr_val = xorshift32(&rng) & 0xFFFFFFu;
+            emu8k_fx_host_write_reg(ref, wr_reg, wr_val);
+            emu8k_fx_host_write_reg(fast, wr_reg, wr_val);
+            for (int k = 0; k < 2; k++) {
+                const int len = blk_lens[(idx + k) % 5];
+                emu8k_fx_process_block(fast, (const int32_t (*)[4]) zero, prev_bus, out, len, 1);
+                for (int n = 0; n < len; n++) {
+                    int32_t l = 0, r = 0;
+                    emu8k_fx_process_frame(ref, zero_bus, 0, &l, &r);
+                    if (out[n * 2] != l || out[n * 2 + 1] != r)
+                        ok = 0;
+                }
+            }
+        }
+
+        CHECK(ok);
+        char msg[48];
+        snprintf(msg, sizeof(msg), "rand-prog-%u", prog);
+        check_fx_state_eq(msg, fast, ref);
+    }
+
+    CHECK(engaged >= 50u);
+
+    free(ref);
+    free(fast);
+    free(zero);
+    free(out);
+}
+
 int
 main(void)
 {
     test_reference_opcodes();
+    test_gain_tables_exhaustive();
     test_delay_ram_addressing();
     test_stereo_echo_example();
     test_guide_delay_preset();
     test_timing_and_pipeline_edge_cases();
     test_chunk_boundary_slot62_next0();
     test_idle_fast_path_bit_exact();
+    test_idle_fast_path_regressions();
+    test_idle_fast_path_random_programs();
 
     if (failures) {
         fprintf(stderr, "emu8k_fx: %u/%u checks FAILED.\n", failures, checks);
