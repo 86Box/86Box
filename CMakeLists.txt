@@ -91,6 +91,9 @@ if(WIN32)
     # Default value for the `WIN32` target property, which specifies whether
     # to build the application for the Windows GUI or console subsystem
     option(CMAKE_WIN32_EXECUTABLE "Build a Windows GUI executable" ON)
+
+    # Install the binary and runtime dependencies directly into the install prefix
+    option(WINDOWS_PORTABLE_INSTALL "Install 86Box and runtime dependencies into a standalone directory" ON)
 else()
     # Prefer dynamic builds everywhere else
     set(PREFER_STATIC OFF)

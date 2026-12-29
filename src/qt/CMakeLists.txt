@@ -505,6 +505,7 @@ if (LIBRASHADER)
 endif()
 
 if(WIN32)
+    target_link_libraries(ui PRIVATE setupapi)
     if(STATIC_BUILD)
         # needed for static builds
         if(TARGET Qt${QT_MAJOR}::QModernWindowsStylePlugin)
@@ -528,7 +529,7 @@ if(WIN32)
             # Windows builds must import it explicitly, like the native QPA.
             target_link_libraries(plat PRIVATE Qt${QT_MAJOR}::QOffscreenIntegrationPlugin)
         endif()
-    else()
+    elseif(WINDOWS_PORTABLE_INSTALL)
         if(USE_QT6)
             install(CODE "
                 get_filename_component(CMAKE_INSTALL_PREFIX_ABSOLUTE \${CMAKE_INSTALL_PREFIX} ABSOLUTE)

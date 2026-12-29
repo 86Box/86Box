@@ -15,6 +15,8 @@
 #ifndef EMU_CARTRIDGE_H
 #define EMU_CARTRIDGE_H
 
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -57,6 +59,18 @@ extern void cartridge_eject(const uint8_t id);
 extern void cart_reset(void);
 /* Return presence separately from the byte, including populated FF bytes. */
 extern int cart_read_resource(uint32_t address, uint8_t *value);
+
+/* Cartridge backend interface. */
+typedef struct cart_backend_t {
+    int  (*load)(int drive, const char *fn);
+    void (*close)(int drive);
+    void (*reset)(void);
+    void (*attach)(void);
+    int  (*read_resource)(uint32_t address, uint8_t *value);
+} cart_backend_t;
+
+extern const cart_backend_t cart_pcjr_backend;
+extern const cart_backend_t cart_mindset_backend;
 
 #ifdef __cplusplus
 }
