@@ -1906,7 +1906,7 @@ banshee_status(banshee_t *banshee)
     const svga_t *svga         = &banshee->svga;
     int           fifo_entries = FIFO_ENTRIES;
     int           swap_count   = voodoo->swap_count;
-    int           written      = voodoo->cmd_written + voodoo->cmd_written_fifo;
+    int           written      = voodoo->cmd_written + voodoo->cmd_written_fifo + voodoo->cmd_written_fifo_2;
     int           busy;
     uint32_t      ret          = 0;
 
