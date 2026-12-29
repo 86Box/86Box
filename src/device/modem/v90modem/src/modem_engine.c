@@ -14307,6 +14307,12 @@ static bool g_v8_cm_seen;
 /* The call modem's V.8 failed, but V.8 8.1.1 still has it act on a sigA, so
  * it stays silent and listens for AC until the V.8 phase timeout. */
 static bool g_v25_listen_only;
+/* A plain ANS has just ended, and the answer modem has not yet shown what it is.  One
+ * of before V.8, such as the Courier HST of 1991, sends USB1 next and takes a CM for a
+ * V.22bis caller, so that it never gets to AC.  To one that sends JM the CM is of no
+ * more use, and CJ is not due before two JMs, which take longer than this. */
+#define V25_AFTER_ANS_MS 400
+static bool g_v25_after_ans;
 
 static bool me_v32bis_enabled(void)
 {
@@ -14642,6 +14648,7 @@ static void legacy_leave_automode_locked(void)
     g_lg_armed = false;
     g_v25am_armed = false;
     g_v25_listen_only = false;
+    g_v25_after_ans = false;
     g_v25_usb1_phase = false;
     g_v25_ta_samples = -1;
     if (g_v25_ans_tx) {
@@ -14721,6 +14728,7 @@ static void v25_automode_arm_locked(void)
     g_v25am_armed = me_automode_enabled();
     g_v8_cm_seen = false;
     g_v25_listen_only = false;
+    g_v25_after_ans = false;
     g_v25_ta_samples = -1;
     g_v25_usb1_phase = false;
     g_v32bis_usb1_watch = false;
@@ -14811,6 +14819,12 @@ static void v25_automode_rx(const int16_t *amp, int len)
         return;
     }
     v25am_rx(&g_v25am, amp, len);
+    {
+        long since = (v25am_samples(&g_v25am) - v25am_ans_last_sample(&g_v25am))/8;
+
+        g_v25_after_ans = g_calling_party && me_v32bis_enabled() && v25am_plain_ans_ms(&g_v25am) >= 0
+                          && since >= 20 && since < V25_AFTER_ANS_MS;
+    }
     if (!g_calling_party) {
         /* A.2.2: "If signal AA is detected at any time during the
            transmission of the V.25 answer sequence, the modem shall continue
@@ -23583,6 +23597,8 @@ static void me_tx_audio_impl(int16_t *amp, int len)
         if (g_v8)
             v8_tx(g_v8, amp, len);
         mix_v8_guard_tone(amp, len);
+        if (g_v25_after_ans)
+            memset(amp, 0, sizeof(int16_t)*(size_t)len);
         for (int i = 0; i < len; i++)
             g_v8_tx_energy += (int64_t)amp[i] * amp[i];
         g_v8_tx_count += len;
