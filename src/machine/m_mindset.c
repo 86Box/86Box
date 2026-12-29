@@ -196,6 +196,12 @@ mind_sys_display_device(int tv)
 }
 
 static void
+mind_sys_display_bw(int bw)
+{
+    mindset_video_set_bw(bw);
+}
+
+static void
 mind_sys_front_leds(int red, int yellow, int green)
 {
     board_led_set(MIND_LED_RED, red);
@@ -217,6 +223,7 @@ static const kbc_mindset_hooks_t mind_sys_hooks = {
     .fdc_ack          = mind_sys_fdc_ack,
     .gcp_irq          = mind_sys_gcp_irq,
     .irq_out          = mind_sys_irq_out,
+    .display_bw       = mind_sys_display_bw,
     .display_device   = mind_sys_display_device,
     .module_window_id = mind_sys_module_window,
     .front_leds       = mind_sys_front_leds,

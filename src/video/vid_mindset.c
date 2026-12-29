@@ -78,10 +78,9 @@
 #define MIND_TV_CHROMA_GAIN  102
 
 /* BIOS data area display flags: 40:0015 bit 14 selects TV instead of an RGB
-   monitor, and bit 15 disables colour for a black-and-white television. */
+   monitor. The black-and-white television mode comes from U17 P2.4. */
 #define MIND_BDA_DISPLAY_FLAGS 0x0415
 #define MIND_BDA_DISPLAY_TV    (1 << 14)
-#define MIND_BDA_DISPLAY_BW    (1 << 15)
 
 /* The Software Developer's Guide (Display Interrupt Control and VBLANK
    Operations) puts the frame at 16.7 ms with a VBLANK of about 4 ms, so
@@ -119,7 +118,7 @@ typedef struct {
     int         tv_s[16][4]; /* composite sample per palette index and phase */
     int         overscan;   /* last enable_overscan state used for geometry */
     int         tv_mode;    /* the display device: 1 = television, 0 = RGB monitor */
-    int         bw_mode;    /* 0 = colour television, 1 = black-and-white television (luma only) */
+    int         bw_mode;    /* 0 = colour, 1 = black-and-white television (U17 P2.4) */
 
     int         tv_line_s[MIND_TV_LINE_S_LEN];
     int         tv_line_i[MIND_TV_LINE_IQ_LEN];
@@ -679,6 +678,16 @@ mindset_video_set_display_device(int tv)
     mindset_vid->tv_mode = tv;
     for (int i = 0; i < 16; i++)
         mind_palette_update_entry(mindset_vid, i);
+}
+
+/* U17 P2.4 drives the board's black-and-white flip-flop. */
+void
+mindset_video_set_bw(int bw)
+{
+    if (mindset_vid == NULL)
+        return;
+
+    mindset_vid->bw_mode = !!bw;
 }
 
 static void
@@ -1260,21 +1269,18 @@ mind_update_bda_mode(mindset_vid_t *vid)
 {
     uint16_t flags;
     int      tv;
-    int      bw;
 
     if (vid->dispctrl == 0x0000)
         return;
 
     flags = mem_readw_phys(MIND_BDA_DISPLAY_FLAGS);
     tv    = (flags & MIND_BDA_DISPLAY_TV) != 0;
-    bw    = tv && ((flags & MIND_BDA_DISPLAY_BW) != 0);
 
     if (vid->tv_mode != tv) {
         vid->tv_mode = tv;
         for (int i = 0; i < 16; i++)
             mind_palette_update_entry(vid, i);
     }
-    vid->bw_mode = bw;
 }
 
 static void

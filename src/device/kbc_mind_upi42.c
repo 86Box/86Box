@@ -189,11 +189,12 @@ kbc_mindset_irq_out(void *priv, int level)
     kbc_mindset_update_int3(dev);
 }
 
-/* The firmware's P2 carries the three front LEDs in bits 0-2, the active-low
-   beeper drive in bit 5, and the module sockets' mode in bit 6: low puts every
-   socket's window into its ID mode, high gives them back to the modules. Bit 7
-   is the INT3 line, driven low while the firmware has something for the host.
-   The BIOS sets and clears bit 6 around its scan for installed modules. */
+/* The firmware's P2 carries the three front LEDs in bits 0-2, the black-and-white
+   television control in bit 4, the active-low beeper drive in bit 5, and the module
+   sockets' mode in bit 6: low puts every socket's window into its ID mode, high
+   gives them back to the modules. Bit 7 is the INT3 line, driven low while the
+   firmware has something for the host. The BIOS sets and clears bit 6 around
+   its scan for installed modules. */
 static void
 kbc_mindset_port_out(void *priv, int port, uint8_t val)
 {
@@ -210,6 +211,9 @@ kbc_mindset_port_out(void *priv, int port, uint8_t val)
         dev->hooks->front_leds(!(val & KBC_MINDSET_P2_LED_RED),
                                !(val & KBC_MINDSET_P2_LED_YELLOW),
                                !(val & KBC_MINDSET_P2_LED_GREEN));
+
+    if ((dev->hooks != NULL) && (dev->hooks->display_bw != NULL))
+        dev->hooks->display_bw(!!(val & 0x10));
 
     beep = !(val & 0x20);
     if (dev->beep != beep) {
