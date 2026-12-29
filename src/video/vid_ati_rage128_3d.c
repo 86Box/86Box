@@ -3485,38 +3485,51 @@ rage128_3d_line(rage128_t *dev, const rage128_raster_state_t *rs, int thr_id, in
     r3d_raster(dev, rs, thr_id, thr_mask, a, b, b, jfn, &ln);
 }
 
-/* Rasterize one point as a one-pixel square made of two triangles. The
-   vertex is snapped to the subpixel grid before the square is built
-   around it. The corners then lie on the grid, and the snap in r3d_setup
-   leaves them where they are. Snapping the corners instead would
-   truncate a corner below 0 and one above 0 in opposite directions, and
-   a point just right of 0 would shrink to a square with no pixel center
-   in it. A coordinate outside the range, or NaN, is left as it is: the
-   snap in r3d_setup then clamps both corners to the same end of the
-   range and the point draws nothing. The attributes are copied to all
-   four corners, so every gradient is zero.
+/* The two sides, on one axis, of the square a point is drawn as: the
+   edges of the pixel that holds the vertex. The pixel is the floor of the
+   snapped coordinate plus the window offset off, so a vertex on the line
+   between two pixels belongs to the higher one. The sides are returned
+   without the offset, because r3d_setup adds it to every vertex; they lie
+   on the subpixel grid, so the snap there keeps them. A coordinate
+   outside the range or at its lowest value, or NaN, gives a square of no
+   width, which draws nothing. That snap also clamps the sides to the
+   range, so a point in the last pixel at either end is lost when the
+   pixel's center does not stay inside the square: with an offset that is
+   no whole pixel, or when rounding reaches the end of the range. */
+static void
+r3d_point_sides(const rage128_draw_state_t *ds, float v, int32_t off, float *lo, float *hi)
+{
+    int32_t p;
+
+    *lo = *hi = v;
+    if (!(fabsf(v) * ds->subf < (float) ds->slim))
+        return;
+    p   = (int32_t) r3d_floor_div((int64_t) r3d_snap(v, ds->subf, ds->rnd, ds->slim) + off, ds->sub);
+    *lo = (float) (p * ds->sub - off) / ds->subf;
+    *hi = (float) ((p + 1) * ds->sub - off) / ds->subf;
+}
+
+/* Rasterize one point: the one pixel its snapped vertex lies in, drawn as
+   a square of two triangles that covers exactly that pixel. The diagonal
+   they share runs through the pixel's center, and the fill rule gives the
+   center to one of them. The attributes are copied to all four corners,
+   so every gradient is zero. Which pixel a point covers was measured on a
+   Rage 128 GL; it is modeled for the Pro. No size other than one pixel is
+   documented.
    Mesa r128 also draws its points and lines as triangles (the note above
-   r128RasterPrimitive in r128_tris.c). The chip's point footprint and
-   size are not documented. */
+   r128RasterPrimitive in r128_tris.c). */
 void
 r3d_point_tris(const rage128_raster_state_t *rs, const r3d_vtx_t *p, r3d_vtx_t v[6])
 {
     const rage128_draw_state_t *ds = &rs->d;
-    r3d_vtx_t                   p0 = *p, p1, p2, p3;
+    r3d_vtx_t                   p0 = *p, p1 = *p, p2 = *p, p3 = *p;
 
-    if (fabsf(p->x) * ds->subf < (float) ds->slim)
-        p0.x = (float) r3d_snap(p->x, ds->subf, ds->rnd, ds->slim) / ds->subf;
-    if (fabsf(p->y) * ds->subf < (float) ds->slim)
-        p0.y = (float) r3d_snap(p->y, ds->subf, ds->rnd, ds->slim) / ds->subf;
-    p1 = p2 = p3 = p0;
-    p0.x -= 0.5f;
-    p0.y -= 0.5f;
-    p1.x += 0.5f;
-    p1.y -= 0.5f;
-    p2.x += 0.5f;
-    p2.y += 0.5f;
-    p3.x -= 0.5f;
-    p3.y += 0.5f;
+    r3d_point_sides(ds, p->x, ds->woxi, &p0.x, &p2.x);
+    r3d_point_sides(ds, p->y, ds->woyi, &p0.y, &p2.y);
+    p1.x = p2.x;
+    p1.y = p0.y;
+    p3.x = p0.x;
+    p3.y = p2.y;
     v[0] = p0;
     v[1] = p1;
     v[2] = p2;

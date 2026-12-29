@@ -2935,10 +2935,10 @@ extern void     rage128_3d_point(rage128_t *dev, const rage128_raster_state_t *r
    the last pixel drawn unless SU_POLY_LINE, SETUP_CNTL bit 18, marks a
    line that is not the last of a polyline; Registers for CCE 3D Packets,
    SETUP_CNTL). Every lane, the GPU capture included, runs the walk
-   through the same span callback a triangle uses. A point is drawn as a
-   unit square split into two triangles: v holds the two vertex triples,
-   drawn in order. The interpreter and the GPU submit path both use this
-   function, so both draw the same triangles. */
+   through the same span callback a triangle uses. A point is drawn as the
+   square of the pixel it lies in, split into two triangles: v holds the
+   two vertex triples, drawn in order. The interpreter and the GPU submit
+   path both use this function, so both draw the same triangles. */
 extern void r3d_point_tris(const rage128_raster_state_t *rs, const r3d_vtx_t *p,
                            r3d_vtx_t v[6]);
 

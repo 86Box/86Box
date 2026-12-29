@@ -39395,9 +39395,9 @@ corner_cut_tri(rage128_t *dev, const corner_cut_t *c)
 }
 
 /* Draws a line (n = 2) or point (n = 1) moved by ox and oy subpixels:
-   checks the number of pixels drawn and, unless first is
-   CORNER_CUT_ANY, the first of them in reading order as y << 8 | x. */
-#define CORNER_CUT_ANY 0xfffffffeu
+   checks the number of pixels drawn and the first of them in reading
+   order as y << 8 | x, or CORNER_CUT_NONE when nothing is drawn. */
+#define CORNER_CUT_NONE 0xffffffffu
 
 static void
 corner_cut_small_sub(rage128_t *dev, const char *name, int n, int sub, int ox, int oy, float x0,
@@ -39406,7 +39406,7 @@ corner_cut_small_sub(rage128_t *dev, const char *name, int n, int sub, int ox, i
     const corner_cut_t            c = { "", sub, 0, ox, oy, { { 0.0f, 0.0f } }, 0 };
     static rage128_raster_state_t rs;
     r3d_vtx_t                     v[2];
-    uint32_t                      drawn = 0, at = 0xffffffffu;
+    uint32_t                      drawn = 0, at = CORNER_CUT_NONE;
     char                          what[128];
 
     corner_cut_setup(dev, &c);
@@ -39437,8 +39437,6 @@ corner_cut_small_sub(rage128_t *dev, const char *name, int n, int sub, int ox, i
     printf("corner-cut %s: drawn=%u first=%04x (want %u %04x)\n", name, drawn, at, px, first);
     snprintf(what, sizeof(what), "corner-cut %s: pixels drawn", name);
     check32(what, drawn, px);
-    if (first == CORNER_CUT_ANY)
-        return;
     snprintf(what, sizeof(what), "corner-cut %s: first pixel", name);
     check32(what, at, first);
 }
@@ -39501,14 +39499,13 @@ vectors_corner_cut(rage128_t *dev)
     corner_cut_small(dev, "line from x = -1/32", 2, 8, 8, -0.03125f, 4.25f, 10.25f, 4.25f, 11, 0x0c08);
     corner_cut_small(dev, "line from y = -1/32", 2, 8, 8, 4.25f, -0.03125f, 4.25f, 10.25f, 11, 0x080c);
     corner_cut_small(dev, "line from x = 1/32", 2, 8, 8, 0.03125f, 4.25f, 10.25f, 4.25f, 11, 0x0c08);
-    /* a point's vertex is cut, not the corners of the square around it */
+    /* a point is the pixel its cut vertex lies in; on the line between
+       two pixels that is the right or lower one */
     corner_cut_small(dev, "point at x = -31/32", 1, 8, 8, -0.96875f, 4.25f, 0.0f, 0.0f, 1, 0x0c07);
     corner_cut_small(dev, "point at y = -31/32", 1, 8, 8, 4.25f, -0.96875f, 0.0f, 0.0f, 1, 0x070c);
-    /* a point next to 0 is not lost; which pixel it lands on is modeled
-       and not checked */
-    corner_cut_small(dev, "point at x = -1/32", 1, 8, 8, -0.03125f, 4.25f, 0.0f, 0.0f, 1, CORNER_CUT_ANY);
-    corner_cut_small(dev, "point at x = 1/32", 1, 8, 8, 0.03125f, 4.25f, 0.0f, 0.0f, 1, CORNER_CUT_ANY);
-    corner_cut_small(dev, "point at y = 1/32", 1, 8, 8, 4.25f, 0.03125f, 0.0f, 0.0f, 1, CORNER_CUT_ANY);
+    corner_cut_small(dev, "point at x = -1/32", 1, 8, 8, -0.03125f, 4.25f, 0.0f, 0.0f, 1, 0x0c08);
+    corner_cut_small(dev, "point at x = 1/32", 1, 8, 8, 0.03125f, 4.25f, 0.0f, 0.0f, 1, 0x0c08);
+    corner_cut_small(dev, "point at y = 1/32", 1, 8, 8, 4.25f, 0.03125f, 0.0f, 0.0f, 1, 0x080c);
     /* a point past the coordinate range draws nothing. The offset brings
        the end of the range it is clamped to onto the target, where a stray
        pixel would show. At 1/16 pixel the offset field cannot reach the low
@@ -39522,12 +39519,12 @@ vectors_corner_cut(rage128_t *dev)
         char name[64];
 
         snprintf(name, sizeof(name), "point past the range at x = %g", past[i]);
-        corner_cut_small_sub(dev, name, 1, sub, o, 0, past[i], 4.25f, 0.0f, 0.0f, 0, CORNER_CUT_ANY);
+        corner_cut_small_sub(dev, name, 1, sub, o, 0, past[i], 4.25f, 0.0f, 0.0f, 0, CORNER_CUT_NONE);
         snprintf(name, sizeof(name), "point past the range at y = %g", past[i]);
-        corner_cut_small_sub(dev, name, 1, sub, 0, o, 4.25f, past[i], 0.0f, 0.0f, 0, CORNER_CUT_ANY);
+        corner_cut_small_sub(dev, name, 1, sub, 0, o, 4.25f, past[i], 0.0f, 0.0f, 0, CORNER_CUT_NONE);
     }
-    corner_cut_small(dev, "last column of the range", 1, -2040, 0, 2045.5f, 4.25f, 0.0f, 0.0f, 1, CORNER_CUT_ANY);
-    corner_cut_small(dev, "last row of the range", 1, 0, -2040, 4.25f, 2045.5f, 0.0f, 0.0f, 1, CORNER_CUT_ANY);
+    corner_cut_small(dev, "last column of the range", 1, -2040, 0, 2045.5f, 4.25f, 0.0f, 0.0f, 1, 0x0405);
+    corner_cut_small(dev, "last row of the range", 1, 0, -2040, 4.25f, 2045.5f, 0.0f, 0.0f, 1, 0x0504);
 
     wr(dev, RAGE128_TEX_CNTL_C, 0);
     wr(dev, RAGE128_WINDOW_XY_OFFSET, 0);
@@ -39566,6 +39563,127 @@ run_corner_cut(int verbose)
     close_dev(dev);
     harness_cfg_render_threads = 1;
     harness_log_quiet = quiet;
+}
+
+/* A point draws one pixel, the one that holds its cut vertex after
+   WINDOW_XY_OFFSET is added: floor(cut + offset). Each picture holds 128
+   points in cells of four by four pixels, every one in its own color,
+   with both coordinates on the step grid at random places of the cell. A
+   point that lands on another's pixel replaces it, so the wanted picture
+   is painted in the same order. With an offset of 32 and 16 pixels the
+   points of the left half are left of 0 and those of the upper half
+   above 0. */
+static void
+point_rule_picture(rage128_t *dev, int sub, int rnd, int ox, int oy, int step, uint32_t *seed)
+{
+    const corner_cut_t            c = { "", sub, rnd, ox, oy, { { 0.0f, 0.0f } }, 0 };
+    static rage128_raster_state_t rs;
+    static uint32_t               want[32][64];
+    int                           wrong = 0, drawn = 0;
+    char                          what[128];
+
+    corner_cut_setup(dev, &c);
+    memset(want, 0, sizeof(want));
+    submit_hold(dev);
+    rage128_raster_state_capture(dev, &rs);
+    for (int i = 0; i < 128; i++) {
+        /* the cell and the place in it, in 1/64 pixel */
+        int       at[2] = { (i % 16) * 256, (i / 16) * 256 }, off[2] = { ox, oy }, px[2];
+        r3d_vtx_t v;
+
+        memset(&v, 0, sizeof(v));
+        v.z       = 0.25f;
+        v.rhw     = 1.0f;
+        v.diffuse = 0xff000000u | (uint32_t) (i + 1);
+        for (int k = 0; k < 2; k++) {
+            float   p;
+            int64_t s;
+
+            *seed = *seed * 1664525u + 1013904223u;
+            at[k] += (int) ((*seed >> 16) % (256u / (uint32_t) step)) * step;
+            p = (float) (at[k] - off[k] * (64 / sub)) / 64.0f;
+            if (k)
+                v.y = p;
+            else
+                v.x = p;
+            s     = corner_cut(p, sub, rnd) + off[k];
+            px[k] = s < 0 ? -1 : (int) (s / sub);
+        }
+        rage128_raster_submit_point(dev, &rs, &v);
+        if (px[0] >= 0 && px[0] < 64 && px[1] >= 0 && px[1] < 32)
+            want[px[1]][px[0]] = v.diffuse;
+    }
+    flush_sync(dev);
+    submit_release(dev);
+    for (int y = 0; y < 32; y++)
+        for (int x = 0; x < 64; x++) {
+            uint32_t got = ((uint32_t *) &dev->svga.vram[X64L_A])[y * 64 + x];
+
+            drawn += got != 0;
+            wrong += got != want[y][x];
+        }
+    snprintf(what, sizeof(what), "point-rule 1/%d, %s, offset %d %d, steps of %d/64: wrong pixels",
+             sub, rnd ? "nearest" : "cut", ox, oy, step);
+    printf("%s: %d of %d drawn\n", what, wrong, drawn);
+    check32(what, (uint32_t) wrong, 0);
+}
+
+static void
+vectors_point_rule(rage128_t *dev)
+{
+    /* whole pixels, quarters, sixteenths, and between the grid's places */
+    static const int step[4] = { 64, 16, 4, 1 };
+    uint32_t         seed    = 1;
+    uint64_t         jr0, jr1, jt, js, jm0, jm1;
+    uint64_t         gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+
+    x64l_context(dev);
+    wr(dev, RAGE128_TEX_CNTL_C, 0x00000003); /* Z test and write, no texture */
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    for (int mode = 0; mode < 4; mode++) {
+        int sub = (mode & 1) ? 4 : 16, rnd = mode >> 1;
+
+        for (int i = 0; i < 4; i++) {
+            point_rule_picture(dev, sub, rnd, 0, 0, step[i], &seed);
+            point_rule_picture(dev, sub, rnd, 32 * sub, 16 * sub, step[i], &seed);
+            point_rule_picture(dev, sub, rnd, 32 * sub + 1, 16 * sub + 3, step[i], &seed);
+            point_rule_picture(dev, sub, rnd, -5, -7 * sub, step[i], &seed);
+        }
+    }
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_WINDOW_XY_OFFSET, 0);
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (rage128_jit_verify_mode(dev)) {
+        check_true("point-rule pictures reach compiled rows", jr1 > jr0);
+        check_true("point-rule JIT matches", jm1 == jm0);
+    }
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        check_true("point-rule pictures reach GPU segments", gs1 > gs0);
+        check_true("point-rule GPU matches", gb1 == gb0);
+    } else if (getenv("R128_GPU") && !strcmp(getenv("R128_GPU"), "verify"))
+        printf("SKIP point-rule GPU: verify backend unavailable\n");
+}
+
+static void
+run_point_rule(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    /* once serial, once with two render threads that share the rows */
+    for (int threads = 1; threads <= 2; threads++) {
+        rage128_t *dev;
+
+        harness_cfg_render_threads = threads;
+        dev                        = rage128_init(&ati_rage128_pro_device);
+        vectors_point_rule(dev);
+        close_dev(dev);
+    }
+    harness_cfg_render_threads = 1;
+    harness_log_quiet          = quiet;
 }
 
 /* The secondary texture stage has its own perspective enable and W
@@ -42452,7 +42570,7 @@ static const char *const shard_units[] = {
     "gpu2d-verify",
     "x64legs", "synctel", "yuv-border", "clamp-border", "texture-alpha", "dither-init", "color-widen",
     "palette16",
-    "mip-level", "corner-cut", "sec-persp", "sec-only", "dst-1555-4444", "plane-mask-alias", "zoff-tfog",
+    "mip-level", "corner-cut", "point-rule", "sec-persp", "sec-only", "dst-1555-4444", "plane-mask-alias", "zoff-tfog",
     "stipple-fast", "lanegap-expectedfail", "gpu-carry", "gpu-r2d", "tex-keep",
     "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks",
     "maxx-secondary", "tex-keep-wrap", "tex-cache-wrap"
@@ -43198,6 +43316,8 @@ main(int argc, char **argv)
         run_mip_level(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("corner-cut"))
         run_corner_cut(argc > 1 && !strcmp(argv[1], "-v"));
+    if (unit_selected("point-rule"))
+        run_point_rule(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("sec-persp"))
         run_sec_persp(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("sec-only"))
