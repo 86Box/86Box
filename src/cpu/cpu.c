@@ -704,12 +704,6 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
     /* Native PC-98 choices stay bounded even under full override. */
     const int allow_override = !(machine_s->bus_flags & MACHINE_PC98);
 
-    /* The EC 1834 runs its K1810WM86 at 4.9152 MHz. The bus tolerance can't
-       tell that from the Mazovia 1016's 4.77 MHz. */
-    if ((cpu_family->package & CPU_PKG_8086_MAZOVIA) &&
-        ((machine_s->init == machine_xt_ec1834_init) != (cpu_s->rspeed == 4915200)))
-        return 0;
-
     if (cpu_follows_board(machine)) {
         if (!(cpu_family->package & machine_s->cpu.package))
             return 0;
@@ -747,18 +741,6 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
     if (allow_override && cpu_override)
         return 1;
 
-    /* Cyrix 6x86MX on the NuPRO 592. */
-    if (((cpu_s->cyrix_id & 0xff00) == 0x0400) && (machine_s->init == machine_at_nupro592_init))
-        return 0;
-
-    /* Hardwired multipliers on Cobalt machines. */
-    if ((machine_s->init == machine_at_cobalt3k_init) && (cpu_s->multi != machine_s->cpu.min_multi) && (cpu_s->multi != machine_s->cpu.max_multi))
-        return 0;
-
-    /* Tandy VIS only shipped with 12 MHz 286. */
-    if ((machine_s->init == machine_at_tandy_vis_init) && (cpu_s->rspeed != 12500000))
-        return 0;
-
     /* Check CPU blocklist. */
     if (machine_s->cpu.block) {
         i = 0;
@@ -767,6 +749,12 @@ cpu_is_eligible(const cpu_family_t *cpu_family, int cpu, int machine)
             if (machine_s->cpu.block[i++] == cpu_s->cpu_type)
                 return 0;
         }
+    }
+
+    /* Check CPU family blocklist. */
+    for (const char *const *family = machine_s->cpu.block_family; family && *family; family++) {
+        if (!strcmp(cpu_family->internal_name, *family))
+            return 0;
     }
 
     bus_speed = cpu_s->rspeed / cpu_s->multi;
