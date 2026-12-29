@@ -989,8 +989,8 @@ t2r_bitblt(t2r_t *t2r)
     uint8_t    row[ROW_AHEAD]; /* source read ahead */
     int        byte;
     uint32_t   before = 0;
-    t2r_draw_t head;
-    t2r_draw_t tail;
+    t2r_draw_t head = { 0 };
+    t2r_draw_t tail = { 0 };
 
     t2r_draw_setup(t2r, &d);
     /* With a right border left of the screen, and a left one that is not, two

@@ -811,9 +811,12 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
         auto      *line   = dc.findChild<QComboBox *>("line"); /* The rule above the buttons has this name too. */
         const auto update = [&dc, line] {
             const int kind = line->currentData().toInt();
-            for (const auto &option : { std::make_pair("other_hosts", kind != COURIER_LINE_NONE),
-                                        std::make_pair("internet_number", kind == COURIER_LINE_OUTSIDE),
-                                        std::make_pair("sip_server", kind == COURIER_LINE_SIP) })
+            const std::pair<const char *, bool> options[] = {
+                { "other_hosts",     kind != COURIER_LINE_NONE    },
+                { "internet_number", kind == COURIER_LINE_OUTSIDE },
+                { "sip_server",      kind == COURIER_LINE_SIP     }
+            };
+            for (const auto &option : options)
                 if (auto *widget = dc.findChild<QWidget *>(option.first))
                     widget->parentWidget()->setEnabled(option.second);
         };
