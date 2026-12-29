@@ -4944,7 +4944,7 @@ r3d_draw_state_derive(rage128_raster_state_t *rs)
         & RAGE128_FPU_COLOR_MASK;
     ds->solid_on = fpucol == 0;
     ds->flat_on  = !ds->solid_on && (fpucol == 1 || (colmode >= 1 && colmode <= 3));
-    if (fpucol == 1)
+    if (fpucol == 1) /* r3d_vc_face_draw puts the first vertex's color in slot 0 */
         ds->flat_src = (rs->t3d.fpu_setup & RAGE128_FPU_FLAT_VERTEX_OGL) ? 2 : 0;
     else
         ds->flat_src = (colmode == 2) ? 1 : (colmode == 3) ? 2
@@ -5488,11 +5488,22 @@ r3d_vc_face_fn(uint32_t fs, const r3d_vtx_t *a, const r3d_vtx_t *b,
    the point and line walks submit, so each lane draws them as it draws
    those. How the chip places a triangle's points and lines is not
    documented; a one-pixel point at each vertex and a line along each
-   edge are modeled. */
+   edge are modeled.
+
+   first is the triangle's first vertex in Direct3D's sense, whose color
+   a solid triangle takes under flat shading with FLAT_SHADE_VERTEX 0.
+   The setup reads that color from vertex a, and a is another vertex in
+   a fan and in every second triangle of a strip. There a copy of a that
+   carries first's color is drawn in its place, so the vertex order, and
+   with it the winding, the coverage and every other interpolant, stays
+   the same. */
 static void
 r3d_vc_face_draw(rage128_t *dev, const rage128_raster_state_t *rs, uint32_t fs,
-                 const r3d_vtx_t *a, const r3d_vtx_t *b, const r3d_vtx_t *c)
+                 const r3d_vtx_t *a, const r3d_vtx_t *b, const r3d_vtx_t *c,
+                 const r3d_vtx_t *first)
 {
+    r3d_vtx_t flat;
+
     switch (r3d_vc_face_fn(fs, a, b, c)) {
         case RAGE128_FPU_FACE_POINTS:
             rage128_raster_submit_point(dev, rs, a);
@@ -5505,6 +5516,12 @@ r3d_vc_face_draw(rage128_t *dev, const rage128_raster_state_t *rs, uint32_t fs,
             rage128_raster_submit_line(dev, rs, c, a);
             break;
         case RAGE128_FPU_FACE_SOLID:
+            if (first != a && !(fs & RAGE128_FPU_FLAT_VERTEX_OGL)
+                && ((fs >> RAGE128_FPU_COLOR_SHIFT) & RAGE128_FPU_COLOR_MASK) == 1) {
+                flat         = *a;
+                flat.diffuse = first->diffuse;
+                a            = &flat;
+            }
             rage128_raster_submit_tri(dev, rs, a, b, c);
             break;
         default:
@@ -5549,7 +5566,10 @@ r3d_vc_inhibited(const rage128_t *dev)
    first in the low half (SDK: Table F-52, p. F-57 / PDF 347); in the
    list walk the source index is p itself, counting from base. The
    triangle orders are the SDK's (SDK: F.25, pp. F-54-F-56 /
-   PDF 344-346). */
+   PDF 344-346). The first vertex for flat shading is "the D3D
+   convention" (SDK: Setting 3D Render States, p. 6-53 / PDF 165): for
+   triangle i, counted from 0, Direct3D takes vertex 3i of a list, i of a
+   strip and i + 1 of a fan. */
 static void
 r3d_buffer_draw(rage128_t *dev, const uint32_t *pl, uint32_t count,
                 uint32_t base, uint32_t fmt, uint32_t stride,
@@ -5601,7 +5621,7 @@ r3d_buffer_draw(rage128_t *dev, const uint32_t *pl, uint32_t count,
                 GET(va, i);
                 GET(vb, i + 1);
                 GET(vc, i + 2);
-                r3d_vc_face_draw(dev, rs, fs, &va, &vb, &vc);
+                r3d_vc_face_draw(dev, rs, fs, &va, &vb, &vc, &va);
             }
             break;
 
@@ -5612,7 +5632,7 @@ r3d_buffer_draw(rage128_t *dev, const uint32_t *pl, uint32_t count,
             GET(vb, 1);
             for (i = 2; i < num; i++) {
                 GET(vc, i);
-                r3d_vc_face_draw(dev, rs, fs, &va, &vb, &vc);
+                r3d_vc_face_draw(dev, rs, fs, &va, &vb, &vc, &vb);
                 vb = vc;
             }
             break;
@@ -5626,9 +5646,9 @@ r3d_buffer_draw(rage128_t *dev, const uint32_t *pl, uint32_t count,
             for (i = 2; i < num; i++) {
                 GET(vc, i);
                 if (i & 1)
-                    r3d_vc_face_draw(dev, rs, fs, &vb, &va, &vc);
+                    r3d_vc_face_draw(dev, rs, fs, &vb, &va, &vc, &va);
                 else
-                    r3d_vc_face_draw(dev, rs, fs, &va, &vb, &vc);
+                    r3d_vc_face_draw(dev, rs, fs, &va, &vb, &vc, &va);
                 va = vb;
                 vb = vc;
             }

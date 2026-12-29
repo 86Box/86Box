@@ -16385,6 +16385,197 @@ vectors_next_vertex_bundle(rage128_t *dev)
 }
 
 /* ------------------------------------------------------------------ */
+/* Flat shading, PM4_VC_FPU_SETUP PM4_COLOR_FCN [6:5] = 1, by          */
+/* FLAT_SHADE_VERTEX [14]. 0 is the Direct3D convention                */
+/* (SDK: Setting 3D Render States, p. 6-53 / PDF 165),                 */
+/* whose triangle i takes the color of vertex 3i of a list, i of a     */
+/* strip and i + 1 of a fan; 1 is OpenGL's, the last vertex: 3i + 2, i */
+/* + 2 and i + 2. Every vertex has its own color and one pixel inside  */
+/* each triangle is checked, for each way a draw reaches the walk:     */
+/* inline vertices (0x25), a vertex buffer in order, indices into a    */
+/* buffer stored in reverse order, and the same indices finished by a  */
+/* NEXT_VERTEX_BUNDLE.                                                 */
+/* ------------------------------------------------------------------ */
+#define FLV_W 40 /* pixels of the 64-pixel rows and rows checked */
+
+static const uint32_t flv_col[6] = {
+    0xffff0000u, 0xff00ff00u, 0xff0000ffu, 0xffffff00u, 0xffff00ffu, 0xff00ffffu
+};
+
+struct flv_shape {
+    const char *name;
+    uint32_t    prim, num, ntri;
+    float       xy[6][2];
+    int         at[4][2];                /* a pixel inside each triangle */
+    int         d3d[4], ogl[4];          /* the vertex that colors it */
+};
+
+/* Draw a shape by one walk and leave the target complete. col NULL gives
+   each vertex its own color, else every vertex takes *col. */
+static void
+flv_draw(rage128_t *dev, const struct flv_shape *s, int walk, uint32_t fpu,
+         const uint32_t *col)
+{
+    uint32_t *ring = (uint32_t *) (ram + RING_PHYS);
+    uint32_t *vb   = (uint32_t *) (ram + NVB_PHYS_VB);
+    uint32_t  v[6][4];
+    uint32_t  idx[3] = { 0, 0, 0 };
+    uint32_t  nidx   = (s->num + 1) / 2;
+    uint32_t  n;
+
+    for (uint32_t i = 0; i < s->num; i++) {
+        v[i][0] = f2u(s->xy[i][0]);
+        v[i][1] = f2u(s->xy[i][1]);
+        v[i][2] = 0x3e800000;       /* z 0.25 */
+        v[i][3] = col ? *col : flv_col[i];
+        /* position i uses buffer vertex num - 1 - i */
+        idx[i / 2] |= (s->num - 1 - i) << ((i & 1) ? 16 : 0);
+    }
+    for (uint32_t i = 0; i < s->num; i++)
+        memcpy(&vb[i * 4], v[walk >= 2 ? s->num - 1 - i : i], 16);
+    memset(&dev->svga.vram[0x00300000u], 0, 64 * FLV_W * 4);
+    wr(dev, RAGE128_PM4_VC_FPU_SETUP, fpu);
+
+    n = rd(dev, RAGE128_PM4_BUFFER_DL_WPTR);
+    if (walk == 0) {
+        ring[n++] = 0xc0002500u | ((s->num * 4 + 1) << 16);
+        ring[n++] = 0x00000008; /* VC_FORMAT: DIFFUSE_ARGB */
+        ring[n++] = (s->num << 16) | 0x30 | s->prim;
+        memcpy(&ring[n], v, s->num * 16);
+        n += s->num * 4;
+    } else {
+        uint32_t own = walk == 1 ? 0 : walk == 2 ? nidx : 1;
+
+        ring[n++] = 0xc0002300u | ((3 + own) << 16);
+        ring[n++] = NVB_AGP_VB;
+        ring[n++] = s->num;
+        ring[n++] = 0x00000008;
+        ring[n++] = (s->num << 16) | (walk == 1 ? 0x20 : 0x10) | s->prim;
+        for (uint32_t i = 0; i < own; i++)
+            ring[n++] = idx[i];
+        if (walk == 3) {
+            ring[n++] = 0xc0002e00u | ((nidx - 2) << 16);
+            for (uint32_t i = 1; i < nidx; i++)
+                ring[n++] = idx[i];
+        }
+    }
+    wr(dev, RAGE128_PM4_BUFFER_DL_WPTR, n);
+    drain_sync(dev);
+    flush_sync(dev);
+}
+
+/* One bit per pixel of the checked area, set where the draw landed. */
+static uint32_t
+flv_cover(rage128_t *dev, uint64_t cover[FLV_W])
+{
+    uint32_t n = 0;
+
+    memset(cover, 0, FLV_W * sizeof(cover[0]));
+    for (int y = 0; y < FLV_W; y++)
+        for (int x = 0; x < FLV_W; x++)
+            if (NVB_PIX(x, y)) {
+                cover[y] |= 1ull << x;
+                n++;
+            }
+    return n;
+}
+
+static void
+vectors_flat_vertex(rage128_t *dev)
+{
+    static const char *const walks[4] = { "inline", "vertex list", "indexed", "indexed + bundle" };
+    static const struct flv_shape shapes[3] = {
+        { "list", 4, 6, 2,
+          { { 0, 0 }, { 0, 16 }, { 16, 0 }, { 32, 0 }, { 16, 16 }, { 32, 16 } },
+          { { 2, 2 }, { 29, 13 } }, { 0, 3 }, { 2, 5 } },
+        { "strip", 6, 6, 4,
+          { { 0, 0 }, { 0, 16 }, { 16, 0 }, { 16, 16 }, { 32, 0 }, { 32, 16 } },
+          { { 2, 2 }, { 13, 13 }, { 18, 2 }, { 29, 13 } }, { 0, 1, 2, 3 }, { 2, 3, 4, 5 } },
+        { "fan", 5, 6, 4,
+          { { 16, 16 }, { 0, 0 }, { 32, 0 }, { 32, 32 }, { 0, 32 }, { 0, 0 } },
+          { { 16, 4 }, { 28, 16 }, { 16, 28 }, { 4, 16 } }, { 1, 2, 3, 4 }, { 2, 3, 4, 5 } },
+    };
+    const uint32_t flat  = 1u << RAGE128_FPU_COLOR_SHIFT;
+    const uint32_t solid = RAGE128_FPU_BACKFACE_SOLID | RAGE128_FPU_FRONTFACE_SOLID;
+    uint32_t      *tbl   = (uint32_t *) (ram + GART_TABLE_PHYS);
+    uint64_t       ref[FLV_W], got[FLV_W];
+    char           row[128];
+    uint32_t       fpu0 = rd(dev, RAGE128_PM4_VC_FPU_SETUP);
+
+    harness_ram_alloc();
+    memset(ram + GART_TABLE_PHYS, 0, 0x2000);
+    tbl[RING_CARD_ADDR >> 12]            = RING_PHYS;
+    tbl[(NVB_AGP_VB & 0x01ffffff) >> 12] = NVB_PHYS_VB;
+    pci_wr8(0x04, 0x07);
+    wr(dev, RAGE128_BUS_CNTL,
+       rd(dev, RAGE128_BUS_CNTL) & ~RAGE128_BUS_CNTL_BUS_MASTER_DIS);
+    gart_table_on(dev, GART_TABLE_PHYS);
+    wr(dev, RAGE128_AGP_BASE, 0);
+
+    /* 8888 target 64 px wide at 0x300000, scissor open, no texture, Z or
+       blend, COLOR_FCN 0 so only the vertex controller flattens */
+    wr(dev, 0x16e8, 0x1fff1fff);
+    wr(dev, 0x16ec, 0x00000000);
+    wr(dev, 0x16f0, 0x1fff1fff);
+    wr(dev, 0x16c0, 0x00000003);
+    wr(dev, 0x16cc, 0xffffffff);
+    wr(dev, 0x1660, 0x00000000);
+    wr(dev, 0x16c4, 0x00000006);
+    wr(dev, 0x1c80, 0x01018000);
+    wr(dev, 0x1c98, 0x00000070);
+    wr(dev, 0x1c9c, 0x00000000);
+    wr(dev, 0x1ca0, 0x00000000);
+    wr(dev, 0x1d44, 0xffffffff);
+    wr(dev, 0x1bc4, 0x00080000);
+    wr(dev, 0x1bcc, 0x00000000);
+    wr(dev, 0x1a00, 0x00000000);
+
+    wr(dev, RAGE128_PM4_BUFFER_CNTL, 0);
+    wr(dev, RAGE128_PM4_BUFFER_OFFSET, RING_CARD_ADDR);
+    wr(dev, RAGE128_PM4_BUFFER_DL_RPTR, 0);
+    wr(dev, RAGE128_PM4_BUFFER_DL_WPTR, 0);
+    wr(dev, RAGE128_PM4_BUFFER_CNTL, 0x8000000a);
+
+    for (int p = 0; p < 3; p++) {
+        const struct flv_shape *s = &shapes[p];
+
+        for (int walk = 0; walk < 4; walk++)
+            for (int ogl = 0; ogl < 2; ogl++) {
+                flv_draw(dev, s, walk, solid | flat | (ogl ? RAGE128_FPU_FLAT_VERTEX_OGL : 0), NULL);
+                for (uint32_t t = 0; t < s->ntri; t++) {
+                    snprintf(row, sizeof(row), "3d flat: %s, %s, %s vertex, triangle %u", s->name,
+                             walks[walk], ogl ? "last" : "first", t);
+                    check32(row, NVB_PIX(s->at[t][0], s->at[t][1]),
+                            flv_col[ogl ? s->ogl[t] : s->d3d[t]]);
+                }
+            }
+
+        /* The choice of vertex moves no edge and turns no triangle: the
+           covered pixels equal those of a Gouraud draw in one color,
+           with culling off and with each face culled in turn. */
+        for (int cull = 0; cull < 3; cull++) {
+            uint32_t face = cull == 0 ? solid : cull == 1 ? RAGE128_FPU_FRONTFACE_SOLID
+                                                          : RAGE128_FPU_BACKFACE_SOLID;
+            uint32_t nref;
+
+            flv_draw(dev, s, 0, face | RAGE128_FPU_COLOR_GOURAUD, &flv_col[0]);
+            nref = flv_cover(dev, ref);
+            flv_draw(dev, s, 0, face | flat, NULL);
+            snprintf(row, sizeof(row), "3d flat: %s, cull mode %d, first vertex, pixels drawn",
+                     s->name, cull);
+            check32(row, flv_cover(dev, got), nref);
+            snprintf(row, sizeof(row), "3d flat: %s, cull mode %d, first vertex, same coverage",
+                     s->name, cull);
+            check_true(row, memcmp(ref, got, sizeof(ref)) == 0 && (cull || nref));
+        }
+    }
+
+    wr(dev, RAGE128_PM4_BUFFER_CNTL, 0);
+    wr(dev, RAGE128_PCI_GART_PAGE, 1);
+    wr(dev, RAGE128_PM4_VC_FPU_SETUP, fpu0);
+}
+
+/* ------------------------------------------------------------------ */
 /* Vertex fetch across a page boundary. The vertex walk resolves the   */
 /* bus translation once per 4 KB page and reads the page's dwords from */
 /* it, so the cases that force a second resolve inside one vertex, or  */
@@ -16955,6 +17146,7 @@ run_agp_32mb(void)
     vectors_pm4_stat_fifocnt(dev);
     vectors_agp_dead_staging(dev);
     vectors_next_vertex_bundle(dev);
+    vectors_flat_vertex(dev);
     vectors_vertex_page_straddle(dev);
     vectors_rt_geom_key(dev, 0); /* serial reference for the threaded run */
     vectors_mpeg_mb(dev);
