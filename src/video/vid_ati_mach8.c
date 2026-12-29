@@ -420,6 +420,8 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
     int16_t       clip_r    = dev->accel.clip_right;
     int           compat_scan = 0;
     int           x_mask      = -1;
+    int           dl_poly     = 0;
+    int           dl_poly_x   = 0;
     uint32_t      scan_pitch  = 0;
     uint32_t      scan_offset = 0;
 
@@ -1546,6 +1548,9 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
             /* 8514/A-compatible pitch (reset by 4AE8h or MEM_CNTL, left by a GE_PITCH write) plots X
                modulo 1024 (ATI guide pp. 8-21, 8-22): TEST.COM sequence 2 sub-test 22 on the real card. */
             x_mask = ((ATI_GRAPHICS_ULTRA || ATI_8514A_ULTRA) && mach->accel.compat_pitch) ? 0x3ff : -1;
+            /* Graphics Ultra (measured on a real card, as on the 8514/A path): LINEDRAW_OPT bit 1 is POLY_MODE, a
+               boundary line writing the last pixel of each scan line it crosses, X clamped to the left scissor. */
+            dl_poly = ATI_GRAPHICS_ULTRA && (mach->accel.linedraw_opt & 0x02);
             if (!cpu_input) {
                 dev->accel.cx = dev->accel.cur_x;
                 dev->accel.cy = dev->accel.cur_y;
@@ -1771,6 +1776,9 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                                 break;
                         }
 
+                        dl_poly_x = dev->accel.cx;
+                        if (dl_poly && (dev->accel.cx < clip_l))
+                            dev->accel.cx = clip_l;
                         if ((dev->accel.cx >= clip_l) &&
                             (dev->accel.cx <= clip_r) &&
                             (dev->accel.cy >= clip_t) &&
@@ -1803,14 +1811,14 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                                         break;
                                 }
 
-                                if (mach->accel.linedraw_opt & 0x02) {
+                                if ((mach->accel.linedraw_opt & 0x02) && !dl_poly) {
                                     READ(mach->accel.src_ge_offset + (dev->accel.cy * mach->accel.src_pitch) + (dev->accel.cx & x_mask), poly_src);
                                     poly_src = ((poly_src & rd_mask) == rd_mask);
                                     if (poly_src)
                                         mach->accel.poly_fill ^= 1;
                                 }
 
-                                if (mach->accel.poly_fill || !(mach->accel.linedraw_opt & 0x02)) {
+                                if (dl_poly || mach->accel.poly_fill || !(mach->accel.linedraw_opt & 0x02)) {
                                     READ(mach->accel.dst_ge_offset + (dev->accel.cy * mach->accel.dst_pitch) + (dev->accel.cx & x_mask), dest_dat);
 
                                     switch (compare_mode) {
@@ -1852,7 +1860,8 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                                         dest_dat = (dest_dat & wrt_mask) | (old_dest_dat & ~wrt_mask);
                                     }
 
-                                    if (mach->accel.dp_config & 0x10) {
+                                    if ((mach->accel.dp_config & 0x10) &&
+                                        (!dl_poly || (dev->accel.sx >= mach->accel.width) || (mach->accel.err >= 0))) {
                                         if (mach->accel.linedraw_opt & 0x04) {
                                             if (dev->accel.sx < mach->accel.width) {
                                                 WRITE(mach->accel.dst_ge_offset + (dev->accel.cy * mach->accel.dst_pitch) + (dev->accel.cx & x_mask), dest_dat);
@@ -1866,6 +1875,8 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                         } else if (ATI_MACH32)
                             mach->accel.clip_overrun = ((mach->accel.clip_overrun + 1) & 0x0f);
 
+                        if (dl_poly)
+                            dev->accel.cx = dl_poly_x;
                         if (dev->accel.sx >= mach->accel.width) {
                             if (cpu_input) {
                                 dev->force_busy = 0;
@@ -2045,6 +2056,9 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                                 break;
                         }
 
+                        dl_poly_x = dev->accel.cx;
+                        if (dl_poly && (dev->accel.cx < clip_l))
+                            dev->accel.cx = clip_l;
                         if ((dev->accel.cx >= clip_l) &&
                             (dev->accel.cx <= clip_r) &&
                             (dev->accel.cy >= clip_t) &&
@@ -2077,14 +2091,14 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                                         break;
                                 }
 
-                                if (mach->accel.linedraw_opt & 0x02) {
+                                if ((mach->accel.linedraw_opt & 0x02) && !dl_poly) {
                                     READ(mach->accel.src_ge_offset + (dev->accel.cy * mach->accel.src_pitch) + (dev->accel.cx & x_mask), poly_src);
                                     poly_src = ((poly_src & rd_mask) == rd_mask);
                                     if (poly_src)
                                         mach->accel.poly_fill ^= 1;
                                 }
 
-                                if (mach->accel.poly_fill || !(mach->accel.linedraw_opt & 0x02)) {
+                                if (dl_poly || mach->accel.poly_fill || !(mach->accel.linedraw_opt & 0x02)) {
                                     READ(mach->accel.dst_ge_offset + (dev->accel.cy * mach->accel.dst_pitch) + (dev->accel.cx & x_mask), dest_dat);
 
                                     switch (compare_mode) {
@@ -2140,6 +2154,8 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                         } else if (ATI_MACH32)
                             mach->accel.clip_overrun = ((mach->accel.clip_overrun + 1) & 0x0f);
 
+                        if (dl_poly)
+                            dev->accel.cx = dl_poly_x;
                         if (dev->accel.sx >= mach->accel.width) {
                             if (cpu_input) {
                                 dev->force_busy = 0;
