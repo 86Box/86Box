@@ -4401,7 +4401,7 @@ execute_instruction(void)
                     /* read_operand16() */
                     cpu_data = get_ea();
 
-                    templ = (DX << 16) | AX;
+                    templ = ((uint32_t) DX << 16) | AX;
                     if (cpu_data)
                         templ2 = templ / cpu_data;
                     if (cpu_data && !(templ2 & 0xffff0000)) {
