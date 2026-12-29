@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-27 08:52+0000\n"
-"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
+"PO-Revision-Date: 2026-12-29 06:33+0000\n"
+"Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
 "Language: zh-TW\n"
@@ -1883,7 +1883,7 @@ msgid "Onboard FM sound (SW7)"
 msgstr "內建 FM 音源 (SW7)"
 
 msgid "Cache error with newer AMD K6 CPUs"
-msgstr ""
+msgstr "新款 AMD K6 CPU 的快取發生錯誤"
 
 msgid "Floppy port switching (SW3-1)"
 msgstr "軟碟埠互換 (SW3-1)"

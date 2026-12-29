@@ -406,7 +406,7 @@ cannot host a chained controller.
 
 ### Cartridges
 
-The cartridge tests compile `src/device/cartridge.c` as C and exercise raw and headered image loading, replacement/ejection, overlap and address bounds, and hard-reset reloads. They use real temporary image files with a small external-memory mapping adapter; they do not emulate CPU execution, RAM/BIOS arbitration, or the real memory mapping cache.
+The cartridge tests compile `src/device/cart_media.c` and `src/device/cart_pcjr.c` as C and exercise raw and headered image loading, replacement/ejection, overlap and address bounds, and hard-reset reloads. They use real temporary image files with a small external-memory mapping adapter; they do not emulate CPU execution, RAM/BIOS arbitration, or the real memory mapping cache.
 
 Build the `cartridge_tests` target with `BUILD_TESTING=ON`, then run:
 

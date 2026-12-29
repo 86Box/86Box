@@ -2081,12 +2081,14 @@ test_rtc_reset(void)
     io_out(0x20, 0x19);
     CHECK(!(io_in(0x33) & 1));
     io_out(0x22, 0x10);
-    io_out(0x128, 0x01);
+    io_out(0x128, 0x81);
     io_out(0x20, 0x04); /* 64 Hz timing pulse */
     io_out(0x20, 0x0c);
     pc_timer_t *tp = &b.rtc->tp_timer;
     CHECK(timer_is_enabled(tp));
-    picint(1u << 15);
+    fire(tp);
+    fire(tp);
+    CHECK(asserted_irqs & (1u << 15));
     /* The configurator's B1h turns 0128h off; a reset turns it back on. */
     io_out(0x411, 0xb1);
     io_out(0x413, 0x00);
@@ -2096,6 +2098,64 @@ test_rtc_reset(void)
     CHECK(io_in(0x22) == 0 && io_in(0x128) == 0);
     CHECK(!timer_is_enabled(tp) && !(asserted_irqs & (1u << 15)));
     tsc = saved_tsc;
+    fifo_close(f.fifo_p);
+}
+
+static void
+test_rtc_divider(pc98_model_t model)
+{
+    pc98_mb_t b;
+    fdc_t     f;
+    setup(&b, &f);
+    b.model = model;
+    install_board_io(&b);
+    pc_timer_t *tp = &b.rtc->tp_timer;
+
+    /* The BIOS programs a 64 Hz TP source and selects 32 Hz at 0128h. */
+    io_out(0x20, 0x04);
+    io_out(0x20, 0x0c);
+    io_out(0x128, 0x81);
+    fire(tp);
+    CHECK(io_in(0x128) == 0x81 && !(asserted_irqs & (1u << 15)));
+    io_out(0x128, 0x81); /* Rewriting the selector must preserve the phase. */
+    fire(tp);
+    CHECK(io_in(0x128) == 0x91);
+    CHECK(io_in(0x128) == 0x81 && (asserted_irqs & (1u << 15)));
+    picintc(1u << 15);
+
+    /* The third pulse still advances the divider while ticks are off. */
+    io_out(0x128, 0x82);
+    fire(tp);
+    io_out(0x128, 0x83);
+    fire(tp);
+    CHECK(io_in(0x128) == 0x93 && (asserted_irqs & (1u << 15)));
+    picintc(1u << 15);
+
+    /* Count a second of pulses without polling the tick flag. */
+    static const unsigned ticks[] = { 64, 32, 0, 16 };
+    for (unsigned rate = 0; rate < 4; rate++) {
+        unsigned count = 0;
+
+        io_out(0x128, 0x80 | rate);
+        for (unsigned i = 0; i < 64; i++) {
+            fire(tp);
+            if (asserted_irqs & (1u << 15)) {
+                count++;
+                picintc(1u << 15);
+            }
+        }
+        CHECK(count == ticks[rate]);
+        CHECK(io_in(0x128) == ((ticks[rate] ? 0x90 : 0x80) | rate));
+
+        /* Bit 7 gates IRQ15 only. Bits 6..2 cannot be written. */
+        io_out(0x128, 0x7c | rate);
+        CHECK(io_in(0x128) == rate);
+        for (unsigned i = 0; i < 4; i++)
+            fire(tp);
+        CHECK(!(asserted_irqs & (1u << 15)));
+        CHECK(io_in(0x128) == ((ticks[rate] ? 0x10 : 0) | rate));
+        CHECK(io_in(0x128) == rate);
+    }
     fifo_close(f.fifo_p);
 }
 
@@ -2794,8 +2854,8 @@ test_bx4_ports(void)
     io_out(0x0022, 0x10u);
     CHECK(io_in(0x0022) == 0x10u);
 
-    /* Strobe command 4 (64 Hz) and acknowledge the pulse at 0128h. */
-    io_out(0x0128, 0x01u);
+    /* Strobe command 4 (64 Hz) and pass each pulse through. */
+    io_out(0x0128, 0x80u);
     io_out(0x0020, 0x04u);
     io_out(0x0020, 0x0cu);
     io_out(0x0020, 0x04u);
@@ -2804,7 +2864,8 @@ test_bx4_ports(void)
     fire(&b.rtc->tp_timer);
     CHECK(tsc - start == 15625);
     CHECK(asserted_irqs & (1u << 15));
-    CHECK(io_in(0x0128) == 0x01u && !(asserted_irqs & (1u << 15)));
+    CHECK(io_in(0x0128) == 0x90u);
+    picintc(1u << 15);
     io_out(0x0022, 0x00u);
 
     /* 98D7h mouse IRQ select & mask. */
@@ -2857,6 +2918,8 @@ main(void)
     test_ready_change_attention();
     test_ready_irq_during_sense();
     test_rtc_reset();
+    test_rtc_divider(PC98_MODEL_BX4);
+    test_rtc_divider(PC98_MODEL_XE10);
     test_dma_address_gate();
     test_model_cpu_ports();
     test_kbd_commands();

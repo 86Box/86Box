@@ -16,6 +16,9 @@
  *          and later is tested against that booklet. No such card was
  *          measured.
  *
+ *          The tests of the VGA side (locks, bank, display start, windows
+ *          and 3C3h) follow the books alone, no card was measured.
+ *
  *          The engine is included as C, for its private functions. The
  *          FIFO thread and one render lane run on the test's own thread.
  *
@@ -93,8 +96,7 @@ uint8_t i2c_gpio_get_scl(void *dev_handle) { abort(); }
 uint8_t i2c_gpio_get_sda(void *dev_handle) { abort(); }
 void i2c_gpio_set(void *dev_handle, uint8_t scl, uint8_t sda) { abort(); }
 int rom_present(const char *fn) { abort(); }
-uint8_t svga_in(uint16_t addr, void *priv) { abort(); }
-void svga_out(uint16_t addr, uint8_t val, void *priv) { }
+uint8_t svga_in(uint16_t addr, void *priv) { return 0x01; } /* 3C3h of a card without the enable */
 uint8_t svga_read_linear(uint32_t addr, void *priv) { abort(); }
 uint16_t svga_readw_linear(uint32_t addr, void *priv) { abort(); }
 uint32_t svga_readl_linear(uint32_t addr, void *priv) { abort(); }
@@ -112,16 +114,9 @@ bool video_input_field_yuyv_line(const video_input_field_t *field, unsigned line
 void timer_add(pc_timer_t *timer, void (*callback)(void *priv), void *priv, int start_timer) { abort(); }
 void timer_disable(pc_timer_t *timer) { abort(); }
 void timer_on_auto(pc_timer_t *timer, double period) { abort(); }
-void io_sethandler(uint16_t base, uint16_t size, uint8_t (*inb)(uint16_t port, void *priv),
-                   uint16_t (*inw)(uint16_t port, void *priv), uint32_t (*inl)(uint16_t port, void *priv),
-                   void (*outb)(uint16_t port, uint8_t val, void *priv), void (*outw)(uint16_t port, uint16_t val, void *priv),
-                   void (*outl)(uint16_t port, uint32_t val, void *priv), void *priv) { abort(); }
-void io_removehandler(uint16_t base, uint16_t size, uint8_t (*inb)(uint16_t port, void *priv),
-                      uint16_t (*inw)(uint16_t port, void *priv), uint32_t (*inl)(uint16_t port, void *priv),
-                      void (*outb)(uint16_t port, uint8_t val, void *priv), void (*outw)(uint16_t port, uint16_t val, void *priv),
-                      void (*outl)(uint16_t port, uint32_t val, void *priv), void *priv) { abort(); }
-void mem_mapping_disable(mem_mapping_t *map) { abort(); }
-void mem_mapping_set_addr(mem_mapping_t *map, uint32_t base, uint32_t size) { abort(); }
+/* Mappings only need their state. */
+void mem_mapping_disable(mem_mapping_t *map) { map->enable = 0; }
+void mem_mapping_set_addr(mem_mapping_t *map, uint32_t base, uint32_t size) { map->base = base; map->size = size; map->enable = 1; }
 void mem_mapping_set_handler(mem_mapping_t *map, uint8_t (*read_b)(uint32_t addr, void *priv),
                              uint16_t (*read_w)(uint32_t addr, void *priv), uint32_t (*read_l)(uint32_t addr, void *priv),
                              void (*write_b)(uint32_t addr, uint8_t val, void *priv),
@@ -131,7 +126,7 @@ void mem_mapping_set_write_l_run(mem_mapping_t *map, uint32_t (*write_l_run)(uin
 void svga_recalctimings(svga_t *svga) { }
 void svga_set_ramdac_type(svga_t *svga, int type) { abort(); }
 int svga_vert_int_active(const svga_t *svga) { abort(); }
-void svga_vert_int_crtc_write(svga_t *svga) { abort(); }
+void svga_vert_int_crtc_write(svga_t *svga) { }
 void svga_render_blank(svga_t *svga) { abort(); }
 void svga_render_2bpp_lowres(svga_t *svga) { abort(); }
 void svga_render_2bpp_highres(svga_t *svga) { abort(); }
@@ -169,6 +164,59 @@ thread_wait_event(event_t *arg, UNUSED(int timeout))
         abort();
 
     return 0;
+}
+
+/* The number of handlers on each port, as io.c keeps them: a removal takes one. */
+static int io_handlers[0x10000];
+
+void
+io_sethandler(uint16_t base, uint16_t size, uint8_t (*inb)(uint16_t port, void *priv),
+              uint16_t (*inw)(uint16_t port, void *priv), uint32_t (*inl)(uint16_t port, void *priv),
+              void (*outb)(uint16_t port, uint8_t val, void *priv), void (*outw)(uint16_t port, uint16_t val, void *priv),
+              void (*outl)(uint16_t port, uint32_t val, void *priv), void *priv)
+{
+    for (int i = 0; i < size; i++)
+        io_handlers[base + i]++;
+}
+
+void
+io_removehandler(uint16_t base, uint16_t size, uint8_t (*inb)(uint16_t port, void *priv),
+                 uint16_t (*inw)(uint16_t port, void *priv), uint32_t (*inl)(uint16_t port, void *priv),
+                 void (*outb)(uint16_t port, uint8_t val, void *priv), void (*outw)(uint16_t port, uint16_t val, void *priv),
+                 void (*outl)(uint16_t port, uint32_t val, void *priv), void *priv)
+{
+    for (int i = 0; i < size; i++)
+        if (io_handlers[base + i])
+            io_handlers[base + i]--;
+}
+
+static int dac_writes;  /* Writes that reach the DAC (3C6h-3C9h) */
+static int attr_writes; /* Writes that reach the attribute controller */
+
+/* What the VGA side needs of the real one: GR06 maps the VGA window by itself. */
+void
+svga_out(uint16_t addr, uint8_t val, void *priv)
+{
+    svga_t *svga = priv;
+
+    dac_writes += (addr >= 0x3c6) && (addr <= 0x3c9);
+    attr_writes += (addr == 0x3c0) || (addr == 0x3c1);
+
+    if (addr == 0x3ce)
+        svga->gdcaddr = val;
+    else if (addr == 0x3cf) {
+        if (((svga->gdcaddr & 15) == 6) && ((svga->gdcreg[6] ^ val) & 0x0c)) {
+            static const uint32_t window[4][2] = {
+                { 0xa0000, 0x20000 },
+                { 0xa0000, 0x10000 },
+                { 0xb0000, 0x08000 },
+                { 0xb8000, 0x08000 }
+            };
+
+            mem_mapping_set_addr(&svga->mapping, window[(val >> 2) & 3][0], window[(val >> 2) & 3][1]);
+        }
+        svga->gdcreg[svga->gdcaddr & 15] = val;
+    }
 }
 
 static void
@@ -552,6 +600,51 @@ test_polygon_left_end(void)
     }
 }
 
+/* MM8200, MM8204, MM8208 and MM820C keep what is written (DB019 and DB025 section 21). The ViRGE/GX2 book doesn't
+   have them. */
+static void
+test_mem_port(void)
+{
+    static const uint32_t defaults[4] = { 0x00010400, 0x00000000, 0x00000808, 0x08080810 };
+    static const uint32_t values[4]   = { 0x0000c000, 0x00000504, 0x00011020, 0x12345678 };
+
+    for (size_t c = 0; c < NUM_CHIPS; c++) {
+        const int has = chips[c].chip < S3_VIRGEGX2;
+        int       ok  = 1;
+
+        reset_engine(chips[c].chip);
+        s3_virge_mem_port_reset(&virge);
+        for (uint32_t i = 0; i < 4; i++) {
+            const uint32_t def = ((i == 1) && (chips[c].chip == S3_VIRGEDX)) ? 0x60000000 : defaults[i];
+
+            ok &= s3_virge_mmio_read_l(0x8200 + (4 * i), &virge) == (has ? def : 0xffffffff);
+        }
+        report("mem_port", "power-on", chips[c].name, ok);
+
+        ok = 1;
+        for (uint32_t i = 0; i < 4; i++)
+            s3_virge_mmio_write_l(0x8200 + (4 * i), values[i], &virge);
+        for (uint32_t i = 0; i < 4; i++) {
+            const uint32_t addr = 0x8200 + (4 * i);
+            const uint32_t val  = has ? values[i] : 0xffffffff;
+
+            ok &= s3_virge_mmio_read_l(addr, &virge) == val;
+            ok &= s3_virge_mmio_read_w(addr + 2, &virge) == (val >> 16);
+            ok &= s3_virge_mmio_read(addr + 1, &virge) == ((val >> 8) & 0xff);
+        }
+        report("mem_port", "read back", chips[c].name, ok);
+
+        s3_virge_mmio_write_w(0x820c, 0xaabb, &virge);
+        s3_virge_mmio_write(0x820f, 0xcc, &virge);
+        ok = s3_virge_mmio_read_l(0x820c, &virge) == (has ? 0xcc34aabb : 0xffffffff);
+        report("mem_port", "byte and word", chips[c].name, ok);
+
+        s3_virge_mmio_write_l(0x8204, 0xe0000000, &virge);
+        ok = s3_virge_mmio_read_l(0x8204, &virge) == (has ? ((chips[c].chip == S3_VIRGEDX) ? 0x60000000 : 0xe0000000) : 0xffffffff);
+        report("mem_port", "MM8204 bit 31", chips[c].name, ok);
+    }
+}
+
 static int
 lpb_test_line(void *src, int line, uint8_t *buf)
 {
@@ -729,6 +822,329 @@ test_engine_reset(void)
     }
 }
 
+static void
+crtc_w(uint8_t reg, uint8_t val)
+{
+    s3_virge_out(0x3d4, reg, &virge);
+    s3_virge_out(0x3d5, val, &virge);
+}
+
+static uint8_t
+crtc_r(uint8_t reg)
+{
+    s3_virge_out(0x3d4, reg, &virge);
+    return s3_virge_in(0x3d5, &virge);
+}
+
+static void
+gr06_w(uint8_t val)
+{
+    s3_virge_out(0x3ce, 0x06, &virge);
+    s3_virge_out(0x3cf, val, &virge);
+}
+
+/* A card with its S3 registers unlocked, PCI I/O and memory on, and mode 03h's window at B8000h. */
+static void
+reset_vga(int chip)
+{
+    reset_engine(chip);
+    memset(io_handlers, 0, sizeof(io_handlers));
+    virge.svga.miscout    = 0x01;
+    virge.svga.crtc[0x38] = 0x48;
+    virge.svga.crtc[0x39] = 0xa5;
+    s3_virge_pci_write(0, PCI_REG_COMMAND, 1, PCI_COMMAND_IO | PCI_COMMAND_MEM, &virge);
+    s3_virge_out(0x3c3, 0x01, &virge);
+    gr06_w(0x0e);
+}
+
+static int
+window_is(const mem_mapping_t *map, uint32_t base, uint32_t size)
+{
+    return map->enable && (map->base == base) && (map->size == size);
+}
+
+/* CR35 bits 5-4 (DB019 p. 18-6). On the ViRGE/GX2 bit 5 does not lock CR1. The Trio3D/2X has no known locks. */
+static void
+test_timing_locks(void)
+{
+    static const struct {
+        uint8_t reg;
+        uint8_t htmg;
+        uint8_t vtmg;
+    } regs[] = {
+        { 0x00, 0xff, 0x00 },
+        { 0x01, 0xff, 0x00 },
+        { 0x02, 0xff, 0x00 },
+        { 0x03, 0xff, 0x00 },
+        { 0x04, 0xff, 0x00 },
+        { 0x05, 0xff, 0x00 },
+        { 0x06, 0x00, 0xff },
+        { 0x07, 0x00, 0xad },
+        { 0x08, 0x00, 0x00 },
+        { 0x09, 0x00, 0x20 },
+        { 0x0c, 0x00, 0x00 },
+        { 0x10, 0x00, 0xff },
+        { 0x11, 0x00, 0x0f },
+        { 0x12, 0x00, 0x00 },
+        { 0x13, 0x00, 0x00 },
+        { 0x15, 0x00, 0xff },
+        { 0x16, 0x00, 0xff },
+        { 0x17, 0x04, 0x00 },
+        { 0x18, 0x00, 0x00 }
+    };
+
+    for (size_t c = 0; c < NUM_CHIPS; c++) {
+        int ok = 1;
+
+        for (uint8_t cr35 = 0x00; cr35 <= 0x30; cr35 += 0x10) {
+            for (size_t i = 0; i < (sizeof(regs) / sizeof(regs[0])); i++) {
+                /* CR11 bit 7 would protect CR0-CR7. */
+                const uint8_t val  = (regs[i].reg == 0x11) ? 0x7f : 0xff;
+                uint8_t       lock = ((cr35 & 0x20) ? regs[i].htmg : 0x00) | ((cr35 & 0x10) ? regs[i].vtmg : 0x00);
+
+                if ((chips[c].chip == S3_TRIO3D2X) || ((chips[c].chip == S3_VIRGEGX2) && (regs[i].reg == 0x01)))
+                    lock = 0x00;
+                reset_vga(chips[c].chip);
+                crtc_w(0x35, cr35);
+                crtc_w(regs[i].reg, val);
+                if (crtc_r(regs[i].reg) != (val & ~lock)) {
+                    printf("    CR35 %02X: CR%02X %02X, expected %02X\n", cr35, regs[i].reg, crtc_r(regs[i].reg), val & ~lock);
+                    ok = 0;
+                }
+            }
+            /* The lock register itself and its bank bits stay writable. */
+            crtc_w(0x35, 0x0f);
+            ok &= crtc_r(0x35) == 0x0f;
+        }
+        report("locks", "timing", chips[c].name, ok);
+    }
+}
+
+/* CR33 bits 1, 4 and 6 (DB019 p. 18-4) */
+static void
+test_cr33_locks(void)
+{
+    for (size_t c = 0; c < NUM_CHIPS; c++) {
+        const int locks = chips[c].chip != S3_TRIO3D2X;
+        int       ok;
+
+        reset_vga(chips[c].chip);
+        crtc_w(0x11, 0x80);
+        crtc_w(0x07, 0xff);
+        ok = crtc_r(0x07) == 0x10;
+        crtc_w(0x33, 0x02);
+        crtc_w(0x07, 0xff);
+        ok &= crtc_r(0x07) == (locks ? 0x52 : 0x10);
+        report("locks", "CR7 bits 1 and 6", chips[c].name, ok);
+
+        reset_vga(chips[c].chip);
+        crtc_w(0x33, 0x10);
+        dac_writes = 0;
+        for (uint16_t port = 0x3c6; port <= 0x3c9; port++)
+            s3_virge_out(port, 0x00, &virge);
+        ok = dac_writes == (locks ? 0 : 4);
+        crtc_w(0x33, 0x00);
+        dac_writes = 0;
+        for (uint16_t port = 0x3c6; port <= 0x3c9; port++)
+            s3_virge_out(port, 0x00, &virge);
+        ok &= dac_writes == 4;
+        report("locks", "RAMDAC", chips[c].name, ok);
+
+        reset_vga(chips[c].chip);
+        crtc_w(0x33, 0x40);
+        attr_writes = 0;
+        s3_virge_out(0x3c0, 0x05, &virge); /* The index is not locked. */
+        ok                  = attr_writes == 1;
+        virge.svga.attrff   = 1;
+        virge.svga.attraddr = 0x0f;
+        s3_virge_out(0x3c0, 0x3f, &virge);
+        ok &= attr_writes == (locks ? 1 : 2);
+        ok &= virge.svga.attrff == (locks ? 0 : 1); /* svga_out() toggles it otherwise. */
+        attr_writes         = 0;
+        virge.svga.attrff   = 1;
+        virge.svga.attraddr = 0x10;
+        s3_virge_out(0x3c0, 0x41, &virge);
+        ok &= attr_writes == 1;
+        report("locks", "palette", chips[c].name, ok);
+    }
+}
+
+/* CR31 bit 0 enables CR35 bits 3-0, CR51 bits 3-2 and CR6A (DB019 pp. 18-2 and 18-28). */
+static void
+test_bank_enable(void)
+{
+    for (size_t c = 0; c < NUM_CHIPS; c++) {
+        const int gated = chips[c].chip != S3_TRIO3D2X;
+        int       ok;
+
+        reset_vga(chips[c].chip);
+        virge.svga.chain4 = 1;
+        crtc_w(0x35, 0x05);
+        crtc_w(0x51, 0x04);
+        ok = virge.svga.write_bank == (gated ? 0 : 0x150000);
+        crtc_w(0x31, 0x01);
+        ok &= virge.svga.write_bank == 0x150000;
+        crtc_w(0x6a, 0x03);
+        ok &= (virge.svga.write_bank == 0x30000) && (virge.svga.read_bank == 0x30000);
+        crtc_w(0x31, 0x00);
+        ok &= (virge.svga.write_bank == (gated ? 0 : 0x30000)) && (virge.svga.read_bank == virge.svga.write_bank);
+        ok &= (crtc_r(0x35) == 0x05) && (crtc_r(0x51) == 0x04) && (crtc_r(0x6a) == 0x03);
+        report("bank", "CR31 bit 0", chips[c].name, ok);
+    }
+}
+
+static uint32_t
+display_start(void)
+{
+    /* A CRD write sets the latch. */
+    crtc_w(0x0d, 0x01);
+    crtc_w(0x0d, 0x00);
+    return virge.svga.memaddr_latch >> 16;
+}
+
+/* A non-zero CR69 overrides CR31 bits 5-4 and CR51 bits 1-0, and none of them changes another (DB019 p. 18-27). */
+static void
+test_display_start(void)
+{
+    for (size_t c = 0; c < NUM_CHIPS; c++) {
+        int ok;
+
+        reset_vga(chips[c].chip);
+        crtc_w(0x31, 0x10);
+        crtc_w(0x51, 0x02);
+        ok = display_start() == 0x9;
+        crtc_w(0x69, 0x02);
+        ok &= display_start() == 0x2;
+        ok &= (crtc_r(0x31) == 0x10) && (crtc_r(0x51) == 0x02);
+        crtc_w(0x31, 0x00);
+        crtc_w(0x51, 0x00);
+        ok &= (display_start() == 0x2) && (crtc_r(0x69) == 0x02);
+        crtc_w(0x31, 0x20);
+        crtc_w(0x69, 0x00);
+        ok &= display_start() == 0x2;
+        crtc_w(0x31, 0x30);
+        ok &= display_start() == 0x3;
+        report("start", "CR69", chips[c].name, ok);
+    }
+}
+
+static void
+test_vga_window(void)
+{
+    for (size_t c = 0; c < NUM_CHIPS; c++) {
+        mem_mapping_t *vga  = &virge.svga.mapping;
+        mem_mapping_t *mmio = &virge.mmio_mapping;
+        int            ok;
+
+        /* CR31 bit 3 fixes the window at A0000h whatever GR06 says (DB019 p. 18-3). */
+        reset_vga(chips[c].chip);
+        ok = window_is(vga, 0xb8000, 0x8000);
+        crtc_w(0x31, 0x08);
+        gr06_w(0x04);
+        ok &= window_is(vga, 0xa0000, 0x10000);
+        gr06_w(0x0e);
+        ok &= window_is(vga, 0xa0000, 0x10000);
+        crtc_w(0x31, 0x00);
+        ok &= window_is(vga, 0xb8000, 0x8000);
+        report("window", "CR31 bit 3", chips[c].name, ok);
+
+        /* The old MMIO window takes A0000h-AFFFFh, or B8000h-BFFFFh (DB019 15.1.1). */
+        reset_vga(chips[c].chip);
+        crtc_w(0x53, 0x10);
+        ok = window_is(vga, 0xb8000, 0x8000) && window_is(mmio, 0xa0000, 0x10000);
+        gr06_w(0x04);
+        ok &= !vga->enable;
+        gr06_w(0x00);
+        ok &= !vga->enable;
+        gr06_w(0x08);
+        ok &= window_is(vga, 0xb0000, 0x8000);
+        crtc_w(0x53, 0x30);
+        ok &= window_is(vga, 0xb0000, 0x8000) && window_is(mmio, 0xb8000, 0x8000);
+        gr06_w(0x04);
+        ok &= window_is(vga, 0xa0000, 0x10000);
+        gr06_w(0x0c);
+        ok &= !vga->enable;
+        crtc_w(0x53, 0x00);
+        ok &= window_is(vga, 0xb8000, 0x8000) && !mmio->enable;
+        report("window", "old MMIO", chips[c].name, ok);
+
+        /* Linear addressing takes A0000h-AFFFFh (DB019 p. 18-20). */
+        reset_vga(chips[c].chip);
+        crtc_w(0x59, 0x10);
+        crtc_w(0x58, 0x13);
+        ok = window_is(vga, 0xb8000, 0x8000) && virge.linear_mapping.enable;
+        gr06_w(0x04);
+        ok &= !vga->enable;
+        crtc_w(0x58, 0x03);
+        ok &= window_is(vga, 0xa0000, 0x10000);
+        /* ... except as a 64K window there. MM850C bit 5 is CR53 bit 4 and takes it again. */
+        crtc_w(0x59, 0x00);
+        crtc_w(0x5a, 0x0a);
+        gr06_w(0x0e);
+        crtc_w(0x58, 0x10);
+        ok &= window_is(vga, 0xa0000, 0x10000);
+        s3_virge_mmio_write_l(0x850c, 0x20, &virge);
+        ok &= !vga->enable && window_is(mmio, 0xa0000, 0x10000);
+        report("window", "linear", chips[c].name, ok);
+
+        /* PCI COMMAND bit 1 is above all of them. */
+        reset_vga(chips[c].chip);
+        s3_virge_pci_write(0, PCI_REG_COMMAND, 1, PCI_COMMAND_IO, &virge);
+        gr06_w(0x04);
+        ok = !vga->enable;
+        report("window", "PCI memory off", chips[c].name, ok);
+    }
+}
+
+/* 3C3h bit 0 enables the VGA on the ViRGE and ViRGE/VX (DB019 and DB025 p. 16-4). */
+static void
+test_vga_enable(void)
+{
+    for (size_t c = 0; c < NUM_CHIPS; c++) {
+        const int      has = (chips[c].chip == S3_VIRGE) || (chips[c].chip == S3_VIRGEVX);
+        mem_mapping_t *vga = &virge.svga.mapping;
+        int            ok;
+
+        reset_vga(chips[c].chip);
+        crtc_w(0x59, 0x10);
+        crtc_w(0x58, 0x13);
+        crtc_w(0x53, 0x18);
+        ok = (s3_virge_in(0x3c3, &virge) == 0x01) && (io_handlers[0x3d4] == 1) && vga->enable;
+
+        s3_virge_out(0x3c3, 0x00, &virge);
+        if (has) {
+            ok &= s3_virge_in(0x3c3, &virge) == 0x00;
+            ok &= !io_handlers[0x3c0] && !io_handlers[0x3d4] && !vga->enable;
+        } else
+            ok &= (s3_virge_in(0x3c3, &virge) == 0x01) && (io_handlers[0x3d4] == 1) && vga->enable;
+        /* The way back, and what is not VGA */
+        ok &= (io_handlers[0x3c3] == 1) && (io_handlers[0xe8] == 1);
+        ok &= virge.linear_mapping.enable && virge.mmio_mapping.enable && virge.new_mmio_mapping.enable;
+
+        /* Nothing else brings the VGA back. */
+        gr06_w(0x04);
+        gr06_w(0x0e);
+        crtc_w(0x31, 0x08);
+        crtc_w(0x31, 0x00);
+        crtc_w(0x53, 0x00);
+        crtc_w(0x5a, 0x0a);
+        crtc_w(0x59, 0x00);
+        crtc_w(0x58, 0x10);
+        s3_virge_pci_write(0, PCI_REG_COMMAND, 1, PCI_COMMAND_MEM, &virge);
+        ok &= !io_handlers[0x3c3] && !io_handlers[0x3d4] && !io_handlers[0xe8];
+        s3_virge_pci_write(0, PCI_REG_COMMAND, 1, PCI_COMMAND_IO | PCI_COMMAND_MEM, &virge);
+        ok &= (io_handlers[0x3c3] == 1) && (io_handlers[0x3d4] == !has) && (vga->enable == !has);
+        crtc_w(0x58, 0x00);
+
+        s3_virge_out(0x3c3, 0x01, &virge);
+        ok &= (s3_virge_in(0x3c3, &virge) == 0x01) && window_is(vga, 0xb8000, 0x8000);
+        for (uint16_t port = 0x3c0; port <= 0x3df; port++)
+            ok &= io_handlers[port] == 1;
+        ok &= !io_handlers[0x3b4] && (io_handlers[0xe8] == 1);
+        report("enable", "3C3h", chips[c].name, ok);
+    }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -736,11 +1152,18 @@ main(int argc, char **argv)
 
     test_vectors();
     test_polygon_left_end();
+    test_mem_port();
     test_own_mode_uv();
     test_own_mode_log_d();
     test_lpb_new_hdecim();
     test_host_data_busy();
     test_engine_reset();
+    test_timing_locks();
+    test_cr33_locks();
+    test_bank_enable();
+    test_display_start();
+    test_vga_window();
+    test_vga_enable();
 
     if (failures)
         printf("%d failed\n", failures);
