@@ -594,7 +594,7 @@ fastreadl(uint32_t a)
         return *((uint32_t *) (((uintptr_t) &pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &pccache2[0] & 0xffffffff00000000ULL)));
     }
     val = fastreadw(a);
-    val |= (fastreadw(a + 2) << 16);
+    val |= ((uint32_t) fastreadw(a + 2) << 16);
     return val;
 }
 #endif
@@ -711,7 +711,7 @@ fastreadl_fetch_slow(uint32_t a)
     }
     val = fastreadw_fetch(a);
     if (opcode_length[val & 0xff] > 2)
-        val |= (fastreadw(a + 2) << 16);
+        val |= ((uint32_t) fastreadw(a + 2) << 16);
     return val;
 }
 
