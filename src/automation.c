@@ -4000,7 +4000,11 @@ handle_request(char *line)
         complete();
         plat_power_off();
         return;
-    } else if (!strcmp(argv[0], "quit") && (argc == 2) && !strcmp(argv[1], "soft")) {
+    } else if (!strcmp(argv[0], "quit") && (argc == 3) && !strcmp(argv[1], "soft")
+               && !strcmp(argv[2], "strict") && (machine_power_button_type() < 0)) {
+        respond_error("this machine has no power button");
+    } else if (!strcmp(argv[0], "quit") && ((argc == 2) || ((argc == 3) && !strcmp(argv[2], "strict")))
+               && !strcmp(argv[1], "soft")) {
         respond_ok_time();
         complete();
         /* Commands run on the CPU thread, at a safe point (automation_poll()). */
