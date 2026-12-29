@@ -72,6 +72,7 @@ extern int          is_dynarec_active(void);
 #include "qt_pccard_menu.hpp"
 
 #include <array>
+#include <vector>
 
 extern MainWindow *main_window;
 
@@ -366,7 +367,14 @@ boardLedPixmap(bool on, uint32_t color)
     return pixmap;
 }
 
-static const char *const courierLampNames[COURIER_LAMP_MAX] = { "AA", "CD", "OH", "RD", "SD", "TR", "MR", "RS", "CS", "SYN", "ARQ" };
+static const char *const courierLampNames[COURIER_LAMP_MAX] = { "AA", "CD", "OH", "RD", "SD", "TR", "MR", "RS", "CS", "SYN", "ARQ", "NS", "B1", "B2", "HS" };
+
+/* What is on each panel, left to right. The I-modem has a SYN too, but which of
+   its outputs that is, is not known. */
+static const std::vector<int> courierPanel     = { COURIER_LAMP_HS, COURIER_LAMP_AA, COURIER_LAMP_CD, COURIER_LAMP_OH, COURIER_LAMP_RD, COURIER_LAMP_SD,
+                                                   COURIER_LAMP_TR, COURIER_LAMP_MR, COURIER_LAMP_RS, COURIER_LAMP_CS, COURIER_LAMP_SYN, COURIER_LAMP_ARQ };
+static const std::vector<int> courierIsdnPanel = { COURIER_LAMP_B1, COURIER_LAMP_B2, COURIER_LAMP_AA, COURIER_LAMP_CD, COURIER_LAMP_NS, COURIER_LAMP_RD,
+                                                   COURIER_LAMP_SD, COURIER_LAMP_TR, COURIER_LAMP_MR, COURIER_LAMP_RS, COURIER_LAMP_CS, COURIER_LAMP_ARQ };
 
 /* The front panel of a Courier modem: a row of red lamps over their names.
    They are drawn at the screen's own resolution, or the names would be too
@@ -377,9 +385,10 @@ courierLampsPixmap(int lamps, qreal scale, const QColor &text)
     constexpr int narrow = 14;
     constexpr int wide   = 21; /* three letters */
     const auto    width  = [](int i) { return (strlen(courierLampNames[i]) > 2) ? wide : narrow; };
+    const auto   &panel  = (lamps & COURIER_LAMPS_ISDN) ? courierIsdnPanel : courierPanel;
     int           total  = 0;
 
-    for (int i = 0; i < COURIER_LAMP_MAX; i++)
+    for (int i : panel)
         total += width(i);
 
     QPixmap pixmap(QSize(total, pixmap_size.height()) * scale);
@@ -392,7 +401,7 @@ courierLampsPixmap(int lamps, qreal scale, const QColor &text)
     painter.setFont(font);
 
     int x = 0;
-    for (int i = 0; i < COURIER_LAMP_MAX; i++) {
+    for (int i : panel) {
         const int  w  = width(i);
         const bool on = lamps & (1 << i);
 

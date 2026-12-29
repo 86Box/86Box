@@ -32,11 +32,23 @@ typedef struct courier_modem courier_t;
 #define COURIER_ROM_SIZE      0x80000u
 #define COURIER_DSP_ROM_SIZE  0x4000u
 #define COURIER_V92_ROM_SIZE     0x100000u /* the whole flash */
+/* 3453B/C and C. Early 3453B (2.1.1, 2.2.05) needs its own mask ROM
+ * of COURIER_DSP_ROM_SIZE bytes, not the 403's ROM of the same size. */
 #define COURIER_V92_DSP_ROM_SIZE 0x2000u
 #define COURIER_SETTINGS_SIZE 512u
 #define COURIER_V92_SETTINGS_SIZE 0x4000u /* a part of that flash */
 #define COURIER_IMODEM_ROM_SIZE      0xb8000u /* the firmware, from 40000h: what an update has */
 #define COURIER_IMODEM_SETTINGS_SIZE 0x8000u  /* the rest of its flash, which an update leaves alone */
+
+/* A whole flash, or as much of it as a file has, and the settings block in it. */
+#define COURIER_MEGAHERTZ_ROM_SIZE      0x80000u
+#define COURIER_XJ1560_ROM_SIZE         0x40000u
+#define COURIER_MEGAHERTZ_SETTINGS_SIZE 0x2000u /* of either */
+
+/* The Courier HST Dual Standard of 1991. */
+#define COURIER_HST_ROM_SIZE      0x10000u
+#define COURIER_HST_DSP_ROM_SIZE  0x20000u /* its DSP's two chips as one: a byte of LO, a byte of HI, and so on */
+#define COURIER_HST_SETTINGS_SIZE 520u     /* and eight bytes that are its I/O processor's version */
 
 /* The four-bit board strap. The firmware calls 7 and 11 external too, but
  * USRobotics' updates are only for 2, 9, 12 and 13. */
@@ -60,6 +72,9 @@ typedef struct courier_modem courier_t;
 #define COURIER_LAMP_NS  0x080
 #define COURIER_LAMP_B1  0x100
 #define COURIER_LAMP_B2  0x200
+/* High speed, 4800 or more: of the last call too, until the next one connects.
+ * Not on the I-modem. */
+#define COURIER_LAMP_HS  0x400
 
 /* `rom` is the whole flash and `settings` the settings EEPROM, or NULL for a new
  * modem's. In a V.92 modem they are a part of the flash; there, NULL keeps the
@@ -85,6 +100,19 @@ courier_t *courier_new(const uint8_t *rom, size_t rom_size,
  * NET3, 5 Germany's 1TR6 and 6 France's VNx. With 4 and up it makes no call in the first
  * country, US/Canada. The network here does not speak 1TR6. For the rest use commands. */
 #define COURIER_MODEL_IMODEM 3
+/* The 3Com/Megahertz XJ5560, a PC Card modem with V.34 and x2 (firmware TC110), and
+ * V.90 too (TC204, TC206). One processor does it all, of which `dsp_rom` is the early
+ * 3453B's ROM. It has no option switches and of the lamps only OH, CS and CD.
+ * courier_rom() has COURIER_MEGAHERTZ_ROM_SIZE bytes, however many courier_new() was
+ * given. Of its settings the functions below know only courier_settings_factory(). */
+#define COURIER_MODEL_MEGAHERTZ 4
+/* The XJ1560, an earlier card with x2 (firmware TB01R). The same, but courier_rom() has
+ * COURIER_XJ1560_ROM_SIZE bytes. */
+#define COURIER_MODEL_XJ1560 5
+/* The Courier HST Dual Standard of 1991, an external modem: HST and V.32bis to 14400,
+ * the older ones. It finds the computer's speed up to 38400 and no higher. It has no
+ * board_id, and of its settings the library knows only the factory's. */
+#define COURIER_MODEL_HST 6
 int        courier_rom_model(const uint8_t *rom, size_t rom_size);
 /* Whether an I-modem's firmware agrees with the CRC at its end. After an update that
  * was broken off it does not, and as the loader that would wait for another is not in
@@ -128,7 +156,8 @@ void courier_set_signals(courier_t *modem, unsigned mask);
 #define COURIER_DSR 0x20
 #define COURIER_DCD 0x80
 unsigned courier_status(const courier_t *modem);
-/* Both return how many bytes were taken or given. */
+/* Both return how many bytes were taken or given. Give no more than the serial port has
+ * time for: what waits here goes on after the modem has dropped CTS, and can be lost. */
 size_t courier_write(courier_t *modem, const uint8_t *data, size_t size);
 size_t courier_read(courier_t *modem, uint8_t *data, size_t size);
 
@@ -141,6 +170,20 @@ size_t courier_line_read(courier_t *modem, int16_t *samples, size_t count);
 size_t courier_speaker_read(courier_t *modem, int16_t *samples, size_t count);
 int    courier_off_hook(const courier_t *modem);
 void   courier_set_ring(courier_t *modem, int ringing);
+
+/* The XJ5560's cable to a cellular telephone, which may come and go at any time. The
+ * modem says whose it is and takes up ETC, its protocol for such calls. While it is in,
+ * courier_line_*() is the telephone's sound and courier_off_hook() stays 0: the host is
+ * the telephone, and begins and ends the call itself. It hears the number as tones. What
+ * the modem and the telephone tell each other on the cable's other wires is not done, and
+ * the modem does without. TEST is the factory's cable, with which it stays on the
+ * telephone line. -1 if the modem has no socket for one. */
+#define COURIER_CABLE_NONE     0
+#define COURIER_CABLE_MOTOROLA 1
+#define COURIER_CABLE_NOKIA    2
+#define COURIER_CABLE_ERICSSON 3
+#define COURIER_CABLE_TEST     4
+int    courier_set_cable(courier_t *modem, int cable);
 
 /* The I-modem's ISDN line, of which the host is the network. The library has the D
  * channel, and the host only the calls: one at a time, and nothing with the other

@@ -75,6 +75,11 @@ int x2_session_init(x2_session_t *s)
     /* Captured I-modem INFO0 body 11111111101111000, first bit first.
      * This is V.34's 17-bit INFO0, not V.90's extended INFO0d. */
     s->info_body=0x3dff;
+    /* ME_X2_HIGH_POWER=0 withdraws bit 10, the -6 dBm constellation, as the
+     * I-modem's S58=0 does. IBM's 56K PC Card needs that with its TC 1.10.17a,
+     * which announces the bit but lacks that set's data tables. */
+    const char *high=getenv("ME_X2_HIGH_POWER");
+    if(high && atoi(high)==0)s->info_body&=~0x400u;
     x2_info_encode(s->info_body,17,s->info_bits);
     /* V.34 10.1.2.4/Table 17, 24 periods in 160 ms. The captured x2
        digital-server probe (5.01..5.17 s) has RMS 2450, not ordinary
@@ -132,8 +137,10 @@ void x2_session_receive_mp(x2_session_t *s,const x2_mp_t *mp)
     int index=x2_short_record_config_power(mp,s->downstream_rate_mask,s->high_power,&c);
     if(index<0){s->stage=X2_FAILED;return;}
     /* W2 is the V.34 upstream capability mask, independent of PCM N1.
-     * Highest allowed N no greater than N2; bit zero represents N=1. */
-    eligible=s->upstream_rate_mask&mp->words[1]&((1u<<((mp->words[0]>>6)&15))-1);
+     * Highest allowed N no greater than N2; bit zero represents N=1.
+     * V.34 Table 2 has no 33600 (N=14) at our marker's 3200 baud, though a
+     * Megahertz x2 card offers it (MP 0384/3ffe). */
+    eligible=0x1fff&s->upstream_rate_mask&mp->words[1]&((1u<<((mp->words[0]>>6)&15))-1);
     while(eligible){++n;eligible>>=1;}
     if(!n || n>14){s->stage=X2_FAILED;return;}
     s->peer_mp=*mp;s->data_config=c;s->selected_index=(unsigned)index;
@@ -301,11 +308,6 @@ static void info_bit(x2_session_t *s,x2_info_hypothesis_t *h,unsigned bit)
     {   const char *align=getenv("ME_X2_STARTUP_ALIGN");
         s->startup_align=align && atoi(align)!=0;
     }
-    {   /* ME_X2_HIGH_POWER=0: a TEST of the old behaviour, the low set
-           whatever the two INFO0s say. */
-        const char *force=getenv("ME_X2_HIGH_POWER");
-        if(force && atoi(force)==0)s->high_power=0;
-    }
     /* V.34 Table 14 bit 28 and Courier 8E8B/9120/9141: during error
      * recovery the peer repeats 17-bit INFO0 with ACK, even after the
      * first INFO0 was accepted. V.34 11.2.2.2.1 also requires recovery
@@ -450,6 +452,9 @@ static void phase2_b_sample(x2_session_t *s,int16_t sample,uint64_t tx_time)
         if(reference>0 && dot < -0.8*reference && energy>100000) {
             uint64_t age=s->rx_samples-s->b_crossing_sample;
             s->second_a_tx_sample=tx_time+(age<320?320-age:0);
+            /* V.34 11.2.1.1.3: it reversed 40 ms after our reversal reached it. */
+            s->round_trip=tx_time>s->first_a_tx_sample+age+320
+                ? (unsigned)(tx_time-s->first_a_tx_sample-age-320) : 0;
             s->b_reversed=1;
         }
         return;

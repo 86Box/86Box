@@ -20,8 +20,14 @@
 /* The ROM inside its signal processor. */
 #define COURIER_ROM_DSP "roms/modem/courier/tms320c5x.bin"
 
-/* The front panel, left to right. HS is left out: which output of the
-   modem's board drives it is not known. */
+/* And inside a Megahertz card's only processor, a later one. */
+#define MEGAHERTZ_ROM_DSP "roms/modem/megahertz/tms320c5x.bin"
+
+/* And beside the processors of the 1991 HST, in two chips: the low bytes and the high ones. */
+#define COURIER_HST_ROM_DSP_LOW  "roms/modem/courier/dsp0529_lo.bin"
+#define COURIER_HST_ROM_DSP_HIGH "roms/modem/courier/dsp0529_hi.bin"
+
+/* The lamps, in the order of the front panel but for the last ones. */
 enum {
     COURIER_LAMP_AA = 0, /* auto answer */
     COURIER_LAMP_CD,     /* carrier detect */
@@ -34,11 +40,17 @@ enum {
     COURIER_LAMP_CS,     /* clear to send */
     COURIER_LAMP_SYN,    /* synchronous mode */
     COURIER_LAMP_ARQ,    /* error control, or fax */
+    COURIER_LAMP_NS,     /* the I-modem's: network status, */
+    COURIER_LAMP_B1,     /* and its two channels */
+    COURIER_LAMP_B2,
+    COURIER_LAMP_HS,     /* high speed; not on the I-modem */
     COURIER_LAMP_MAX
 };
 
 /* Set while the modem is there. */
 #define COURIER_LAMPS_ONLINE 0x8000
+/* It has the I-modem's panel. */
+#define COURIER_LAMPS_ISDN   0x10000
 
 /* And from this bit up, how its account with a SIP server is. */
 #define COURIER_LAMPS_ACCOUNT 20
@@ -77,7 +89,14 @@ extern const device_t courier_isa_device;
 /* Plugs the internal modem, configured by the current device, into a port that
    is not one of the user's COM ports. The port must outlive the modem. */
 extern void *courier_internal_open(const device_t *info, char_port_t *port, int instance);
+/* The same for the modem of a card, with the settings in the NVR file nvr_name.
+   It has no lamps. NULL if there is something wrong with its ROMs. */
+extern void *courier_card_open(const device_t *info, char_port_t *port, const char *nvr_name);
 extern void  courier_close(void *priv);
+
+/* The Megahertz PC Cards, pccard_megahertz.c. */
+extern const device_t xj5560_device;
+extern const device_t xj1560_device;
 #endif
 
 #ifdef __cplusplus
@@ -131,22 +150,20 @@ enum {
 
 /* And what follows it. */
 #define COURIER_CONFIG(own_number)                                                             \
-    { .name = "line", .description = "Telephone line", .type = CONFIG_SELECTION, .default_int = COURIER_LINE_LOCAL, \
-      .selection = { { .description = "Not connected", .value = COURIER_LINE_NONE },           \
-                     { .description = "Local exchange", .value = COURIER_LINE_LOCAL },         \
-                     { .description = "Local exchange, internet and Telnet", .value = COURIER_LINE_OUTSIDE }, \
-                     { .description = "Local exchange and SIP", .value = COURIER_LINE_SIP },   \
-                     { .description = "" } } },                                                \
+    COURIER_CONFIG_LINE,                                                                       \
     { .name = "direct", .description = "Processor use", .type = CONFIG_SELECTION, .default_int = 0, \
       .selection = { { .description = "Run the modem all the time", .value = 0 },              \
                      { .description = "Low: stop it when idle or connected", .value = 1 },     \
                      { .description = "" } } },                                                \
-    { .name = "number", .description = "Own telephone number", .type = CONFIG_STRING,          \
-      .default_string = own_number },                                                          \
+    COURIER_CONFIG_NUMBER(own_number),                                                         \
     { .name = "caller_id", .description = "Caller ID", .type = CONFIG_SELECTION, .default_int = 0, \
       .selection = { { .description = "American", .value = 0 },                                \
                      { .description = "Russian (for firmware 4.03)", .value = 1 },             \
                      { .description = "" } } },                                                \
+    COURIER_CONFIG_SWITCHES,                                                                   \
+    COURIER_CONFIG_CALLS
+
+#define COURIER_CONFIG_SWITCHES                                                                \
     { .name = "", .description = "Option switches", .type = CONFIG_GROUP },                    \
     COURIER_CHECK("sw_dtr", "Ignore DTR"),                                                     \
     COURIER_CHECK("sw_noanswer", "Do not answer calls"),                                       \
@@ -157,7 +174,32 @@ enum {
     COURIER_CHECK("sw_escape", "+++ does not hang up"),                                        \
     COURIER_CHECK("sw_factory", "Start with factory settings"),                                \
     COURIER_CHECK("sw_dumb", "Ignore AT commands"),                                            \
-    COURIER_CHECK("sw_carrier", "Always show a carrier"),                                      \
+    COURIER_CHECK("sw_carrier", "Always show a carrier")
+
+/* The parts that any modem has, whatever the model. */
+#define COURIER_CONFIG_LINE                                                                    \
+    { .name = "line", .description = "Telephone line", .type = CONFIG_SELECTION, .default_int = COURIER_LINE_LOCAL, \
+      .selection = { { .description = "Not connected", .value = COURIER_LINE_NONE },           \
+                     { .description = "Local exchange", .value = COURIER_LINE_LOCAL },         \
+                     { .description = "Local exchange, internet and Telnet", .value = COURIER_LINE_OUTSIDE }, \
+                     { .description = "Local exchange and SIP", .value = COURIER_LINE_SIP },   \
+                     { .description = "" } } }
+
+/* In the order of the library's COURIER_CABLE_*. */
+#define COURIER_CONFIG_CABLE                                                                   \
+    { .name = "cable", .description = "Cellular telephone", .type = CONFIG_SELECTION, .default_int = 0, \
+      .selection = { { .description = "None: use the telephone line", .value = 0 },            \
+                     { .description = "Motorola", .value = 1 },                                \
+                     { .description = "Nokia", .value = 2 },                                   \
+                     { .description = "Ericsson", .value = 3 },                                \
+                     { .description = "" } } }
+
+#define COURIER_CONFIG_NUMBER(own_number)                                                      \
+    { .name = "number", .description = "Own telephone number", .type = CONFIG_STRING,          \
+      .default_string = own_number }
+
+/* This is the last of them. */
+#define COURIER_CONFIG_CALLS                                                                   \
     { .name = "", .description = "Other 86Box machines", .type = CONFIG_GROUP },               \
     { .name = "others", .description = "Calls to and from", .type = CONFIG_SELECTION, .default_int = 0, \
       .selection = { { .description = "None", .value = 0 },                                    \

@@ -220,6 +220,14 @@ public:
         changed.notify_all();
     }
 
+    /* Somebody has answered. For the line's own thread. */
+    bool in_call(const Line &line)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        return (line.state == Line::TALKING) || ((line.state == Line::OUTSIDE) && line.connected) ||
+               (line.state == Line::REMOTE) || ((line.state == Line::SERVICE) && line.there);
+    }
+
     /* In a call through a SIP server, whose other end does not wait. For the line's
        own thread. */
     bool in_service(const Line &line)
@@ -1249,6 +1257,63 @@ load(FILE *fp, size_t size)
     return data;
 }
 
+/* A Megahertz PC Card. */
+bool
+is_card(int model)
+{
+    return (model == COURIER_MODEL_MEGAHERTZ) || (model == COURIER_MODEL_XJ1560);
+}
+
+/* The ROM of the signal processor that goes with a model, empty if it is not there. */
+std::vector<uint8_t>
+load_dsp(int model)
+{
+    const auto from = [](const char *name, size_t size) { return load(rom_fopen(name, const_cast<char *>("rb")), size); };
+
+    if (model != COURIER_MODEL_HST)
+        return from(is_card(model) ? MEGAHERTZ_ROM_DSP : COURIER_ROM_DSP, COURIER_DSP_ROM_SIZE);
+
+    const auto           low  = from(COURIER_HST_ROM_DSP_LOW, COURIER_HST_DSP_ROM_SIZE / 2);
+    const auto           high = from(COURIER_HST_ROM_DSP_HIGH, COURIER_HST_DSP_ROM_SIZE / 2);
+    std::vector<uint8_t> both;
+    for (size_t i = 0; (i < low.size()) && (i < high.size()); i++) {
+        both.push_back(low[i]);
+        both.push_back(high[i]);
+    }
+    return both;
+}
+
+/* A cellular telephone, at the end of a Megahertz card's cable. How the card tells it to
+   make or end a call is not known, so it goes by the sound: a card that is calling dials
+   at once, and then sends its calling tone every few seconds until it hears a modem. */
+class CellPhone {
+public:
+    bool fitted = false;
+
+    /* A millisecond. Returns whether it is in a call, or making one. */
+    bool step(const int16_t *said, bool carrier, bool answered)
+    {
+        const bool sound = std::any_of(said, said + BLOCK, [](int16_t s) { return std::abs(int(s)) > 20; });
+
+        silent = sound ? 0 : silent + 1;
+        lost   = !carrier && (lost || had);
+        had    = carrier;
+        if (sound && !calling)
+            calling = true;
+        else if (calling && (silent > (lost ? 500 : answered ? 60000 : 5000)))
+            calling = false;
+        if (!calling || carrier)
+            lost = false;
+        return calling;
+    }
+
+private:
+    bool calling = false;
+    bool had     = false; /* a carrier */
+    bool lost    = false; /* and has it no more */
+    int  silent  = 0;     /* ms */
+};
+
 uint8_t
 ulaw_encode(int sample)
 {
@@ -1280,10 +1345,12 @@ struct courier_board_t {
 
     courier_t              *modem = nullptr;
     Exchange::Line         *line  = nullptr;
+    CellPhone               phone;
     std::string             path; /* of the settings */
     std::vector<uint8_t>    saved;
     std::string             rom_path; /* of the flash, once the modem has rewritten it */
     size_t                  rom_size    = 0;
+    int                     model       = -1;
     uint64_t                rom_changes = 0;
     uint64_t                rom_saved   = 0;
     int                     rom_still   = 0; /* ms since it last changed */
@@ -1441,11 +1508,11 @@ struct courier_board_t {
         }
         /* An update ends with the checksum. Switched off right after that, the
            modem has its new firmware; before that, it keeps the old. */
-        const bool imodem   = rom_size == COURIER_IMODEM_ROM_SIZE;
+        const bool imodem   = model == COURIER_MODEL_IMODEM;
         const auto finished = [&] {
             if (imodem)
                 return courier_rom_whole(rom, rom_size) != 0;
-            return (rom_size == COURIER_ROM_SIZE) && ((rom[0x77ffe] & rom[0x77fff]) != 0xff) && (rom[0x7fff0] != 0xff);
+            return !is_card(model) && (rom_size == COURIER_ROM_SIZE) && ((rom[0x77ffe] & rom[0x77fff]) != 0xff) && (rom[0x7fff0] != 0xff);
         };
         if ((++rom_still < 5000) && !(now && finished()))
             return;
@@ -1630,8 +1697,11 @@ struct courier_board_t {
         const size_t bytes   = courier_read(modem, data, sizeof(data));
         if (isdn)
             step_isdn();
-        else if (line)
-            ringing = exchange().step(*line, courier_off_hook(modem), said, heard, quit);
+        else if (line) {
+            const bool up = phone.fitted ? phone.step(said, courier_status(modem) & COURIER_DCD, exchange().in_call(*line)) :
+                                           courier_off_hook(modem);
+            ringing       = exchange().step(*line, up, said, heard, quit);
+        }
         save(false);
         save_rom(false);
         if (line && line->direct) {
@@ -1646,8 +1716,12 @@ struct courier_board_t {
         const unsigned now = courier_status(modem) | (ringing ? 0x40 : 0);
         if (now != status)
             put(1, uint8_t(status = now));
-        if (courier_lamps(modem) != lamps)
-            put(9, uint8_t(lamps = courier_lamps(modem)));
+        if (const unsigned lit = courier_lamps(modem); lit != lamps) {
+            put(9, uint8_t(lit));
+            if ((lit ^ lamps) >> 8)
+                put(11, uint8_t(lit >> 8));
+            lamps = lit;
+        }
         for (size_t i = 0; i < bytes; i++)
             put(0, data[i]);
         for (const uint8_t val : down)
@@ -1768,10 +1842,11 @@ outside_inputs(void *priv, uint16_t inputs)
 static std::vector<uint8_t>
 load_firmware(const char *firmware, const char *nvr_name)
 {
-    /* The I-modem's is the larger. */
-    auto rom = load(rom_fopen(firmware, const_cast<char *>("rb")), COURIER_IMODEM_ROM_SIZE);
-    if (rom.empty())
-        rom = load(rom_fopen(firmware, const_cast<char *>("rb")), COURIER_ROM_SIZE);
+    /* The I-modem's is the largest, and the 1991 HST's the smallest. */
+    std::vector<uint8_t> rom;
+    for (const size_t size : { COURIER_IMODEM_ROM_SIZE, COURIER_ROM_SIZE, COURIER_XJ1560_ROM_SIZE, COURIER_HST_ROM_SIZE })
+        if (rom.empty())
+            rom = load(rom_fopen(firmware, const_cast<char *>("rb")), size);
     const auto updated = load(nvr_fopen(const_cast<char *>(updated_name(nvr_name, firmware).c_str()), const_cast<char *>("rb")), rom.size());
 
     const int  model   = courier_rom_model(rom.data(), rom.size());
@@ -1794,12 +1869,12 @@ courier_board_firmware(const char *firmware, const char *nvr_name, uint8_t *rom,
 }
 
 courier_board_t *
-courier_board_open(const char *firmware, const char *nvr_name, int internal, unsigned switches, const courier_line_t *line)
+courier_board_open(const char *firmware, const char *nvr_name, int internal, unsigned switches, int cable, const courier_line_t *line)
 {
     const auto   rom           = load_firmware(firmware, nvr_name);
     const int    model         = courier_rom_model(rom.data(), rom.size());
     const size_t settings_size = courier_settings_size(model);
-    const auto   dsp           = load(rom_fopen(COURIER_ROM_DSP, const_cast<char *>("rb")), COURIER_DSP_ROM_SIZE);
+    const auto   dsp           = load_dsp(model);
     auto         settings      = load(nvr_fopen(const_cast<char *>(nvr_name), const_cast<char *>("rb")), settings_size);
 
     if (rom.empty() || dsp.empty() || (model < 0))
@@ -1811,7 +1886,7 @@ courier_board_open(const char *firmware, const char *nvr_name, int internal, uns
 
     /* Firmware without that country would not obey any command. */
     char country[COURIER_COUNTRY_LENGTH + 1] = "";
-    if ((model != COURIER_MODEL_IMODEM) &&
+    if ((model != COURIER_MODEL_IMODEM) && (model != COURIER_MODEL_HST) && !is_card(model) &&
         courier_rom_country(rom.data(), rom.size(), courier_settings_get(settings.data(), settings.size(), "COUNTRY"), country)) {
         courier_settings_set_country(settings.data(), settings.size(), rom.data(), rom.size(), 0);
         courier_rom_country(rom.data(), rom.size(), 0, country);
@@ -1823,13 +1898,16 @@ courier_board_open(const char *firmware, const char *nvr_name, int internal, uns
         return nullptr;
     courier_set_switches(modem, switches);
     courier_reset(modem);
+    const bool cellular = (cable != 0) && (courier_set_cable(modem, cable) == 0);
 
     auto *board     = new courier_board_t;
+    board->phone.fitted = cellular;
     board->modem = modem;
     board->path  = nvr_path(const_cast<char *>(nvr_name));
     board->saved = settings;
     board->rom_path = nvr_path(const_cast<char *>(updated_name(nvr_name, firmware).c_str()));
     board->rom_size = rom.size();
+    board->model    = model;
     if (line != nullptr) {
         board->line         = exchange().attach(digits(line->number));
         board->line->sound  = &courier_board::country_tones(line->russian ? "Russia" : country);

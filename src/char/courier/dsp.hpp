@@ -125,25 +125,31 @@ private:
     }
 };
 
-class SignalProcessor {
+// The telephone line and the speaker, at LINE_RATE.
+struct Telephone {
+    std::deque<int16_t> line_in, line_out, speaker_out;
+};
+
+class SignalProcessor : public Telephone {
 public:
     Mailbox mailbox;
-    std::deque<int16_t> line_in, line_out, speaker_out;
     bool off_hook = false, ringing = false;
     // Register 18 of the Si3034 has its ring detector rectify both halves.
     bool rectifies_ring() const { return core_.codec_register(18) & 0x02; }
     double speaker_gain = 0;
 
-    // The V.92 board has a C52 with an Si3034, its RAM in both of the C52's
-    // spaces, and the ASIC at 8050 rather than 50.
-    SignalProcessor(const uint8_t *rom, bool v92) : v92_(v92), core_(v92 ? courier::C5xCore::Model::C52 : courier::C5xCore::Model::C51) {
-        const size_t size = v92 ? 0x1000 : 0x2000;
+    // The early 3453B combines a C51-class DSP with the Si3034 line side.
+    SignalProcessor(const uint8_t *rom, bool v92, bool early_b)
+        : v92_(v92), early_b_(early_b), core_(v92 && !early_b ? courier::C5xCore::Model::C52 : courier::C5xCore::Model::C51) {
+        const size_t size = v92 && !early_b ? 0x1000 : 0x2000;
         std::vector<uint16_t> words(size);
         for (size_t i = 0; i < size; ++i) words[i] = uint16_t(rom[i * 2] | rom[i * 2 + 1] << 8);
         if (v92) {
             core_.configure_si3034_codec();
-            core_.set_shared_window(0x1000, 0x7fff);
-            core_.set_host_io_base(0x8000);
+            if (!early_b) {
+                core_.set_shared_window(0x1000, 0x7fff);
+                core_.set_host_io_base(0x8000);
+            }
         } else
             core_.configure_rom_codec(true);
         core_.load_rom(words.data(), size);
@@ -155,6 +161,9 @@ public:
 
     // Pins from the 80186's port 1, all active low.
     void pins(bool reset, bool nmi, bool int1) {
+        // Model the B's port-1 pulse on BIO as well. Its ROM samples low at
+        // 0de6 and high at 0e18 to select the host loader, not standalone boot.
+        if (early_b_) core_.set_bio_low(nmi);
         if (reset && !reset_) restart();
         // It starts 17 cycles after the pin rises (SPRU056D 4.9). The 3453's
         // 80186 pulses NMI about 30 cycles after it, and the handler returns with
@@ -208,7 +217,7 @@ private:
     // -0.79 dBm, which it receives as 0.9 dB below full scale.
     static constexpr double SI_TRANSMIT = 0.3334, SI_RECEIVE = 2.704;
 
-    const bool v92_;
+    const bool v92_, early_b_;
     courier::C5xCore core_;
     Resampler transmit_, monitor_;
     uint64_t now_ = 0, origin_ = 0;

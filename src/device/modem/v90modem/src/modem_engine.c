@@ -14307,6 +14307,12 @@ static bool g_v8_cm_seen;
 /* The call modem's V.8 failed, but V.8 8.1.1 still has it act on a sigA, so
  * it stays silent and listens for AC until the V.8 phase timeout. */
 static bool g_v25_listen_only;
+/* A plain ANS has just ended, and the answer modem has not yet shown what it is.  One
+ * of before V.8, such as the Courier HST of 1991, sends USB1 next and takes a CM for a
+ * V.22bis caller, so that it never gets to AC.  To one that sends JM the CM is of no
+ * more use, and CJ is not due before two JMs, which take longer than this. */
+#define V25_AFTER_ANS_MS 400
+static bool g_v25_after_ans;
 
 static bool me_v32bis_enabled(void)
 {
@@ -14642,6 +14648,7 @@ static void legacy_leave_automode_locked(void)
     g_lg_armed = false;
     g_v25am_armed = false;
     g_v25_listen_only = false;
+    g_v25_after_ans = false;
     g_v25_usb1_phase = false;
     g_v25_ta_samples = -1;
     if (g_v25_ans_tx) {
@@ -14721,6 +14728,7 @@ static void v25_automode_arm_locked(void)
     g_v25am_armed = me_automode_enabled();
     g_v8_cm_seen = false;
     g_v25_listen_only = false;
+    g_v25_after_ans = false;
     g_v25_ta_samples = -1;
     g_v25_usb1_phase = false;
     g_v32bis_usb1_watch = false;
@@ -14811,6 +14819,12 @@ static void v25_automode_rx(const int16_t *amp, int len)
         return;
     }
     v25am_rx(&g_v25am, amp, len);
+    {
+        long since = (v25am_samples(&g_v25am) - v25am_ans_last_sample(&g_v25am))/8;
+
+        g_v25_after_ans = g_calling_party && me_v32bis_enabled() && v25am_plain_ans_ms(&g_v25am) >= 0
+                          && since >= 20 && since < V25_AFTER_ANS_MS;
+    }
     if (!g_calling_party) {
         /* A.2.2: "If signal AA is detected at any time during the
            transmission of the V.25 answer sequence, the modem shall continue
@@ -15708,12 +15722,16 @@ static void me_x2_progress_locked(void)
         g_state=ME_DATA;g_phase_start_ms=0;
         g_report_tx_rate=downstream;g_report_rx_rate=upstream;
         if(!g_x2.retrains)g_x2_server_data_tx_sample=g_x2.tx_samples;
+        if(g_data_t400_deferred && g_data_t400_hold_until_samples==UINT64_MAX)
+            g_data_t400_hold_until_samples=g_rx_audio_samples+g_x2.round_trip;
         trace_phase("X2 host enter DATA: downstream=%d upstream=%d%s",downstream,upstream,
                     g_x2.retrains?" (after a retrain)":"");
         if(g_data_framing!=DS_FRAMING_V42 && !g_data_connect_reported) {
             g_data_connect_reported=true;di_on_connected(downstream);
         }
     }
+    if(g_state==ME_DATA && g_data_t400_hold_until_samples)
+        me_data_start_deferred_t400();
 }
 static bool me_x2_tx_locked(uint8_t *codewords, int count)
 {
@@ -16018,11 +16036,15 @@ static void me_x2_rx_locked(const int16_t *samples, int count)
         unsigned bits=x2_pcm_frame_bits(&g_x2.data_config);
         if(data_stack_start_online((int)(bits*8000/6),false))g_x2.stage=X2_FAILED;
         else {
-            /* As on V.90: the downstream payload starts at the accepted MP,
-               well before upstream B1, so V.42 7.2.1.3's T400 waits for the
-               first upstream bit (bounded) instead of running off our TX. */
+            /* V.42 7.2.1.3 counts T400 from the physical connection: up here
+               once the caller can be receiving our data, which is after its
+               own B1. A Courier's ODP follows that by 0.6 s and a Megahertz
+               card's by 0.8, so T400 waits (bounded) for the first upstream
+               bit and for our payload to have gone there and back. */
             if(g_data_framing==DS_FRAMING_V42) {
+                ds_v42_set_t400_rx_rate(&g_data_stack,(int)g_x2.upstream_rate_n*2400);
                 ds_v42_restart_t400(&g_data_stack,ME_V42_T400_DEFER_MS);
+                g_data_t400_hold_until_samples=UINT64_MAX;
                 g_data_t400_deferred=true;
             }
             g_x2_data_stack_started=true;
@@ -23575,6 +23597,8 @@ static void me_tx_audio_impl(int16_t *amp, int len)
         if (g_v8)
             v8_tx(g_v8, amp, len);
         mix_v8_guard_tone(amp, len);
+        if (g_v25_after_ans)
+            memset(amp, 0, sizeof(int16_t)*(size_t)len);
         for (int i = 0; i < len; i++)
             g_v8_tx_energy += (int64_t)amp[i] * amp[i];
         g_v8_tx_count += len;

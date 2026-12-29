@@ -22,9 +22,10 @@
  *            5-8  to the modem: baud rate, low byte first
  *            9    to the modem, what it should send besides: 1 for its
  *                 lamps, 2 for its speaker; from the modem, the lamps it
- *                 drives itself: AA CD OH MR CS SYN ARQ from bit 0
+ *                 drives itself: AA CD OH MR CS SYN ARQ NS from bit 0
  *            10   from the modem, a sample of what is on its speaker,
  *                 mu-law at 8000 Hz; none while the speaker is off
+ *            11   from the modem, more of its lamps: B1 B2 HS from bit 0
  *
  * Authors: Cryan209
  *
@@ -45,6 +46,9 @@
 #include <86box/sound.h>
 #include <86box/timer.h>
 
+/* device_t's local */
+#define COURIER_IS_HST  1
+
 #define TAG_DATA        0
 #define TAG_LINES       1
 #define TAG_DATA_BITS   2
@@ -53,6 +57,7 @@
 #define TAG_BAUD        5
 #define TAG_LAMPS       9
 #define TAG_SPEAKER     10
+#define TAG_MORE_LAMPS  11
 
 #define WANT_LAMPS      1
 #define WANT_SPEAKER    2
@@ -112,6 +117,8 @@ static atomic_int lamps_lit[SERIAL_MAX];
 static void
 lamps_set(const char_courier_t *dev, int mask, int on)
 {
+    if (dev->instance < 0)
+        return;
     if (on)
         atomic_fetch_or(&lamps_lit[dev->instance], mask);
     else
@@ -134,7 +141,7 @@ static void
 lamps_from_modem(const char_courier_t *dev, uint8_t val)
 {
     static const uint8_t order[] = { COURIER_LAMP_AA, COURIER_LAMP_CD, COURIER_LAMP_OH, COURIER_LAMP_MR,
-                                     COURIER_LAMP_CS, COURIER_LAMP_SYN, COURIER_LAMP_ARQ };
+                                     COURIER_LAMP_CS, COURIER_LAMP_SYN, COURIER_LAMP_ARQ, COURIER_LAMP_NS };
 
     for (size_t i = 0; i < sizeof(order); i++)
         lamps_set(dev, 1 << order[i], val & (1 << i));
@@ -213,6 +220,11 @@ courier_record(char_courier_t *dev, uint8_t tag, uint8_t val)
             break;
         case TAG_LAMPS:
             lamps_from_modem(dev, val);
+            break;
+        case TAG_MORE_LAMPS:
+            lamps_set(dev, 1 << COURIER_LAMP_B1, val & 1);
+            lamps_set(dev, 1 << COURIER_LAMP_B2, val & 2);
+            lamps_set(dev, 1 << COURIER_LAMP_HS, val & 4);
             break;
         case TAG_SPEAKER:
             /* Too far behind the modem, half of what is waiting goes. */
@@ -405,9 +417,15 @@ courier_switches(void)
     return mask;
 }
 
-/* com_port counts from 1, and is 0 for the internal modem. */
+static int
+is_imodem(const char *firmware)
+{
+    return !strncmp(firmware, COURIER_IMODEM, strlen(COURIER_IMODEM));
+}
+
+/* instance is where its lamps are, -1 for a modem without. */
 static char_courier_t *
-courier_create(const device_t *info, int instance, int com_port)
+courier_create(const device_t *info, int instance, const char *nvr_name, int internal)
 {
     char_courier_t *dev = (char_courier_t *) calloc(1, sizeof(char_courier_t));
 
@@ -415,9 +433,6 @@ courier_create(const device_t *info, int instance, int com_port)
 
     const int   line    = device_get_config_int("line");
     const char *version = device_get_config_bios("firmware");
-    char        nvr_name[40];
-
-    COURIER_NVR_NAME(nvr_name, com_port, !strncmp(version, COURIER_IMODEM, strlen(COURIER_IMODEM)));
     const courier_line_t settings = {
         .number   = device_get_config_string("number"),
         .internet = (line == COURIER_LINE_OUTSIDE) ? device_get_config_string("internet_number") : NULL,
@@ -432,11 +447,13 @@ courier_create(const device_t *info, int instance, int com_port)
         .sip_alaw     = device_get_config_int("sip_law")
     };
     dev->firmware = device_get_bios_file(info, version, 0);
-    dev->board    = courier_board_open(dev->firmware, nvr_name, com_port == 0, courier_switches(),
+    dev->board    = courier_board_open(dev->firmware, nvr_name, internal, courier_switches(), device_get_config_int("cable"),
                                        (line != COURIER_LINE_NONE) ? &settings : NULL);
 
-    atomic_store(&lamps_lit[instance], 0);
-    atomic_store(&lamps_fitted[instance], 1);
+    if (instance >= 0) {
+        atomic_store(&lamps_lit[instance], is_imodem(version) ? COURIER_LAMPS_ISDN : 0);
+        atomic_store(&lamps_fitted[instance], 1);
+    }
 
     dev->speaker = sound_source_add_stream(I_NORMAL, courier_speaker, dev);
 
@@ -452,7 +469,7 @@ courier_start(char_courier_t *dev)
         timer_add(&dev->timer, courier_board_timer, dev, 0);
         timer_on_auto(&dev->timer, 1000.0);
     } else
-        pclog("Courier: %s or %s is missing, or not what it should be\n", dev->firmware, COURIER_ROM_DSP);
+        pclog("Courier: %s or its signal processor's ROM is missing, or not what it should be\n", dev->firmware);
 }
 
 void
@@ -460,7 +477,8 @@ courier_close(void *priv)
 {
     char_courier_t *dev = (char_courier_t *) priv;
 
-    atomic_store(&lamps_fitted[dev->instance], 0);
+    if (dev->instance >= 0)
+        atomic_store(&lamps_fitted[dev->instance], 0);
     sound_source_remove(dev->speaker);
     if (dev->board != NULL) {
         timer_stop(&dev->timer);
@@ -469,11 +487,20 @@ courier_close(void *priv)
     free(dev);
 }
 
-void *
-courier_internal_open(const device_t *info, char_port_t *port, int instance)
+/* The NVR file for the firmware that the current device is set to have. */
+static void
+courier_nvr_name(char *name, size_t size, int com_port)
 {
-    char_courier_t *dev = courier_create(info, instance, 0);
+    char nvr_name[40];
 
+    COURIER_NVR_NAME(nvr_name, com_port, is_imodem(device_get_config_bios("firmware")));
+    snprintf(name, size, "%s", nvr_name);
+}
+
+/* Onto a port that is not one of the user's. */
+static void
+courier_plug(char_courier_t *dev, char_port_t *port)
+{
     port->type                = CHAR_PORT_COM;
     port->attached            = 1;
     port->chardev.read        = char_courier_read;
@@ -485,6 +512,31 @@ courier_internal_open(const device_t *info, char_port_t *port, int instance)
 
     dev->port = port;
     courier_start(dev);
+}
+
+void *
+courier_internal_open(const device_t *info, char_port_t *port, int instance)
+{
+    char nvr_name[40];
+
+    courier_nvr_name(nvr_name, sizeof(nvr_name), 0);
+    char_courier_t *dev = courier_create(info, instance, nvr_name, 1);
+    courier_plug(dev, port);
+
+    return dev;
+}
+
+void *
+courier_card_open(const device_t *info, char_port_t *port, const char *nvr_name)
+{
+    char_courier_t *dev = courier_create(info, -1, nvr_name, 1);
+
+    if (dev->board == NULL) {
+        pclog("%s: %s or %s is missing, or not what it should be\n", info->name, dev->firmware, MEGAHERTZ_ROM_DSP);
+        courier_close(dev);
+        return NULL;
+    }
+    courier_plug(dev, port);
 
     return dev;
 }
@@ -492,7 +544,13 @@ courier_internal_open(const device_t *info, char_port_t *port, int instance)
 static void *
 char_courier_init(const device_t *info)
 {
-    char_courier_t *dev = courier_create(info, device_get_instance() - 1, device_get_instance());
+    char nvr_name[40];
+
+    if (info->local == COURIER_IS_HST)
+        snprintf(nvr_name, sizeof(nvr_name), "courier_com%i_hst.nvr", device_get_instance());
+    else
+        courier_nvr_name(nvr_name, sizeof(nvr_name), device_get_instance());
+    char_courier_t *dev = courier_create(info, device_get_instance() - 1, nvr_name, 0);
 
     dev->port = char_attach(0, char_courier_read, char_courier_write, char_courier_status,
                             char_courier_control, char_courier_port_config, dev);
@@ -505,6 +563,18 @@ char_courier_init(const device_t *info)
 static const device_config_t char_courier_config[] = {
     COURIER_FIRMWARE_CONFIG,
     COURIER_CONFIG("5550101")
+};
+
+static const device_config_t char_courier_hst_config[] = {
+    { .name = "firmware", .description = "Firmware", .type = CONFIG_BIOS, .default_string = "sup0305",
+      .bios = { { .name = "Supervisor 3.0, March 1991, DSP 10, May 1991", .internal_name = "sup0305", .bios_type = BIOS_NORMAL,
+                  .files_no = 3, .size = 65536,
+                  .files = { "roms/modem/courier/sup0305.bin", COURIER_HST_ROM_DSP_LOW, COURIER_HST_ROM_DSP_HIGH, "" } },
+                { .files_no = 0 } } },
+    COURIER_CONFIG_LINE,
+    COURIER_CONFIG_NUMBER("5550104"),
+    COURIER_CONFIG_SWITCHES,
+    COURIER_CONFIG_CALLS
 };
 // clang-format on
 
@@ -520,4 +590,19 @@ const device_t char_courier_com_device = {
     .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = char_courier_config
+};
+
+/* The external modem of 1991, with HST and V.32bis. */
+const device_t char_courier_hst_com_device = {
+    .name          = "USRobotics Courier HST Dual Standard (1991)",
+    .internal_name = "courier_hst",
+    .flags         = DEVICE_COM | DEVICE_HOTPLUG,
+    .local         = COURIER_IS_HST,
+    .init          = char_courier_init,
+    .close         = courier_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = char_courier_hst_config
 };

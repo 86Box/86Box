@@ -47,7 +47,7 @@ static int         host_stop;
 
 uint64_t   TIMER_USEC = 1ULL << 32; /* one tick per microsecond */
 uint64_t   tsc;
-ser_port_t com_ports[SERIAL_MAX];
+ser_port_t com_ports[SERIAL_PORTS];
 
 void timer_enable(pc_timer_t *timer) { timer->flags |= TIMER_ENABLED; }
 void timer_disable(pc_timer_t *timer) { timer->flags &= ~TIMER_ENABLED; }
