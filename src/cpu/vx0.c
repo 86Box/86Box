@@ -2629,7 +2629,6 @@ execute_instruction(void)
     uint16_t      src16;
 
     int16_t       rel16;
-    int16_t       temps16;
 
     uint32_t      prod32;
     uint32_t      templ;
@@ -4417,17 +4416,17 @@ execute_instruction(void)
 
                     do_cycles((cpu_mod == 3) ? 26 : 36);
                     break;
-                case 0x38: /* IDIV */
+                case 0x38: { /* IDIV */
                     /* read_operand16() */
                     cpu_data = get_ea();
 
-                    tempws = (int) ((DX << 16) | AX);
-                    if (cpu_data)
-                        tempws2 = (int) ((int64_t) tempws / (int16_t) cpu_data); /*64-bit: 80000000h / -1 must not trap the host*/
-                    temps16 = tempws2 & 0xffff;
-                    if ((cpu_data != 0) && ((int) temps16 == tempws2)) {
-                        DX = tempws % (int) ((int16_t) cpu_data);
-                        AX = tempws2 & 0xffff;
+                    const int32_t dividend = imul_operand(DX) * 65536 + AX;
+                    const int32_t divisor  = imul_operand(cpu_data);
+                    /* INT32_MIN / -1 must reach the guest's overflow check. */
+                    const int64_t quotient = divisor ? (int64_t) dividend / divisor : 0;
+                    if (divisor && quotient >= INT16_MIN && quotient <= INT16_MAX) {
+                        DX = (uint16_t) (dividend % divisor);
+                        AX = (uint16_t) quotient;
                         cpu_data = AX;
                         set_pzs(16);
                     } else {
@@ -4437,6 +4436,7 @@ execute_instruction(void)
 
                     do_cycles((cpu_mod == 3) ? 13 : 23);
                     break;
+                }
             } else  switch (rmdat & 0x38) {
                 case 0x00: /* TEST */
                 case 0x08:
