@@ -196,7 +196,7 @@ static const device_config_t pc9801da_config[] = {
         .selection   = {
             { .description = "20 MHz",  .value = PC98_DA_MODE_20 },
             { .description = "16 MHz",  .value = PC98_DA_MODE_16 },
-            { .description = "V (V30)", .value = PC98_DA_MODE_V  },
+            { .description = "V (V30-8 MHz equivalent)", .value = PC98_DA_MODE_V  },
             { .description = ""                    }
         }
     },
