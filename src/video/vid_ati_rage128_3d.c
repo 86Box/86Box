@@ -62,6 +62,8 @@ rage128_3d_reset(rage128_t *dev)
        programs the register before its first draw (Mesa r128
        r128_state.c r128DDInitState). */
     memset(&dev->t3d, 0, sizeof(dev->t3d));
+    memset(dev->tex_pal16, 0, sizeof(dev->tex_pal16));
+    memset(dev->tex_pal_view, 0, sizeof(dev->tex_pal_view));
     dev->vc_bundle.pending = 0;
     /* All planes enabled, so a driver that never writes PLANE_3D_MASK_C
        (the Windows 98 Direct3D driver, DOS programs) is not masked. The
@@ -87,8 +89,10 @@ rage128_3d_reg_read(rage128_t *dev, uint32_t off, uint32_t *val)
         case RAGE128_SCALE_3D_CNTL:        *val = dev->t3d.scale_3d_cntl; return 1;
         case RAGE128_SCALE_3D_DATATYPE:    *val = dev->t3d.scale_3d_datatype; return 1;
         case RAGE128_COMPOSITE_SHADOW_ID:  *val = dev->t3d.composite_shadow_id; return 1;
-        case RAGE128_CLR_CMP_CLR_3D:       *val = dev->t3d.clr_cmp_clr_3d; return 1;
-        case RAGE128_CLR_CMP_MSK_3D:       *val = dev->t3d.clr_cmp_msk_3d; return 1;
+        case RAGE128_CLR_CMP_CLR_3D:
+        case RAGE128_TEX_CLR_CMP_CLR_C:    *val = dev->t3d.clr_cmp_clr_3d; return 1;
+        case RAGE128_CLR_CMP_MSK_3D:
+        case RAGE128_TEX_CLR_CMP_MSK_C:    *val = dev->t3d.clr_cmp_msk_3d; return 1;
         case RAGE128_SETUP_CNTL:           *val = dev->t3d.setup_cntl; return 1;
         case RAGE128_WINDOW_XY_OFFSET:     *val = dev->t3d.window_xy_offset; return 1;
         case RAGE128_SETUP_CNTL_PM4:       *val = dev->t3d.setup_cntl_pm4; return 1;
@@ -97,8 +101,6 @@ rage128_3d_reg_read(rage128_t *dev, uint32_t off, uint32_t *val)
         case RAGE128_Z_STEN_CNTL_C:        *val = dev->t3d.z_sten_cntl; return 1;
         case RAGE128_TEX_CNTL_C:           *val = dev->t3d.tex_cntl; return 1;
         case RAGE128_MISC_3D_STATE_CNTL:   *val = dev->t3d.misc_3d_state_cntl; return 1;
-        case RAGE128_TEX_CLR_CMP_CLR_C:    *val = dev->t3d.tex_clr_cmp_clr; return 1;
-        case RAGE128_TEX_CLR_CMP_MSK_C:    *val = dev->t3d.tex_clr_cmp_msk; return 1;
         case RAGE128_FOG_COLOR_C:          *val = dev->t3d.fog_color; return 1;
         case RAGE128_PRIM_TEX_CNTL_C:      *val = dev->t3d.prim_tex_cntl; return 1;
         case RAGE128_PRIM_TEX_COMBINE_CNTL_C: *val = dev->t3d.prim_tex_combine_cntl; return 1;
@@ -137,6 +139,44 @@ rage128_3d_reg_read(rage128_t *dev, uint32_t off, uint32_t *val)
     return 0;
 }
 
+/* TEX_PALETTE_INDEX [13:12]: how a data write is stored. */
+#define R3D_PAL_STORE_SHIFT 12
+
+/* Store one texture palette entry and advance to the next; the entry
+   number wraps after 255. The palette keeps 16 bits an entry: the CCE 3D
+   supplement calls it "the 16bit palette" (PRIM_TEX_CNTL_C
+   PRIMARY_PSEUDOCOLOR_DATATYPE). Bits [13:12] of the index register pick
+   what is kept of the 32 bits written: 0 the low half as it is, else the
+   ARGB8888 value cut to RGB565 (1), ARGB1555 (2) or ARGB4444 (3). No
+   guide describes the field. The Windows 98 Direct3D driver writes
+   0x1000 before every load of 0x00RRGGBB entries and then samples the
+   palette as RGB565 (RE: ati3draa.dll @b00d5560); the other three codes
+   are modeled. */
+static void
+r3d_palette_store(rage128_t *dev, uint32_t val)
+{
+    uint32_t idx = dev->tex_pal_index;
+
+    switch ((idx >> R3D_PAL_STORE_SHIFT) & 3) {
+        case 1: /* RGB565 */
+            val = ((val >> 8) & 0xf800) | ((val >> 5) & 0x07e0) | ((val >> 3) & 0x001f);
+            break;
+        case 2: /* ARGB1555 */
+            val = ((val >> 16) & 0x8000) | ((val >> 9) & 0x7c00)
+                | ((val >> 6) & 0x03e0) | ((val >> 3) & 0x001f);
+            break;
+        case 3: /* ARGB4444 */
+            val = ((val >> 16) & 0xf000) | ((val >> 12) & 0x0f00)
+                | ((val >> 8) & 0x00f0) | ((val >> 4) & 0x000f);
+            break;
+        default:
+            break;
+    }
+    dev->tex_pal16[idx & 0xff] = (uint16_t) val;
+    dev->tex_pal_index         = (idx & ~0xffu) | ((idx + 1) & 0xff);
+    dev->tex_pal_gen++;
+}
+
 int
 rage128_3d_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
 {
@@ -165,8 +205,17 @@ rage128_3d_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
             MERGE(dev->t3d.composite_shadow_id);
             dev->t3d.composite_shadow_id &= RAGE128_SHADOW_ID_WMASK;
             return 1;
-        case RAGE128_CLR_CMP_CLR_3D:       MERGE(dev->t3d.clr_cmp_clr_3d); return 1;
-        case RAGE128_CLR_CMP_MSK_3D:       MERGE(dev->t3d.clr_cmp_msk_3d); return 1;
+        /* The texture color key and its mask, one register each at two
+           addresses, so the last write through either wins. That is
+           modeled: the CCE 3D supplement gives the fields of
+           TEXTURE_CLR_CMP_CLR_C (0x1ca4) and TEXTURE_CLR_CMP_MSK_C
+           (0x1ca8) the names of the registers at 0x1a24 and 0x1a28,
+           CLR_CMP_CLR_3D and CLR_CMP_MSK_3D. In captured traffic the
+           Windows drivers write the key only at 0x1ca4 and 0x1ca8. */
+        case RAGE128_CLR_CMP_CLR_3D:
+        case RAGE128_TEX_CLR_CMP_CLR_C:    MERGE(dev->t3d.clr_cmp_clr_3d); return 1;
+        case RAGE128_CLR_CMP_MSK_3D:
+        case RAGE128_TEX_CLR_CMP_MSK_C:    MERGE(dev->t3d.clr_cmp_msk_3d); return 1;
         case RAGE128_SETUP_CNTL:           MERGE(dev->t3d.setup_cntl); return 1;
         case RAGE128_WINDOW_XY_OFFSET:     MERGE(dev->t3d.window_xy_offset); return 1;
         case RAGE128_DRAW_LINE_POINT:
@@ -181,8 +230,6 @@ rage128_3d_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
         case RAGE128_Z_STEN_CNTL_C:        MERGE(dev->t3d.z_sten_cntl); return 1;
         case RAGE128_TEX_CNTL_C:           MERGE(dev->t3d.tex_cntl); return 1;
         case RAGE128_MISC_3D_STATE_CNTL:   MERGE(dev->t3d.misc_3d_state_cntl); return 1;
-        case RAGE128_TEX_CLR_CMP_CLR_C:    MERGE(dev->t3d.tex_clr_cmp_clr); return 1;
-        case RAGE128_TEX_CLR_CMP_MSK_C:    MERGE(dev->t3d.tex_clr_cmp_msk); return 1;
         case RAGE128_FOG_COLOR_C:          MERGE(dev->t3d.fog_color); return 1;
         case RAGE128_PRIM_TEX_CNTL_C:      MERGE(dev->t3d.prim_tex_cntl); return 1;
         case RAGE128_PRIM_TEX_COMBINE_CNTL_C: MERGE(dev->t3d.prim_tex_combine_cntl); return 1;
@@ -250,18 +297,16 @@ rage128_3d_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
             rage128_2d_set_pitch_offset(dev, 1, val);
             return 1;
         /* Texture palette upload for the pseudocolor texture datatypes.
-           INDEX sets the write pointer [7:0]; each DATA write stores one
-           0x00RRGGBB entry, made opaque, and advances the pointer, so the
-           driver streams 256 entries in a row. The RRG has no page for
-           these registers; the offsets come from captured Windows 98
-           Direct3D traffic (see vid_ati_rage128_regs.h). */
+           INDEX sets the entry to write in [7:0] and how DATA writes are
+           stored in [13:12]; each DATA write stores one entry and advances
+           to the next, so the driver streams 256 entries in a row. The RRG
+           has no page for these registers; the offsets come from captured
+           Windows 98 Direct3D traffic (see vid_ati_rage128_regs.h). */
         case RAGE128_TEX_PALETTE_INDEX:
-            dev->tex_pal_wr_index = val & 0xff;
+            MERGE(dev->tex_pal_index);
             return 1;
         case RAGE128_TEX_PALETTE_DATA:
-            dev->t3d.tex_palette[dev->tex_pal_wr_index & 0xff] = 0xff000000u | (val & 0x00ffffffu);
-            dev->tex_pal_wr_index++;
-            dev->tex_pal_gen++;
+            r3d_palette_store(dev, val);
             return 1;
 
         /* Fog table upload, the same INDEX/DATA shape: write the starting
@@ -487,30 +532,78 @@ r3d_cmp(uint32_t fn, uint32_t a, uint32_t b)
     /* clang-format on */
 }
 
-/* 16 bpp direct color to ARGB8888 for datatypes 3 (aRGB 1555), 4 (RGB
-   565) and 15 (aRGB 4444) (RRG: DP_DATATYPE, p. 3-168 / PDF 186). Each
-   channel is widened by a plain shift, low bits zero; the guides do not
-   say how the chip widens a channel. The destination read, the texel
-   fetch and the chroma-key conversion share these so they agree bit for
-   bit. RGB 565 has no alpha: the callers OR in an opaque alpha byte. */
+/* 16 bpp direct color placed in ARGB8888 for datatypes 3 (aRGB 1555), 4
+   (RGB 565) and 15 (aRGB 4444) (RRG: DP_DATATYPE, p. 3-168 / PDF 186).
+   Each channel's stored bits go to the top of its byte with the low bits
+   zero; the 1555 alpha bit fills its byte. RGB 565 has no alpha. The
+   chroma-key conversion uses this form as it is: a mask built this way
+   covers stored bits only (see r3d_ck_to_argb). */
 static inline uint32_t
-r3d_argb1555_to_argb(uint32_t v)
+r3d_argb1555_place(uint32_t v)
 {
     return ((v & 0x8000) ? 0xff000000 : 0)
         | ((v & 0x7c00) << 9) | ((v & 0x03e0) << 6) | ((v & 0x001f) << 3);
 }
 
 static inline uint32_t
-r3d_rgb565_to_rgb(uint32_t v)
+r3d_rgb565_place(uint32_t v)
 {
     return ((v & 0xf800) << 8) | ((v & 0x07e0) << 5) | ((v & 0x001f) << 3);
 }
 
 static inline uint32_t
-r3d_argb4444_to_argb(uint32_t v)
+r3d_argb4444_place(uint32_t v)
 {
     return ((v & 0xf000) << 16) | ((v & 0x0f00) << 12)
         | ((v & 0x00f0) << 8) | ((v & 0x000f) << 4);
+}
+
+static inline uint32_t
+r3d_rgb332_place(uint32_t v)
+{
+    return ((v & 0xe0) << 16) | ((v & 0x1c) << 11) | ((v & 0x03) << 6);
+}
+
+/* The same formats widened to 8 bits a channel. A channel's top bits are
+   repeated below its stored bits, so full scale becomes 255 and zero
+   stays 0: 5 bits give v << 3 | v >> 2, 6 bits v << 2 | v >> 4, 4 bits
+   v * 17. The CCE 3D supplement says of 16-bit palette entries that
+   "dynamic expansion is always done" (PRIM_TEX_CNTL_C
+   PRIMARY_PSEUDOCOLOR_DATATYPE); that direct texels and the destination
+   read by blending widen the same way is modeled. The callers OR in an
+   opaque alpha byte for the formats without alpha. */
+static inline uint32_t
+r3d_argb1555_to_argb(uint32_t v)
+{
+    uint32_t c = r3d_argb1555_place(v);
+
+    return c | ((c >> 5) & 0x00070707);
+}
+
+static inline uint32_t
+r3d_rgb565_to_rgb(uint32_t v)
+{
+    uint32_t c = r3d_rgb565_place(v);
+
+    return c | ((c >> 5) & 0x00070007) | ((c >> 6) & 0x00000300);
+}
+
+static inline uint32_t
+r3d_argb4444_to_argb(uint32_t v)
+{
+    uint32_t c = r3d_argb4444_place(v);
+
+    return c | (c >> 4);
+}
+
+/* 3 bits give v << 5 | v << 2 | v >> 1, 2 bits v * 85. */
+static inline uint32_t
+r3d_rgb332_to_rgb(uint32_t v)
+{
+    uint32_t c = r3d_rgb332_place(v);
+
+    return c | ((c >> 3) & 0x001c1c00) | ((c >> 6) & 0x00030300)
+        | ((v & 0x03) * 0x15);
 }
 
 /* Destination pixel to ARGB8888, by DP_DATATYPE destination type. p
@@ -533,16 +626,17 @@ r3d_dst_read(const uint8_t *p, uint32_t dt)
 }
 
 /* Ordered-dither thresholds, the standard 4x4 Bayer matrix, used on
-   16 bpp targets when TEX_CNTL_C DITHER_EN (bit 8) is set (CCE 3D
-   supplement, TEX_CNTL_C). SCALE_3D_CNTL SCALE_DITHER (bit 1) picks
-   error diffusion (0) or table lookup (1) (SDK: Setting 3D Render
+   ARGB1555 and RGB565 targets when TEX_CNTL_C DITHER_EN (bit 8) is set
+   (CCE 3D supplement, TEX_CNTL_C). SCALE_3D_CNTL SCALE_DITHER (bit 1)
+   picks error diffusion (0) or table lookup (1) (SDK: Setting 3D Render
    States, p. 6-53 / PDF 165). Error diffusion carries an error term
    along each scanline, which rows split across raster threads cannot
-   share, so both settings use this table. DITHER_INIT, which in table
+   share, so both settings use this table; its average equals the exact
+   color, as that of error diffusion does. DITHER_INIT, which in table
    mode turns dithering off during alpha blending, is folded into the
-   draw's dither flag in r3d_draw_state_derive. The chip's table is not
-   documented; a different matrix would move only the sub-LSB noise
-   pattern, not the average color. */
+   draw's dither flag in r3d_draw_state_derive. The guides do not give
+   the chip's table: the matrix, its shift by two columns in every second
+   group of four rows, and the rounding in r3d_dither are modeled. */
 static const uint8_t r3d_bayer4[4][4] = {
     { 0,  8,  2,  10 },
     { 12, 4,  14, 6  },
@@ -550,20 +644,31 @@ static const uint8_t r3d_bayer4[4][4] = {
     { 15, 7,  13, 5  },
 };
 
-/* Add an 8->n-bit truncation dither offset (Bayer threshold scaled to the
-   discarded-bit range) to one 8-bit channel, saturating. */
-static inline uint32_t
-r3d_dq(uint32_t v8, uint32_t add)
+static inline int
+r3d_bayer(int px, int py)
 {
-    v8 += add;
-    return v8 > 255 ? 255 : v8;
+    return r3d_bayer4[py & 3][(px + ((py >> 1) & 2)) & 3];
+}
+
+/* Dither one 8-bit channel down to n bits. The channel is first scaled to
+   sixteenths of a destination step, v * (2^n - 1) / 16 with a rounding
+   term taken from its top `top` bits (two for green, one for red and
+   blue). Adding 15 - bay and dropping the four fraction bits then rounds
+   up at as many of the 16 thresholds as there are sixteenths, so the
+   average over the matrix is the scaled value. 255 gives 2^n - 1 at every
+   threshold, so nothing needs clamping. */
+static inline uint32_t
+r3d_dither(uint32_t v, int n, int top, int bay)
+{
+    uint32_t s = (v * ((1u << n) - 1) + (((v >> (8 - top)) + 1) << (n - top)) - 1) >> 4;
+
+    return (s + 15 - (uint32_t) bay) >> 4;
 }
 
 /* Write ARGB8888 to a destination pixel. bay is the Bayer threshold
-   0..15 for this pixel, or < 0 for no dithering; the threshold, scaled
-   to the bits a channel loses, is added before the channel is cut to the
-   target width. pmask is PLANE_3D_MASK_C, a bit-plane mask in
-   framebuffer format (Mesa r128 r128_state.c r128UpdateMasks packs
+   0..15 for this pixel, or < 0 for no dithering, in which case each
+   channel is cut to its top bits. pmask is PLANE_3D_MASK_C, a bit-plane
+   mask in framebuffer format (Mesa r128 r128_state.c r128UpdateMasks packs
    glColorMask per pixel depth, so all planes on is 0x0000ffff at
    16 bpp). It is applied to the packed pixel after dithering, never to
    the ARGB value. */
@@ -578,29 +683,21 @@ r3d_dst_write(uint8_t *p, uint32_t dt, uint32_t argb, int bay, uint32_t pmask)
 
     switch (dt) {
         case 3: /* ARGB1555; the 1-bit alpha is the top bit, not dithered */
-            if (bay >= 0) {
-                r = r3d_dq(r, (uint32_t) bay >> 1);
-                g = r3d_dq(g, (uint32_t) bay >> 1);
-                b = r3d_dq(b, (uint32_t) bay >> 1);
-            }
-            raw = ((a << 8) & 0x8000)
-                | ((r << 7) & 0x7c00) | ((g << 2) & 0x03e0) | (b >> 3);
+            if (bay >= 0)
+                raw = ((a << 8) & 0x8000) | (r3d_dither(r, 5, 1, bay) << 10)
+                    | (r3d_dither(g, 5, 2, bay) << 5) | r3d_dither(b, 5, 1, bay);
+            else
+                raw = ((a << 8) & 0x8000)
+                    | ((r << 7) & 0x7c00) | ((g << 2) & 0x03e0) | (b >> 3);
             goto raw16;
         case 4: /* RGB565 */
-            if (bay >= 0) {
-                r = r3d_dq(r, (uint32_t) bay >> 1);
-                g = r3d_dq(g, (uint32_t) bay >> 2);
-                b = r3d_dq(b, (uint32_t) bay >> 1);
-            }
-            raw = ((r << 8) & 0xf800) | ((g << 3) & 0x07e0) | (b >> 3);
+            if (bay >= 0)
+                raw = (r3d_dither(r, 5, 1, bay) << 11)
+                    | (r3d_dither(g, 6, 2, bay) << 5) | r3d_dither(b, 5, 1, bay);
+            else
+                raw = ((r << 8) & 0xf800) | ((g << 3) & 0x07e0) | (b >> 3);
             goto raw16;
-        case 15: /* ARGB4444 */
-            if (bay >= 0) {
-                a = r3d_dq(a, (uint32_t) bay);
-                r = r3d_dq(r, (uint32_t) bay);
-                g = r3d_dq(g, (uint32_t) bay);
-                b = r3d_dq(b, (uint32_t) bay);
-            }
+        case 15: /* ARGB4444, modeled as never dithered */
             raw = ((a << 8) & 0xf000) | ((r << 4) & 0x0f00)
                 | (g & 0x00f0) | (b >> 4);
 raw16:
@@ -625,8 +722,10 @@ r3d_dst_bpp(uint32_t dt)
 
 /* Texture address mode of PRIM_TEXTURE_CLAMP_MODE_S / _T: 0 wrap,
    1 mirror, 2 clamp, 3 border color (SDK: Table 6-6, p. 6-41 /
-   PDF 153). Border returns -1 for a coordinate outside the map and the
-   caller substitutes the border color. */
+   PDF 153). Mode 3 returns -1 for a texel outside the map and the
+   caller substitutes the border color. Only the outer texel of a
+   bilinear footprint gets there: r3d_texcoord_hold keeps the coordinate
+   itself on the map. */
 static int
 r3d_tex_wrap(int c, int n, uint32_t mode)
 {
@@ -656,6 +755,30 @@ r3d_tex_wrap_next(int c, int n, uint32_t mode)
     int next = c == INT_MAX ? ((mode & 2) ? n : 0) : c + 1;
 
     return r3d_tex_wrap(next, n, mode);
+}
+
+/* Mode 3 holds S and T to 0 to 1, as OpenGL's GL_CLAMP does; Mesa r128
+   r128_tex.c r128SetTexWrap programs it for GL_CLAMP. c is a texel
+   coordinate on a map n texels wide. A nearest fetch then never shows
+   the border color, and a bilinear one blends in at most half of it on
+   each axis: the half reached at the edge stays the same everywhere
+   beyond. The guide says only "border color" for the mode; the hold is
+   modeled for every chip from a measured Rage 128 GL. The compares leave
+   a NaN as it is. */
+static inline float
+r3d_texcoord_hold(float c, uint32_t n, uint32_t mode)
+{
+    if (mode != 3)
+        return c;
+    return c < 0.0f ? 0.0f : c > (float) n ? (float) n : c;
+}
+
+/* The address mode of a nearest fetch. A coordinate held to 0 to 1 picks
+   the edge texel wherever it leaves the map, which is what clamp does. */
+static inline uint32_t
+r3d_tex_near_mode(uint32_t mode)
+{
+    return mode == 3 ? 2 : mode;
 }
 
 #ifdef REG_HARNESS
@@ -889,8 +1012,8 @@ r3d_texel(const uint8_t *texbase, uint32_t base, uint32_t mask, uint32_t lw, uin
             return pal[*p & 0xf];
         case 2: /* CI8, "8 bpp pseudocolor" (RRG: DP_DATATYPE, p. 3-168 /
                    PDF 186): an 8-bit index into the 256-entry texture
-                   palette loaded through TEX_PALETTE_INDEX / DATA. The
-                   entries are stored as opaque ARGB8888. */
+                   palette loaded through TEX_PALETTE_INDEX / DATA. pal
+                   is the stage's ARGB8888 view of it (r3d_palette_view). */
             p = &texbase[(base + R3D_TOFF((uint32_t) u, lw)) & mask];
             return pal[*p];
         case 3: /* ARGB1555 */
@@ -913,11 +1036,9 @@ r3d_texel(const uint8_t *texbase, uint32_t base, uint32_t mask, uint32_t lw, uin
                    the secondary; both stages decode it. */
             p = &texbase[(base + off * 3) & mask];
             return 0xff000000 | ((uint32_t) p[2] << 16) | ((uint32_t) p[1] << 8) | p[0];
-        case 7: /* RGB332: each channel widened by a plain shift, like the
-                   16 bpp decodes. */
-            p     = &texbase[(base + R3D_TOFF((uint32_t) u, lw)) & mask];
-            texel = *p;
-            return 0xff000000 | ((texel & 0xe0) << 16) | ((texel & 0x1c) << 11) | ((texel & 0x03) << 6);
+        case 7: /* RGB332 */
+            p = &texbase[(base + R3D_TOFF((uint32_t) u, lw)) & mask];
+            return 0xff000000 | r3d_rgb332_to_rgb(*p);
         case 8: /* Y8 gray scale: the intensity in R, G and B, opaque. */
             p     = &texbase[(base + R3D_TOFF((uint32_t) u, lw)) & mask];
             texel = *p;
@@ -1013,8 +1134,10 @@ r3d_texel_ci_raw(const uint8_t *texbase, uint32_t base, uint32_t mask, uint32_t 
 /* The chroma-key color and mask registers hold raw texel values: in
    captured Windows 2000 Direct3D traffic the driver keys RGB565 textures
    with 0x07ff (565 cyan) and mask 0xffffffff. The compare sees the texel
-   after conversion to ARGB8888, so the key and the mask go through the
-   same bit mapping as the texel; equality is kept exactly. Datatype 6
+   after conversion to ARGB8888, where the top bits of each byte are the
+   stored bits and the low bits repeat them. The key and the mask are
+   placed on the stored bits with zeros below, so the masked compare tests
+   exactly the raw bits the mask names, a partial mask included. Datatype 6
    needs no change. CI4 and CI8 pass through, because their compare uses
    the raw index (r3d_texel_ci_raw). S3TC also passes through unchanged:
    how the chip keys a compressed texel is not documented. */
@@ -1023,16 +1146,16 @@ r3d_ck_to_argb(uint32_t dt, uint32_t v)
 {
     switch (dt) {
         case 3: /* ARGB1555 */
-            return r3d_argb1555_to_argb(v);
+            return r3d_argb1555_place(v);
         case 4: /* RGB565: no opaque alpha added. The key has no alpha
                    bits, so the converted mask must not cover any. */
-            return r3d_rgb565_to_rgb(v);
+            return r3d_rgb565_place(v);
         case 15: /* ARGB4444 */
-            return r3d_argb4444_to_argb(v);
+            return r3d_argb4444_place(v);
         case 5: /* RGB888 */
             return 0xff000000 | (v & 0x00ffffff);
         case 7: /* RGB332 */
-            return 0xff000000 | ((v & 0xe0) << 16) | ((v & 0x1c) << 11) | ((v & 0x03) << 6);
+            return 0xff000000 | r3d_rgb332_place(v);
         case 8: /* Y8 */
             return 0xff000000 | ((v & 0xff) * 0x00010101u);
         case 9: /* RGB8 */
@@ -1121,7 +1244,7 @@ r3d_stage_desc_init(const rage128_raster_state_t *rs, int st, r3d_stage_desc_t *
     d->mag        = h->mag;
     d->mipdis     = h->mipdis;
     d->top        = h->top;
-    d->pal        = rs->t3d.tex_palette; /* CI4 / CI8 palette */
+    d->pal        = rs->t3d.tex_palette[st]; /* CI4 / CI8 palette */
     d->slot_valid = 0;
     d->slot_tiled = 0;
 }
@@ -1245,10 +1368,12 @@ r3d_tex_level(rage128_t *dev, const rage128_raster_state_t *rs, int st,
        with no chroma key skips it, which saves a fifth texel read per
        pixel and changes no output. */
     if (!linear || nearest) {
-        u    = r3d_tex_wrap(r3d_f2i(floorf(r3d_texcoord_fx(s * (float) lw))), lw, d->clamp_s);
-        v    = r3d_tex_wrap(r3d_f2i(floorf(r3d_texcoord_fx(t * (float) lh))), lh, d->clamp_t);
-        near = (u < 0 || v < 0) ? border : r3d_texel(texbase, basesel, masksel, lw, tilesel, d->dt, d->amask, d->s3tc, d->pal, u, v);
-        /* The chroma keys hold raw texel bits, so the compare sees the
+        u    = r3d_tex_wrap(r3d_f2i(floorf(r3d_texcoord_fx(s * (float) lw))), lw,
+                            r3d_tex_near_mode(d->clamp_s));
+        v    = r3d_tex_wrap(r3d_f2i(floorf(r3d_texcoord_fx(t * (float) lh))), lh,
+                            r3d_tex_near_mode(d->clamp_t));
+        near = r3d_texel(texbase, basesel, masksel, lw, tilesel, d->dt, d->amask, d->s3tc, d->pal, u, v);
+        /* The chroma key holds raw texel bits, so the compare sees the
            texel as stored. CI formats key on the raw palette index, not
            the color. Other formats key on the texel before the TEX_MAP_AEN
            override: with that bit clear the texture alpha is "assumed to
@@ -1260,9 +1385,9 @@ r3d_tex_level(rage128_t *dev, const rage128_raster_state_t *rs, int st,
            cutout textures while its key mask covers the alpha bit, which
            only selects anything if the compare sees the stored alpha. */
         if (nearest) {
-            if ((d->dt == 1 || d->dt == 2) && u >= 0 && v >= 0)
+            if (d->dt == 1 || d->dt == 2)
                 *nearest = r3d_texel_ci_raw(texbase, basesel, masksel, lw, tilesel, d->dt, u, v);
-            else if (d->amask && u >= 0 && v >= 0)
+            else if (d->amask)
                 *nearest = r3d_texel(texbase, basesel, masksel, lw, tilesel, d->dt, 0, d->s3tc, d->pal, u, v);
             else
                 *nearest = near;
@@ -1276,8 +1401,8 @@ r3d_tex_level(rage128_t *dev, const rage128_raster_state_t *rs, int st,
        1/256 changes a channel by at most 1 LSB against a float blend.
        The chip's weight precision is not documented. */
     {
-        float    fu = r3d_texcoord_fx(s * (float) lw) - 0.5f;
-        float    fv = r3d_texcoord_fx(t * (float) lh) - 0.5f;
+        float    fu = r3d_texcoord_hold(r3d_texcoord_fx(s * (float) lw), lw, d->clamp_s) - 0.5f;
+        float    fv = r3d_texcoord_hold(r3d_texcoord_fx(t * (float) lh), lh, d->clamp_t) - 0.5f;
         int      u0 = r3d_f2i(floorf(fu));
         int      v0 = r3d_f2i(floorf(fv));
         uint32_t wu = r3d_f2u((fu - (float) u0) * 256.0f + 0.5f);
@@ -1295,27 +1420,19 @@ r3d_tex_level(rage128_t *dev, const rage128_raster_state_t *rs, int st,
     }
 }
 
-/* Per-channel lerp of two ARGB8888 colors by f in [0,1]. */
-static uint32_t
-r3d_lerp_argb(uint32_t x, uint32_t y, float f)
-{
-    return r3d_lerp_packed(x, y, r3d_f2u(f * 256.0f + 0.5f));
-}
-
 /* Sample texture stage `st`; returns the filtered ARGB8888 color and,
    in *nearest, the nearest texel (the chroma key compares texels before
    filtering). The filter codes are PRIM_MIN_BLEND_FCN (SDK: Table 6-4,
    p. 6-40 / PDF 152): 0 nearest in the largest map, 1 bilinear in the
    largest map, 2 nearest in the nearest map, 3 bilinear in the nearest
    map, 4 "1x1 filtering", 5 trilinear. mag is the stage's decoded
-   nearest-or-bilinear flag (see r3d_stage_hdr_init). lod is the
-   log2 minification relative to the largest map (> 0 minifies), with
-   LOD_BIAS already applied. When has_lod is 0, no per-pixel derivatives
-   exist for this stage and the largest map is sampled with the stage's
-   filter. */
+   nearest-or-bilinear flag (see r3d_stage_hdr_init). lod is the mip
+   level in sixteenths from r3d_lod: 0 is the largest map, and a negative
+   level magnifies. When has_lod is 0, no per-pixel derivatives exist for
+   this stage and the largest map is sampled with the stage's filter. */
 static uint32_t
 r3d_tex_sample(rage128_t *dev, const rage128_raster_state_t *rs, int st,
-               r3d_stage_desc_t *d, float s, float t, float lod,
+               r3d_stage_desc_t *d, float s, float t, int lod,
                int has_lod, uint32_t *nearest)
 {
     uint32_t minb   = d->minb;
@@ -1330,13 +1447,13 @@ r3d_tex_sample(rage128_t *dev, const rage128_raster_state_t *rs, int st,
        the MAG filter's when magnifying. Without a per-pixel LOD the
        fetch is bilinear unless both filters are nearest. */
     if (!has_lod || mipdis || minb < 2) {
-        int linear = has_lod ? (lod > 0.0f ? (int) (minb & 1) : (mag == 1))
+        int linear = has_lod ? (lod >= 0 ? (int) (minb & 1) : (mag == 1))
                              : !(minb == 0 && mag == 0);
         return r3d_tex_level(dev, rs, st, d, top, s, t, linear, nearest);
     }
 
-    /* Magnifying (lod <= 0): the MAG filter picks the texel filter. */
-    if (lod <= 0.0f)
+    /* Magnifying: the MAG filter picks the texel filter. */
+    if (lod < 0)
         return r3d_tex_level(dev, rs, st, d, top, s, t, mag == 1, nearest);
 
     /* Minifying with mip maps. 2 takes the nearest texel in the nearest
@@ -1348,47 +1465,81 @@ r3d_tex_sample(rage128_t *dev, const rage128_raster_state_t *rs, int st,
        GL_LINEAR_MIPMAP_NEAREST to 3 (R128_MIN_BLEND_MIPLINEAR) and
        GL_NEAREST_MIPMAP_LINEAR to 4, and the Windows 98 Direct3D driver
        writes the Direct3D filter code minus 1 into [3:1] (RE:
-       ati3draa.dll @b00d8132). */
+       ati3draa.dll @b00d8132).
+
+       "Nearest map" is the next smaller one: 2 and 3 take the level
+       rounded up, so anything past one texel a pixel already leaves the
+       largest map. The LOD_BIAS values of both drivers fit that rule:
+       Mesa's 0x3f, half a level, turns it into rounding to nearest, and
+       the 0x7f the Windows 98 driver writes for these codes, a whole
+       level, into rounding down. The supplement's description of
+       LOD_BIAS says the same (see the draw-state setup). 4 and 5 blend by
+       the sixteenths of the level. Both the rounding and the blend's
+       four-bit weight are modeled. */
     {
-        float lvl          = lod > (float) top ? (float) top : lod;
-        int   texel_linear = (minb == 3 || minb == 5);
-        int   mip_linear   = (minb == 4 || minb == 5);
+        int lvl          = lod > top * 16 ? top * 16 : lod;
+        int texel_linear = (minb == 3 || minb == 5);
+        int mip_linear   = (minb == 4 || minb == 5);
 
         if (mip_linear) {
-            int      l0    = r3d_f2i(floorf(lvl));
-            float    f     = lvl - (float) l0;
-            int      slotA = top - l0;
-            int      slotB = top - (l0 + 1);
+            int      slotA = top - (lvl >> 4);
+            int      slotB = slotA > 0 ? slotA - 1 : 0;
+            uint32_t w     = (uint32_t) (lvl & 15);
             uint32_t ca, cb;
 
-            if (slotB < 0)
-                slotB = 0;
             ca = r3d_tex_level(dev, rs, st, d, slotA, s, t, texel_linear, nearest);
+            if (!w)
+                return ca;
             cb = r3d_tex_level(dev, rs, st, d, slotB, s, t, texel_linear, NULL);
-            return r3d_lerp_argb(ca, cb, f);
+            return r3d_lerp_packed(ca, cb, w << 4);
         }
-        return r3d_tex_level(dev, rs, st, d, top - r3d_f2i(lvl + 0.5f), s, t,
+        return r3d_tex_level(dev, rs, st, d, top - ((lvl + 15) >> 4), s, t,
                              texel_linear, nearest);
     }
 }
 
-/* Fast log2f for the per-pixel LOD: the float's exponent plus a cubic
-   least-squares fit of log2(m) for the mantissa m in [1, 2); the error
-   is at most 1.4e-3 of a mip level. Finite positive input only (the
-   caller checks rho2 > 0). */
-static inline float
-r3d_log2f_fast(float x)
+/* Bits of |x|. For finite values they order like the values, so the
+   largest of several magnitudes is an integer maximum. */
+static inline uint32_t
+r3d_abs_bits(float x)
 {
     union {
         float    f;
         uint32_t u;
-    } v     = { x };
-    float e = (float) (int) ((v.u >> 23) & 0xff) - 127.0f;
-    float m;
+    } v = { x };
 
-    v.u = (v.u & 0x007fffffu) | 0x3f800000u; /* mantissa -> [1,2) */
-    m   = v.f;
-    return e + (-2.133847707f + m * (3.010783972f + m * (-1.029521946f + m * 0.153918478f)));
+    return v.u & 0x7fffffffu;
+}
+
+static inline uint32_t
+r3d_max_u32(uint32_t a, uint32_t b)
+{
+    return a > b ? a : b;
+}
+
+/* The mip level of a pixel in sixteenths, negative when the texture is
+   magnified. n holds the bits of the largest stride, in texels of the
+   largest map and still multiplied by the square of the pixel's 1/W, q
+   the bits of |1/W| (1.0 for an affine stage):
+
+     level = lg(n) - 2 lg(q) - LOD_BIAS / 128, rounded up to 1/16
+
+   lg is a float's exponent plus its mantissa less one, which a shift of
+   the bits gives directly. It is exact at powers of two and at most 0.09
+   low between them. The sum runs in units of 2^-20 of a level; the
+   constant holds the two exponent biases and the round-up of 63/1024 of a
+   level, 1/1024 short of a full step so that an exact sixteenth stays put
+   after float rounding. The documents give no formula: the measure, lg and
+   the 1/16 step are modeled. So is the treatment of a 1/W that no visible
+   vertex gives: zero magnifies, and a negative one counts by its
+   magnitude. The JIT and GPU lanes run the same integer steps. */
+static inline int
+r3d_lod(uint32_t n, uint32_t q, int32_t bias)
+{
+    if (!q)
+        return -1;
+    return ((int32_t) (n >> 3) - 2 * (int32_t) (q >> 3) + bias
+            + R3D_LOD_ROUND) >> 16;
 }
 
 /* Alpha-blend factor for an ALPHA_BLND_SRC or ALPHA_BLND_DST code, as
@@ -1430,9 +1581,12 @@ r3d_blend_factor(uint32_t code, const float sc[4], const float dc[4], float out[
    grid, in subpixel units. The vertex FPU truncates or rounds to nearest
    by PM4_VC_FPU_SETUP FPU_ROUND_EN (bit 15) (CCE 3D supplement,
    PM4_VC_FPU_SETUP); Mesa r128, xf86-video-r128 and the Windows 98
-   Direct3D driver all select truncate. lim is the format's range in
-   subpixel units: 2^14 for S.12.2 and 2^15 for S.11.4, the two formats
-   SUB_PIX_AMNT selects (RRG: WINDOW_XY_OFFSET, p. 3-249 / PDF 267).
+   Direct3D driver all select truncate. Truncation is toward 0, so a
+   coordinate left of or above 0 moves right or down. Measurements on a
+   Rage 128 GL agree; the same direction on the Pro is modeled. lim is
+   the format's range in subpixel units: 2^14 for S.12.2 and 2^15 for
+   S.11.4, the two formats SUB_PIX_AMNT selects (RRG: WINDOW_XY_OFFSET,
+   p. 3-249 / PDF 267).
    NaN and out-of-range values are clamped: drivers clip before they
    submit, so this only guards against a malformed draw and does not
    model the chip. */
@@ -1445,7 +1599,7 @@ r3d_snap(float v, float subf, int rnd, int32_t lim)
         return -lim; /* also catches NaN */
     if (s >= (float) lim)
         return lim - 1;
-    return rnd ? (int32_t) lrintf(s) : (int32_t) floorf(s);
+    return rnd ? (int32_t) lrintf(s) : (int32_t) s;
 }
 
 /* Apply one stage's texture combine to the running pixel color (CCE 3D
@@ -1802,7 +1956,7 @@ r3d_tex_combine(const r3d_comb_desc_t *cd, float col[4], float tr, float tg,
     }
 }
 
-/* The per-pixel texture stages: sampling, chroma keys, the two combine
+/* The per-pixel texture stages: sampling, chroma key, the two combine
    stages and texture lighting. It is a separate function so that JIT
    spans which do not carry their own texture code call this same code,
    and so produce the same pixels as the interpreter. col carries the
@@ -1838,43 +1992,34 @@ rage128_texstage_run(void *tcv, float w0, float w1, float w2, float *col)
         float    tp  = w0 * tc->tta + w1 * tc->ttb + w2 * tc->ttc;
         float    s   = sp * ir;
         float    t   = tp * ir;
-        float    lod = 0.0f;
+        int      lod = 0;
         uint32_t tx, tnear;
 
-        /* Per-pixel LOD: log2 of the larger of the texel-space
-           derivative lengths along x and along y, taken through the
-           perspective divide. The documents do not give the chip's LOD
-           formula; this is the usual isotropic measure. It is computed
-           only when the sampler uses it (need_lod): for mip-map
+        /* Per-pixel LOD from the largest single derivative of S or T
+           along x or y, in texels. The derivative of a quotient S/Q is
+           (dS Q - S dQ) / Q^2, and r3d_lod takes the division by Q^2 in
+           the logarithm, so no divide is needed here. Taking the largest
+           component, not the length of a step, is modeled. The LOD is
+           computed only when the sampler uses it (need_lod): for mip-map
            selection, or when the MIN and MAG filters differ and the
            sign of the LOD picks between them. */
         if (ds->need_lod) {
-            float dsx, dsy, dtx, dty, ax2, ay2, rho2;
+            float    dsx = tc->dSdx, dsy = tc->dSdy;
+            float    dtx = tc->dTdx, dty = tc->dTdy;
+            uint32_t n;
 
             if (ds->do_persp) {
                 /* rhw is this same dot, computed once above. */
-                float wp  = rhw;
-                float iw2 = (wp != 0.0f) ? 1.0f / (wp * wp) : 0.0f;
-
-                dsx = (tc->dSdx * wp - sp * tc->dWdx) * iw2;
-                dsy = (tc->dSdy * wp - sp * tc->dWdy) * iw2;
-                dtx = (tc->dTdx * wp - tp * tc->dWdx) * iw2;
-                dty = (tc->dTdy * wp - tp * tc->dWdy) * iw2;
-            } else {
-                dsx = tc->dSdx;
-                dsy = tc->dSdy;
-                dtx = tc->dTdx;
-                dty = tc->dTdy;
+                dsx = dsx * rhw - sp * tc->dWdx;
+                dsy = dsy * rhw - sp * tc->dWdy;
+                dtx = dtx * rhw - tp * tc->dWdx;
+                dty = dty * rhw - tp * tc->dWdy;
             }
-            dsx *= ds->texw0;
-            dsy *= ds->texw0;
-            dtx *= ds->texh0;
-            dty *= ds->texh0;
-            ax2  = dsx * dsx + dtx * dtx;
-            ay2  = dsy * dsy + dty * dty;
-            rho2 = ax2 > ay2 ? ax2 : ay2;
-            lod  = rho2 > 0.0f ? 0.5f * r3d_log2f_fast(rho2) + ds->lod_bias
-                               : -1000.0f;
+            n   = r3d_max_u32(r3d_max_u32(r3d_abs_bits(dsx * ds->texw0),
+                                          r3d_abs_bits(dsy * ds->texw0)),
+                              r3d_max_u32(r3d_abs_bits(dtx * ds->texh0),
+                                          r3d_abs_bits(dty * ds->texh0)));
+            lod = r3d_lod(n, r3d_abs_bits(ds->do_persp ? rhw : 1.0f), ds->lod_bias);
         }
 
         tx = r3d_tex_sample(dev, rs, 0, &tc->sd0, s, t, lod, ds->need_lod,
@@ -1883,24 +2028,20 @@ rage128_texstage_run(void *tcv, float w0, float w1, float w2, float *col)
         /* Texture chroma key, MISC_3D_STATE_CNTL_REG CLR_CMP_FCN_3D
            [31:30] (CCE 3D supplement, MISC_3D_STATE_CNTL_REG), modeled
            as discarding the pixel when the compare is true: 2 discards
-           when the texel differs from CLR_CMP_CLR_3D (0x1a24) and 3
-           when it matches, both under CLR_CMP_MSK_3D (0x1a28), using
-           the nearest texel before filtering. A zero mask disables the
-           compare. The documents do not say what a zero mask does, but
-           the Windows 98 Direct3D driver runs code 3 with mask 0 and
-           key 0 on ordinary textured draws, and read literally that
-           would match, and discard, every texel. */
+           when the texel differs from CLR_CMP_CLR_3D and 3 when it
+           matches, both under CLR_CMP_MSK_3D, using the nearest texel
+           before filtering. A zero mask compares no bits, so every
+           texel matches. When the key is on at all is decided in
+           r3d_draw_state_derive. */
         if (ds->ck3d_on) {
             int eq = (tnear & ds->ck3d_msk) == (ds->ck3d_clr & ds->ck3d_msk);
 
             if (ds->ckfn == 3 ? eq : !eq)
                 return 0;
         }
-        /* The second chroma key: TEX_CNTL_C TEX_CHROMA_KEY_EN (bit 12)
-           with TEXTURE_CLR_CMP_CLR_C and TEXTURE_CLR_CMP_MSK_C (CCE 3D
-           supplement). It has no function field, so it is modeled as
-           reject on a masked match, with a zero mask disabling it as for
-           the first key. */
+        /* A second compare, reject on a masked match, that every lane
+           implements. The chip's one key is the compare above, so
+           r3d_draw_state_derive leaves this one off. */
         if (ds->ckc_on) {
             if ((tnear & ds->ckc_msk) == (ds->ckc_clr & ds->ckc_msk))
                 return 0;
@@ -1929,7 +2070,7 @@ rage128_texstage_run(void *tcv, float w0, float w1, float w2, float *col)
         float    tp2  = sel ? (w0 * tc->t2a + w1 * tc->t2b + w2 * tc->t2c)
                             : (w0 * tc->tta + w1 * tc->ttb + w2 * tc->ttc);
         float    s, t;
-        float    lod2 = 0.0f;
+        int      lod2 = 0;
         uint32_t tx;
 
         if (own) {
@@ -1947,38 +2088,28 @@ rage128_texstage_run(void *tcv, float w0, float w1, float w2, float *col)
         /* Per-pixel LOD for the secondary stage: the same measure as
            the primary stage, over the gradients of the coordinate set
            sel picks and of the stage's W, scaled to the secondary
-           texture's size. The chroma keys compare only the primary
+           texture's size. The chroma key compares only the primary
            texel, so no nearest texel is fetched here (NULL). */
         if (ds->need_lod2) {
             float gsx = sel ? tc->dS2dx : tc->dSdx, gsy = sel ? tc->dS2dy : tc->dSdy;
             float gtx = sel ? tc->dT2dx : tc->dTdx, gty = sel ? tc->dT2dy : tc->dTdy;
-            float dsx, dsy, dtx, dty, ax2, ay2, rho2;
+            float    dsx = gsx, dsy = gsy, dtx = gtx, dty = gty;
+            uint32_t n;
 
             if (persp2) {
-                float wp  = rhw2;
-                float iw2 = (wp != 0.0f) ? 1.0f / (wp * wp) : 0.0f;
                 float gwx = ds->sel_w ? tc->dW2dx : tc->dWdx;
                 float gwy = ds->sel_w ? tc->dW2dy : tc->dWdy;
 
-                dsx = (gsx * wp - sp2 * gwx) * iw2;
-                dsy = (gsy * wp - sp2 * gwy) * iw2;
-                dtx = (gtx * wp - tp2 * gwx) * iw2;
-                dty = (gty * wp - tp2 * gwy) * iw2;
-            } else {
-                dsx = gsx;
-                dsy = gsy;
-                dtx = gtx;
-                dty = gty;
+                dsx = gsx * rhw2 - sp2 * gwx;
+                dsy = gsy * rhw2 - sp2 * gwy;
+                dtx = gtx * rhw2 - tp2 * gwx;
+                dty = gty * rhw2 - tp2 * gwy;
             }
-            dsx *= ds->texw1;
-            dsy *= ds->texw1;
-            dtx *= ds->texh1;
-            dty *= ds->texh1;
-            ax2  = dsx * dsx + dtx * dtx;
-            ay2  = dsy * dsy + dty * dty;
-            rho2 = ax2 > ay2 ? ax2 : ay2;
-            lod2 = rho2 > 0.0f ? 0.5f * r3d_log2f_fast(rho2) + ds->lod_bias
-                               : -1000.0f;
+            n    = r3d_max_u32(r3d_max_u32(r3d_abs_bits(dsx * ds->texw1),
+                                           r3d_abs_bits(dsy * ds->texw1)),
+                               r3d_max_u32(r3d_abs_bits(dtx * ds->texh1),
+                                           r3d_abs_bits(dty * ds->texh1)));
+            lod2 = r3d_lod(n, r3d_abs_bits(persp2 ? rhw2 : 1.0f), ds->lod_bias);
         }
         tx = r3d_tex_sample(dev, rs, 1, &tc->sd1, s, t, lod2, ds->need_lod2,
                             NULL);
@@ -2074,33 +2205,44 @@ rage128_3d_jit_row(r128_jit_tri_t *jt, r128_jit_span_fn jfn, int64_t e0, int64_t
     return ((uint64_t) (uint32_t) rx1 << 32) | (uint32_t) rx0;
 }
 
-/* Line walk. The setup engine draws lines with the datapath's
-   Bresenham walk: the guide says DST_Y_MAJOR and DST_LAST_PEL are
-   "written during setup engine operations" (RRG: DP_CNTL, p. 3-165 /
-   PDF 183), BRES_SIGN is set during them (RRG: DP_CNTL, p. 3-166 /
-   PDF 184), and DST_BRES_ERR, DST_BRES_INC and DST_BRES_DEC serve "line
-   and Trapezoid leading edge" (RRG: DST_BRES_ERR, p. 3-142 / PDF 160).
-   The walk takes one pixel per step along the major axis between the
-   snapped endpoints. The minor pixel is the one whose interval holds
-   the ideal minor coordinate at the major pixel's center, and an exact
-   tie takes the smaller coordinate. The tie side follows the 2D line
-   walker (rage128_2d_bres_line), which reads the garbled BRES_SIGN text
-   as stepping the minor axis on a zero error term only for X-major
-   lines with DST_Y_DIR 0 and Y-major lines with DST_X_DIR 0; that is an
-   inference, not the guide's words. It makes a line and its reverse
-   cover the same pixels. |dy| == |dx| counts as X-major (DST_Y_MAJOR 0).
-   Attributes interpolate along the major axis between the first and
-   last walked pixel centers. How the chip seeds the interpolants below
-   a pixel, and which side a 45-degree tie takes, are not documented. */
+/* Line walk: one pixel per step along the major axis, chosen by the
+   diamond exit rule. The major axis is the longer one, X when both are
+   equal. Every pixel has a diamond around its center, the points whose
+   distances in x and y add up to less than half a pixel. Along the major
+   axis a pixel is drawn if the line passes its center, or starts inside
+   its diamond, and the line does not end inside its diamond. A line that
+   starts on a center's major coordinate has not passed that center, one
+   that ends there has. On the minor axis it is the pixel the line is in at that
+   major center; exactly between two it is the one with the smaller
+   coordinate, but the one with the larger if the line is level or
+   upright.
+
+   So a segment never draws the pixel whose diamond it ends in. The next
+   segment of a polyline, which starts there, draws it, and joined
+   segments leave no gap. SETUP_CNTL SU_POLY_LINE (bit 18), which marks a
+   line that is not the last of a polyline (CCE 3D supplement,
+   SETUP_CNTL), does not change the pixels.
+
+   Attributes start with the first vertex's value at the first drawn pixel
+   and change by the same step for each further pixel, the difference
+   between the vertices divided by the line's length along the major
+   axis. On a line that starts past the center of its first pixel, that
+   step can lead beyond the second vertex's value at the last pixel; the
+   length is then raised so the last pixel gets just that value. The
+   limit is modeled.
+
+   The pixels and the color steps were measured on a Rage 128 GL and are
+   modeled for the Pro; that depth, fog and texture coordinates step as
+   colors do is modeled for both. */
 typedef struct r3d_line_t {
-    int     ymajor; /* one pixel per row (else per column)           */
+    int     ymajor; /* one pixel per row (else per column)       */
     int32_t sub;
-    int64_t ma, na;         /* snapped start, major/minor subunits           */
-    int64_t d_maj, d_min;   /* end - start; d_maj made > 0                  */
-    int32_t m0, mstep;      /* first major pixel and a->b direction          */
-    int64_t len;            /* |last - first| major pixels (weight span)     */
-    int32_t p_lo, p_hi;     /* drawn major pixel range, last-pixel rule applied */
-    int     x0, y0, x1, y1; /* pixel bbox of the walk                     */
+    int64_t ma, na;         /* snapped start, major/minor subunits       */
+    int64_t d_maj, d_min;   /* end - start; d_maj made > 0               */
+    int32_t m0, mstep;      /* first drawn major pixel, a->b direction   */
+    int64_t len;            /* major subunits over which weights run 0..1 */
+    int32_t p_lo, p_hi;     /* drawn major pixel range                   */
+    int     x0, y0, x1, y1; /* pixel bbox of the walk                    */
 } r3d_line_t;
 
 static inline int64_t
@@ -2111,60 +2253,111 @@ r3d_floor_div(int64_t n, int64_t d) /* d > 0 */
     return (n % d < 0) ? q - 1 : q;
 }
 
-/* Minor pixel of major pixel p: ceil(ideal / sub) - 1 in exact integer
-   arithmetic (== floor for a non-tie, the smaller pixel on a tie). */
+/* Minor pixel of major pixel p, in exact integer arithmetic: the floor of
+   the ideal coordinate at p's center, or on a tie of a line that is not
+   level or upright the pixel below it (ceil - 1). */
 static inline int32_t
 r3d_line_minor(const r3d_line_t *ln, int32_t p)
 {
     int64_t pc  = (int64_t) p * ln->sub + (ln->sub >> 1);
-    int64_t num = ln->na * ln->d_maj + (pc - ln->ma) * ln->d_min - 1;
+    int64_t num = ln->na * ln->d_maj + (pc - ln->ma) * ln->d_min - (ln->d_min != 0);
 
     return (int32_t) r3d_floor_div(num, (int64_t) ln->sub * ln->d_maj);
 }
 
-/* Returns 0 when the walk draws nothing (a one-pixel line whose last
-   pixel is left out). */
+/* 1 if the point (maj, min) lies inside the diamond of the pixel the line
+   takes at major pixel p. */
+static int
+r3d_line_in_diamond(const r3d_line_t *ln, int64_t maj, int64_t min, int32_t p)
+{
+    int64_t half = ln->sub >> 1;
+    int64_t dmaj = maj - ((int64_t) p * ln->sub + half);
+    int64_t dmin = min - ((int64_t) r3d_line_minor(ln, p) * ln->sub + half);
+
+    return (dmaj < 0 ? -dmaj : dmaj) + (dmin < 0 ? -dmin : dmin) < half;
+}
+
+/* 1 if a line cannot be placed on one axis: an end is NaN, or both ends
+   are past the same end of the coordinate range. r3d_snap would clamp
+   both to one value there and turn the line into one along the edge of
+   the range. That such a line draws nothing is modeled; what the chip does
+   with it is not documented. */
+static int
+r3d_line_off_range(const rage128_draw_state_t *ds, float a, float b)
+{
+    float s   = a * ds->subf, e = b * ds->subf;
+    float lim = (float) ds->slim;
+
+    return isnan(s) || isnan(e) || (s >= lim && e >= lim) || (s < -lim && e < -lim);
+}
+
+/* Returns 0 when the line draws nothing: its ends snap to the same place,
+   it starts and ends without leaving a diamond or passing a center, or it
+   is outside the coordinate range. */
 static int
 r3d_line_setup(const rage128_raster_state_t *rs, const r3d_vtx_t *a,
                const r3d_vtx_t *b, r3d_line_t *ln)
 {
-    const rage128_draw_state_t *ds  = &rs->d;
-    int32_t                     axi = r3d_snap(a->x, ds->subf, ds->rnd, ds->slim) + ds->woxi;
-    int32_t                     ayi = r3d_snap(a->y, ds->subf, ds->rnd, ds->slim) + ds->woyi;
-    int32_t                     bxi = r3d_snap(b->x, ds->subf, ds->rnd, ds->slim) + ds->woxi;
-    int32_t                     byi = r3d_snap(b->y, ds->subf, ds->rnd, ds->slim) + ds->woyi;
-    int64_t                     dx = (int64_t) bxi - axi, dy = (int64_t) byi - ayi;
-    int64_t                     adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
+    const rage128_draw_state_t *ds = &rs->d;
+    int32_t                     axi, ayi, bxi, byi;
+    int64_t                     dx, dy, mb, nb, half, span;
     int32_t                     m0, m1, n_lo, n_hi;
+    int                         starts, ends;
 
-    ln->ymajor = ady > adx;
+    if (r3d_line_off_range(ds, a->x, b->x) || r3d_line_off_range(ds, a->y, b->y))
+        return 0;
+    axi = r3d_snap(a->x, ds->subf, ds->rnd, ds->slim) + ds->woxi;
+    ayi = r3d_snap(a->y, ds->subf, ds->rnd, ds->slim) + ds->woyi;
+    bxi = r3d_snap(b->x, ds->subf, ds->rnd, ds->slim) + ds->woxi;
+    byi = r3d_snap(b->y, ds->subf, ds->rnd, ds->slim) + ds->woyi;
+    dx  = (int64_t) bxi - axi;
+    dy  = (int64_t) byi - ayi;
+
+    ln->ymajor = (dy < 0 ? -dy : dy) > (dx < 0 ? -dx : dx);
     ln->sub    = ds->sub;
     if (ln->ymajor) {
         ln->ma    = ayi;
         ln->na    = axi;
         ln->d_maj = dy;
         ln->d_min = dx;
+        mb        = byi;
+        nb        = bxi;
     } else {
         ln->ma    = axi;
         ln->na    = ayi;
         ln->d_maj = dx;
         ln->d_min = dy;
+        mb        = bxi;
+        nb        = byi;
     }
-    m0 = (int32_t) r3d_floor_div(ln->ma, ln->sub);
-    m1 = (int32_t) r3d_floor_div(ln->ma + ln->d_maj, ln->sub);
+    if (ln->d_maj == 0)
+        return 0; /* no length: d_min is 0 too */
+    ln->mstep = 1;
     if (ln->d_maj < 0) {
+        ln->mstep = -1;
         ln->d_maj = -ln->d_maj;
         ln->d_min = -ln->d_min;
-    } else if (ln->d_maj == 0)
-        ln->d_maj = 1; /* d_min is 0 too: a point, the divide is inert */
-    ln->m0    = m0;
-    ln->mstep = m1 >= m0 ? 1 : -1;
-    ln->len   = m1 >= m0 ? (int64_t) m1 - m0 : (int64_t) m0 - m1;
-    if (rs->t3d.setup_cntl & (1 << 18)) { /* SU_POLY_LINE: not the last line */
-        if (m1 == m0)
-            return 0;
-        m1 -= ln->mstep;
     }
+
+    /* Only the two end pixels need a test: the line passes the center of
+       every pixel between them. */
+    half   = ln->sub >> 1;
+    m0     = (int32_t) r3d_floor_div(ln->ma, ln->sub);
+    m1     = (int32_t) r3d_floor_div(mb, ln->sub);
+    starts = ((int64_t) m0 * ln->sub + half - ln->ma) * ln->mstep > 0
+        || r3d_line_in_diamond(ln, ln->ma, ln->na, m0);
+    ends   = (mb - ((int64_t) m1 * ln->sub + half)) * ln->mstep >= 0
+        && !r3d_line_in_diamond(ln, mb, nb, m1);
+    if (!starts)
+        m0 += ln->mstep;
+    if (!ends)
+        m1 -= ln->mstep;
+    if (((int64_t) m1 - m0) * ln->mstep < 0)
+        return 0;
+
+    ln->m0   = m0;
+    span     = ((int64_t) m1 - m0) * ln->mstep * ln->sub;
+    ln->len  = span > ln->d_maj ? span : ln->d_maj;
     ln->p_lo = m0 < m1 ? m0 : m1;
     ln->p_hi = m0 < m1 ? m1 : m0;
     n_lo     = r3d_line_minor(ln, ln->p_lo);
@@ -2244,9 +2437,10 @@ r3d_cyl_wrap(float u0, float u1, float u2, float p0, float p1, float p2,
    them.
 
    ln != NULL rasterizes a line instead. The walk supplies each row's
-   run of pixels and stand-in barycentric values (e1 counts major pixels
-   from the first walked pixel, e0 = len - e1, e2 = 0, so w1 runs 0..1
-   along the major axis and vertex c never contributes), and the
+   run of pixels and stand-in barycentric values (e1 counts major
+   subunits from the first drawn pixel, e0 = len - e1, e2 = 0, so w1 goes
+   from 0 up to at most 1 along the major axis and vertex c never
+   contributes), and the
    per-pixel pipeline, the compiled span and the GPU capture then run as
    for a triangle.
 
@@ -2351,7 +2545,7 @@ r3d_setup(rage128_t *dev, const rage128_raster_state_t *rs,
         /* Stand-in barycentric frame (see above); the walk's bounding
            box takes the place of the triangle's. The snapped coordinates
            are not used: every edge quantity below comes from the walk. */
-        area2i = ln->len > 0 ? ln->len : 1;
+        area2i = ln->len;
         axi = ayi = bxi = byi = cxi = cyi = 0;
         ax = ay = bx = by = cx = cy = 0.0f;
         x0                          = ln->x0;
@@ -2422,17 +2616,17 @@ r3d_setup(rage128_t *dev, const rage128_raster_state_t *rs,
         int64_t e0dxi, e0dyi, e1dxi, e1dyi, e2dxi, e2dyi, e0ri, e1ri, e2ri;
 
         if (ln) {
-            /* e1 counts major pixels from the first walked pixel in the
+            /* e1 counts major subunits from the first drawn pixel in the
                a -> b direction. The float copies keep the triangle's
                pixels-squared scale, so inv * e_dx equals e_dxi / area2i as
                it does for a triangle. */
-            e1dxi = ln->ymajor ? 0 : ln->mstep;
-            e1dyi = ln->ymajor ? ln->mstep : 0;
+            e1dxi = ln->ymajor ? 0 : ln->mstep * ln->sub;
+            e1dyi = ln->ymajor ? ln->mstep * ln->sub : 0;
             e0dxi = -e1dxi;
             e0dyi = -e1dyi;
             e2dxi = 0;
             e2dyi = 0;
-            e1ri  = ((int64_t) (ln->ymajor ? y0 : x0) - ln->m0) * ln->mstep;
+            e1ri  = ((int64_t) (ln->ymajor ? y0 : x0) - ln->m0) * ln->mstep * ln->sub;
             e0ri  = area2i - e1ri;
             e2ri  = 0;
             e0dx  = (float) e0dxi / (subf * subf);
@@ -3288,7 +3482,7 @@ r3d_raster(rage128_t *dev, const rage128_raster_state_t *rs, int thr_id, int thr
                     | ((uint32_t) (col[1] * 255.0f + 0.5f) << 8)
                     | (uint32_t) (col[2] * 255.0f + 0.5f);
                 r3d_dst_write(dcell, dst_dt, out,
-                              dither ? r3d_bayer4[py & 3][px & 3] : -1, wmask);
+                              dither ? r3d_bayer(px, py) : -1, wmask);
                 if (rx0 < 0)
                     rx0 = px;
                 rx1 = px;
@@ -3333,45 +3527,63 @@ rage128_3d_tri(rage128_t *dev, const rage128_raster_state_t *rs, int thr_id, int
 /* Rasterize one line segment: the walk of r3d_line_setup through the
    shared per-pixel pipeline. Vertex c is passed as b, so a flat-shading
    choice of the last vertex (index 2) still lands on b; its weight is
-   zero anyway. SETUP_CNTL SU_POLY_LINE (bit 18) marks a line that is not
-   the last of a polyline (CCE 3D supplement, SETUP_CNTL), and the setup
-   engine writes the matching DP_CNTL POLY_LINE bit (RRG: DP_CNTL,
-   p. 3-166 / PDF 184). The model leaves out the last pixel of such a
-   line so the shared vertex is drawn once, by the next segment; the
-   guide does not spell this out. A segment whose endpoints are equal
-   draws nothing; what the chip draws for a zero-length line is not
-   documented. */
+   zero anyway. */
 void
 rage128_3d_line(rage128_t *dev, const rage128_raster_state_t *rs, int thr_id, int thr_mask,
                 const r3d_vtx_t *a, const r3d_vtx_t *b, r128_jit_span_fn jfn)
 {
     r3d_line_t ln;
 
-    if (a->x == b->x && a->y == b->y)
-        return;
     if (!r3d_line_setup(rs, a, b, &ln))
         return;
     r3d_raster(dev, rs, thr_id, thr_mask, a, b, b, jfn, &ln);
 }
 
-/* Rasterize one point as a one-pixel square made of two triangles. The
-   attributes are copied to all four corners, so every gradient is zero.
-   Mesa r128 also draws its points and lines as triangles (the note above
-   r128RasterPrimitive in r128_tris.c). The chip's point footprint and
-   size are not documented. */
-void
-r3d_point_tris(const r3d_vtx_t *p, r3d_vtx_t v[6])
+/* The two sides, on one axis, of the square a point is drawn as: the
+   edges of the pixel that holds the vertex. The pixel is the floor of the
+   snapped coordinate plus the window offset off, so a vertex on the line
+   between two pixels belongs to the higher one. The sides are returned
+   without the offset, because r3d_setup adds it to every vertex; they lie
+   on the subpixel grid, so the snap there keeps them. A coordinate
+   outside the range or at its lowest value, or NaN, gives a square of no
+   width, which draws nothing. That snap also clamps the sides to the
+   range, so a point in the last pixel at either end is lost when the
+   pixel's center does not stay inside the square: with an offset that is
+   no whole pixel, or when rounding reaches the end of the range. */
+static void
+r3d_point_sides(const rage128_draw_state_t *ds, float v, int32_t off, float *lo, float *hi)
 {
-    r3d_vtx_t p0 = *p, p1 = *p, p2 = *p, p3 = *p;
+    int32_t p;
 
-    p0.x -= 0.5f;
-    p0.y -= 0.5f;
-    p1.x += 0.5f;
-    p1.y -= 0.5f;
-    p2.x += 0.5f;
-    p2.y += 0.5f;
-    p3.x -= 0.5f;
-    p3.y += 0.5f;
+    *lo = *hi = v;
+    if (!(fabsf(v) * ds->subf < (float) ds->slim))
+        return;
+    p   = (int32_t) r3d_floor_div((int64_t) r3d_snap(v, ds->subf, ds->rnd, ds->slim) + off, ds->sub);
+    *lo = (float) (p * ds->sub - off) / ds->subf;
+    *hi = (float) ((p + 1) * ds->sub - off) / ds->subf;
+}
+
+/* Rasterize one point: the one pixel its snapped vertex lies in, drawn as
+   a square of two triangles that covers exactly that pixel. The diagonal
+   they share runs through the pixel's center, and the fill rule gives the
+   center to one of them. The attributes are copied to all four corners,
+   so every gradient is zero. Which pixel a point covers was measured on a
+   Rage 128 GL; it is modeled for the Pro. No size other than one pixel is
+   documented.
+   Mesa r128 also draws its points and lines as triangles (the note above
+   r128RasterPrimitive in r128_tris.c). */
+void
+r3d_point_tris(const rage128_raster_state_t *rs, const r3d_vtx_t *p, r3d_vtx_t v[6])
+{
+    const rage128_draw_state_t *ds = &rs->d;
+    r3d_vtx_t                   p0 = *p, p1 = *p, p2 = *p, p3 = *p;
+
+    r3d_point_sides(ds, p->x, ds->woxi, &p0.x, &p2.x);
+    r3d_point_sides(ds, p->y, ds->woyi, &p0.y, &p2.y);
+    p1.x = p2.x;
+    p1.y = p0.y;
+    p3.x = p0.x;
+    p3.y = p2.y;
     v[0] = p0;
     v[1] = p1;
     v[2] = p2;
@@ -3386,7 +3598,7 @@ rage128_3d_point(rage128_t *dev, const rage128_raster_state_t *rs, int thr_id, i
 {
     r3d_vtx_t q[6];
 
-    r3d_point_tris(v, q);
+    r3d_point_tris(rs, v, q);
     rage128_3d_tri(dev, rs, thr_id, thr_mask, &q[0], &q[1], &q[2], jfn);
     rage128_3d_tri(dev, rs, thr_id, thr_mask, &q[3], &q[4], &q[5], jfn);
 }
@@ -4607,13 +4819,14 @@ r3d_stage_hdr_init(const rage128_raster_state_t *rs, int st, r3d_stage_hdr_t *h)
     h->s3tc    = R3D_S3TC_CLASS(cntl);
     /* TEX_MAP_AEN clear assumes texture alpha is 0xff for every
        alpha-bearing datatype (Registers for CCE 3D Packets,
-       SCALE_3D_CNTL). Formats without alpha already decode opaque;
-       the mask applies to fetched texels before filtering, leaving
-       the separately supplied border color unchanged. The Windows 98
-       Direct3D driver sets the bit for every draw and clears it only
-       when each bound texture's DirectDraw pixel format lacks an alpha
-       channel, at any bit depth, so its 16 bpp ARGB1555 and ARGB4444
-       textures keep their texel alpha (RE: ati3draa.dll @b00d2dd0 for
+       SCALE_3D_CNTL). The color-index datatypes 1 and 2 get this in their
+       palette view (r3d_palette_view). Formats without alpha already
+       decode opaque; the mask applies to fetched texels before
+       filtering, leaving the separately supplied border color
+       unchanged. The Windows 98 Direct3D driver sets the bit for every
+       draw and clears it only when each bound texture's DirectDraw
+       pixel format lacks an alpha channel, at any bit depth, so its
+       16 bpp ARGB1555 and ARGB4444 textures keep their texel alpha (RE: ati3draa.dll @b00d2dd0 for
        the per-draw write; RE: ati3draa.dll @b00fb890 for the
        per-texture alpha flag it tests). Mesa r128 sets it always
        (R128_TEX_MAP_ALPHA_IN_TEXTURE in r128DDInitState) and keeps
@@ -4708,10 +4921,10 @@ r3d_draw_state_derive(rage128_raster_state_t *rs)
        in rage128_3d_reg_write), so a Direct3D clear that narrows
        DP_WRITE_MASK does not mask the triangles drawn after it. */
     ds->wmask = rs->t3d.plane_3d_mask;
-    /* TEX_CNTL_C DITHER_EN (bit 8); dithering matters only on the 16 bpp
-       targets, which lose bits. Under table dither (SCALE_3D_CNTL
-       SCALE_DITHER, bit 1, set), DITHER_INIT (bit 3) turns dithering off
-       for alpha-blended pixels (SDK: Setting 3D Render States, p. 6-53 /
+    /* TEX_CNTL_C DITHER_EN (bit 8); ARGB8888 loses no bits, and
+       ARGB4444 is modeled as never dithered. Under table dither
+       (SCALE_3D_CNTL SCALE_DITHER, bit 1, set), DITHER_INIT (bit 3)
+       turns dithering off for alpha-blended pixels (SDK: Setting 3D Render States, p. 6-53 /
        PDF 165; CCE 3D supplement, SCALE_3D_CNTL: "in two-dimensional
        dither, setting this bit indicates that dither should be disabled
        during alpha blending operations"). Blending is a per-draw enable
@@ -4719,7 +4932,7 @@ r3d_draw_state_derive(rage128_raster_state_t *rs)
        as a whole. Mesa r128 r128_state.c r128DDInitState selects table
        dither with this bit set, so every blended Mesa draw at 16 bpp
        takes this path; the Windows drivers leave the bit clear. */
-    ds->dither = ((tc >> 8) & 1) && ds->dst_dt != 6
+    ds->dither = ((tc >> 8) & 1) && (ds->dst_dt == 3 || ds->dst_dt == 4)
         && !((rs->t3d.scale_3d_cntl & 0x0a) == 0x0a && (tc & R3D_TC_ALPHA_EN));
     /* DP_BRUSH_DATATYPE 9, the 32x32 mono pattern "for OPEN GL support"
        (RRG: DP_DATATYPE, p. 3-169 / PDF 187), is the polygon stipple:
@@ -4843,7 +5056,7 @@ r3d_draw_state_derive(rage128_raster_state_t *rs)
         & RAGE128_FPU_COLOR_MASK;
     ds->solid_on = fpucol == 0;
     ds->flat_on  = !ds->solid_on && (fpucol == 1 || (colmode >= 1 && colmode <= 3));
-    if (fpucol == 1)
+    if (fpucol == 1) /* r3d_vc_face_draw puts the first vertex's color in slot 0 */
         ds->flat_src = (rs->t3d.fpu_setup & RAGE128_FPU_FLAT_VERTEX_OGL) ? 2 : 0;
     else
         ds->flat_src = (colmode == 2) ? 1 : (colmode == 3) ? 2
@@ -4891,14 +5104,13 @@ r3d_draw_state_derive(rage128_raster_state_t *rs)
     /* TEX_CNTL_C LOD_BIAS [31:24] is "an 8 bit signed fraction that
        affects the log of the stride": 0 switches maps when the stride
        passes 1.0, -128 at 0.5, and 127 just before 2.0, for both stages
-       (CCE 3D supplement, TEX_CNTL_C). So the model subtracts b / 128
-       from the LOD, a range of one level either way. The drivers seen
-       here all bias toward the finer map: Mesa r128 r128_tex.c r128TexEnv
-       writes 0x3f for a GL bias of 0, and the Windows 98 Direct3D driver
-       writes 0x0f normally and 0x7f for nearest-map filtering (RE:
-       ati3draa.dll @b00d8148). Whether the bias combines with the model's
-       LOD measure the way it does with the chip's is not known. */
-    ds->lod_bias = -(float) (int8_t) ((tc >> 24) & 0xff) / 128.0f;
+       (CCE 3D supplement, TEX_CNTL_C). So b / 128 is subtracted from the
+       level, a range of one level either way, held here in units of 2^-20
+       of a level. The drivers seen here all bias toward the finer map:
+       Mesa r128 r128_tex.c r128TexEnv writes 0x3f for a GL bias of 0, and
+       the Windows 98 Direct3D driver writes 0x0f normally and 0x7f for
+       nearest-map filtering (RE: ati3draa.dll @b00d8148). */
+    ds->lod_bias = -(int32_t) (int8_t) ((tc >> 24) & 0xff) * (1 << 13);
     /* Texture lighting combines the output of the texture stages with
        the iterated vertex color and alpha (SDK: Texture Mapping,
        p. 6-42 / PDF 154; SDK: Table 6-15, p. 6-46 / PDF 158; SDK: Table
@@ -4978,36 +5190,40 @@ r3d_draw_state_derive(rage128_raster_state_t *rs)
     r3d_comb_crack(rs->t3d.prim_tex_combine_cntl, &ds->comb[0]);
     r3d_comb_crack(rs->t3d.sec_tex_combine_cntl, &ds->comb[1]);
 
-    /* The chroma keys compare the primary stage's nearest texel before
-       filtering; when both are off, r3d_tex_level need not fetch it.
-       There are two separate keys. The first is MISC_3D_STATE_CNTL_REG
-       CLR_CMP_FCN_3D with the key at 0x1a24 (CLR_CMP_CLR_3D) and the
-       mask at 0x1a28 (CLR_CMP_MSK_3D), which the Windows 98 Direct3D
-       driver uses. The second is TEX_CNTL_C TEX_CHROMA_KEY_EN (bit 12)
-       with TEXTURE_CLR_CMP_CLR_C at 0x1ca4 and TEXTURE_CLR_CMP_MSK_C at
-       0x1ca8 (CCE 3D supplement). A
-       zero mask disables either key (see rage128_texstage_run). The keys
+    /* The chroma key compares the primary stage's nearest texel before
+       filtering; when the key is off, r3d_tex_level need not fetch it.
+       There is one key and one mask, each writable at two addresses (see
+       rage128_3d_reg_write). The key is modeled as active only when
+       TEX_CNTL_C TEX_CHROMA_KEY_EN (bit 12, "Turns on chroma key
+       compare"; CCE 3D supplement, TEX_CNTL_C) is set and
+       MISC_3D_STATE_CNTL_REG CLR_CMP_FCN_3D selects a function: in
+       captured traffic the Windows Direct3D drivers set both on a keyed
+       draw, and leave function 3 with key 0 and mask 0 but bit 12 clear
+       on ordinary textured draws. The mask only picks the bits to
+       compare: with mask 0 every texel matches, so function 3 discards
+       them all and function 2 none, which is modeled. The registers
        hold raw texel bits, so key and mask are converted here into the
-       ARGB8888 form the compare sees (r3d_ck_to_argb). CLR_CMP_FCN_3D 1,
-       "True", is modeled as a compare that always matches, so every
-       texel is discarded; it is done as code 3 with key 0 and mask 0 so
-       the same compare code handles it. No driver seen here uses it. */
+       ARGB8888 form the compare sees (r3d_ck_to_argb); a zero mask stays
+       zero, because some conversions add opaque alpha or an offset.
+       CLR_CMP_FCN_3D 1, "True", is modeled as a compare that always
+       matches, so every texel is discarded; it is done as code 3 with
+       key 0 and mask 0 so the same compare code handles it. No driver
+       seen here uses it. */
     ds->ckfn    = (misc >> 30) & 3;
-    ds->ck3d_on = (ds->ckfn == 1 && ds->tex_en)
-        || (ds->ckfn >= 2 && rs->t3d.clr_cmp_msk_3d != 0);
-    ds->ckc_on  = ((tc >> 12) & 1) && rs->t3d.tex_clr_cmp_msk != 0;
-    ds->need_ck = ds->ck3d_on || ds->ckc_on;
-    if (ds->tex_en) {
+    ds->ck3d_on = ds->tex_en && ((tc >> 12) & 1) && ds->ckfn != 0;
+    ds->ckc_on  = 0; /* the lanes' second compare has no register behind it */
+    ds->need_ck = ds->ck3d_on;
+    if (ds->ck3d_on) {
         if (ds->ckfn == 1) {
             ds->ckfn     = 3;
             ds->ck3d_clr = 0;
             ds->ck3d_msk = 0;
         } else {
             ds->ck3d_clr = r3d_ck_to_argb(ds->sh[0].dt, rs->t3d.clr_cmp_clr_3d);
-            ds->ck3d_msk = r3d_ck_to_argb(ds->sh[0].dt, rs->t3d.clr_cmp_msk_3d);
+            ds->ck3d_msk = rs->t3d.clr_cmp_msk_3d
+                ? r3d_ck_to_argb(ds->sh[0].dt, rs->t3d.clr_cmp_msk_3d)
+                : 0;
         }
-        ds->ckc_clr = r3d_ck_to_argb(ds->sh[0].dt, rs->t3d.tex_clr_cmp_clr);
-        ds->ckc_msk = r3d_ck_to_argb(ds->sh[0].dt, rs->t3d.tex_clr_cmp_msk);
     }
 
     /* CONSTANT_COLOR_C (0x1d34) as floats for the combine's constant
@@ -5036,6 +5252,57 @@ r3d_draw_state_derive(rage128_raster_state_t *rs)
     ds->bsrc      = (misc >> 16) & 0xf;
     ds->bdst      = (misc >> 20) & 0xf;
     ds->bfcn      = (misc >> 12) & 3;
+}
+
+/* Decode the texture palette into stage st's ARGB8888 view, when the
+   stage samples a color-index texture and its view is out of date. The
+   stage reads the 16-bit entries in the format of bits [25:24] of its
+   control register: 0 RGB565, 1 ARGB1555, 2 ARGB4444, 3 reserved, widened
+   to 8 bits a channel (CCE 3D supplement, PRIM_TEX_CNTL_C
+   PRIMARY_PSEUDOCOLOR_DATATYPE). Code 3 is modeled as the ARGB1555 and
+   the ARGB4444 readings ORed together, opaque. The two stages may read
+   one palette in different formats, so each has its own view. With
+   TEX_MAP_AEN clear the entry's alpha reads as 0xff, as in the other
+   alpha-bearing datatypes (r3d_stage_hdr_init). */
+static void
+r3d_palette_view(rage128_t *dev, int st)
+{
+    uint32_t  cntl = st ? dev->t3d.sec_tex_cntl : dev->t3d.prim_tex_cntl;
+    uint32_t  dt   = (cntl >> 16) & 0xf;
+    uint32_t  fmt  = (cntl >> 24) & 3;
+    uint32_t  aone = (dev->t3d.scale_3d_cntl & (1u << 30)) ? 0 : 0xff000000u;
+    uint32_t *view = dev->t3d.tex_palette[st];
+    uint64_t  tag;
+
+    if ((dt != 1 && dt != 2)
+        || !(dev->t3d.tex_cntl & (st ? R3D_TC_SEC_EN : R3D_TC_TEX_EN)))
+        return;
+
+    /* generation, format, alpha rule, and a bit that is never 0 */
+    tag = ((uint64_t) dev->tex_pal_gen << 4) | (fmt << 2) | (aone ? 2u : 0u) | 1u;
+    if (dev->tex_pal_view[st] == tag)
+        return;
+    dev->tex_pal_view[st] = tag;
+    dev->tex_pal_view_gen++;
+
+    for (int i = 0; i < 256; i++) {
+        uint32_t v = dev->tex_pal16[i];
+
+        switch (fmt) {
+            case 0:
+                view[i] = 0xff000000u | r3d_rgb565_to_rgb(v);
+                break;
+            case 1:
+                view[i] = aone | r3d_argb1555_to_argb(v);
+                break;
+            case 2:
+                view[i] = aone | r3d_argb4444_to_argb(v);
+                break;
+            default:
+                view[i] = 0xff000000u | r3d_argb1555_to_argb(v) | r3d_argb4444_to_argb(v);
+                break;
+        }
+    }
 }
 
 /* Capture the engine state a draw is submitted under, for the parallel
@@ -5087,6 +5354,8 @@ rage128_raster_state_capture(rage128_t *dev, rage128_raster_state_t *rs)
         r3d_par_begin(dev); /* a store ends the batch's staged levels */
 
     dev->r3d_draw_seq++;
+    r3d_palette_view(dev, 0);
+    r3d_palette_view(dev, 1);
     rs->t3d        = dev->t3d;
     rs->dst_offset = dev->dst_offset;
     rs->dst_pitch  = dev->dst_pitch;
@@ -5331,11 +5600,22 @@ r3d_vc_face_fn(uint32_t fs, const r3d_vtx_t *a, const r3d_vtx_t *b,
    the point and line walks submit, so each lane draws them as it draws
    those. How the chip places a triangle's points and lines is not
    documented; a one-pixel point at each vertex and a line along each
-   edge are modeled. */
+   edge are modeled.
+
+   first is the triangle's first vertex in Direct3D's sense, whose color
+   a solid triangle takes under flat shading with FLAT_SHADE_VERTEX 0.
+   The setup reads that color from vertex a, and a is another vertex in
+   a fan and in every second triangle of a strip. There a copy of a that
+   carries first's color is drawn in its place, so the vertex order, and
+   with it the winding, the coverage and every other interpolant, stays
+   the same. */
 static void
 r3d_vc_face_draw(rage128_t *dev, const rage128_raster_state_t *rs, uint32_t fs,
-                 const r3d_vtx_t *a, const r3d_vtx_t *b, const r3d_vtx_t *c)
+                 const r3d_vtx_t *a, const r3d_vtx_t *b, const r3d_vtx_t *c,
+                 const r3d_vtx_t *first)
 {
+    r3d_vtx_t flat;
+
     switch (r3d_vc_face_fn(fs, a, b, c)) {
         case RAGE128_FPU_FACE_POINTS:
             rage128_raster_submit_point(dev, rs, a);
@@ -5348,6 +5628,12 @@ r3d_vc_face_draw(rage128_t *dev, const rage128_raster_state_t *rs, uint32_t fs,
             rage128_raster_submit_line(dev, rs, c, a);
             break;
         case RAGE128_FPU_FACE_SOLID:
+            if (first != a && !(fs & RAGE128_FPU_FLAT_VERTEX_OGL)
+                && ((fs >> RAGE128_FPU_COLOR_SHIFT) & RAGE128_FPU_COLOR_MASK) == 1) {
+                flat         = *a;
+                flat.diffuse = first->diffuse;
+                a            = &flat;
+            }
             rage128_raster_submit_tri(dev, rs, a, b, c);
             break;
         default:
@@ -5392,7 +5678,10 @@ r3d_vc_inhibited(const rage128_t *dev)
    first in the low half (SDK: Table F-52, p. F-57 / PDF 347); in the
    list walk the source index is p itself, counting from base. The
    triangle orders are the SDK's (SDK: F.25, pp. F-54-F-56 /
-   PDF 344-346). */
+   PDF 344-346). The first vertex for flat shading is "the D3D
+   convention" (SDK: Setting 3D Render States, p. 6-53 / PDF 165): for
+   triangle i, counted from 0, Direct3D takes vertex 3i of a list, i of a
+   strip and i + 1 of a fan. */
 static void
 r3d_buffer_draw(rage128_t *dev, const uint32_t *pl, uint32_t count,
                 uint32_t base, uint32_t fmt, uint32_t stride,
@@ -5444,7 +5733,7 @@ r3d_buffer_draw(rage128_t *dev, const uint32_t *pl, uint32_t count,
                 GET(va, i);
                 GET(vb, i + 1);
                 GET(vc, i + 2);
-                r3d_vc_face_draw(dev, rs, fs, &va, &vb, &vc);
+                r3d_vc_face_draw(dev, rs, fs, &va, &vb, &vc, &va);
             }
             break;
 
@@ -5455,7 +5744,7 @@ r3d_buffer_draw(rage128_t *dev, const uint32_t *pl, uint32_t count,
             GET(vb, 1);
             for (i = 2; i < num; i++) {
                 GET(vc, i);
-                r3d_vc_face_draw(dev, rs, fs, &va, &vb, &vc);
+                r3d_vc_face_draw(dev, rs, fs, &va, &vb, &vc, &vb);
                 vb = vc;
             }
             break;
@@ -5469,9 +5758,9 @@ r3d_buffer_draw(rage128_t *dev, const uint32_t *pl, uint32_t count,
             for (i = 2; i < num; i++) {
                 GET(vc, i);
                 if (i & 1)
-                    r3d_vc_face_draw(dev, rs, fs, &vb, &va, &vc);
+                    r3d_vc_face_draw(dev, rs, fs, &vb, &va, &vc, &va);
                 else
-                    r3d_vc_face_draw(dev, rs, fs, &va, &vb, &vc);
+                    r3d_vc_face_draw(dev, rs, fs, &va, &vb, &vc, &va);
                 va = vb;
                 vb = vc;
             }
@@ -5722,31 +6011,34 @@ rage128_3d_packet3(rage128_t *dev, uint32_t hdr, const uint32_t *pl, uint32_t co
                leaves the rest of the palette as it is; a packet shorter
                than its count stores the entries it carries. The guide
                defines codes 1 and 2 only; any other code is loaded as
-               the 256-entry layout (modeled). The Rage Fury MAXX's
-               Windows 9x display driver
-               sends 24-bit 0x00RRGGBB entries with each channel lowered
-               by 4, 2 and 4, so that the engine's truncating pack to the
-               destination format lands on the driver's (v * 31) >> 8
-               values (RE: ati2drau.drv @0004:5373). The palette is kept
-               apart from the texture palette (TEX_PALETTE_INDEX /
-               DATA). */
+               the 256-entry layout (modeled).
+
+               The entries go to the texture palette, cut to RGB565: the
+               microcode the Windows drivers load runs this packet as a
+               write of 0x1000 to TEX_PALETTE_INDEX and then one write per
+               entry to its data register (RE: ati2draa.dll @11978, the
+               microcode image). The Rage Fury MAXX's Windows 9x display
+               driver sends 24-bit 0x00RRGGBB entries with red, green and
+               blue lowered by 4, 2 and 4, half a step of each RGB565
+               channel (RE: ati2drau.drv @0004:5373). */
             if (count >= 2) {
-                uint32_t n   = count - 1;
-                uint32_t max = (pl[0] == 1) ? 16 : 256;
+                uint32_t n    = count - 1;
+                uint32_t max  = (pl[0] == 1) ? 16 : 256;
+                uint32_t wide = 0;
 
                 if (n > max)
                     n = max;
-                uint32_t wide = 0;
 
+                dev->tex_pal_index = 1u << R3D_PAL_STORE_SHIFT;
                 for (uint32_t k = 0; k < n; k++) {
-                    dev->scl_palette[k] = pl[k + 1];
+                    r3d_palette_store(dev, pl[k + 1]);
                     wide |= pl[k + 1] >> 16;
                 }
                 /* The ati2draa.drv display driver's 16 bpp path packs
                    its entries to RGB565 before sending them, unlike
                    ati2drau.drv's 24-bit entries. With no captured output
                    to check that form against, a payload that looks like
-                   it is logged once and stored unchanged. */
+                   it is logged once and stored like any other. */
                 if (!wide && n > 16) {
                     static int announced = 0;
 

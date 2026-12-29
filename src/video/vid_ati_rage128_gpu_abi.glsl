@@ -148,7 +148,7 @@ struct seg_tri_t {
    combine's fmsb bit, and bits [7:5] ALPHA_LIGHT_FN (SDK: Texture
    Mapping, p. 6-47 / PDF 159, Table 6-16). */
 struct seg_draw_t {
-    float    lod_bias;
+    int      lod_bias;
     float    texw0, texh0, texw1, texh1;
     uint     zfn, z_wr;
     uint     atest_en, atest_fn, atest_ref;
@@ -180,8 +180,8 @@ struct seg_draw_t {
        (RRG: DP_DATATYPE, p. 3-168 / PDF 186). wmask is PLANE_3D_MASK_C
        (RRG: PLANE_3D_MASK_C, p. 3-260 / PDF 278), applied to the packed
        pixel after dithering, as the interpreter applies it. dither turns
-       on the 4x4 ordered dither; the host sets it only for the 16-bit
-       formats. Bit 0 of persp is clear when PRIM_TEX_CNTL_C sets the
+       on the 4x4 ordered dither; the host sets it only for ARGB1555 and
+       RGB565. Bit 0 of persp is clear when PRIM_TEX_CNTL_C sets the
        perspective disable bit (xf86-video-r128 macro
        R128_TEX_PERSPECTIVE_DISABLE):
        texture coordinates are then interpolated without the divide by
@@ -233,25 +233,25 @@ struct seg_draw_t {
     uint  fog_en, ftab_en;
     /* Stage 0 chroma key. The kernel takes the nearest texel before
        filtering, masks it and compares it with a masked key; a rejected
-       fragment is dropped before the combine. There are two independent
-       paths. The first is set by CLR_CMP_FCN_3D (RRG:
-       MISC_3D_STATE_CNTL_REG, p. 3-260 / PDF 278), with key ck3d_clr
-       and mask ck3d_msk. The second is enabled by the TEX_CNTL_C bit
-       xf86-video-r128 names R128_TEX_CHROMA_KEY_ENABLE, with key ckc_clr
-       and mask ckc_msk from R128_TEXTURE_CLR_CMP_CLR_C and
-       R128_TEXTURE_CLR_CMP_MSK_C, and rejects a texel that matches. The
-       host converts each key and mask to the ARGB layout of the
-       converted texel (r3d_ck_to_argb) before storing it.
-       ck_ctl: bit 0 first path on, bit 1 second path on, bit 2 the first
-       path rejects a match (CLR_CMP_FCN_3D = 3); with bit 2 clear it
+       fragment is dropped before the combine. There are two compares.
+       The first is the chip's key, whose function is CLR_CMP_FCN_3D
+       (RRG: MISC_3D_STATE_CNTL_REG, p. 3-260 / PDF 278), with key
+       ck3d_clr and mask ck3d_msk. The second, with key ckc_clr and mask
+       ckc_msk, rejects a texel that matches; the draw state leaves it
+       off, since the chip has one key. The host converts each key and
+       mask to the ARGB layout of the converted texel (r3d_ck_to_argb)
+       before storing it.
+       ck_ctl: bit 0 first compare on, bit 1 second on, bit 2 the first
+       rejects a match (CLR_CMP_FCN_3D = 3); with bit 2 clear it
        rejects a mismatch (code 2). Code 1, "True" in the RRG, is modeled
        as rejecting every texel: it arrives as code 3 with key and mask
        0, which every texel matches.
        ck_ctl 0 means no keying. */
     uint  ck3d_clr, ck3d_msk, ckc_clr, ckc_msk;
     /* pal_base is the word index of this draw's palette in the palette
-       buffer (binding 8), which holds 256 ARGB words per copy. A draw
-       with a CI4 or CI8 texture stage gets a copy of the palette taken
+       buffer (binding 8). A copy holds 256 ARGB words for stage 0, then
+       256 for stage 1, which may read the entries in another format. A
+       draw with a CI4 or CI8 texture stage gets a copy taken
        when the draw is captured; later draws reuse that copy while the
        palette is unchanged. 0 for a draw with no CI stage. */
     uint  ck_ctl, pal_base;

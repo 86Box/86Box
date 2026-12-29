@@ -295,8 +295,8 @@ span_tri(int si)
    interpreter's staged scheme; resident slots use the VRAM
    add-then-mask form. */
 layout(std430, binding = 7) readonly buffer SW { uint stagew[]; };
-/* CI4/CI8 palette snapshots, 256 ARGB words each; the draw record's
-   pal_base picks this draw's snapshot */
+/* CI4/CI8 palette snapshots, 256 ARGB words for stage 0 and 256 for
+   stage 1 each; the draw record's pal_base picks this draw's snapshot */
 layout(std430, binding = 8) readonly buffer PB { uint pal[]; };
 /* Color and Z render targets staged from AGP memory: the c_stage and
    z_stage arenas, imported without a copy, each with the same u16 and
@@ -557,17 +557,40 @@ texcoord_fx(float f)
     return r;
 }
 
-/* r3d_log2f_fast: exponent plus a cubic in the mantissa, the
-   interpreter's LOD approximation term for term */
+/* r3d_texcoord_hold: clamp mode 3 holds a texel coordinate to 0 to n and
+   keeps a NaN, which fails both compares */
 float
-log2f_fast(float x)
+texcoord_hold(float c, uint n, uint mode)
 {
-    uint          u = floatBitsToUint(x);
-    precise float e = float(int((u >> 23) & 0xffu)) - 127.0;
-    precise float m = uintBitsToFloat((u & 0x007fffffu) | 0x3f800000u);
-    precise float r = e + (-2.133847707 + m * (3.010783972 + m * (-1.029521946 + m * 0.153918478)));
+    if ((mode & 3u) != 3u)
+        return c;
+    return c < 0.0 ? 0.0 : c > float(n) ? float(n) : c;
+}
 
-    return r;
+/* The address mode of a nearest fetch: a held coordinate picks the edge
+   texel wherever it leaves the map, as clamp does. */
+uint
+near_mode(uint mode)
+{
+    return (mode & 3u) == 3u ? 2u : mode;
+}
+
+/* Magnitude bits of a float, which order like the values. */
+uint
+abs_bits(float x)
+{
+    return floatBitsToUint(x) & 0x7fffffffu;
+}
+
+/* r3d_lod, the interpreter's mip level in sixteenths, step for step: n
+   the bits of the largest stride, q those of |1/W|, bias in units of
+   2^-20 of a level, 0x07f0fc00 the exponent bias and the round-up. */
+int
+lod_level(uint n, uint q, int bias)
+{
+    if (q == 0u)
+        return -1;
+    return (int(n >> 3) - 2 * int(q >> 3) + bias + 0x07f0fc00) >> 16;
 }
 
 /* Compare codes 0 (never) to 7 (always), the same for Z_TEST (SDK:
@@ -593,7 +616,9 @@ cmp_fn(uint fn, uint a, uint b)
 
 /* rr_tex_wrap: the four clamp modes, 0 wrap, 1 mirror, 2 clamp, 3
    border (SDK: Texture Mapping, p. 6-41 / PDF 153). Border returns -1
-   and the caller substitutes the border color. */
+   and the caller substitutes the border color; only the outer taps of a
+   bilinear footprint get there, since texcoord_hold keeps the coordinate
+   itself on the map. */
 int
 tex_wrap(int c, int n, uint mode)
 {
@@ -667,6 +692,33 @@ yuv_to_argb(uint a, int y, int cb, int cr)
     return (a << 24) | (uint(r) << 16) | (uint(g) << 8) | uint(b);
 }
 
+/* 16-bit colors to ARGB8888, each channel's top bits repeated below its
+   stored bits as r3d_argb1555_to_argb, r3d_rgb565_to_rgb and
+   r3d_argb4444_to_argb do. */
+uint
+rgb1555(uint v)
+{
+    uint c = ((v & 0x7c00u) << 9) | ((v & 0x03e0u) << 6) | ((v & 0x001fu) << 3);
+
+    return ((v & 0x8000u) != 0u ? 0xff000000u : 0u) | c | ((c >> 5) & 0x00070707u);
+}
+
+uint
+rgb565(uint v)
+{
+    uint c = ((v & 0xf800u) << 8) | ((v & 0x07e0u) << 5) | ((v & 0x001fu) << 3);
+
+    return 0xff000000u | c | ((c >> 5) & 0x00070007u) | ((c >> 6) & 0x00000300u);
+}
+
+uint
+rgb4444(uint v)
+{
+    uint c = ((v & 0xf000u) << 12) | ((v & 0x0f00u) << 8) | ((v & 0x00f0u) << 4) | (v & 0x000fu);
+
+    return c * 17u;
+}
+
 /* rr_texel for every datatype the interpreter decodes, which is all of
    PRIMARY_DATATYPE but 10, CI16 (SDK: Texture Mapping, p. 6-39 / PDF
    151); code 0, the guide's 2 bpp VQ, carries the S3TC block formats
@@ -704,19 +756,17 @@ texel(uint dt, uint s3tc, uint palb, bool stgd, uint base, uint mask, uint lw,
         case 19u:
         case 3u: /* ARGB1555; 1-bit alpha is a plain MSB test */
             t = tldu16(stgd, taddr(stgd, base, mask, off * 2u));
-            return (((t & 0x8000u) != 0u) ? 0xff000000u : 0u)
-                 | ((t & 0x7c00u) << 9) | ((t & 0x03e0u) << 6)
-                 | ((t & 0x001fu) << 3) | amask;
+            return rgb1555(t) | amask;
         case 5u: { /* RGB888: 3 packed bytes per texel, LE B G R */
             uint a5 = taddr(stgd, base, mask, off * 3u);
 
             return 0xff000000u | (tldu8(stgd, a5 + 2u) << 16)
                  | (tldu8(stgd, a5 + 1u) << 8) | tldu8(stgd, a5);
         }
-        case 7u: /* RGB332: shift-only channel expansion */
+        case 7u: /* RGB332: v * 0x49 >> 1 for 3 bits, v * 0x55 for 2 */
             t = tldu8(stgd, taddr(stgd, base, mask, off));
-            return 0xff000000u | ((t & 0xe0u) << 16) | ((t & 0x1cu) << 11)
-                 | ((t & 0x03u) << 6);
+            return 0xff000000u | (((t >> 5) * 0x49u >> 1) << 16)
+                 | ((((t >> 2) & 7u) * 0x49u >> 1) << 8) | ((t & 3u) * 0x55u);
         case 8u: /* Y8 gray scale: intensity to RGB, opaque */
             t = tldu8(stgd, taddr(stgd, base, mask, off));
             return 0xff000000u | (t << 16) | (t << 8) | t;
@@ -751,13 +801,11 @@ texel(uint dt, uint s3tc, uint palb, bool stgd, uint base, uint mask, uint lw,
                                int((t >> 8) & 0xffu), int(t & 0xffu)) | amask;
         case 4u:
             t = tldu16(stgd, taddr(stgd, base, mask, off * 2u));
-            return 0xff000000u | ((t & 0xf800u) << 8) | ((t & 0x07e0u) << 5)
-                 | ((t & 0x001fu) << 3);
+            return rgb565(t);
         case 31u:
         case 15u:
             t = tldu16(stgd, taddr(stgd, base, mask, off * 2u));
-            return ((t & 0xf000u) << 16) | ((t & 0x0f00u) << 12)
-                 | ((t & 0x00f0u) << 8) | ((t & 0x000fu) << 4) | amask;
+            return rgb4444(t) | amask;
         case 22u:
         case 6u:
             return tldu32(stgd, taddr(stgd, base, mask, off * 4u)) | amask;
@@ -846,7 +894,7 @@ tex_level(int ti, uint stg, int slot, float s, float t, bool linear,
     bool stgd;
     uint dt   = FOLDF(stg, F_DT0, F_DT1, 0u);
     uint s3tc = FOLDF(stg, F_S3TC0, F_S3TC1, 1u);
-    uint palb = DS(ti).pal_base;
+    uint palb = DS(ti).pal_base + stg * 256u;
     uint cls  = cfg(ti, stg, 2u);
     uint clt  = cfg(ti, stg, 3u);
     uint bord = cfg(ti, stg, 4u);
@@ -855,18 +903,18 @@ tex_level(int ti, uint stg, int slot, float s, float t, bool linear,
 
     near_out = 0u;
     if (!linear || want_near) {
-        int  u = tex_wrap(sat_i32(floor(texcoord_fx(s * float(lw)))), int(lw), cls);
-        int  v = tex_wrap(sat_i32(floor(texcoord_fx(t * float(lh)))), int(lh), clt);
-        uint near = (u < 0 || v < 0) ? bord : texel(dt, s3tc, palb, stgd, base, mask, lw, u, v);
+        int  u = tex_wrap(sat_i32(floor(texcoord_fx(s * float(lw)))), int(lw), near_mode(cls));
+        int  v = tex_wrap(sat_i32(floor(texcoord_fx(t * float(lh)))), int(lh), near_mode(clt));
+        uint near = texel(dt, s3tc, palb, stgd, base, mask, lw, u, v);
 
         /* The chroma keys compare the texel as stored, as in
            r3d_tex_level: CI formats key on the raw palette index, not
            the color, and a stage with the TEX_MAP_AEN override (selector
            bit 4) keys on the texel decoded without it. */
-        if (want_near && u >= 0 && v >= 0 && (dt == 1u || dt == 2u))
+        if (want_near && (dt == 1u || dt == 2u))
             near_out = tldu8(stgd, taddr(stgd, base, mask, uint(v) * lw + uint(u)))
                 & (dt == 1u ? 0xfu : 0xffu);
-        else if (want_near && u >= 0 && v >= 0 && (dt & 0x10u) != 0u)
+        else if (want_near && (dt & 0x10u) != 0u)
             near_out = texel(dt & 0xfu, s3tc, palb, stgd, base, mask, lw, u, v);
         else
             near_out = near;
@@ -875,8 +923,8 @@ tex_level(int ti, uint stg, int slot, float s, float t, bool linear,
     }
 
     {
-        precise float fu = texcoord_fx(s * float(lw)) - 0.5;
-        precise float fv = texcoord_fx(t * float(lh)) - 0.5;
+        precise float fu = texcoord_hold(texcoord_fx(s * float(lw)), lw, cls) - 0.5;
+        precise float fv = texcoord_hold(texcoord_fx(t * float(lh)), lh, clt) - 0.5;
         int           u0 = sat_i32(floor(fu));
         int           v0 = sat_i32(floor(fv));
         precise float wuf = (fu - float(u0)) * 256.0 + 0.5;
@@ -909,7 +957,7 @@ tex_level(int ti, uint stg, int slot, float s, float t, bool linear,
    large once inlined, so one call per filter path would multiply that
    size for each stage. */
 uint
-tex_sample(int ti, uint stg, float s, float t, float lod, bool has_lod,
+tex_sample(int ti, uint stg, float s, float t, int lod, bool has_lod,
            bool want_near, out uint near_out)
 {
     uint minb   = cfg(ti, stg, 5u);
@@ -923,26 +971,21 @@ tex_sample(int ti, uint stg, float s, float t, float lod, bool has_lod,
     uint wb     = 0u;
 
     if (!has_lod || mipdis != 0u || minb < 2u) {
-        linear = has_lod ? (lod > 0.0 ? (minb & 1u) != 0u : (mag == 1u))
+        linear = has_lod ? (lod >= 0 ? (minb & 1u) != 0u : (mag == 1u))
                          : !(minb == 0u && mag == 0u);
-    } else if (lod <= 0.0) {
+    } else if (lod < 0) {
         linear = (mag == 1u);
     } else {
-        precise float lvl = lod > float(top) ? float(top) : lod;
+        int lvl = min(lod, top * 16);
 
         linear = (minb == 3u || minb == 5u);
         mipl   = (minb == 4u || minb == 5u);
         if (mipl) {
-            int           l0 = sat_i32(floor(lvl));
-            precise float f  = lvl - float(l0);
-
-            slotA = top - l0;
-            slotB = top - (l0 + 1);
-            if (slotB < 0)
-                slotB = 0;
-            wb = sat_u32(f * 256.0 + 0.5);
+            slotA = top - (lvl >> 4);
+            slotB = max(slotA - 1, 0);
+            wb    = uint(lvl & 15) << 4;
         } else
-            slotA = top - sat_i32(lvl + 0.5);
+            slotA = top - ((lvl + 15) >> 4);
     }
 
     {
@@ -1164,29 +1207,28 @@ dst_read(uint daddr, uint dt, bool dstg)
 
     switch (dt) {
         case 3u:
-            return ((v & 0x8000u) != 0u ? 0xff000000u : 0u)
-                 | ((v & 0x7c00u) << 9) | ((v & 0x03e0u) << 6)
-                 | ((v & 0x001fu) << 3);
+            return rgb1555(v);
         case 15u:
-            return ((v & 0xf000u) << 16) | ((v & 0x0f00u) << 12)
-                 | ((v & 0x00f0u) << 8) | ((v & 0x000fu) << 4);
+            return rgb4444(v);
         default: /* 4 */
-            return 0xff000000u | ((v & 0xf800u) << 8) | ((v & 0x07e0u) << 5)
-                 | ((v & 0x001fu) << 3);
+            return rgb565(v);
     }
 }
 
-/* 8->n-bit truncation dither offset on one channel, saturating */
+/* r3d_dither: one 8-bit channel to n bits, the rounding term taken from
+   its top `top` bits, bay the Bayer threshold 0..15 */
 uint
-dq(uint v8, uint add)
+dither(uint v, uint n, uint top, uint bay)
 {
-    return min(v8 + add, 255u);
+    uint s = (v * ((1u << n) - 1u) + (((v >> (8u - top)) + 1u) << (n - top)) - 1u) >> 4;
+
+    return (s + 15u - bay) >> 4;
 }
 
-/* bay < 0 = dithering off. pmask is PLANE_3D_MASK_C (RRG:
-   PLANE_3D_MASK_C, p. 3-260 / PDF 278), a bitmask on the color planes;
-   the interpreter applies it to the packed pixel after dithering, not
-   to the ARGB value. */
+/* bay < 0 = dithering off; ARGB4444 is never dithered. pmask is
+   PLANE_3D_MASK_C (RRG: PLANE_3D_MASK_C, p. 3-260 / PDF 278), a bitmask
+   on the color planes; the interpreter applies it to the packed pixel
+   after dithering, not to the ARGB value. */
 void
 dst_write(uint daddr, uint dt, uint argb, int bay, uint pmask, bool dstg)
 {
@@ -1210,31 +1252,25 @@ dst_write(uint daddr, uint dt, uint argb, int bay, uint pmask, bool dstg)
 
     switch (dt) {
         case 3u: /* ARGB1555; 1-bit alpha stays a plain MSB test */
-            if (bay >= 0) {
-                r = dq(r, uint(bay) >> 1);
-                g = dq(g, uint(bay) >> 1);
-                b = dq(b, uint(bay) >> 1);
-            }
-            raw = ((a << 8) & 0x8000u) | ((r << 7) & 0x7c00u)
-                | ((g << 2) & 0x03e0u) | (b >> 3);
+            if (bay >= 0)
+                raw = ((a << 8) & 0x8000u) | (dither(r, 5u, 1u, uint(bay)) << 10)
+                    | (dither(g, 5u, 2u, uint(bay)) << 5)
+                    | dither(b, 5u, 1u, uint(bay));
+            else
+                raw = ((a << 8) & 0x8000u) | ((r << 7) & 0x7c00u)
+                    | ((g << 2) & 0x03e0u) | (b >> 3);
             break;
         case 15u: /* ARGB4444 */
-            if (bay >= 0) {
-                a = dq(a, uint(bay));
-                r = dq(r, uint(bay));
-                g = dq(g, uint(bay));
-                b = dq(b, uint(bay));
-            }
             raw = ((a << 8) & 0xf000u) | ((r << 4) & 0x0f00u)
                 | (g & 0x00f0u) | (b >> 4);
             break;
         default: /* 4 = RGB565 */
-            if (bay >= 0) {
-                r = dq(r, uint(bay) >> 1);
-                g = dq(g, uint(bay) >> 2);
-                b = dq(b, uint(bay) >> 1);
-            }
-            raw = ((r << 8) & 0xf800u) | ((g << 3) & 0x07e0u) | (b >> 3);
+            if (bay >= 0)
+                raw = (dither(r, 5u, 1u, uint(bay)) << 11)
+                    | (dither(g, 6u, 2u, uint(bay)) << 5)
+                    | dither(b, 5u, 1u, uint(bay));
+            else
+                raw = ((r << 8) & 0xf800u) | ((g << 3) & 0x07e0u) | (b >> 3);
             break;
     }
     m = pmask & 0xffffu;
@@ -1489,36 +1525,25 @@ pixel(int si, int ti, uint i)
             precise float tp = w0 * tris[ti].tta + w1 * tris[ti].ttb + w2 * tris[ti].ttc;
             precise float s  = sp * ir;
             precise float t  = tp * ir;
-            precise float lod = 0.0;
+            int lod = 0;
 
             if (V_LOD != 0) {
-                precise float dsx, dsy, dtx, dty;
+                precise float dsx = tris[ti].dSdx, dsy = tris[ti].dSdy;
+                precise float dtx = tris[ti].dTdx, dty = tris[ti].dTdy;
 
                 if (persp) {
-                    precise float wp  = rhw;
-                    precise float iw2 = (wp != 0.0) ? fdiv_cr(1.0, wp * wp) : 0.0;
-
-                    dsx = (tris[ti].dSdx * wp - sp * tris[ti].dWdx) * iw2;
-                    dsy = (tris[ti].dSdy * wp - sp * tris[ti].dWdy) * iw2;
-                    dtx = (tris[ti].dTdx * wp - tp * tris[ti].dWdx) * iw2;
-                    dty = (tris[ti].dTdy * wp - tp * tris[ti].dWdy) * iw2;
-                } else {
-                    dsx = tris[ti].dSdx; dsy = tris[ti].dSdy;
-                    dtx = tris[ti].dTdx; dty = tris[ti].dTdy;
+                    dsx = dsx * rhw - sp * tris[ti].dWdx;
+                    dsy = dsy * rhw - sp * tris[ti].dWdy;
+                    dtx = dtx * rhw - tp * tris[ti].dWdx;
+                    dty = dty * rhw - tp * tris[ti].dWdy;
                 }
-
                 dsx *= DS(ti).texw0;
                 dsy *= DS(ti).texw0;
                 dtx *= DS(ti).texh0;
                 dty *= DS(ti).texh0;
-                {
-                    precise float ax2  = dsx * dsx + dtx * dtx;
-                    precise float ay2  = dsy * dsy + dty * dty;
-                    precise float rho2 = ax2 > ay2 ? ax2 : ay2;
-
-                    lod = rho2 > 0.0 ? 0.5 * log2f_fast(rho2) + DS(ti).lod_bias
-                                     : -1000.0;
-                }
+                lod = lod_level(max(max(abs_bits(dsx), abs_bits(dsy)),
+                                    max(abs_bits(dtx), abs_bits(dty))),
+                                abs_bits(persp ? rhw : 1.0), DS(ti).lod_bias);
             }
             {
                 uint tnear = 0u;
@@ -1531,8 +1556,8 @@ pixel(int si, int ti, uint i)
                    stencil update, so a keyed-out pixel changes nothing.
                    Bit 0 of ck_ctl enables the CLR_CMP_FCN_3D key, where
                    bit 2 set rejects on equal (function 3) and clear on
-                   not equal (function 2); bit 1 enables the texture
-                   color-compare key, which rejects on equal. */
+                   not equal (function 2); bit 1 enables the second
+                   compare, which rejects on equal. */
                 if ((DS(ti).ck_ctl & 1u) != 0u) {
                     bool eq = (tnear & DS(ti).ck3d_msk)
                            == (DS(ti).ck3d_clr & DS(ti).ck3d_msk);
@@ -1567,7 +1592,7 @@ pixel(int si, int ti, uint i)
             precise float tp2  = sel ? (w0 * tris[ti].t2a + w1 * tris[ti].t2b + w2 * tris[ti].t2c)
                                      : (w0 * tris[ti].tta + w1 * tris[ti].ttb + w2 * tris[ti].ttc);
             precise float s2, t2;
-            precise float lod2 = 0.0;
+            int           lod2 = 0;
             bool          hl2  = FOLDB(FB_ZAUX, DS(ti).need_lod2, 1u) != 0u;
 
             if (own) {
@@ -1587,34 +1612,25 @@ pixel(int si, int ti, uint i)
                 precise float gsy = sel ? tris[ti].dS2dy : tris[ti].dSdy;
                 precise float gtx = sel ? tris[ti].dT2dx : tris[ti].dTdx;
                 precise float gty = sel ? tris[ti].dT2dy : tris[ti].dTdy;
-                precise float dsx, dsy, dtx, dty;
+                precise float dsx = gsx, dsy = gsy;
+                precise float dtx = gtx, dty = gty;
 
                 if (persp2) {
-                    precise float wp  = rhw2;
-                    precise float iw2 = (wp != 0.0) ? fdiv_cr(1.0, wp * wp) : 0.0;
                     precise float gwx = selw ? tris[ti].dW2dx : tris[ti].dWdx;
                     precise float gwy = selw ? tris[ti].dW2dy : tris[ti].dWdy;
 
-                    dsx = (gsx * wp - sp2 * gwx) * iw2;
-                    dsy = (gsy * wp - sp2 * gwy) * iw2;
-                    dtx = (gtx * wp - tp2 * gwx) * iw2;
-                    dty = (gty * wp - tp2 * gwy) * iw2;
-                } else {
-                    dsx = gsx; dsy = gsy; dtx = gtx; dty = gty;
+                    dsx = dsx * rhw2 - sp2 * gwx;
+                    dsy = dsy * rhw2 - sp2 * gwy;
+                    dtx = dtx * rhw2 - tp2 * gwx;
+                    dty = dty * rhw2 - tp2 * gwy;
                 }
-
                 dsx *= DS(ti).texw1;
                 dsy *= DS(ti).texw1;
                 dtx *= DS(ti).texh1;
                 dty *= DS(ti).texh1;
-                {
-                    precise float ax2  = dsx * dsx + dtx * dtx;
-                    precise float ay2  = dsy * dsy + dty * dty;
-                    precise float rho2 = ax2 > ay2 ? ax2 : ay2;
-
-                    lod2 = rho2 > 0.0 ? 0.5 * log2f_fast(rho2) + DS(ti).lod_bias
-                                      : -1000.0;
-                }
+                lod2 = lod_level(max(max(abs_bits(dsx), abs_bits(dsy)),
+                                     max(abs_bits(dtx), abs_bits(dty))),
+                                 abs_bits(persp2 ? rhw2 : 1.0), DS(ti).lod_bias);
             }
             {
                 uint nn2;
@@ -1830,7 +1846,8 @@ pixel(int si, int ti, uint i)
                   | (sat_u32(col[0] * 255.0 + 0.5) << 16)
                   | (sat_u32(col[1] * 255.0 + 0.5) << 8)
                   | sat_u32(col[2] * 255.0 + 0.5);
-        uint bidx = uint(py & 3) * 4u + uint(px & 3);
+        /* the columns move by two in every second group of four rows */
+        uint bidx = uint(py & 3) * 4u + uint((px + ((py >> 1) & 2)) & 3);
 
         dst_write(daddr, DS(ti).dst_dt, outw,
                   DS(ti).dither != 0u ? int(BAYER4(bidx)) : -1,
