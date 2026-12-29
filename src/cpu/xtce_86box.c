@@ -759,10 +759,10 @@ xtce_reset(UNUSED(int hard))
         io_extra = 3;
     else if (!machines[machine].cpu_io_cycles) {
         /* Turbo XT I/O wait states above 4.77 MHz: 4 at 7.16 MHz, 6 at 9.54 MHz. */
-        if (cpu_s->rspeed == 7159092)
-            io_extra = 3;
-        else if (cpu_s->rspeed == 9545456)
+        if (cpu_s->rspeed >= 9545456)
             io_extra = 5;
+        else if (cpu_s->rspeed >= 7159092)
+            io_extra = 3;
     }
 
     dma_state        = D_IDLE;
