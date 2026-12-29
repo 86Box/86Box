@@ -241,9 +241,9 @@
                     if (is486)                                                                                                   \
                         CLOCK_CYCLES_ALWAYS(c);                                                                                  \
                     while (c > 0) {                                                                                              \
-                        tempc = temp2 ? 0x80000000 : 0;                                                                          \
+                        tempc = temp2 ? INT32_MIN : 0;                                                                           \
                         temp2 = temp & 1;                                                                                        \
-                        temp  = (temp >> 1) | tempc;                                                                             \
+                        temp  = (temp >> 1) | (uint32_t) tempc;                                                                  \
                         c--;                                                                                                     \
                     }                                                                                                            \
                     seteal(temp);                                                                                                \
@@ -370,7 +370,7 @@ static int
 opC1_l_a16(uint32_t fetchdat)
 {
     int      c;
-    uint32_t tempc;
+    int      tempc;
     uint32_t temp;
     uint32_t temp2 = 0;
 
@@ -390,7 +390,7 @@ static int
 opC1_l_a32(uint32_t fetchdat)
 {
     int      c;
-    uint32_t tempc;
+    int      tempc;
     uint32_t temp;
     uint32_t temp2 = 0;
 
@@ -479,7 +479,7 @@ static int
 opD1_l_a16(uint32_t fetchdat)
 {
     int      c = 1;
-    uint32_t tempc;
+    int      tempc;
     uint32_t temp;
     uint32_t temp2 = 0;
 
@@ -496,7 +496,7 @@ static int
 opD1_l_a32(uint32_t fetchdat)
 {
     int      c = 1;
-    uint32_t tempc;
+    int      tempc;
     uint32_t temp;
     uint32_t temp2 = 0;
 
@@ -586,7 +586,7 @@ static int
 opD3_l_a16(uint32_t fetchdat)
 {
     int      c;
-    uint32_t tempc;
+    int      tempc;
     uint32_t temp;
     uint32_t temp2 = 0;
 
@@ -604,7 +604,7 @@ static int
 opD3_l_a32(uint32_t fetchdat)
 {
     int      c;
-    uint32_t tempc;
+    int      tempc;
     uint32_t temp;
     uint32_t temp2 = 0;
 
