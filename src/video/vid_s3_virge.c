@@ -273,7 +273,7 @@ typedef struct virge_t {
     svga_t svga;
 
     uint8_t bank;
-    uint8_t ma_ext;
+    uint8_t vse_3c3; /* Video Subsystem Enable, 3C3h bit 0 */
 
     uint8_t virge_id;
     uint8_t virge_id_high;
@@ -776,21 +776,124 @@ s3_virge_serialport_ddc_read(virge_t *virge, uint8_t reg)
     return temp;
 }
 
+/* 3C3h bit 0 (VGA ENB) is a read/write VGA enable on the ViRGE and ViRGE/VX (DB019 and DB025 p. 16-4). On the
+   ViRGE/DX and GX it is ORed with MM8510 bit 0, and on the ViRGE/GX2 it is a write-only enable of the whole chip.
+   Neither is emulated, so the later chips are left always enabled. */
+static bool
+s3_virge_has_vse_3c3(const virge_t *virge)
+{
+    return (virge->chip == S3_VIRGE) || (virge->chip == S3_VIRGEVX);
+}
+
+static bool
+s3_virge_vga_enabled(const virge_t *virge)
+{
+    return !s3_virge_has_vse_3c3(virge) || virge->vse_3c3;
+}
+
+/* CR33 bits 1, 4 and 6 and CR35 bits 5-4 write-protect standard VGA registers (DB019 pp. 18-4 and 18-6, and the same
+   registers in the ViRGE/VX and ViRGE/GX2 books). It is not known of the Trio3D/2X, which is left without the locks. */
+static bool
+s3_virge_has_locks(const virge_t *virge)
+{
+    return virge->chip != S3_TRIO3D2X;
+}
+
+/* The bits of a CRTC register that CR35 bit 5 (LOCK HTMG) and bit 4 (LOCK VTMG) lock. */
+static uint8_t
+s3_virge_crtc_lock(const virge_t *virge, uint8_t reg)
+{
+    const uint8_t cr35 = virge->svga.crtc[0x35];
+
+    if (!s3_virge_has_locks(virge))
+        return 0x00;
+
+    if (cr35 & 0x20) {
+        /* CR1 has a lock of its own on the ViRGE/GX2 (CR35 bit 6), which is not emulated. */
+        if ((reg <= 0x05) && ((reg != 0x01) || (virge->chip < S3_VIRGEGX2)))
+            return 0xff;
+        if (reg == 0x17)
+            return 0x04;
+    }
+    if (cr35 & 0x10) {
+        switch (reg) {
+            case 0x06:
+            case 0x10:
+            case 0x15:
+            case 0x16:
+                return 0xff;
+            case 0x07:
+                return 0xad; /* Bits 7, 5, 3, 2 and 0 */
+            case 0x09:
+                return 0x20;
+            case 0x11:
+                return 0x0f;
+            default:
+                break;
+        }
+    }
+
+    return 0x00;
+}
+
+/* Display start address bits 16 and up. A non-zero CR69 overrides the older CR31 bits 5-4 and CR51 bits 1-0 fields,
+   and writing those does not change it. */
+static uint32_t
+s3_virge_ma_ext(const virge_t *virge)
+{
+    const svga_t *svga = &virge->svga;
+
+    if (svga->crtc[0x69] & 0x1f)
+        return svga->crtc[0x69] & 0x1f;
+
+    return ((svga->crtc[0x31] & 0x30) >> 4) | ((svga->crtc[0x51] & 0x03) << 2);
+}
+
 /* A non-zero CR6A selects the CPU bank and overrides the older CR35 bits 3-0 and
-   CR51 bits 3-2 fields. With CR6A at zero, the older fields are in effect. */
+   CR51 bits 3-2 fields. With CR6A at zero, the older fields are in effect.
+   CR31 bit 0 (CPUA BASE) at zero disables them all. The Trio3D/2X is not known to
+   have that enable, and is left without it. */
 static void
 s3_virge_update_bank(virge_t *virge, int chain4)
 {
     svga_t *svga = &virge->svga;
 
-    virge->bank = svga->crtc[0x6a] & 0x7f;
-    if (!virge->bank)
-        virge->bank = (svga->crtc[0x35] & 0x0f) | ((svga->crtc[0x51] & 0x0c) << 2);
+    virge->bank = 0;
+    if ((svga->crtc[0x31] & 0x01) || (virge->chip == S3_TRIO3D2X)) {
+        virge->bank = svga->crtc[0x6a] & 0x7f;
+        if (!virge->bank)
+            virge->bank = (svga->crtc[0x35] & 0x0f) | ((svga->crtc[0x51] & 0x0c) << 2);
+    }
 
     if (chain4)
         svga->write_bank = svga->read_bank = virge->bank << 16;
     else
         svga->write_bank = svga->read_bank = virge->bank << 14;
+}
+
+/* Decode the I/O ports as PCI COMMAND bit 0 and 3C3h select. With the VGA disabled, 3C3h stays decoded so that it
+   can be enabled again. The serial port is not a VGA port and has only its own enable. */
+static void
+s3_virge_update_io(virge_t *virge)
+{
+    const svga_t *svga = &virge->svga;
+
+    io_removehandler(0x03a0, 0x0040, s3_virge_in, NULL, NULL, s3_virge_out, NULL, NULL, virge);
+    io_removehandler(0x00e2, 0x0002, s3_virge_in, NULL, NULL, s3_virge_out, NULL, NULL, virge);
+    io_removehandler(0x00e8, 0x0002, s3_virge_in, NULL, NULL, s3_virge_out, NULL, NULL, virge);
+
+    if (!(virge->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_IO))
+        return;
+
+    if (s3_virge_vga_enabled(virge)) {
+        if (!(svga->miscout & 0x01))
+            io_sethandler(0x03a0, 0x0020, s3_virge_in, NULL, NULL, s3_virge_out, NULL, NULL, virge);
+        io_sethandler(0x03c0, 0x0020, s3_virge_in, NULL, NULL, s3_virge_out, NULL, NULL, virge);
+    } else
+        io_sethandler(0x03c3, 0x0001, s3_virge_in, NULL, NULL, s3_virge_out, NULL, NULL, virge);
+
+    if (!(svga->crtc[0x6f] & 0x04))
+        io_sethandler((svga->crtc[0x6f] & 0x02) ? 0x00e2 : 0x00e8, 0x0002, s3_virge_in, NULL, NULL, s3_virge_out, NULL, NULL, virge);
 }
 
 static void
@@ -799,12 +902,30 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
     virge_t *virge = (virge_t *) priv;
     svga_t  *svga  = &virge->svga;
     uint8_t  old;
+    uint8_t  lock;
     uint32_t cursoraddr;
 
     if (((addr & 0xfff0) == 0x3d0 || (addr & 0xfff0) == 0x3b0) && !(svga->miscout & 1))
         addr ^= 0x60;
 
     switch (addr) {
+        case 0x3c0:
+        case 0x3c1:
+            /* CR33 bit 6 (LOCK PLTW) locks the palette, AR00-AR0F. A locked write still toggles the flip-flop. */
+            if (s3_virge_has_locks(virge) && (svga->crtc[0x33] & 0x40) && svga->attrff && (svga->attraddr < 0x10)) {
+                svga->attrff ^= 1;
+                return;
+            }
+            break;
+
+        case 0x3c3:
+            if (s3_virge_has_vse_3c3(virge) && (virge->vse_3c3 != (val & 0x01))) {
+                virge->vse_3c3 = val & 0x01;
+                s3_virge_update_io(virge);
+                s3_virge_updatemapping(virge);
+            }
+            break;
+
         case 0x3c5:
             /* SR09 up take writes only with SR08 = x6h. What a locked read returns is not known:
                here it returns the register. Nor is it known of the Trio3D/2X, which is left without the lock. */
@@ -828,14 +949,35 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
             }
             break;
 
+        case 0x3c6 ... 0x3c9:
+            /* CR33 bit 4 (LOCK DACW) locks the RAMDAC. */
+            if (s3_virge_has_locks(virge) && (svga->crtc[0x33] & 0x10))
+                return;
+            break;
+
+        case 0x3cf:
+            /* svga_out() maps the VGA window from GR06 alone. Let CR31, CR53, CR58 and 3C3h have their say. */
+            if ((svga->gdcaddr & 0x0f) == 0x06) {
+                old = svga->gdcreg[6];
+                svga_out(addr, val, svga);
+                if ((old ^ val) & 0x0c)
+                    s3_virge_updatemapping(virge);
+                return;
+            }
+            break;
+
         case 0x3d4:
             svga->crtcreg = val;
             return;
         case 0x3d5:
             if ((svga->crtcreg < 7) && (svga->crtc[0x11] & 0x80))
                 return;
-            if ((svga->crtcreg == 7) && (svga->crtc[0x11] & 0x80))
-                val = (svga->crtc[7] & ~0x10) | (val & 0x10);
+            if ((svga->crtcreg == 7) && (svga->crtc[0x11] & 0x80)) {
+                /* CR33 bit 1 (DIS VDE) releases bits 1 and 6. */
+                const uint8_t writable = (s3_virge_has_locks(virge) && (svga->crtc[0x33] & 0x02)) ? 0x52 : 0x10;
+
+                val = (svga->crtc[7] & ~writable) | (val & writable);
+            }
             if ((svga->crtcreg >= 0x20) && (svga->crtcreg < 0x40) &&
                 (svga->crtcreg != 0x36) && (svga->crtcreg != 0x38) &&
                 (svga->crtcreg != 0x39) && ((svga->crtc[0x38] & 0xcc) != 0x48))
@@ -846,6 +988,8 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
                 return;
 
             old                       = svga->crtc[svga->crtcreg];
+            lock                      = s3_virge_crtc_lock(virge, svga->crtcreg);
+            val                       = (old & lock) | (val & ~lock);
             svga->crtc[svga->crtcreg] = val;
 
             switch (svga->crtcreg) {
@@ -856,7 +1000,8 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
                         old = val;
                     break;
                 case 0x31:
-                    virge->ma_ext = (virge->ma_ext & 0x1c) | ((val & 0x30) >> 4);
+                    /* Bit 0 enables the bank registers. */
+                    s3_virge_update_bank(virge, svga->chain4);
                     /* Bit 3 selects the enhanced (64k at A0000) window or the GR06-mapped one, see s3_out(). */
                     s3_virge_updatemapping(virge);
                     break;
@@ -864,17 +1009,8 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
                     s3_virge_update_irqs(virge);
                     break;
 
-                case 0x69:
-                    /* CR31 and CR51 write the same address bits, so an unchanged CR69 can still move the start. */
-                    if (virge->ma_ext != (val & 0x1f))
-                        old = ~val;
-                    virge->ma_ext = val & 0x1f;
-                    break;
-
-                case 0x51:
-                    virge->ma_ext = (virge->ma_ext & ~0xc) | ((val & 3) << 2);
-                    fallthrough;
                 case 0x35:
+                case 0x51:
                 case 0x6a:
                     s3_virge_update_bank(virge, svga->chain4);
                     break;
@@ -1000,7 +1136,7 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
                                            ((svga->crtc[8] & 0x60) >> 5);
                         /* The GX2 keeps the primary start in the CRTC registers (PSRC is not emulated). */
                         if (!s3_virge_streams_on(virge) || (virge->chip >= S3_VIRGEGX2))
-                            svga->memaddr_latch |= (virge->ma_ext << 16);
+                            svga->memaddr_latch |= (s3_virge_ma_ext(virge) << 16);
                     } else {
                         svga->fullchange = svga->monitor->mon_changeframecount;
                         svga_recalctimings(svga);
@@ -1047,6 +1183,13 @@ s3_virge_in(uint16_t addr, void *priv)
                 ret |= 0x80;
             break;
 
+        case 0x3c3:
+            if (s3_virge_has_vse_3c3(virge))
+                ret = virge->vse_3c3;
+            else
+                ret = svga_in(addr, svga);
+            break;
+
         case 0x3c5:
             if (svga->seqaddr >= 8)
                 ret = svga->seqregs[svga->seqaddr];
@@ -1074,18 +1217,12 @@ s3_virge_in(uint16_t addr, void *priv)
                     ret = (((svga->crtc[0x38] & 0xcc) == 0x48) ||
                            ((svga->crtc[0x39] & 0xe0) == 0xa0)) ? virge->virge_id : 0xff; /*Chip ID*/
                     break; /*Chip ID*/
-                case 0x31:
-                    ret = (svga->crtc[0x31] & 0xcf) | ((virge->ma_ext & 3) << 4);
-                    break;
                 case 0x33:
                     ret = (svga->crtc[0x33] | 0x04);
                     break;
                 case 0x45:
                     virge->hwc_col_stack_pos = 0;
                     ret                      = svga->crtc[0x45];
-                    break;
-                case 0x51:
-                    ret = (svga->crtc[0x51] & 0xfc) | ((virge->ma_ext >> 2) & 3);
                     break;
                 case 0x5c: /* General Output Port Register */
                     ret = svga->crtc[svga->crtcreg] & 0xa0;
@@ -1101,7 +1238,7 @@ s3_virge_in(uint16_t addr, void *priv)
                     }
                     break;
                 case 0x69:
-                    ret = virge->ma_ext;
+                    ret = svga->crtc[0x69] & 0x1f;
                     break;
 
                 case 0xaa: /* DDC */
@@ -1301,7 +1438,7 @@ s3_virge_recalctimings(svga_t *svga)
            secondary stream over a VGA background (CR67 bits 3-2 = 01b up to the DX) is not emulated here. */
         svga->overlay.ena = 0;
 
-        svga->memaddr_latch |= (virge->ma_ext << 16);
+        svga->memaddr_latch |= (s3_virge_ma_ext(virge) << 16);
         if (svga->crtc[0x51] & 0x30)
             svga->rowoffset |= (svga->crtc[0x51] & 0x30) << 4;
         else if (svga->crtc[0x43] & 0x04)
@@ -1389,7 +1526,7 @@ s3_virge_recalctimings(svga_t *svga)
             svga->overlay.x = virge->streams.sec_x - virge->streams.org_x;
             svga->overlay.y = virge->streams.sec_y - virge->streams.org_y;
         } else {
-            svga->memaddr_latch |= (virge->ma_ext << 16);
+            svga->memaddr_latch |= (s3_virge_ma_ext(virge) << 16);
             if (svga->crtc[0x51] & 0x30)
                 svga->rowoffset |= (svga->crtc[0x51] & 0x30) << 4;
             else if (svga->crtc[0x43] & 0x04)
@@ -1500,11 +1637,19 @@ s3_virge_recalctimings(svga_t *svga)
         svga->render = svga_render_2bpp_s3_highres;
 }
 
+static bool
+s3_virge_regions_overlap(uint32_t base1, uint32_t size1, uint32_t base2, uint32_t size2)
+{
+    return size1 && size2 && (base1 < (base2 + size2)) && (base2 < (base1 + size1));
+}
+
 static void
 s3_virge_updatemapping(virge_t *virge)
 {
-    svga_t *svga = &virge->svga;
-    xga_t *xga   = (xga_t *) svga->xga;
+    svga_t  *svga     = &virge->svga;
+    xga_t   *xga      = (xga_t *) svga->xga;
+    uint32_t vga_base = 0; /* The VGA window as mapped below, size 0 with the VGA disabled */
+    uint32_t vga_size = 0;
 
     if (!(virge->pci_regs[PCI_REG_COMMAND] & PCI_COMMAND_MEM)) {
         mem_mapping_disable(&svga->mapping);
@@ -1515,47 +1660,50 @@ s3_virge_updatemapping(virge_t *virge)
     }
 
     /*Banked framebuffer*/
-    if (svga->crtc[0x31] & 0x08) /*Enhanced mode mappings*/
-    {
-        /* Enhanced mode forces 64kb at 0xa0000*/
-        mem_mapping_set_addr(&svga->mapping, 0xa0000, 0x10000);
-        svga->banked_mask = 0xffff;
-        if (xga_active && (svga->xga != NULL)) {
+    if (!s3_virge_vga_enabled(virge))
+        mem_mapping_disable(&svga->mapping);
+    else {
+        if (svga->crtc[0x31] & 0x08) { /*Enhanced mode forces 64kb at 0xa0000*/
+            vga_base = 0xa0000;
+            vga_size = 0x10000;
+        } else
+            switch (svga->gdcreg[6] & 0xc) { /*VGA mapping*/
+                case 0x0: /*128k at A0000*/
+                    vga_base = 0xa0000;
+                    vga_size = 0x20000;
+                    break;
+                case 0x4: /*64k at A0000*/
+                    vga_base = 0xa0000;
+                    vga_size = 0x10000;
+                    break;
+                case 0x8: /*32k at B0000*/
+                    vga_base = 0xb0000;
+                    vga_size = 0x08000;
+                    break;
+                case 0xC: /*32k at B8000*/
+                    vga_base = 0xb8000;
+                    vga_size = 0x08000;
+                    break;
+
+                default:
+                    break;
+            }
+
+        mem_mapping_set_addr(&svga->mapping, vga_base, vga_size);
+        svga->banked_mask = (vga_size == 0x08000) ? 0x7fff : 0xffff;
+        if ((vga_size == 0x10000) && xga_active && (svga->xga != NULL)) {
             xga->on = 0;
             mem_mapping_set_handler(&svga->mapping, svga->read, svga->readw, svga->readl, svga->write, svga->writew, svga->writel);
         }
-    } else
-        switch (svga->gdcreg[6] & 0xc) { /*VGA mapping*/
-            case 0x0: /*128k at A0000*/
-                mem_mapping_set_addr(&svga->mapping, 0xa0000, 0x20000);
-                svga->banked_mask = 0xffff;
-                break;
-            case 0x4: /*64k at A0000*/
-                mem_mapping_set_addr(&svga->mapping, 0xa0000, 0x10000);
-                svga->banked_mask = 0xffff;
-                if (xga_active && (svga->xga != NULL)) {
-                    xga->on = 0;
-                    mem_mapping_set_handler(&svga->mapping, svga->read, svga->readw, svga->readl, svga->write, svga->writew, svga->writel);
-                }
-                break;
-            case 0x8: /*32k at B0000*/
-                mem_mapping_set_addr(&svga->mapping, 0xb0000, 0x08000);
-                svga->banked_mask = 0x7fff;
-                break;
-            case 0xC: /*32k at B8000*/
-                mem_mapping_set_addr(&svga->mapping, 0xb8000, 0x08000);
-                svga->banked_mask = 0x7fff;
-                break;
-
-            default:
-                break;
-        }
+    }
 
     virge->linear_base = (svga->crtc[0x5a] << 16) | (svga->crtc[0x59] << 24);
 
     if ((svga->crtc[0x58] & 0x10) || (virge->advfunc_cntl & 0x10)) { /*Linear framebuffer*/
         /*Linear framebuffer*/
-        mem_mapping_disable(&svga->mapping);
+        /* It takes A0000h-AFFFFh from the VGA (DB019 p. 18-20), but leaves a window at B0000h or B8000h. */
+        if (s3_virge_regions_overlap(vga_base, vga_size, 0xa0000, 0x10000))
+            mem_mapping_disable(&svga->mapping);
 
         switch (svga->crtc[0x58] & 7) {
             case 0: /*64k*/
@@ -1581,9 +1729,11 @@ s3_virge_updatemapping(virge_t *virge)
         //pclog("CR58 & 7=%x, base=%08x.\n", svga->crtc[0x58] & 7, virge->linear_base);
         if ((virge->linear_base == 0xa0000) || (virge->linear_size == 0x10000)) {
             mem_mapping_disable(&virge->linear_mapping);
-            if (!(svga->crtc[0x53] & 0x10)) {
+            if (!(svga->crtc[0x53] & 0x10) && s3_virge_vga_enabled(virge)) {
                 mem_mapping_set_addr(&svga->mapping, 0xa0000, 0x10000);
                 svga->banked_mask = 0xffff;
+                vga_base          = 0xa0000;
+                vga_size          = 0x10000;
             }
         } else {
             if (virge->linear_base)
@@ -1598,11 +1748,13 @@ s3_virge_updatemapping(virge_t *virge)
     }
 
     if ((svga->crtc[0x53] & 0x10) || (virge->advfunc_cntl & 0x20)) { /*Old MMIO*/
-        mem_mapping_disable(&svga->mapping);
-        if (svga->crtc[0x53] & 0x20)
-            mem_mapping_set_addr(&virge->mmio_mapping, 0xb8000, 0x8000);
-        else
-            mem_mapping_set_addr(&virge->mmio_mapping, 0xa0000, 0x10000);
+        /* It takes A0000h-AFFFFh from the VGA, or B8000h-BFFFFh with CR53 bit 5 (DB019 15.1.1). */
+        const uint32_t mmio_base = (svga->crtc[0x53] & 0x20) ? 0xb8000 : 0xa0000;
+        const uint32_t mmio_size = (svga->crtc[0x53] & 0x20) ? 0x08000 : 0x10000;
+
+        if (s3_virge_regions_overlap(vga_base, vga_size, mmio_base, mmio_size))
+            mem_mapping_disable(&svga->mapping);
+        mem_mapping_set_addr(&virge->mmio_mapping, mmio_base, mmio_size);
     } else
         mem_mapping_disable(&virge->mmio_mapping);
 
@@ -7173,18 +7325,8 @@ s3_virge_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, voi
             return;
 
         case PCI_REG_COMMAND:
-            io_removehandler(0x03a0, 0x0040, s3_virge_in, NULL, NULL, s3_virge_out, NULL, NULL, virge);
-            if (val & PCI_COMMAND_IO) {
-                if (!(svga->miscout & 0x01))
-                    io_sethandler(0x03a0, 0x0020, s3_virge_in, NULL, NULL, s3_virge_out, NULL, NULL, virge);
-                io_sethandler(0x03c0, 0x0020, s3_virge_in, NULL, NULL, s3_virge_out, NULL, NULL, virge);
-                if (!(svga->crtc[0x6f] & 0x04))
-                    io_sethandler((svga->crtc[0x6f] & 0x02) ? 0x00e2 : 0x00e8, 0x0002, s3_virge_in, NULL, NULL, s3_virge_out, NULL, NULL, virge);
-            } else {
-                io_removehandler(0x00e2, 0x0002, s3_virge_in, NULL, NULL, s3_virge_out, NULL, NULL, virge);
-                io_removehandler(0x00e8, 0x0002, s3_virge_in, NULL, NULL, s3_virge_out, NULL, NULL, virge);
-            }
             virge->pci_regs[PCI_REG_COMMAND] = val & 0x27;
+            s3_virge_update_io(virge);
             s3_virge_updatemapping(virge);
             return;
         case 0x07:
@@ -7588,6 +7730,8 @@ s3_virge_init(const device_t *info)
 
     virge->svga.crtc[0x37] = 1 | (7 << 5);
     virge->svga.crtc[0x53] = 8;
+    /* 3C3h is 00h at power-on in the books. The card comes up enabled here, as the Trio64V+ in vid_s3.c does. */
+    virge->vse_3c3 = 1;
 
     if (bios_fn == NULL)
         pci_add_card(virge->is_agp ? PCI_ADD_AGP : PCI_ADD_VIDEO, s3_virge_pci_read, s3_virge_pci_write, virge, &virge->pci_slot);
