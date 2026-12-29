@@ -63,12 +63,14 @@ typedef int sock_t;
 #include "x87_sf.h"
 #include "x87.h"
 #include "x87_ops_conv.h"
+#include <86box/config.h>
 #include <86box/device.h>
 #include <86box/timer.h>
 #include <86box/fdd.h>
 #include <86box/fat_image.h>
 #include <86box/cdrom.h>
 #include <86box/scsi_device.h>
+#include <86box/scsi_tape.h>
 #include <86box/rdisk.h>
 #include <86box/mo.h>
 #include <86box/hdd.h>
@@ -79,6 +81,7 @@ typedef int sock_t;
 #include <86box/mem.h>
 #include <86box/usb.h>
 #include <86box/mouse.h>
+#include <86box/network.h>
 #include <86box/gameport.h>
 #include <86box/path.h>
 #include <86box/pci.h>
@@ -99,6 +102,7 @@ typedef int sock_t;
 #include <86box/runctl.h>
 #include <86box/media.h>
 #include <86box/pcmcia.h>
+#include <cJSON.h>
 #include <zstd.h>
 #ifdef USE_GDBSTUB
 #    include <86box/gdbstub.h>
@@ -898,87 +902,485 @@ cmd_serial_lines(char **argv)
 
 /* ---- Machine information ---- */
 
+/* One value of `info`, or one item of a list in it. */
+static void
+info_version(strbuf_t *sb)
+{
+    sb_json_string(sb, EMU_VERSION_FULL);
+}
+
+static void
+info_machine(strbuf_t *sb)
+{
+    sb_json_string(sb, machine_get_internal_name());
+}
+
+static void
+info_machine_name(strbuf_t *sb)
+{
+    sb_json_string(sb, machine_getname(machine));
+}
+
+static void
+info_cpu_family(strbuf_t *sb)
+{
+    sb_json_string(sb, cpu_f->name);
+}
+
+static void
+info_cpu(strbuf_t *sb)
+{
+    sb_json_string(sb, cpu_s->name);
+}
+
+static void
+info_video(strbuf_t *sb)
+{
+    sb_json_string(sb, video_get_internal_name(gfxcard[0]));
+}
+
+static void
+info_sound(strbuf_t *sb)
+{
+    sb_json_string(sb, sound_card_get_internal_name(sound_card_current[0]));
+}
+
+static void
+info_power_button(strbuf_t *sb)
+{
+    static const char *buttons[] = {
+        [POWER_BUTTON_ACPI]                = "\"acpi\"",
+        [POWER_BUTTON_CONVERTIBLE_SUSPEND] = "\"suspend\"",
+    };
+    const int button = machine_power_button_type();
+    sb_printf(sb, "%s", (button >= 0) ? buttons[button] : "null");
+}
+
+#define INFO_NUMBER(name, value)                                    \
+    static void info_##name(strbuf_t *sb)                           \
+    {                                                               \
+        sb_printf(sb, "%lld", (long long) (value));                 \
+    }
+#define INFO_BOOL(name, value)                                      \
+    static void info_##name(strbuf_t *sb)                           \
+    {                                                               \
+        sb_printf(sb, "%s", (value) ? "true" : "false");            \
+    }
+
+INFO_NUMBER(protocol, AUTOMATION_PROTOCOL)
+INFO_NUMBER(cpu_hz, cpu_s->rspeed)
+INFO_NUMBER(mem_kb, mem_size)
+#ifdef USE_GDBSTUB
+INFO_NUMBER(gdbstub_port, gdbstub_port)
+#endif
+INFO_NUMBER(hard_resets, hard_resets)
+INFO_NUMBER(soft_resets, soft_resets)
+INFO_NUMBER(last_reset_ms, last_reset_ms)
+INFO_NUMBER(speed_percent, runctl_speed())
+INFO_NUMBER(ms, emu_ms)
+INFO_NUMBER(frames, frame_count)
+INFO_BOOL(held, is_held())
+INFO_BOOL(paused, dopause)
+INFO_NUMBER(w, frame_w)
+INFO_NUMBER(h, frame_h)
+
+static int
+info_has_hdd(int i)
+{
+    return hdd[i].bus_type != HDD_BUS_DISABLED;
+}
+
+static void
+info_hdd(strbuf_t *sb, int i)
+{
+    sb_printf(sb, "{\"index\":%d,\"file\":", i);
+    sb_json_string(sb, hdd[i].fn);
+    sb_printf(sb, ",\"cylinders\":%u,\"heads\":%u,\"sectors\":%u}", hdd[i].tracks, hdd[i].hpc, hdd[i].spt);
+}
+
+static void
+info_drive(strbuf_t *sb, int i, const char *image_path)
+{
+    sb_printf(sb, "{\"drive\":%d,\"file\":", i);
+    sb_json_string(sb, image_path);
+    sb_printf(sb, "}");
+}
+
+static int
+info_has_floppy(int i)
+{
+    return drives[i].image_path[0] != '\0';
+}
+
+static void
+info_floppy(strbuf_t *sb, int i)
+{
+    info_drive(sb, i, drives[i].image_path);
+}
+
+static int
+info_has_cdrom(int i)
+{
+    return (cdrom[i].bus_type != CDROM_BUS_DISABLED) && cdrom[i].image_path[0];
+}
+
+static void
+info_cdrom(strbuf_t *sb, int i)
+{
+    info_drive(sb, i, cdrom[i].image_path);
+}
+
+static int
+info_has_rdisk(int i)
+{
+    return (rdisk_drives[i].bus_type != RDISK_BUS_DISABLED) && rdisk_drives[i].image_path[0];
+}
+
+static void
+info_rdisk(strbuf_t *sb, int i)
+{
+    info_drive(sb, i, rdisk_drives[i].image_path);
+}
+
+static int
+info_has_mo(int i)
+{
+    return (mo_drives[i].bus_type != MO_BUS_DISABLED) && mo_drives[i].image_path[0];
+}
+
+static void
+info_mo(strbuf_t *sb, int i)
+{
+    info_drive(sb, i, mo_drives[i].image_path);
+}
+
+static int
+info_has_tape(int i)
+{
+    return (tape_drives[i].bus_type != TAPE_BUS_DISABLED) && tape_drives[i].image_path[0];
+}
+
+static void
+info_tape(strbuf_t *sb, int i)
+{
+    info_drive(sb, i, tape_drives[i].image_path);
+}
+
+static void
+info_removable_kind(strbuf_t *sb, const char *kind)
+{
+    /* sb always has the { of the object, or a kind before this one. */
+    sb_printf(sb, "%s\"%s\":{", (sb->buf[sb->len - 1] == '{') ? "" : ",", kind);
+}
+
+static void
+info_removable_type(strbuf_t *sb, int i, const char *vendor, const char *type)
+{
+    char name[64];
+
+    snprintf(name, sizeof(name), "%s%s%s", vendor, vendor[0] ? " " : "", type);
+    sb_printf(sb, "%s\"%d\":", (sb->buf[sb->len - 1] == '{') ? "" : ",", i);
+    sb_json_string(sb, name);
+}
+
+/* The type of each drive that `fdd`, `cd`, `rdisk`, `mo` and `tape` can use,
+   with a disk or tape in it or not. Removable disk, M.O. and tape drives have
+   no internal names. */
+static void
+info_removable_drives(strbuf_t *sb)
+{
+    sb_printf(sb, "{");
+    info_removable_kind(sb, "floppy");
+    for (int i = 0; i < FDD_NUM; i++) {
+        if (fdd_get_type(&drives[i]) != 0)
+            info_removable_type(sb, i, "", fdd_get_internal_name(fdd_get_type(&drives[i])));
+    }
+    sb_printf(sb, "}");
+    info_removable_kind(sb, "cdrom");
+    for (int i = 0; i < CDROM_NUM; i++) {
+        if (cdrom[i].bus_type != CDROM_BUS_DISABLED)
+            info_removable_type(sb, i, "", cdrom_get_internal_name(cdrom[i].type));
+    }
+    sb_printf(sb, "}");
+    info_removable_kind(sb, "rdisk");
+    for (int i = 0; i < RDISK_NUM; i++) {
+        if (rdisk_drives[i].bus_type != RDISK_BUS_DISABLED)
+            info_removable_type(sb, i, rdisk_drive_types[rdisk_drives[i].type].vendor, rdisk_drive_types[rdisk_drives[i].type].model);
+    }
+    sb_printf(sb, "}");
+    info_removable_kind(sb, "mo");
+    for (int i = 0; i < MO_NUM; i++) {
+        if (mo_drives[i].bus_type != MO_BUS_DISABLED)
+            info_removable_type(sb, i, mo_drive_types[mo_drives[i].type].vendor, mo_drive_types[mo_drives[i].type].model);
+    }
+    sb_printf(sb, "}");
+    info_removable_kind(sb, "tape");
+    for (int i = 0; i < TAPE_NUM; i++) {
+        if (tape_drives[i].bus_type != TAPE_BUS_DISABLED)
+            info_removable_type(sb, i, tape_drive_types[tape_drives[i].type].vendor, tape_drive_types[tape_drives[i].type].model);
+    }
+    sb_printf(sb, "}}");
+}
+
+static int
+info_has_pccard(int i)
+{
+    return pcmcia_slots_active() && (i < pcmcia_socket_count());
+}
+
+static void
+info_pccard(strbuf_t *sb, int i)
+{
+    const int type = pcmcia_card_type[i];
+
+    sb_printf(sb, "{\"socket\":\"%c\",\"card\":", 'a' + i);
+    sb_json_string(sb, (type > 0) ? pcmcia_card_get_internal_name(type) : "none");
+    /* While one card is changed for another, the socket is empty for a time. */
+    sb_printf(sb, ",\"inserted\":%s", pcmcia_socket_card_name(i) ? "true" : "false");
+    if (pcmcia_card_is_cf(type)) {
+        char image[MAX_IMAGE_PATH_LEN];
+        pcmcia_cf_get_image(i, image, sizeof(image), NULL);
+        sb_printf(sb, ",\"file\":");
+        sb_json_string(sb, image);
+    }
+    sb_printf(sb, "}");
+}
+
+static int
+info_has_net(int i)
+{
+    return network_dev_available(i);
+}
+
+static void
+info_net(strbuf_t *sb, int i)
+{
+    const uint8_t *mac = network_get_mac(i);
+
+    sb_printf(sb, "{\"card\":%d,\"model\":", i);
+    sb_json_string(sb, network_card_get_internal_name(net_cards_conf[i].device_num));
+    if (mac != NULL)
+        sb_printf(sb, ",\"mac\":\"%02x:%02x:%02x:%02x:%02x:%02x\"", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    else
+        sb_printf(sb, ",\"mac\":null");
+    sb_printf(sb, ",\"type\":\"%s\"", network_type_get_internal_name(net_cards_conf[i].net_type));
+    sb_printf(sb, ",\"connected\":%s}", network_is_connected(i) ? "true" : "false");
+}
+
+static int
+info_has_serial(int i)
+{
+    return com_ports[i].enabled;
+}
+
+static void
+info_serial(strbuf_t *sb, int i)
+{
+    const serial_port_state_t *s = serial_ports[i];
+
+    sb_printf(sb, "{\"port\":%d,\"device\":", i + 1);
+    sb_json_string(sb, com_ports[i].device ? char_get_device(com_ports[i].device)->internal_name : "none");
+    if (com_ports[i].char_port.attached)
+        sb_printf(sb, ",\"baud\":%u,\"data_bits\":%u,\"parity\":%u,\"stop_bits\":%u",
+                  com_ports[i].char_port.com.baud, com_ports[i].char_port.com.data_bits,
+                  com_ports[i].char_port.com.parity, com_ports[i].char_port.com.stop_bits);
+    if (s) {
+        sb_printf(sb, ",\"pos\":%llu,\"oldest\":%llu,\"last_ms\":%llu,\"pending\":%d",
+                  (unsigned long long) s->out_pos, (unsigned long long) serial_oldest(s),
+                  (unsigned long long) s->out_last_ms, s->in_count);
+        sb_serial_lines(sb, s);
+    }
+    sb_printf(sb, "}");
+}
+
+/* What `info` tells, in the order of its reply. A part is a single value, or
+   a list with an item for each i below max that has() finds. */
+typedef struct info_part_t {
+    const char *name;
+    void      (*value)(strbuf_t *sb);
+    int         max;
+    int       (*has)(int i);
+    void      (*item)(strbuf_t *sb, int i);
+} info_part_t;
+
+#define INFO_VALUE(name)     { #name, info_##name, 0, NULL, NULL }
+#define INFO_LIST(name, max) { #name, NULL, max, info_has_##name, info_##name }
+
+static const info_part_t info_parts[] = {
+    INFO_VALUE(protocol),
+    INFO_VALUE(version),
+    INFO_VALUE(machine),
+    INFO_VALUE(machine_name),
+    INFO_VALUE(cpu_family),
+    INFO_VALUE(cpu),
+    INFO_VALUE(cpu_hz),
+    INFO_VALUE(mem_kb),
+    INFO_VALUE(video),
+    INFO_VALUE(sound),
+    INFO_VALUE(power_button),
+    INFO_LIST(hdd, HDD_NUM),
+    INFO_VALUE(removable_drives),
+    INFO_LIST(floppy, FDD_NUM),
+    INFO_LIST(cdrom, CDROM_NUM),
+    INFO_LIST(rdisk, RDISK_NUM),
+    INFO_LIST(mo, MO_NUM),
+    INFO_LIST(tape, TAPE_NUM),
+    INFO_LIST(pccard, PCMCIA_SOCKETS),
+    INFO_LIST(net, NET_CARD_MAX),
+    INFO_LIST(serial, SERIAL_MAX),
+#ifdef USE_GDBSTUB
+    INFO_VALUE(gdbstub_port),
+#endif
+    INFO_VALUE(hard_resets),
+    INFO_VALUE(soft_resets),
+    INFO_VALUE(last_reset_ms),
+    INFO_VALUE(speed_percent),
+    INFO_VALUE(ms),
+    INFO_VALUE(frames),
+    INFO_VALUE(held),
+    INFO_VALUE(paused),
+    INFO_VALUE(w),
+    INFO_VALUE(h),
+};
+
+#define INFO_PARTS (sizeof(info_parts) / sizeof(info_parts[0]))
+
+static void
+info_part(strbuf_t *sb, const info_part_t *part)
+{
+    int first = 1;
+
+    if (part->value) {
+        part->value(sb);
+        return;
+    }
+
+    sb_printf(sb, "[");
+    for (int i = 0; i < part->max; i++) {
+        if (!part->has(i))
+            continue;
+        if (!first)
+            sb_printf(sb, ",");
+        part->item(sb, i);
+        first = 0;
+    }
+    sb_printf(sb, "]");
+}
+
+/* One field of an item of a list, or of a single value (i is not used then);
+   0 if it has no such field. */
+static int
+info_field(strbuf_t *sb, const info_part_t *part, int i, const char *field)
+{
+    strbuf_t     item  = { 0 };
+    cJSON       *json;
+    const cJSON *value;
+    char        *text  = NULL;
+
+    if (part->value)
+        part->value(&item);
+    else
+        part->item(&item, i);
+    json  = cJSON_ParseWithLength(item.buf, item.len);
+    value = cJSON_GetObjectItemCaseSensitive(json, field);
+    if (value)
+        text = cJSON_PrintUnformatted(value);
+    if (text)
+        sb_printf(sb, "%s", text);
+
+    const int found = (text != NULL);
+    cJSON_free(text);
+    cJSON_Delete(json);
+    free(item.buf);
+    return found;
+}
+
 static void
 cmd_info(void)
 {
-    int first;
+    resp.len = 0;
+    sb_printf(&resp, "{\"ok\":true");
+    for (size_t i = 0; i < INFO_PARTS; i++) {
+        sb_printf(&resp, ",\"%s\":", info_parts[i].name);
+        info_part(&resp, &info_parts[i]);
+    }
+    sb_printf(&resp, "}");
+}
+
+/* info <part>, info <part>.<field>, info <list>[<n>] or
+   info <list>[<n>].<field>: only collects what was asked for. */
+static void
+cmd_info_part(const char *path)
+{
+    const info_part_t *part = NULL;
+    const size_t       len  = strcspn(path, "[.");
+    const char        *p    = path + len;
+    char               msg[512];
+    char              *end;
+    long               n;
+    int                count = 0;
+    int                i;
+
+    for (size_t k = 0; k < INFO_PARTS; k++) {
+        if ((strlen(info_parts[k].name) == len) && !strncmp(info_parts[k].name, path, len))
+            part = &info_parts[k];
+    }
+    if (part == NULL) {
+        size_t used = snprintf(msg, sizeof(msg), "unknown part, use one of:");
+        for (size_t k = 0; (k < INFO_PARTS) && (used < sizeof(msg)); k++)
+            used += snprintf(msg + used, sizeof(msg) - used, "%s %s", k ? "," : "", info_parts[k].name);
+        respond_error(msg);
+        return;
+    }
+
+    if (*p == '\0') {
+        resp.len = 0;
+        sb_printf(&resp, "{\"ok\":true,\"value\":");
+        info_part(&resp, part);
+        sb_printf(&resp, "}");
+        return;
+    }
+
+    if (part->value && (p[0] == '.') && (p[1] != '\0')) {
+        resp.len = 0;
+        sb_printf(&resp, "{\"ok\":true,\"value\":");
+        if (info_field(&resp, part, 0, p + 1))
+            sb_printf(&resp, "}");
+        else {
+            snprintf(msg, sizeof(msg), "no such field in %s", part->name);
+            respond_error(msg);
+        }
+        return;
+    }
+
+    /* [<n>], then the end or .<field> */
+    n = strtol(p + 1, &end, 10);
+    if (part->value || (p[0] != '[') || (p[1] < '0') || (p[1] > '9') || (end[0] != ']') ||
+        ((end[1] != '\0') && ((end[1] != '.') || (end[2] == '\0')))) {
+        respond_error("usage: info [<part> | <part>.<field> | <list>[<n>] | <list>[<n>].<field>]");
+        return;
+    }
+
+    for (i = 0; i < part->max; i++) {
+        if (part->has(i) && (count++ == n))
+            break;
+    }
+    if (i == part->max) {
+        snprintf(msg, sizeof(msg), "%s has %d item%s", part->name, count, (count == 1) ? "" : "s");
+        respond_error(msg);
+        return;
+    }
 
     resp.len = 0;
-    sb_printf(&resp, "{\"ok\":true,\"protocol\":%d,\"version\":", AUTOMATION_PROTOCOL);
-    sb_json_string(&resp, EMU_VERSION_FULL);
-    sb_printf(&resp, ",\"machine\":");
-    sb_json_string(&resp, machine_get_internal_name());
-    sb_printf(&resp, ",\"machine_name\":");
-    sb_json_string(&resp, machine_getname(machine));
-    sb_printf(&resp, ",\"cpu_family\":");
-    sb_json_string(&resp, cpu_f->name);
-    sb_printf(&resp, ",\"cpu\":");
-    sb_json_string(&resp, cpu_s->name);
-    sb_printf(&resp, ",\"cpu_hz\":%u,\"mem_kb\":%u,\"video\":", cpu_s->rspeed, mem_size);
-    sb_json_string(&resp, video_get_internal_name(gfxcard[0]));
-    sb_printf(&resp, ",\"sound\":");
-    sb_json_string(&resp, sound_card_get_internal_name(sound_card_current[0]));
-
-    sb_printf(&resp, ",\"hdd\":[");
-    first = 1;
-    for (int i = 0; i < HDD_NUM; i++) {
-        if (hdd[i].bus_type == HDD_BUS_DISABLED)
-            continue;
-        sb_printf(&resp, "%s{\"index\":%d,\"file\":", first ? "" : ",", i);
-        sb_json_string(&resp, hdd[i].fn);
-        sb_printf(&resp, ",\"cylinders\":%u,\"heads\":%u,\"sectors\":%u}", hdd[i].tracks, hdd[i].hpc, hdd[i].spt);
-        first = 0;
+    sb_printf(&resp, "{\"ok\":true,\"value\":");
+    if (end[1] == '\0')
+        part->item(&resp, i);
+    else if (!info_field(&resp, part, i, end + 2)) {
+        snprintf(msg, sizeof(msg), "no such field in %s[%ld]", part->name, n);
+        respond_error(msg);
+        return;
     }
-    sb_printf(&resp, "],\"floppy\":[");
-    first = 1;
-    for (int i = 0; i < FDD_NUM; i++) {
-        if (!drives[i].image_path[0])
-            continue;
-        sb_printf(&resp, "%s{\"drive\":%d,\"file\":", first ? "" : ",", i);
-        sb_json_string(&resp, drives[i].image_path);
-        sb_printf(&resp, "}");
-        first = 0;
-    }
-    sb_printf(&resp, "],\"cdrom\":[");
-    first = 1;
-    for (int i = 0; i < CDROM_NUM; i++) {
-        if ((cdrom[i].bus_type == CDROM_BUS_DISABLED) || !cdrom[i].image_path[0])
-            continue;
-        sb_printf(&resp, "%s{\"drive\":%d,\"file\":", first ? "" : ",", i);
-        sb_json_string(&resp, cdrom[i].image_path);
-        sb_printf(&resp, "}");
-        first = 0;
-    }
-    sb_printf(&resp, "],\"serial\":[");
-    first = 1;
-    for (int i = 0; i < SERIAL_MAX; i++) {
-        serial_port_state_t *s = serial_ports[i];
-        if (!com_ports[i].enabled)
-            continue;
-        sb_printf(&resp, "%s{\"port\":%d,\"device\":", first ? "" : ",", i + 1);
-        sb_json_string(&resp, com_ports[i].device ? char_get_device(com_ports[i].device)->internal_name : "none");
-        if (com_ports[i].char_port.attached)
-            sb_printf(&resp, ",\"baud\":%u,\"data_bits\":%u,\"parity\":%u,\"stop_bits\":%u",
-                      com_ports[i].char_port.com.baud, com_ports[i].char_port.com.data_bits,
-                      com_ports[i].char_port.com.parity, com_ports[i].char_port.com.stop_bits);
-        if (s) {
-            sb_printf(&resp, ",\"pos\":%llu,\"oldest\":%llu,\"last_ms\":%llu,\"pending\":%d",
-                      (unsigned long long) s->out_pos, (unsigned long long) serial_oldest(s),
-                      (unsigned long long) s->out_last_ms, s->in_count);
-            sb_serial_lines(&resp, s);
-        }
-        sb_printf(&resp, "}");
-        first = 0;
-    }
-    sb_printf(&resp, "]");
-#ifdef USE_GDBSTUB
-    sb_printf(&resp, ",\"gdbstub_port\":%d", gdbstub_port);
-#endif
-    sb_printf(&resp, ",\"hard_resets\":%u,\"soft_resets\":%u,\"last_reset_ms\":%llu,\"speed_percent\":%d,"
-                     "\"ms\":%llu,\"frames\":%llu,\"held\":%s,\"paused\":%s,\"w\":%d,\"h\":%d}",
-              hard_resets, soft_resets, (unsigned long long) last_reset_ms, runctl_speed(),
-              (unsigned long long) emu_ms, (unsigned long long) frame_count, is_held() ? "true" : "false",
-              dopause ? "true" : "false", frame_w, frame_h);
+    sb_printf(&resp, "}");
 }
 
 /* svgaregs: the primary SVGA card's own registers, read straight from its
@@ -3273,8 +3675,10 @@ handle_request(char *line)
             thread_release_mutex(frame_mutex);
         } else
             respond_error("usage: record start <interval_ms> [<dir>] | record stop | record pull [<max_frames>]");
-    } else if (!strcmp(argv[0], "info")) {
+    } else if (!strcmp(argv[0], "info") && (argc == 1)) {
         cmd_info();
+    } else if (!strcmp(argv[0], "info") && (argc == 2)) {
+        cmd_info_part(argv[1]);
     } else if (!strcmp(argv[0], "svgaregs") && (argc == 1)) {
         cmd_svgaregs();
     } else if (!strcmp(argv[0], "text")) {
@@ -3590,6 +3994,29 @@ handle_request(char *line)
                 respond_error("cannot load the image; the log says why");
         } else
             respond_error("usage: mo load <drive> <path> | mo eject <drive>");
+    } else if (!strcmp(argv[0], "tape") && (argc >= 3)) {
+        /* tape load <drive> <path> | tape eject <drive> */
+        char      *end;
+        const long id = strtol(argv[2], &end, 0);
+        if ((end == argv[2]) || *end || (id < 0) || (id >= TAPE_NUM)) {
+            respond_error("bad drive");
+        } else if (!strcmp(argv[1], "eject")) {
+            if (media_eject(MEDIA_TAPE, (int) id) != MEDIA_OK)
+                respond_error("no drive");
+            else
+                respond_ok_time();
+        } else if (!strcmp(argv[1], "load") && (argc >= 4)) {
+            const media_result_t ret = media_mount(MEDIA_TAPE, (int) id, rest[3], 0, NULL);
+            if (ret == MEDIA_OK)
+                respond_ok_time();
+            else if (ret == MEDIA_ERR_PLAYLIST)
+                respond_error("cannot read the playlist, or it lists no images");
+            else if (ret == MEDIA_ERR_NO_DEVICE)
+                respond_error("no drive");
+            else
+                respond_error("cannot load the image; the log says why");
+        } else
+            respond_error("usage: tape load <drive> <path> | tape eject <drive>");
     } else if (!strcmp(argv[0], "usb") && (argc >= 2)) {
         /* usb ports | usb plug <port> <path> | usb unplug <port> */
         if (!strcmp(argv[1], "ports")) {
@@ -3658,6 +4085,20 @@ handle_request(char *line)
                 respond_error("cannot use the image");
         } else
             respond_error("usage: pccard <a-d> eject | card <internal name> | cf <image path>");
+    } else if (!strcmp(argv[0], "net") && (argc == 4) && !strcmp(argv[1], "link") &&
+               (!strcmp(argv[3], "on") || !strcmp(argv[3], "off"))) {
+        /* net link <card> on|off: "Connected" in the network card's status bar menu */
+        char     *end;
+        const long id = strtol(argv[2], &end, 0);
+        const int on = !strcmp(argv[3], "on");
+        if ((end == argv[2]) || *end || (id < 0) || (id >= NET_CARD_MAX) || !network_dev_available((int) id))
+            respond_error("no such network card");
+        else {
+            network_connect((int) id, on);
+            ui_sb_update_icon_state(SB_NETWORK | (int) id, !on);
+            config_save();
+            respond_ok_time();
+        }
     } else if (!strcmp(argv[0], "reset") && (argc == 2) && !strcmp(argv[1], "hard")) {
         pc_reset_hard();
         respond_ok_time();
@@ -3669,7 +4110,11 @@ handle_request(char *line)
         complete();
         plat_power_off();
         return;
-    } else if (!strcmp(argv[0], "quit") && (argc == 2) && !strcmp(argv[1], "soft")) {
+    } else if (!strcmp(argv[0], "quit") && (argc == 3) && !strcmp(argv[1], "soft")
+               && !strcmp(argv[2], "strict") && (machine_power_button_type() < 0)) {
+        respond_error("this machine has no power button");
+    } else if (!strcmp(argv[0], "quit") && ((argc == 2) || ((argc == 3) && !strcmp(argv[2], "strict")))
+               && !strcmp(argv[1], "soft")) {
         respond_ok_time();
         complete();
         /* Commands run on the CPU thread, at a safe point (automation_poll()). */

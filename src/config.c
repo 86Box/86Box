@@ -4963,31 +4963,8 @@ save_net_conf(ini_section_t cat, const netcard_conf_t *nc, const char *pfx, int 
     snprintf(temp, sizeof(temp), "%snet_type", pfx);
     if ((nc == NULL) || (nc->net_type == def_type))
         ini_section_delete_var(cat, temp);
-    else {
-        switch (nc->net_type) {
-            case NET_TYPE_SLIRP:
-                ini_section_set_string(cat, temp, "slirp");
-                break;
-            case NET_TYPE_PCAP:
-                ini_section_set_string(cat, temp, "pcap");
-                break;
-            case NET_TYPE_VDE:
-                ini_section_set_string(cat, temp, "vde");
-                break;
-            case NET_TYPE_TAP:
-                ini_section_set_string(cat, temp, "tap");
-                break;
-            case NET_TYPE_NLSWITCH:
-                ini_section_set_string(cat, temp, "nlswitch");
-                break;
-            case NET_TYPE_NRSWITCH:
-                ini_section_set_string(cat, temp, "nrswitch");
-                break;
-            default:
-                ini_section_set_string(cat, temp, "none");
-                break;
-        }
-    }
+    else
+        ini_section_set_string(cat, temp, network_type_get_internal_name(nc->net_type));
 
     snprintf(temp, sizeof(temp), "%shost_device", pfx);
     if ((nc != NULL) && (nc->host_dev_name[0] != '\0') && strcmp(nc->host_dev_name, "none"))

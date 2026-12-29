@@ -102,7 +102,8 @@ startup), `frames` (frames rendered) and `held`.
 | `serial read <port> [<from> [<max>]]` | What the guest has sent on COM`<port>` from position `from` (default 0) on, at most `max` bytes (default and limit 65536), as hex `data`. With `from` and `next` (the `from` for the next read), `pos` (bytes sent so far), `lost` (bytes asked for that were no longer kept), `last_ms` (emulated time of the last byte), `pending` (bytes queued for the guest that it hasn't taken), `taken` (bytes it has taken), `attached`, and the lines: `dtr`, `rts`, `break` (set by the guest), `cts`, `dsr`, `dcd`, `ri` (seen by it). Fails if the port doesn't have the `automation` backend. |
 | `serial write <port> <hex>` | Queue bytes for the guest to receive on COM`<port>` (up to 65536 waiting). Reply has `queued` and `pending`; fails with `input queue full`, queueing nothing, if they don't fit. |
 | `serial lines <port> <cts> <dsr> <dcd> <ri>` | Set the modem status lines the guest sees, each 0 or 1 (CTS, DSR and DCD start on). Reply has the lines, as for `serial read`. |
-| `info` | Version, machine, CPU and clock, RAM, video and sound cards, mounted hard disk/floppy/CD images, `hard_resets`/`soft_resets` (every CPU reset, including a guest triple fault) and `last_reset_ms`, `speed_percent` (100 = real time), and `serial`: each enabled COM port's `port` and `device` (the backend's internal name, or `none`), the line settings the guest has programmed when a backend is attached (`baud`, `data_bits`, `parity`, `stop_bits`), and for an `automation` port `pos`, `oldest` (the first position still kept), `last_ms`, `pending` and the lines. In a build with the GDB stub, `gdbstub_port`. |
+| `info` | Version, machine, CPU and clock, RAM, video and sound cards, `power_button` (what `quit soft` presses: `acpi`, `suspend` on the IBM PC Convertible, or null for a machine without one), `removable_drives`: the type of each [drive](#parts-of-info) that can take a disk, the mounted images: `hdd`, `floppy`, `cdrom`, `rdisk`, `mo` and `tape`, each with the number of the drive and the `file`, `pccard`: on a machine with PC Card slots, the `socket`, the `card` in it (internal name, or `none`), whether it is `inserted` (not while one card is changed for another), and the `file` of a CompactFlash card, `net`: the [network cards](#network-cards), `hard_resets`/`soft_resets` (every CPU reset, including a guest triple fault) and `last_reset_ms`, `speed_percent` (100 = real time), and `serial`: each enabled COM port's `port` and `device` (the backend's internal name, or `none`), the line settings the guest has programmed when a backend is attached (`baud`, `data_bits`, `parity`, `stop_bits`), and for an `automation` port `pos`, `oldest` (the first position still kept), `last_ms`, `pending` and the lines. In a build with the GDB stub, `gdbstub_port`. |
+| `info <part>` / `info <part>.<field>` / `info <list>[<n>]` / `info <list>[<n>].<field>` | One [part of `info`](#parts-of-info), as `value`. |
 | `timing` | The primary video card's own timing from the model's state: `clock_hz` (the effective dot clock), `line_khz` and `frame_hz` (derived from the actual display-plus-blanking line period, including dot-clock halving and line multipliers), `bpp`, `lowres`, `interlace`, `rowcount`, `char_width`, `dots_per_clock`, and the horizontal and vertical totals (`htotal`, `hdisp`, `hblankstart`, `hblankend`, `vtotal`, `dispend`, `vdisp`, `vsyncstart`, `vblankstart`, `vblankend`, `split`, `rowoffset`). Fails when no SVGA card drives the primary monitor, or while a passthrough 8514/A or XGA display is active instead of VGA; an 8514/A with a separate output does not block the VGA readout. |
 | `text` | Text-mode screen via the BIOS data area: `mode` (the BIOS's mode number, 0x449), `cols`, `rows`, `cursor` [row, col], and `chars`/`attrs` as one hex string per row (CP437). Fails in graphics modes with "not a text mode", where `wait text` never matches either; take a `screenshot` instead. With a VGA or SVGA card, whether the screen is text, and where it is in memory, come from the card's registers (graphics controller register 06h, attribute controller register 10h), so the VESA text modes 108h (80x60), 109h (132x25), 10Ah (132x43), 10Bh (132x50) and 10Ch (132x60), vendor-specific text modes, and 80x43 or 80x50 screens with smaller fonts are read whatever their mode number, up to 132 columns and 60 rows, and a mode 0-3 that a program has switched to graphics through the registers is not; mode 7 is read at B0000h as before, as it may be a monochrome card beside the VGA. With CGA, MDA, Hercules and EGA cards, only modes 0-3 and 7 are text. On PC-98 machines, the text plane from the text GDC's display areas instead (always present, under any graphics): `mode` is -1, `charset` is `shift_jis`, and a full-width character gives its Shift JIS lead byte in its left cell and its trail byte in the right one; half-width kanji and gaiji read as `?`. `cursor` is [-1, -1] when the cursor is off the screen. `wait text` matches the same bytes. |
 | `memr <addr> <len> [<view>] [<width>]` | Read up to 65536 bytes of memory, anywhere in the 4 GB address space; `data` is hex. See [Memory views](#memory-views) for `view` and `width`. |
@@ -123,6 +124,8 @@ startup), `frames` (frames rendered) and `held`.
 | `rdisk load <drive> <path>` / `rdisk eject <drive>` | Change removable disk media. A folder or an archive is mounted as a FAT12, FAT16 or FAT32 disk, on the drive's default medium or the smallest one it fits; `wp://` before the path write-protects it. If no medium holds everything, the largest one gets what fits, and the reply has `left_out` as for `fdd load`. |
 | `pccard <a-d> eject` / `pccard <a-d> card <internal name>` / `pccard <a-d> cf <image path>` | Hot-plug a PC Card, as the PC Card status bar menu does: take the card out of socket A or B (C or D too, on a machine whose second PC Card controller has them, such as a docked ThinkPad 380D), put in a card by its internal name (`3c589d`, `te100pc16`, `compactflash`, ...; a CardBus card such as `rtl8139c+_cardbus` only in a socket a CardBus controller owns, C or D of a docked 380D), or put in a CompactFlash card with this raw image. One card for another is the old card out, the socket empty for 2 s, then the new one in. Needs a machine with PC Card slots. |
 | `mo load <drive> <path>` / `mo eject <drive>` | Change magneto-optical media. A folder or an archive is mounted as a FAT disk without a partition table, in the medium's sector size, on the drive's default medium or the smallest one it fits; MiniDiscs can't take one. `wp://` and `left_out` are as for `rdisk load`. |
+| `tape load <drive> <path>` / `tape eject <drive>` | Change the tape. The image is a SIMH tape image; `wp://` before the path write-protects it. When a SCSI or ATAPI drive still has a tape in it, the guest first sees the drive empty, and the new tape only at its next try, so that it notices the change (Linux gives `No medium found` once). With `tape eject` first, it sees the new tape at once. |
+| `net link <card> on` / `net link <card> off` | Connect or disconnect the cable of a network card (0 to 3, as in [`info`](#network-cards)), like "Connected" in its status bar menu. |
 | `usb ports` | The USB ports, as `ports`: each one's `port` label (`1`, `2`... on the controllers, `1.2` on a hub), `state` (`empty`, `flash`, `device` or `off`), and for a flash drive its `image`, `wp` and `online` (the host can reach it), for any other device its `device` name. Up to two hubs can be configured, each on a root port; their downstream port labels use their respective root port numbers. |
 | `usb plug <port> <path>` / `usb unplug <port>` | Plug a USB flash drive into a port, or pull it out. The path is a raw disk image, or a folder or an archive, which is built as a partitioned FAT disk of the default 256 MB or the smallest of 16 MB to 32 GB it fits; `wp://` and `left_out` are as for `rdisk load`. The drive goes in once the emulation has caught up, as when plugged from the menu: check with `usb ports`. |
 | `media put <name> <bytes>`, then the bytes | Receive a file from the client, for a client on another machine: the line is followed on the connection by exactly `<bytes>` raw bytes, saved as `automation-media/<name>` in the VM directory (created if needed), replacing a file of that name once all of it has arrived. `<name>` must stay in that folder: no `/`, `\` or `:`, and not `.` or `..`; any other name the OS refuses gets its error. Reply has `path`, to use with `fdd load` or `cd load`, and `bytes`. The machine runs on (or stays held) while the bytes arrive. If the name is bad or the file can't be written, the bytes are still read, and the reply is an error with the OS's reason; if `<bytes>` isn't a number, the connection is closed, since what follows can't be told from the next request. See [Media from a client](#media-from-a-client). |
@@ -130,6 +133,7 @@ startup), `frames` (frames rendered) and `held`.
 | `log [<from> [<max>]]` | What 86Box has written to its log, from position `from` (bytes logged since startup; default 0) on, at most `max` bytes (default and limit 65536), as `text`: the last 64 KB are kept. With `from`, `next` (the `from` for the next read), `pos` (bytes logged so far) and `lost` (bytes asked for that were no longer kept). Includes warnings, which 86Box logs instead of showing them (see [Warnings](#warnings)); a release build logs little else. |
 | `reset hard` / `reset cad` | Hard reset, or send Ctrl+Alt+Del. |
 | `quit soft` | Press the machine's power button, like the GUI "ACPI shutdown" / "Suspend" action; a hard power-off on machines without one. Machine must not be held. |
+| `quit soft strict` | The same, but an error on machines without a power button, and the machine runs on. |
 | `quit` | Power off and exit 86Box. |
 
 Numbers accept C syntax (`0x` hex, decimal).
@@ -267,6 +271,46 @@ A held run is repeatable here as elsewhere: the same input at the same
 emulated times gives the same bytes at the same positions and `last_ms`.
 
 The backend is only built with `-D AUTOMATION=ON`.
+
+## Parts of `info`
+
+`info` collects everything it knows. A client that needs one thing, or asks
+often, can ask for that part only, by its name in the reply of `info`:
+
+| Request | Reply |
+|---|---|
+| `info power_button` | `{"ok":true,"value":null}` |
+| `info net` | `{"ok":true,"value":[{"card":0,"model":"ne2kpci",...}]}` |
+| `info net[0]` | `{"ok":true,"value":{"card":0,"model":"ne2kpci",...}}` |
+| `info net[0].connected` | `{"ok":true,"value":true}` |
+| `info removable_drives` | `{"ok":true,"value":{"floppy":{"0":"35_2hd"},"cdrom":{},"rdisk":{},"mo":{},"tape":{}}}` |
+| `info removable_drives.floppy` | `{"ok":true,"value":{"0":"35_2hd"}}` |
+
+`[0]` is the first item of the list, not the number of the device: when only
+B: has a disk, `info floppy[0].drive` is 1. An unknown part gives an error
+that lists the parts there are, and an item that isn't there gives one with
+the number of items.
+
+`removable_drives` has the drives that `fdd`, `cd`, `rdisk`, `mo` and
+`tape` can use, with a disk or tape in them or not: the number for those
+commands, and the type. For floppy and CD-ROM drives, the type is the internal
+name; for the others, which don't have one, it is the vendor and the model.
+What is in the drives is in `floppy`, `cdrom`, `rdisk`, `mo` and `tape`.
+
+## Network cards
+
+`net` in the reply of `info` has an entry for each network card:
+
+| Field | Meaning |
+|---|---|
+| `card` | The number for `net link`, 0 to 3. The menus count from 1: card 0 is NIC 1 there. |
+| `model` | The card's internal name, as in the configuration. |
+| `mac` | The address the card started with, such as `00:e0:4c:12:34:56`, or `null` if it isn't attached. An address that the guest sets later isn't seen here. Some cards also keep theirs in an EEPROM file, so after a change in the settings the guest may still see the old one. |
+| `type` | The network it is set to, as `net_type` in the configuration: `none`, `slirp`, `pcap`, `vde`, `tap`, `nlswitch` or `nrswitch`. |
+| `connected` | Whether its cable is connected. |
+
+Internal modems aren't in the list, and their link can't be disconnected.
+Network cards in PC Card sockets aren't in it either.
 
 ## Media from a client
 

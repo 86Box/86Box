@@ -764,6 +764,8 @@ MediaMenu::refresh(QMenu *parentMenu)
         netDisconnPos = menu->children().count();
         auto *action  = menu->addAction(tr("&Connected"), [this, i] { network_is_connected(i) ? nicDisconnect(i) : nicConnect(i); });
         action->setCheckable(true);
+        /* The automation socket can change the link, too. */
+        connect(menu, &QMenu::aboutToShow, this, [this, i] { nicUpdateMenu(i); });
         netMenus[i] = menu;
         nicUpdateMenu(i);
     });
