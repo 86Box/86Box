@@ -158,7 +158,7 @@ Units include `gpu-tuple-reload`, `inline-pace`, `agp-oracle`,
 `agp-16mb`, `pci-xpert128`, `pci-variant`, `monid-mask`, `amcgpio`, `maxx`,
 `vga-decode`, `lanegap`, `lanegap-16mb`, `gpu2d-verify`, `x64legs`,
 `synctel`, `yuv-border`, `clamp-border`, `texture-alpha`, `dither-init`, `color-widen`,
-`palette16`, `mip-level`, `sec-persp`,
+`palette16`, `mip-level`, `corner-cut`, `sec-persp`,
 `sec-only`, `dst-1555-4444`, `zoff-tfog`, `stipple-fast`, and the optional
 `lanegap-expectedfail`.
 

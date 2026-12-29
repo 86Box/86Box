@@ -1581,9 +1581,12 @@ r3d_blend_factor(uint32_t code, const float sc[4], const float dc[4], float out[
    grid, in subpixel units. The vertex FPU truncates or rounds to nearest
    by PM4_VC_FPU_SETUP FPU_ROUND_EN (bit 15) (CCE 3D supplement,
    PM4_VC_FPU_SETUP); Mesa r128, xf86-video-r128 and the Windows 98
-   Direct3D driver all select truncate. lim is the format's range in
-   subpixel units: 2^14 for S.12.2 and 2^15 for S.11.4, the two formats
-   SUB_PIX_AMNT selects (RRG: WINDOW_XY_OFFSET, p. 3-249 / PDF 267).
+   Direct3D driver all select truncate. Truncation is toward 0, so a
+   coordinate left of or above 0 moves right or down. Measurements on a
+   Rage 128 GL agree; the same direction on the Pro is modeled. lim is
+   the format's range in subpixel units: 2^14 for S.12.2 and 2^15 for
+   S.11.4, the two formats SUB_PIX_AMNT selects (RRG: WINDOW_XY_OFFSET,
+   p. 3-249 / PDF 267).
    NaN and out-of-range values are clamped: drivers clip before they
    submit, so this only guards against a malformed draw and does not
    model the chip. */
@@ -1596,7 +1599,7 @@ r3d_snap(float v, float subf, int rnd, int32_t lim)
         return -lim; /* also catches NaN */
     if (s >= (float) lim)
         return lim - 1;
-    return rnd ? (int32_t) lrintf(s) : (int32_t) floorf(s);
+    return rnd ? (int32_t) lrintf(s) : (int32_t) s;
 }
 
 /* Apply one stage's texture combine to the running pixel color (CCE 3D
@@ -3483,15 +3486,29 @@ rage128_3d_line(rage128_t *dev, const rage128_raster_state_t *rs, int thr_id, in
 }
 
 /* Rasterize one point as a one-pixel square made of two triangles. The
-   attributes are copied to all four corners, so every gradient is zero.
+   vertex is snapped to the subpixel grid before the square is built
+   around it. The corners then lie on the grid, and the snap in r3d_setup
+   leaves them where they are. Snapping the corners instead would
+   truncate a corner below 0 and one above 0 in opposite directions, and
+   a point just right of 0 would shrink to a square with no pixel center
+   in it. A coordinate outside the range, or NaN, is left as it is: the
+   snap in r3d_setup then clamps both corners to the same end of the
+   range and the point draws nothing. The attributes are copied to all
+   four corners, so every gradient is zero.
    Mesa r128 also draws its points and lines as triangles (the note above
    r128RasterPrimitive in r128_tris.c). The chip's point footprint and
    size are not documented. */
 void
-r3d_point_tris(const r3d_vtx_t *p, r3d_vtx_t v[6])
+r3d_point_tris(const rage128_raster_state_t *rs, const r3d_vtx_t *p, r3d_vtx_t v[6])
 {
-    r3d_vtx_t p0 = *p, p1 = *p, p2 = *p, p3 = *p;
+    const rage128_draw_state_t *ds = &rs->d;
+    r3d_vtx_t                   p0 = *p, p1, p2, p3;
 
+    if (fabsf(p->x) * ds->subf < (float) ds->slim)
+        p0.x = (float) r3d_snap(p->x, ds->subf, ds->rnd, ds->slim) / ds->subf;
+    if (fabsf(p->y) * ds->subf < (float) ds->slim)
+        p0.y = (float) r3d_snap(p->y, ds->subf, ds->rnd, ds->slim) / ds->subf;
+    p1 = p2 = p3 = p0;
     p0.x -= 0.5f;
     p0.y -= 0.5f;
     p1.x += 0.5f;
@@ -3514,7 +3531,7 @@ rage128_3d_point(rage128_t *dev, const rage128_raster_state_t *rs, int thr_id, i
 {
     r3d_vtx_t q[6];
 
-    r3d_point_tris(v, q);
+    r3d_point_tris(rs, v, q);
     rage128_3d_tri(dev, rs, thr_id, thr_mask, &q[0], &q[1], &q[2], jfn);
     rage128_3d_tri(dev, rs, thr_id, thr_mask, &q[3], &q[4], &q[5], jfn);
 }

@@ -2939,7 +2939,8 @@ extern void     rage128_3d_point(rage128_t *dev, const rage128_raster_state_t *r
    unit square split into two triangles: v holds the two vertex triples,
    drawn in order. The interpreter and the GPU submit path both use this
    function, so both draw the same triangles. */
-extern void r3d_point_tris(const r3d_vtx_t *p, r3d_vtx_t v[6]);
+extern void r3d_point_tris(const rage128_raster_state_t *rs, const r3d_vtx_t *p,
+                           r3d_vtx_t v[6]);
 
 /* Parallel rasterizer (vid_ati_rage128_raster.c). The 3D assembler submits
    primitives with the state captured at submit; long-lived workers draw

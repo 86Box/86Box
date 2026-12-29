@@ -8159,7 +8159,7 @@ rage128_gpu_submit_point(rage128_t *dev, const rage128_raster_state_t *rs,
     r128_gpu_t *g = (r128_gpu_t *) dev->gpu;
     r3d_vtx_t   v[6];
 
-    r3d_point_tris(p, v);
+    r3d_point_tris(rs, p, v);
     g->st_cov_point[gpu_submit_prim_tris(dev, rs, v)]++;
     return 1;
 }
