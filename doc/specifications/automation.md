@@ -103,6 +103,7 @@ startup), `frames` (frames rendered) and `held`.
 | `serial write <port> <hex>` | Queue bytes for the guest to receive on COM`<port>` (up to 65536 waiting). Reply has `queued` and `pending`; fails with `input queue full`, queueing nothing, if they don't fit. |
 | `serial lines <port> <cts> <dsr> <dcd> <ri>` | Set the modem status lines the guest sees, each 0 or 1 (CTS, DSR and DCD start on). Reply has the lines, as for `serial read`. |
 | `info` | Version, machine, CPU and clock, RAM, video and sound cards, `power_button` (what `quit soft` presses: `acpi`, `suspend` on the IBM PC Convertible, or null for a machine without one), mounted hard disk/floppy/CD images, `net`: the [network cards](#network-cards), `hard_resets`/`soft_resets` (every CPU reset, including a guest triple fault) and `last_reset_ms`, `speed_percent` (100 = real time), and `serial`: each enabled COM port's `port` and `device` (the backend's internal name, or `none`), the line settings the guest has programmed when a backend is attached (`baud`, `data_bits`, `parity`, `stop_bits`), and for an `automation` port `pos`, `oldest` (the first position still kept), `last_ms`, `pending` and the lines. In a build with the GDB stub, `gdbstub_port`. |
+| `info <part>` / `info <list>[<n>]` / `info <list>[<n>].<field>` | One [part of `info`](#parts-of-info), as `value`. |
 | `timing` | The primary video card's own timing from the model's state: `clock_hz` (the effective dot clock), `line_khz` and `frame_hz` (derived from the actual display-plus-blanking line period, including dot-clock halving and line multipliers), `bpp`, `lowres`, `interlace`, `rowcount`, `char_width`, `dots_per_clock`, and the horizontal and vertical totals (`htotal`, `hdisp`, `hblankstart`, `hblankend`, `vtotal`, `dispend`, `vdisp`, `vsyncstart`, `vblankstart`, `vblankend`, `split`, `rowoffset`). Fails when no SVGA card drives the primary monitor, or while a passthrough 8514/A or XGA display is active instead of VGA; an 8514/A with a separate output does not block the VGA readout. |
 | `text` | Text-mode screen via the BIOS data area: `mode` (the BIOS's mode number, 0x449), `cols`, `rows`, `cursor` [row, col], and `chars`/`attrs` as one hex string per row (CP437). Fails in graphics modes with "not a text mode", where `wait text` never matches either; take a `screenshot` instead. With a VGA or SVGA card, whether the screen is text, and where it is in memory, come from the card's registers (graphics controller register 06h, attribute controller register 10h), so the VESA text modes 108h (80x60), 109h (132x25), 10Ah (132x43), 10Bh (132x50) and 10Ch (132x60), vendor-specific text modes, and 80x43 or 80x50 screens with smaller fonts are read whatever their mode number, up to 132 columns and 60 rows, and a mode 0-3 that a program has switched to graphics through the registers is not; mode 7 is read at B0000h as before, as it may be a monochrome card beside the VGA. With CGA, MDA, Hercules and EGA cards, only modes 0-3 and 7 are text. On PC-98 machines, the text plane from the text GDC's display areas instead (always present, under any graphics): `mode` is -1, `charset` is `shift_jis`, and a full-width character gives its Shift JIS lead byte in its left cell and its trail byte in the right one; half-width kanji and gaiji read as `?`. `cursor` is [-1, -1] when the cursor is off the screen. `wait text` matches the same bytes. |
 | `memr <addr> <len> [<view>] [<width>]` | Read up to 65536 bytes of memory, anywhere in the 4 GB address space; `data` is hex. See [Memory views](#memory-views) for `view` and `width`. |
@@ -268,6 +269,23 @@ A held run is repeatable here as elsewhere: the same input at the same
 emulated times gives the same bytes at the same positions and `last_ms`.
 
 The backend is only built with `-D AUTOMATION=ON`.
+
+## Parts of `info`
+
+`info` collects everything it knows. A client that needs one thing, or asks
+often, can ask for that part only, by its name in the reply of `info`:
+
+| Request | Reply |
+|---|---|
+| `info power_button` | `{"ok":true,"value":null}` |
+| `info net` | `{"ok":true,"value":[{"card":0,"model":"ne2kpci",...}]}` |
+| `info net[0]` | `{"ok":true,"value":{"card":0,"model":"ne2kpci",...}}` |
+| `info net[0].connected` | `{"ok":true,"value":true}` |
+
+`[0]` is the first item of the list, not the number of the device: when only
+B: has a disk, `info floppy[0].drive` is 1. An unknown part gives an error
+that lists the parts there are, and an item that isn't there gives one with
+the number of items.
 
 ## Network cards
 
