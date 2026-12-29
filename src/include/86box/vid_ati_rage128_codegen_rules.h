@@ -264,6 +264,15 @@ r128_jit_dith_on(const rage128_draw_state_t *ds)
     return ds->dither && (ds->dst_dt == 3 || ds->dst_dt == 4);
 }
 
+/* The constant part of a stage's mip-level sum (r3d_lod): exponent biases,
+   rounding and LOD_BIAS. An affine stage has W = 1, whose term is folded
+   in here. */
+static inline int32_t
+r128_jit_lod_const(const rage128_draw_state_t *ds, int persp)
+{
+    return R3D_LOD_ROUND - (persp ? 0 : R3D_LOD_Q1) + ds->lod_bias;
+}
+
 /* A stage's perspective enable: the primary's, or the secondary's own
    (do_persp with the difference bit applied). */
 static inline int

@@ -148,7 +148,7 @@ struct seg_tri_t {
    combine's fmsb bit, and bits [7:5] ALPHA_LIGHT_FN (SDK: Texture
    Mapping, p. 6-47 / PDF 159, Table 6-16). */
 struct seg_draw_t {
-    float    lod_bias;
+    int      lod_bias;
     float    texw0, texh0, texw1, texh1;
     uint     zfn, z_wr;
     uint     atest_en, atest_fn, atest_ref;

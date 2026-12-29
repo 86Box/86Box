@@ -1872,6 +1872,13 @@ typedef struct r3d_stage_hdr_t {
     int      mipdis, top;
 } r3d_stage_hdr_t;
 
+/* The constant of the mip-level sum (r3d_lod in vid_ati_rage128_3d.c),
+   shared with the JIT emitters: the exponent bias 127 in units of 2^-20
+   of a level, plus the round-up of 63/1024 of a level. An affine stage
+   divides by W = 1, whose term is R3D_LOD_Q1. */
+#define R3D_LOD_Q1    (2 * (0x3f800000 >> 3))
+#define R3D_LOD_ROUND ((0x3f800000 >> 3) + 0xfc00)
+
 /* Flat per-draw state: every decoded register field the rasterizer uses,
    computed once per draw; it is also the key the span JIT compiles a
    block for. It must depend only on the captured registers (no pointers,
@@ -1947,7 +1954,7 @@ typedef struct rage128_draw_state_t {
                              secondary stage's W is the vertex rhw2,
                              not rhw; 0 when the stage is off       */
     int   need_lod, need_lod2;
-    float lod_bias;
+    int32_t lod_bias; /* level offset, units of 2^-20 of a level */
     float texw0, texh0, texw1, texh1;
     int   sec_sel;                    /* stage 1 samples the second set's
                                          interpolants: SEC_SRC_SEL_ST

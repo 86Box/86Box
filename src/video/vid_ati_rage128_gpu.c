@@ -686,7 +686,7 @@ typedef struct seg_tri_t {
 /* The draw state the triangles of a draw share. A segment holds one
    record per run of triangles with identical state (gpu_draw_append). */
 typedef struct seg_draw_t {
-    float    lod_bias;
+    int32_t  lod_bias;
     float    texw0, texh0, texw1, texh1;
     uint32_t zfn, z_wr;
     uint32_t atest_en, atest_fn, atest_ref;

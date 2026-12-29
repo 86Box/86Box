@@ -557,17 +557,22 @@ texcoord_fx(float f)
     return r;
 }
 
-/* r3d_log2f_fast: exponent plus a cubic in the mantissa, the
-   interpreter's LOD approximation term for term */
-float
-log2f_fast(float x)
+/* Magnitude bits of a float, which order like the values. */
+uint
+abs_bits(float x)
 {
-    uint          u = floatBitsToUint(x);
-    precise float e = float(int((u >> 23) & 0xffu)) - 127.0;
-    precise float m = uintBitsToFloat((u & 0x007fffffu) | 0x3f800000u);
-    precise float r = e + (-2.133847707 + m * (3.010783972 + m * (-1.029521946 + m * 0.153918478)));
+    return floatBitsToUint(x) & 0x7fffffffu;
+}
 
-    return r;
+/* r3d_lod, the interpreter's mip level in sixteenths, step for step: n
+   the bits of the largest stride, q those of |1/W|, bias in units of
+   2^-20 of a level, 0x07f0fc00 the exponent bias and the round-up. */
+int
+lod_level(uint n, uint q, int bias)
+{
+    if (q == 0u)
+        return -1;
+    return (int(n >> 3) - 2 * int(q >> 3) + bias + 0x07f0fc00) >> 16;
 }
 
 /* Compare codes 0 (never) to 7 (always), the same for Z_TEST (SDK:
@@ -932,7 +937,7 @@ tex_level(int ti, uint stg, int slot, float s, float t, bool linear,
    large once inlined, so one call per filter path would multiply that
    size for each stage. */
 uint
-tex_sample(int ti, uint stg, float s, float t, float lod, bool has_lod,
+tex_sample(int ti, uint stg, float s, float t, int lod, bool has_lod,
            bool want_near, out uint near_out)
 {
     uint minb   = cfg(ti, stg, 5u);
@@ -946,26 +951,21 @@ tex_sample(int ti, uint stg, float s, float t, float lod, bool has_lod,
     uint wb     = 0u;
 
     if (!has_lod || mipdis != 0u || minb < 2u) {
-        linear = has_lod ? (lod > 0.0 ? (minb & 1u) != 0u : (mag == 1u))
+        linear = has_lod ? (lod >= 0 ? (minb & 1u) != 0u : (mag == 1u))
                          : !(minb == 0u && mag == 0u);
-    } else if (lod <= 0.0) {
+    } else if (lod < 0) {
         linear = (mag == 1u);
     } else {
-        precise float lvl = lod > float(top) ? float(top) : lod;
+        int lvl = min(lod, top * 16);
 
         linear = (minb == 3u || minb == 5u);
         mipl   = (minb == 4u || minb == 5u);
         if (mipl) {
-            int           l0 = sat_i32(floor(lvl));
-            precise float f  = lvl - float(l0);
-
-            slotA = top - l0;
-            slotB = top - (l0 + 1);
-            if (slotB < 0)
-                slotB = 0;
-            wb = sat_u32(f * 256.0 + 0.5);
+            slotA = top - (lvl >> 4);
+            slotB = max(slotA - 1, 0);
+            wb    = uint(lvl & 15) << 4;
         } else
-            slotA = top - sat_i32(lvl + 0.5);
+            slotA = top - ((lvl + 15) >> 4);
     }
 
     {
@@ -1505,36 +1505,25 @@ pixel(int si, int ti, uint i)
             precise float tp = w0 * tris[ti].tta + w1 * tris[ti].ttb + w2 * tris[ti].ttc;
             precise float s  = sp * ir;
             precise float t  = tp * ir;
-            precise float lod = 0.0;
+            int lod = 0;
 
             if (V_LOD != 0) {
-                precise float dsx, dsy, dtx, dty;
+                precise float dsx = tris[ti].dSdx, dsy = tris[ti].dSdy;
+                precise float dtx = tris[ti].dTdx, dty = tris[ti].dTdy;
 
                 if (persp) {
-                    precise float wp  = rhw;
-                    precise float iw2 = (wp != 0.0) ? fdiv_cr(1.0, wp * wp) : 0.0;
-
-                    dsx = (tris[ti].dSdx * wp - sp * tris[ti].dWdx) * iw2;
-                    dsy = (tris[ti].dSdy * wp - sp * tris[ti].dWdy) * iw2;
-                    dtx = (tris[ti].dTdx * wp - tp * tris[ti].dWdx) * iw2;
-                    dty = (tris[ti].dTdy * wp - tp * tris[ti].dWdy) * iw2;
-                } else {
-                    dsx = tris[ti].dSdx; dsy = tris[ti].dSdy;
-                    dtx = tris[ti].dTdx; dty = tris[ti].dTdy;
+                    dsx = dsx * rhw - sp * tris[ti].dWdx;
+                    dsy = dsy * rhw - sp * tris[ti].dWdy;
+                    dtx = dtx * rhw - tp * tris[ti].dWdx;
+                    dty = dty * rhw - tp * tris[ti].dWdy;
                 }
-
                 dsx *= DS(ti).texw0;
                 dsy *= DS(ti).texw0;
                 dtx *= DS(ti).texh0;
                 dty *= DS(ti).texh0;
-                {
-                    precise float ax2  = dsx * dsx + dtx * dtx;
-                    precise float ay2  = dsy * dsy + dty * dty;
-                    precise float rho2 = ax2 > ay2 ? ax2 : ay2;
-
-                    lod = rho2 > 0.0 ? 0.5 * log2f_fast(rho2) + DS(ti).lod_bias
-                                     : -1000.0;
-                }
+                lod = lod_level(max(max(abs_bits(dsx), abs_bits(dsy)),
+                                    max(abs_bits(dtx), abs_bits(dty))),
+                                abs_bits(persp ? rhw : 1.0), DS(ti).lod_bias);
             }
             {
                 uint tnear = 0u;
@@ -1583,7 +1572,7 @@ pixel(int si, int ti, uint i)
             precise float tp2  = sel ? (w0 * tris[ti].t2a + w1 * tris[ti].t2b + w2 * tris[ti].t2c)
                                      : (w0 * tris[ti].tta + w1 * tris[ti].ttb + w2 * tris[ti].ttc);
             precise float s2, t2;
-            precise float lod2 = 0.0;
+            int           lod2 = 0;
             bool          hl2  = FOLDB(FB_ZAUX, DS(ti).need_lod2, 1u) != 0u;
 
             if (own) {
@@ -1603,34 +1592,25 @@ pixel(int si, int ti, uint i)
                 precise float gsy = sel ? tris[ti].dS2dy : tris[ti].dSdy;
                 precise float gtx = sel ? tris[ti].dT2dx : tris[ti].dTdx;
                 precise float gty = sel ? tris[ti].dT2dy : tris[ti].dTdy;
-                precise float dsx, dsy, dtx, dty;
+                precise float dsx = gsx, dsy = gsy;
+                precise float dtx = gtx, dty = gty;
 
                 if (persp2) {
-                    precise float wp  = rhw2;
-                    precise float iw2 = (wp != 0.0) ? fdiv_cr(1.0, wp * wp) : 0.0;
                     precise float gwx = selw ? tris[ti].dW2dx : tris[ti].dWdx;
                     precise float gwy = selw ? tris[ti].dW2dy : tris[ti].dWdy;
 
-                    dsx = (gsx * wp - sp2 * gwx) * iw2;
-                    dsy = (gsy * wp - sp2 * gwy) * iw2;
-                    dtx = (gtx * wp - tp2 * gwx) * iw2;
-                    dty = (gty * wp - tp2 * gwy) * iw2;
-                } else {
-                    dsx = gsx; dsy = gsy; dtx = gtx; dty = gty;
+                    dsx = dsx * rhw2 - sp2 * gwx;
+                    dsy = dsy * rhw2 - sp2 * gwy;
+                    dtx = dtx * rhw2 - tp2 * gwx;
+                    dty = dty * rhw2 - tp2 * gwy;
                 }
-
                 dsx *= DS(ti).texw1;
                 dsy *= DS(ti).texw1;
                 dtx *= DS(ti).texh1;
                 dty *= DS(ti).texh1;
-                {
-                    precise float ax2  = dsx * dsx + dtx * dtx;
-                    precise float ay2  = dsy * dsy + dty * dty;
-                    precise float rho2 = ax2 > ay2 ? ax2 : ay2;
-
-                    lod2 = rho2 > 0.0 ? 0.5 * log2f_fast(rho2) + DS(ti).lod_bias
-                                      : -1000.0;
-                }
+                lod2 = lod_level(max(max(abs_bits(dsx), abs_bits(dsy)),
+                                     max(abs_bits(dtx), abs_bits(dty))),
+                                 abs_bits(persp2 ? rhw2 : 1.0), DS(ti).lod_bias);
             }
             {
                 uint nn2;

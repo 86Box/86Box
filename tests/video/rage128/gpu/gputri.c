@@ -208,7 +208,7 @@ typedef struct rage128_draw_state_t {
     int      tex_en, sec_en;
     int      premult, do_persp;
     int      need_lod, need_lod2;
-    float    lod_bias;
+    int32_t  lod_bias;
     float    texw0, texh0, texw1, texh1;
     int      sec_sel;
     r3d_stage_hdr_t sh[2];
@@ -328,7 +328,7 @@ typedef struct seg_tri_t {
 } seg_tri_t;
 
 typedef struct seg_draw_t {
-    float    lod_bias;
+    int32_t  lod_bias;
     float    texw0, texh0, texw1, texh1;
     uint32_t zfn, z_wr;
     uint32_t atest_en, atest_fn, atest_ref;
@@ -470,16 +470,28 @@ rr_tex_wrap_next(int c, int n, uint32_t mode)
     return rr_tex_wrap(next, n, mode);
 }
 
-static inline float
-rr_log2f_fast(float x)
+static inline uint32_t
+rr_abs_bits(float x)
 {
     union { float f; uint32_t u; } v = { x };
-    float e = (float) (int) ((v.u >> 23) & 0xff) - 127.0f;
-    float m;
 
-    v.u = (v.u & 0x007fffffu) | 0x3f800000u;
-    m   = v.f;
-    return e + (-2.133847707f + m * (3.010783972f + m * (-1.029521946f + m * 0.153918478f)));
+    return v.u & 0x7fffffffu;
+}
+
+/* mip level in sixteenths, a mirror of the measure and r3d_lod: v holds
+   the four derivatives in texels, w the 1/W (1 for an affine stage) */
+static inline int
+rr_lod(const float v[4], float w, int32_t bias)
+{
+    uint32_t n = 0, q = rr_abs_bits(w);
+
+    for (int k = 0; k < 4; k++)
+        if (rr_abs_bits(v[k]) > n)
+            n = rr_abs_bits(v[k]);
+    if (!q)
+        return -1;
+    return ((int32_t) (n >> 3) - 2 * (int32_t) (q >> 3) + bias
+            + 0x07f00000 + 0xfc00) >> 16;
 }
 
 static inline float
@@ -794,13 +806,7 @@ rr_tex_level(const r3d_stage_desc_t *d, int slot, float s, float t, int linear,
 }
 
 static uint32_t
-rr_lerp_argb(uint32_t x, uint32_t y, float f)
-{
-    return rr_lerp_packed(x, y, rr_f2u(f * 256.0f + 0.5f));
-}
-
-static uint32_t
-rr_tex_sample(const r3d_stage_desc_t *d, float s, float t, float lod, int has_lod,
+rr_tex_sample(const r3d_stage_desc_t *d, float s, float t, int lod, int has_lod,
               uint32_t *nearest)
 {
     uint32_t   minb   = d->minb;
@@ -809,32 +815,28 @@ rr_tex_sample(const r3d_stage_desc_t *d, float s, float t, float lod, int has_lo
     int        top    = d->top;
 
     if (!has_lod || mipdis || minb < 2) {
-        int linear = has_lod ? (lod > 0.0f ? (int) (minb & 1) : (mag == 1))
+        int linear = has_lod ? (lod >= 0 ? (int) (minb & 1) : (mag == 1))
                              : !(minb == 0 && mag == 0);
         return rr_tex_level(d, top, s, t, linear, nearest);
     }
 
-    if (lod <= 0.0f)
+    if (lod < 0)
         return rr_tex_level(d, top, s, t, mag == 1, nearest);
 
     {
-        float lvl          = lod > (float) top ? (float) top : lod;
-        int   texel_linear = (minb == 3 || minb == 5);
-        int   mip_linear   = (minb == 4 || minb == 5);
+        int lvl          = lod > top * 16 ? top * 16 : lod;
+        int texel_linear = (minb == 3 || minb == 5);
+        int mip_linear   = (minb == 4 || minb == 5);
 
         if (mip_linear) {
-            int      l0    = rr_f2i(floorf(lvl));
-            float    f     = lvl - (float) l0;
-            int      slotA = top - l0;
-            int      slotB = top - (l0 + 1);
-            uint32_t ca, cb;
+            int      slotA = top - (lvl >> 4);
+            int      slotB = slotA > 0 ? slotA - 1 : 0;
+            uint32_t ca    = rr_tex_level(d, slotA, s, t, texel_linear, nearest);
+            uint32_t cb    = rr_tex_level(d, slotB, s, t, texel_linear, NULL);
 
-            if (slotB < 0) slotB = 0;
-            ca = rr_tex_level(d, slotA, s, t, texel_linear, nearest);
-            cb = rr_tex_level(d, slotB, s, t, texel_linear, NULL);
-            return rr_lerp_argb(ca, cb, f);
+            return rr_lerp_packed(ca, cb, (uint32_t) (lvl & 15) << 4);
         }
-        return rr_tex_level(d, top - rr_f2i(lvl + 0.5f), s, t, texel_linear, nearest);
+        return rr_tex_level(d, top - ((lvl + 15) >> 4), s, t, texel_linear, nearest);
     }
 }
 
@@ -1033,30 +1035,26 @@ rr_texstage_run(const r3d_texctx_t *tc, const rage128_draw_state_t *ds,
         float tp = w0 * tc->tta + w1 * tc->ttb + w2 * tc->ttc;
         float s  = sp * ir;
         float t  = tp * ir;
-        float lod = 0.0f;
+        int   lod = 0;
         uint32_t tx;
 
         if (ds->need_lod) {
-            float dsx, dsy, dtx, dty, ax2, ay2, rho2;
+            float dsx, dsy, dtx, dty;
 
             if (ds->do_persp) {
                 float wp  = rhw;
-                float iw2 = (wp != 0.0f) ? 1.0f / (wp * wp) : 0.0f;
 
-                dsx = (tc->dSdx * wp - sp * tc->dWdx) * iw2;
-                dsy = (tc->dSdy * wp - sp * tc->dWdy) * iw2;
-                dtx = (tc->dTdx * wp - tp * tc->dWdx) * iw2;
-                dty = (tc->dTdy * wp - tp * tc->dWdy) * iw2;
+                dsx = tc->dSdx * wp - sp * tc->dWdx;
+                dsy = tc->dSdy * wp - sp * tc->dWdy;
+                dtx = tc->dTdx * wp - tp * tc->dWdx;
+                dty = tc->dTdy * wp - tp * tc->dWdy;
             } else {
                 dsx = tc->dSdx; dsy = tc->dSdy; dtx = tc->dTdx; dty = tc->dTdy;
             }
             dsx *= ds->texw0; dsy *= ds->texw0;
             dtx *= ds->texh0; dty *= ds->texh0;
-            ax2  = dsx * dsx + dtx * dtx;
-            ay2  = dsy * dsy + dty * dty;
-            rho2 = ax2 > ay2 ? ax2 : ay2;
-            lod  = rho2 > 0.0f ? 0.5f * rr_log2f_fast(rho2) + ds->lod_bias
-                               : -1000.0f;
+            lod = rr_lod((float[4]) { dsx, dsy, dtx, dty }, ds->do_persp ? rhw : 1.0f,
+                         ds->lod_bias);
         }
         uint32_t tnear = 0;
         tx = rr_tex_sample(&tc->sd0, s, t, lod, ds->need_lod,
@@ -1088,32 +1086,28 @@ rr_texstage_run(const r3d_texctx_t *tc, const rage128_draw_state_t *ds,
                             : (w0 * tc->tta + w1 * tc->ttb + w2 * tc->ttc);
         float    s    = sp2 * ir;
         float    t    = tp2 * ir;
-        float    lod2 = 0.0f;
+        int      lod2 = 0;
         uint32_t tx;
 
         if (ds->need_lod2) {
             float gsx = sel ? tc->dS2dx : tc->dSdx, gsy = sel ? tc->dS2dy : tc->dSdy;
             float gtx = sel ? tc->dT2dx : tc->dTdx, gty = sel ? tc->dT2dy : tc->dTdy;
-            float dsx, dsy, dtx, dty, ax2, ay2, rho2;
+            float dsx, dsy, dtx, dty;
 
             if (ds->do_persp) {
                 float wp  = rhw;
-                float iw2 = (wp != 0.0f) ? 1.0f / (wp * wp) : 0.0f;
 
-                dsx = (gsx * wp - sp2 * tc->dWdx) * iw2;
-                dsy = (gsy * wp - sp2 * tc->dWdy) * iw2;
-                dtx = (gtx * wp - tp2 * tc->dWdx) * iw2;
-                dty = (gty * wp - tp2 * tc->dWdy) * iw2;
+                dsx = gsx * wp - sp2 * tc->dWdx;
+                dsy = gsy * wp - sp2 * tc->dWdy;
+                dtx = gtx * wp - tp2 * tc->dWdx;
+                dty = gty * wp - tp2 * tc->dWdy;
             } else {
                 dsx = gsx; dsy = gsy; dtx = gtx; dty = gty;
             }
             dsx *= ds->texw1; dsy *= ds->texw1;
             dtx *= ds->texh1; dty *= ds->texh1;
-            ax2  = dsx * dsx + dtx * dtx;
-            ay2  = dsy * dsy + dty * dty;
-            rho2 = ax2 > ay2 ? ax2 : ay2;
-            lod2 = rho2 > 0.0f ? 0.5f * rr_log2f_fast(rho2) + ds->lod_bias
-                               : -1000.0f;
+            lod2 = rr_lod((float[4]) { dsx, dsy, dtx, dty }, ds->do_persp ? rhw : 1.0f,
+                         ds->lod_bias);
         }
         tx = rr_tex_sample(&tc->sd1, s, t, lod2, ds->need_lod2, NULL);
         rr_tex_combine(&ds->comb[1], col, tx, int_color, ds->cc, 0);
@@ -2838,7 +2832,7 @@ mk_state(int kern, rage128_draw_state_t *d)
            runtime selector it skips the rhw dot, sets ir to 1.0, and
            uses screen-space LOD gradients. */
         d->do_persp = rhi(4) != 0;
-        d->lod_bias = rhi(4) ? 0.0f : frand(-2.0f, 2.0f);
+        d->lod_bias = rhi(4) ? 0 : ((int32_t) rhi(256) - 128) * (1 << 13);
         mk_stagehdr(&d->sh[0], kern_axes[kern].lod);
         d->need_lod = stage_need_lod(&d->sh[0]);
         d->texw0    = (float) (1u << (d->sh[0].tsp & 0xf));

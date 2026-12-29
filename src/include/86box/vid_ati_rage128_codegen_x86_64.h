@@ -140,10 +140,9 @@ typedef struct r128_x64_emit_t {
     int      pool_pos; /* next free byte in the constant pool */
     /* offsets of the per-state pool entries: */
     int cp_texwh;    /* {texw0,texh0,texw1,texh1} floats           */
-    int cp_lodm;     /* {lod_bias, -1000.0f} floats                 */
     int cp_tfx;      /* SoA: 4 x 4096.0f, then 4 x 2^-12            */
     int cp_lodv[2];  /* textured SoA with LOD, per stage: texw,
-                        texh, lod_bias, -1000, (float)top and top,
+                        texh, the level constant, top * 16 and top,
                         each in all four lanes */
     int tex_sub[2];  /* per-stage offset of the S3TC/YUV decode
                         subroutine, or -1. A textured SoA block
@@ -766,15 +765,10 @@ r128_x64_cvtsi2ss_r32(r128_x64_emit_t *e, int xd, int rs)
 #define R128_X64_CP_LERPM   (R128_X64_POOL_BASE + 192) /* 4 x 0x00ff00ff */
 #define R128_X64_CP_LERPK   (R128_X64_POOL_BASE + 208) /* 4 x 0x00800080 */
 #define R128_X64_CP_256I    (R128_X64_POOL_BASE + 224) /* 4 x 256     */
-#define R128_X64_CP_POLY    (R128_X64_POOL_BASE + 240) /* log2 poly c0..c3 */
-#define R128_X64_CP_TEXF    (R128_X64_POOL_BASE + 256) /* {4096, 2^-12,
-                                                          256, 127}   */
-#define R128_X64_CP_POLYV   (R128_X64_POOL_BASE + 272) /* 4 x {c0..c3} splats,
-                                                          c0 first     */
-#define R128_X64_CP_127F    (R128_X64_POOL_BASE + 336) /* 4 x 127.0f  */
-#define R128_X64_CP_MANT    (R128_X64_POOL_BASE + 352) /* 4 x 0x007fffff */
-#define R128_X64_CP_DYN     (R128_X64_POOL_BASE + 368)
-#define R128_X64_POOL_END   (R128_X64_POOL_BASE + 672) /* code starts */
+#define R128_X64_CP_TEXF    (R128_X64_POOL_BASE + 240) /* {4096, 2^-12,
+                                                          256, 0}     */
+#define R128_X64_CP_DYN     (R128_X64_POOL_BASE + 256)
+#define R128_X64_POOL_END   (R128_X64_POOL_BASE + 560) /* code starts */
 /* clang-format on */
 
 static void
@@ -818,29 +812,11 @@ r128_x64_pool_init(r128_x64_emit_t *e, const rage128_draw_state_t *ds)
         memcpy(e->base + R128_X64_CP_256I + i * 4, &u, 4);
     }
     {
-        /* Constants of the inline texture stage: the coefficients of
-           the cubic in r3d_log2f_fast, and the r3d_texcoord_fx grid
-           (4096, 2^-12) with 256 and 127. They stand in for the ARM64
-           constant registers v11, v12 and v13. */
-        static const float poly[4] = { -2.133847707f, 3.010783972f,
-                                       -1.029521946f, 0.153918478f };
-        static const float texf[4] = { 4096.0f, 1.0f / 4096.0f,
-                                       256.0f, 127.0f };
+        /* Constants of the inline texture stage: the r3d_texcoord_fx
+           grid (4096, 2^-12) and the lerp scale 256. */
+        static const float texf[4] = { 4096.0f, 1.0f / 4096.0f, 256.0f, 0.0f };
 
-        memcpy(e->base + R128_X64_CP_POLY, poly, 16);
         memcpy(e->base + R128_X64_CP_TEXF, texf, 16);
-        /* The vector LOD wants each coefficient in all four lanes, and
-           likewise 127.0f (the float exponent bias) and the mantissa
-           mask. */
-        uint32_t u = 0x007fffffu;
-
-        for (int i = 0; i < 4; i++) {
-            for (int k = 0; k < 4; k++)
-                memcpy(e->base + R128_X64_CP_POLYV + i * 16 + k * 4,
-                       &poly[i], 4);
-            memcpy(e->base + R128_X64_CP_127F + i * 4, &texf[3], 4);
-            memcpy(e->base + R128_X64_CP_MANT + i * 4, &u, 4);
-        }
     }
     e->pool_pos = R128_X64_CP_DYN;
     e->pos      = R128_X64_POOL_END;
@@ -977,12 +953,12 @@ static const int r128_x64_cmp_fwd[8] = {
 /* Minification and magnification filters that differ
    (r128_jit_minb_split): s and t are kept in TS and TT across the
    minification pass, that pass's texel lanes wait in CA during the
-   magnification rerun, and MSK marks the lanes with lod > 0, which keep
+   magnification rerun, and MSK marks the minified lanes, which keep
    the minification result. */
 #define R128_X64_SP_SOAT_TS  (R128_X64_SOAT_BASE + 352) /* s stash           */
 #define R128_X64_SP_SOAT_TT  (R128_X64_SOAT_BASE + 368) /* t stash           */
 #define R128_X64_SP_SOAT_CA  (R128_X64_SOAT_BASE + 384) /* MIN-filter texels */
-#define R128_X64_SP_SOAT_MSK (R128_X64_SOAT_BASE + 400) /* lod > 0 lanes     */
+#define R128_X64_SP_SOAT_MSK (R128_X64_SOAT_BASE + 400) /* minified lanes    */
 /* Trilinear: the second mip slot of each lane, the 8.8 level blend
    weight, and the saved return address of the per-stage coord/gather
    subroutine. That subroutine pops its return address into SLR on
@@ -1281,10 +1257,8 @@ r128_x64_gen_pool(r128_x64_gen_t *g)
     if (tex_inline) {
         /* per-state inline-texture constants (ARM64 v10/v11 lanes) */
         float texwh[4] = { ds->texw0, ds->texh0, ds->texw1, ds->texh1 };
-        float lodm[2]  = { ds->lod_bias, -1000.0f };
 
         g->e.cp_texwh = r128_x64_pool_add(&g->e, texwh, 16, 4);
-        g->e.cp_lodm  = r128_x64_pool_add(&g->e, lodm, 8, 4);
     }
     if (soa_tex) {
         /* the r3d_texcoord_fx constants 4096 and 2^-12, each in all
@@ -1300,21 +1274,20 @@ r128_x64_gen_pool(r128_x64_gen_t *g)
         g->e.soa_stq  = R128_X64_SP_SOAT_STQ;
         for (int st = 0; st < (ds->sec_en ? 2 : 1); st++) {
             /* vector LOD + per-lane mip slot splats, per stage */
-            float    lodv[24];
-            float    topf = (float) ds->sh[st].top;
-            uint32_t topi = (uint32_t) ds->sh[st].top;
+            float   wh[8];
+            int32_t lodv[12];
 
             if (!(st ? ds->need_lod2 : ds->need_lod))
                 continue;
             for (int k = 0; k < 4; k++) {
-                lodv[k]      = st ? ds->texw1 : ds->texw0;
-                lodv[4 + k]  = st ? ds->texh1 : ds->texh0;
-                lodv[8 + k]  = ds->lod_bias;
-                lodv[12 + k] = -1000.0f;
-                lodv[16 + k] = topf;
-                memcpy(&lodv[20 + k], &topi, 4);
+                wh[k]       = st ? ds->texw1 : ds->texw0;
+                wh[4 + k]   = st ? ds->texh1 : ds->texh0;
+                lodv[k]     = r128_jit_lod_const(ds, ds->do_persp);
+                lodv[4 + k] = ds->sh[st].top * 16;
+                lodv[8 + k] = ds->sh[st].top;
             }
-            g->e.cp_lodv[st] = r128_x64_pool_add(&g->e, lodv, 96, 16);
+            g->e.cp_lodv[st] = r128_x64_pool_add(&g->e, wh, 32, 16);
+            r128_x64_pool_add(&g->e, lodv, 48, 16); /* follows wh */
         }
     }
 }

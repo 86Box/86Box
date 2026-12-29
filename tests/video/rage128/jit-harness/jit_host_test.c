@@ -242,16 +242,28 @@ rr_tex_wrap_next(int c, int n, uint32_t mode)
     return rr_tex_wrap((int32_t) ((uint32_t) cap + 1u), n, mode);
 }
 
-static inline float
-rr_log2f_fast(float x)
+static inline uint32_t
+rr_abs_bits(float x)
 {
     union { float f; uint32_t u; } v = { x };
-    float e = (float) (int) ((v.u >> 23) & 0xff) - 127.0f;
-    float m;
 
-    v.u = (v.u & 0x007fffffu) | 0x3f800000u;
-    m   = v.f;
-    return e + (-2.133847707f + m * (3.010783972f + m * (-1.029521946f + m * 0.153918478f)));
+    return v.u & 0x7fffffffu;
+}
+
+/* mip level in sixteenths, a mirror of the measure and r3d_lod: v holds
+   the four derivatives in texels, w the 1/W (1 for an affine stage) */
+static inline int
+rr_lod(const float v[4], float w, int32_t bias)
+{
+    uint32_t n = 0, q = rr_abs_bits(w);
+
+    for (int k = 0; k < 4; k++)
+        if (rr_abs_bits(v[k]) > n)
+            n = rr_abs_bits(v[k]);
+    if (!q)
+        return -1;
+    return ((int32_t) (n >> 3) - 2 * (int32_t) (q >> 3) + bias
+            + 0x07f00000 + 0xfc00) >> 16;
 }
 
 static inline float
@@ -524,13 +536,7 @@ rr_tex_level(const r3d_stage_desc_t *d, int slot, float s, float t, int linear,
 }
 
 static uint32_t
-rr_lerp_argb(uint32_t x, uint32_t y, float f)
-{
-    return rr_lerp_packed(x, y, rr_f2u(f * 256.0f + 0.5f));
-}
-
-static uint32_t
-rr_tex_sample(const r3d_stage_desc_t *d, float s, float t, float lod, int has_lod,
+rr_tex_sample(const r3d_stage_desc_t *d, float s, float t, int lod, int has_lod,
               uint32_t *nearest)
 {
     uint32_t   minb   = d->minb;
@@ -539,32 +545,28 @@ rr_tex_sample(const r3d_stage_desc_t *d, float s, float t, float lod, int has_lo
     int        top    = d->top;
 
     if (!has_lod || mipdis || minb < 2) {
-        int linear = has_lod ? (lod > 0.0f ? (int) (minb & 1) : (mag == 1))
+        int linear = has_lod ? (lod >= 0 ? (int) (minb & 1) : (mag == 1))
                              : !(minb == 0 && mag == 0);
         return rr_tex_level(d, top, s, t, linear, nearest);
     }
 
-    if (lod <= 0.0f)
+    if (lod < 0)
         return rr_tex_level(d, top, s, t, mag == 1, nearest);
 
     {
-        float lvl          = lod > (float) top ? (float) top : lod;
-        int   texel_linear = (minb == 3 || minb == 5);
-        int   mip_linear   = (minb == 4 || minb == 5);
+        int lvl          = lod > top * 16 ? top * 16 : lod;
+        int texel_linear = (minb == 3 || minb == 5);
+        int mip_linear   = (minb == 4 || minb == 5);
 
         if (mip_linear) {
-            int      l0    = rr_f2i(floorf(lvl));
-            float    f     = lvl - (float) l0;
-            int      slotA = top - l0;
-            int      slotB = top - (l0 + 1);
-            uint32_t ca, cb;
+            int      slotA = top - (lvl >> 4);
+            int      slotB = slotA > 0 ? slotA - 1 : 0;
+            uint32_t ca    = rr_tex_level(d, slotA, s, t, texel_linear, nearest);
+            uint32_t cb    = rr_tex_level(d, slotB, s, t, texel_linear, NULL);
 
-            if (slotB < 0) slotB = 0;
-            ca = rr_tex_level(d, slotA, s, t, texel_linear, nearest);
-            cb = rr_tex_level(d, slotB, s, t, texel_linear, NULL);
-            return rr_lerp_argb(ca, cb, f);
+            return rr_lerp_packed(ca, cb, (uint32_t) (lvl & 15) << 4);
         }
-        return rr_tex_level(d, top - rr_f2i(lvl + 0.5f), s, t, texel_linear, nearest);
+        return rr_tex_level(d, top - ((lvl + 15) >> 4), s, t, texel_linear, nearest);
     }
 }
 
@@ -748,30 +750,26 @@ rr_texstage_run(const r3d_texctx_t *tc, const rage128_draw_state_t *ds,
         float tp = w0 * tc->tta + w1 * tc->ttb + w2 * tc->ttc;
         float s  = sp * ir;
         float t  = tp * ir;
-        float lod = 0.0f;
+        int   lod = 0;
         uint32_t tx;
 
         if (ds->need_lod) {
-            float dsx, dsy, dtx, dty, ax2, ay2, rho2;
+            float dsx, dsy, dtx, dty;
 
             if (ds->do_persp) {
                 float wp  = rhw;
-                float iw2 = (wp != 0.0f) ? 1.0f / (wp * wp) : 0.0f;
 
-                dsx = (tc->dSdx * wp - sp * tc->dWdx) * iw2;
-                dsy = (tc->dSdy * wp - sp * tc->dWdy) * iw2;
-                dtx = (tc->dTdx * wp - tp * tc->dWdx) * iw2;
-                dty = (tc->dTdy * wp - tp * tc->dWdy) * iw2;
+                dsx = tc->dSdx * wp - sp * tc->dWdx;
+                dsy = tc->dSdy * wp - sp * tc->dWdy;
+                dtx = tc->dTdx * wp - tp * tc->dWdx;
+                dty = tc->dTdy * wp - tp * tc->dWdy;
             } else {
                 dsx = tc->dSdx; dsy = tc->dSdy; dtx = tc->dTdx; dty = tc->dTdy;
             }
             dsx *= ds->texw0; dsy *= ds->texw0;
             dtx *= ds->texh0; dty *= ds->texh0;
-            ax2  = dsx * dsx + dtx * dtx;
-            ay2  = dsy * dsy + dty * dty;
-            rho2 = ax2 > ay2 ? ax2 : ay2;
-            lod  = rho2 > 0.0f ? 0.5f * rr_log2f_fast(rho2) + ds->lod_bias
-                               : -1000.0f;
+            lod = rr_lod((float[4]) { dsx, dsy, dtx, dty }, ds->do_persp ? rhw : 1.0f,
+                         ds->lod_bias);
         }
         uint32_t tnear = 0;
         tx = rr_tex_sample(&tc->sd0, s, t, lod, ds->need_lod,
@@ -799,7 +797,7 @@ rr_texstage_run(const r3d_texctx_t *tc, const rage128_draw_state_t *ds,
         float    tp2  = sel ? (w0 * tc->t2a + w1 * tc->t2b + w2 * tc->t2c)
                             : (w0 * tc->tta + w1 * tc->ttb + w2 * tc->ttc);
         float    s, t;
-        float    lod2 = 0.0f;
+        int      lod2 = 0;
         uint32_t tx;
 
         if (own) {
@@ -817,28 +815,24 @@ rr_texstage_run(const r3d_texctx_t *tc, const rage128_draw_state_t *ds,
         if (ds->need_lod2) {
             float gsx = sel ? tc->dS2dx : tc->dSdx, gsy = sel ? tc->dS2dy : tc->dSdy;
             float gtx = sel ? tc->dT2dx : tc->dTdx, gty = sel ? tc->dT2dy : tc->dTdy;
-            float dsx, dsy, dtx, dty, ax2, ay2, rho2;
+            float dsx, dsy, dtx, dty;
 
             if (persp2) {
                 float wp  = rhw2;
-                float iw2 = (wp != 0.0f) ? 1.0f / (wp * wp) : 0.0f;
                 float gwx = ds->sel_w ? tc->dW2dx : tc->dWdx;
                 float gwy = ds->sel_w ? tc->dW2dy : tc->dWdy;
 
-                dsx = (gsx * wp - sp2 * gwx) * iw2;
-                dsy = (gsy * wp - sp2 * gwy) * iw2;
-                dtx = (gtx * wp - tp2 * gwx) * iw2;
-                dty = (gty * wp - tp2 * gwy) * iw2;
+                dsx = gsx * wp - sp2 * gwx;
+                dsy = gsy * wp - sp2 * gwy;
+                dtx = gtx * wp - tp2 * gwx;
+                dty = gty * wp - tp2 * gwy;
             } else {
                 dsx = gsx; dsy = gsy; dtx = gtx; dty = gty;
             }
             dsx *= ds->texw1; dsy *= ds->texw1;
             dtx *= ds->texh1; dty *= ds->texh1;
-            ax2  = dsx * dsx + dtx * dtx;
-            ay2  = dsy * dsy + dty * dty;
-            rho2 = ax2 > ay2 ? ax2 : ay2;
-            lod2 = rho2 > 0.0f ? 0.5f * rr_log2f_fast(rho2) + ds->lod_bias
-                               : -1000.0f;
+            lod2 = rr_lod((float[4]) { dsx, dsy, dtx, dty }, persp2 ? rhw2 : 1.0f,
+                         ds->lod_bias);
         }
         tx = rr_tex_sample(&tc->sd1, s, t, lod2, ds->need_lod2, NULL);
         rr_tex_combine(&ds->comb[1], col, tx, int_color, ds->cc, 0);
@@ -1541,8 +1535,8 @@ run_config(uint8_t *code, const rage128_draw_state_t *d, int iters, size_t ci)
                 g_tctx.dW2dy = 0.0f;
             }
             if ((rng() & 15) == 0) {
-                /* degenerate gradients: rho2 == 0 -> the lod = -1000
-                   arm (needs dW zeroed too under persp) */
+                /* degenerate gradients: no stride at all, so the lowest
+                   level value (needs dW zeroed too under persp) */
                 g_tctx.dSdx = g_tctx.dSdy = 0.0f;
                 g_tctx.dTdx = g_tctx.dTdy = 0.0f;
                 g_tctx.dWdx = g_tctx.dWdy = 0.0f;
@@ -1756,7 +1750,7 @@ run_config(uint8_t *code, const rage128_draw_state_t *d, int iters, size_t ci)
                     printf("PROBE comb1: comb=%u comba=%u fmsb=%u cfac=%u afac=%u ifac=%u ifaca=%u\n",
                            d->comb[1].comb, d->comb[1].comba, d->comb[1].fmsb,
                            d->comb[1].cfac, d->comb[1].afac, d->comb[1].ifac, d->comb[1].ifaca);
-                    printf("PROBE misc: tex=%d/%d persp=%d sel=%d lod=%d/%d bias=%.9g ck3d=%d ckc=%d ckfn=%u ck3dm=%08x ck3dc=%08x ckcm=%08x ckcc=%08x cc={%.9g,%.9g,%.9g,%.9g} texwh={%g,%g,%g,%g}\n",
+                    printf("PROBE misc: tex=%d/%d persp=%d sel=%d lod=%d/%d bias=%d ck3d=%d ckc=%d ckfn=%u ck3dm=%08x ck3dc=%08x ckcm=%08x ckcc=%08x cc={%.9g,%.9g,%.9g,%.9g} texwh={%g,%g,%g,%g}\n",
                            d->tex_en, d->sec_en, d->do_persp, d->sec_sel,
                            d->need_lod, d->need_lod2, d->lod_bias,
                            d->ck3d_on, d->ckc_on, d->ckfn,
@@ -2786,7 +2780,7 @@ bench_main(uint8_t *code, uint64_t npx)
         ce.sec = s->sec;
         mk_state(&d, &ce);
         d.do_persp = s->persp;
-        d.lod_bias = 0.0f;
+        d.lod_bias = 0;
         for (int k = 0; k < 4; k++)
             d.cc[k] = 0.25f * (float) (k + 1);
         if (s->sten) {
@@ -3067,7 +3061,7 @@ contend_main(uint8_t *code)
     ce.zbpp = 2; ce.zmax = 0xffff; ce.zshift = 0;
     mk_state(&d, &ce);
     d.do_persp = 1;
-    d.lod_bias = 0.0f;
+    d.lod_bias = 0;
     for (int k = 0; k < 4; k++)
         d.cc[k] = 0.25f * (float) (k + 1);
     bench_mk_stage(&d, 0, &s);
@@ -3409,7 +3403,7 @@ sizes_gen(uint8_t *code, const size_class *c0, const size_class *c1,
     d.wmask    = dst8888 ? 0x12345678u : 0x1234u;
     d.do_persp = 1;
     d.sec_sel  = 1;
-    d.lod_bias = 0.333333f;
+    d.lod_bias = 43 * (1 << 13);
     d.premult  = 0;
     for (int k = 0; k < 4; k++)
         d.cc[k] = 0.333333f + 0.1f * (float) k;
@@ -3913,7 +3907,7 @@ bigpx_repro(uint8_t *code)
                 d.sec_en   = dual;
                 d.do_persp = (int) (rng() % 2);
                 d.sec_sel  = (int) (rng() % 2);
-                d.lod_bias = 0.0f;
+                d.lod_bias = 0;
                 d.premult  = 0;
                 for (int k = 0; k < 4; k++)
                     d.cc[k] = (float) (rng() & 0xff) / 255.0f;
@@ -3979,7 +3973,7 @@ persp_bits(float f)
    from sampling: a NaN reciprocal can leave the final pixel unchanged.
    The caller supplies the quotient so signed-zero division is not needed. */
 static int
-persp_select_block(uint8_t *code, int x64, int lod, int st)
+persp_select_block(uint8_t *code, int x64)
 {
     uint8_t block[16384], pattern[32], copy[16];
     rage128_draw_state_t d = { .do_persp = 1 };
@@ -3990,12 +3984,9 @@ persp_select_block(uint8_t *code, int x64, int lod, int st)
         r128_x64_emit_t p = { .base = pattern };
         r128_x64_emit_t c = { .base = copy };
 
-        if (lod)
-            r128_x64_emit_lod(&e, &d, st);
-        else
-            r128_x64_emit_texstage_inline(&e, &d, skips, &nskip);
-        r128_x64_comiss(&p, lod ? 1 : 0, lod ? 14 : 15);
-        r128_x64_movss_rr(&c, 14, lod ? 0 : 1);
+        r128_x64_emit_texstage_inline(&e, &d, skips, &nskip);
+        r128_x64_comiss(&p, 0, 15);
+        r128_x64_movss_rr(&c, 14, 1);
         for (at = 0; at + p.pos + 6 + c.pos <= e.pos; at++)
             if (!memcmp(block + at, pattern, p.pos))
                 break;
@@ -4013,16 +4004,9 @@ persp_select_block(uint8_t *code, int x64, int lod, int st)
         r128_x64_alu_r_imm(&p, 5, 1, X64_RSP, 32);
         r128_x64_sse_rm(&p, 0, 0x11, 14, X64_RSP, 0);
         r128_x64_sse_rm(&p, 0, 0x11, 15, X64_RSP, 16);
-        if (lod) {
-            r128_x64_movss_rr(&p, 14, 1);
-            r128_x64_movss_rr(&p, 1, 0);
-            r128_x64_movss_rr(&p, 0, 14);
-            r128_x64_xorps(&p, 14, 14);
-        } else {
-            r128_x64_mov_r32_imm32(&p, X64_RAX, 0x3f800000);
-            r128_x64_movd_x_r(&p, 14, X64_RAX);
-            r128_x64_xorps(&p, 15, 15);
-        }
+        r128_x64_mov_r32_imm32(&p, X64_RAX, 0x3f800000);
+        r128_x64_movd_x_r(&p, 14, X64_RAX);
+        r128_x64_xorps(&p, 15, 15);
         memcpy(code + p.pos, block + at, size);
         p.pos += size;
         r128_x64_movss_rr(&p, 0, 14);
@@ -4035,13 +4019,9 @@ persp_select_block(uint8_t *code, int x64, int lod, int st)
         r128_a64_emit_t e = { .base = block };
         r128_a64_emit_t p = { .base = pattern };
 
-        if (lod)
-            r128_a64_emit_lod(&e, &d, st);
-        else
-            r128_a64_emit_texstage_inline(&e, &d, skips, &nskip);
+        r128_a64_emit_texstage_inline(&e, &d, skips, &nskip);
         r128_a64_fcmp_s0(&p, 15);
-        r128_a64_fcsel_s(&p, lod ? 29 : 14, lod ? 29 : 26,
-                         lod ? 30 : 14, A64_NE);
+        r128_a64_fcsel_s(&p, 14, 26, 14, A64_NE);
         size = p.pos;
         for (at = 0; at + size <= e.pos; at += 4)
             if (!memcmp(block + at, pattern, size))
@@ -4053,14 +4033,11 @@ persp_select_block(uint8_t *code, int x64, int lod, int st)
         r128_a64_str_d(&p, 14, 31, 16);
         r128_a64_str_d(&p, 15, 31, 24);
         r128_a64_fmov_s_s(&p, 15, 0);
-        r128_a64_fmov_s_s(&p, lod ? 29 : 26, 1);
-        if (lod)
-            r128_a64_fmov_s_w(&p, 30, 31);
-        else
-            r128_a64_fmov_s_imm(&p, 14, 0x70);
+        r128_a64_fmov_s_s(&p, 26, 1);
+        r128_a64_fmov_s_imm(&p, 14, 0x70);
         memcpy(code + p.pos, block + at, size);
         p.pos += size;
-        r128_a64_fmov_s_s(&p, 0, lod ? 29 : 14);
+        r128_a64_fmov_s_s(&p, 0, 14);
         r128_a64_ldr_d(&p, 14, 31, 16);
         r128_a64_ldr_d(&p, 15, 31, 24);
         r128_a64_ldp_x_post(&p, 29, 30, 32);
@@ -4075,14 +4052,14 @@ persp_vectors(uint8_t *code, int dump)
 {
     static const struct {
         const char *name;
-        uint32_t rhw, ir, iw2;
+        uint32_t rhw, ir;
     } vec[] = {
-        { "qnan", 0x7fc00000, 0x7fc00000, 0x7fc00000 },
-        { "+zero", 0x00000000, 0x3f800000, 0x00000000 },
-        { "-zero", 0x80000000, 0x3f800000, 0x00000000 },
-        { "two", 0x40000000, 0x3f000000, 0x3e800000 },
-        { "+inf", 0x7f800000, 0x00000000, 0x00000000 },
-        { "-inf", 0xff800000, 0x80000000, 0x00000000 },
+        { "qnan", 0x7fc00000, 0x7fc00000 },
+        { "+zero", 0x00000000, 0x3f800000 },
+        { "-zero", 0x80000000, 0x3f800000 },
+        { "two", 0x40000000, 0x3f000000 },
+        { "+inf", 0x7f800000, 0x00000000 },
+        { "-inf", 0xff800000, 0x80000000 },
     };
     int selections = 0, failures = 0, rows = 0;
 
@@ -4090,54 +4067,46 @@ persp_vectors(uint8_t *code, int dump)
         printf("persp vectors: skipped (no native backend)\n");
         return 0;
     }
-    for (int site = 0; site < 3; site++) {
-        int lod = site != 0;
-        int st = site == 2;
+    {
         int x64 = dump || JHT_EXEC_X64;
 
         pthread_jit_write_protect_np(0);
-        int len = persp_select_block(code, x64, lod, st);
+        int len = persp_select_block(code, x64);
         pthread_jit_write_protect_np(1);
         if (len <= 0) {
-            printf("persp selection site=%d: generate failed\n", site);
+            printf("persp selection: generate failed\n");
             return -1;
         }
         if (dump) {
-            static const char *paths[] = {
-                "block_persp_ir_x64.bin", "block_persp_iw2_0_x64.bin",
-                "block_persp_iw2_1_x64.bin"
-            };
-            FILE *f = open_output(paths[site]);
+            FILE *f = open_output("block_persp_ir_x64.bin");
 
             if (!f)
                 return -1;
             int ok = fwrite(code, 1, len, f) == (size_t) len;
             if (fclose(f) || !ok)
                 return -1;
-            printf("persp dump %s: %d bytes (not executed)\n", paths[site], len);
-            continue;
+            printf("persp dump: %d bytes (not executed)\n", len);
+            return 0;
         }
         __builtin___clear_cache((char *) code, (char *) code + len);
         for (size_t vi = 0; vi < sizeof(vec) / sizeof(vec[0]); vi++) {
             float rhw, expected;
-            uint32_t want = lod ? vec[vi].iw2 : vec[vi].ir;
+            uint32_t want = vec[vi].ir;
 
             memcpy(&rhw, &vec[vi].rhw, sizeof(rhw));
             memcpy(&expected, &want, sizeof(expected));
             float quotient = rhw != 0.0f
-                ? (lod ? 1.0f / (rhw * rhw) : 1.0f / rhw) : expected;
+                ? 1.0f / rhw : expected;
             float got = ((float (*)(float, float)) (void *) code)(rhw, quotient);
             int ok = isnan(expected) ? isnan(got) : persp_bits(got) == want;
 
             selections++;
             failures += !ok;
-            printf("persp select %s %s st=%d: rhw=%08x C=%08x JIT=%08x %s\n",
-                   x64 ? "x86-64" : "ARM64", lod ? "iw2" : "ir", st,
+            printf("persp select %s ir: rhw=%08x C=%08x JIT=%08x %s\n",
+                   x64 ? "x86-64" : "ARM64",
                    vec[vi].rhw, persp_bits(quotient), persp_bits(got), ok ? "PASS" : "FAIL");
         }
     }
-    if (dump)
-        return 0;
     int selection_failures = failures;
 
     /* Short rows cover vector groups and every scalar remainder. The
@@ -4662,7 +4631,7 @@ main(int argc, char **argv)
         mk_state(&d, &zc[getenv("TEXONE_Z") ? 2 : 0]);
         d.tex_en = 1; d.sec_en = 1;
         d.do_persp = 1; d.sec_sel = 0;
-        d.lod_bias = 0.4609375f;
+        d.lod_bias = 59 * (1 << 13);
         d.premult = 0;
         d.cc[0] = 0.376470596f; d.cc[1] = 0.247058824f;
         d.cc[2] = 0.572549045f; d.cc[3] = 0.788235307f;
@@ -4911,7 +4880,7 @@ main(int argc, char **argv)
                 d.sec_en   = (stages & 2) != 0;
                 d.do_persp = (int) (rng() % 2);
                 d.sec_sel  = (int) (rng() % 2);
-                d.lod_bias = -(float) (int8_t) (rng() & 0xff) / 128.0f;
+                d.lod_bias = -(int32_t) (int8_t) (rng() & 0xff) * (1 << 13);
                 d.premult  = 0;
                 for (int k = 0; k < 4; k++)
                     d.cc[k] = (float) (rng() & 0xff) / 255.0f;
@@ -4993,7 +4962,7 @@ main(int argc, char **argv)
                 d.sec_en   = 0;
                 d.do_persp = (int) (rng() % 2);
                 d.sec_sel  = 0;
-                d.lod_bias = 0.0f;
+                d.lod_bias = 0;
                 d.premult  = 0;
                 for (int k = 0; k < 4; k++)
                     d.cc[k] = (float) (rng() & 0xff) / 255.0f;
@@ -5068,7 +5037,7 @@ main(int argc, char **argv)
                 d.sec_en   = 0;
                 d.do_persp = (int) (rng() % 2);
                 d.sec_sel  = 0;
-                d.lod_bias = -(float) (int8_t) (rng() & 0xff) / 128.0f;
+                d.lod_bias = -(int32_t) (int8_t) (rng() & 0xff) * (1 << 13);
                 d.premult  = 0;
                 for (int k = 0; k < 4; k++)
                     d.cc[k] = (float) (rng() & 0xff) / 255.0f;
@@ -5144,7 +5113,7 @@ main(int argc, char **argv)
                 d.sec_en   = 0;
                 d.do_persp = (int) (rng() % 2);
                 d.sec_sel  = 0;
-                d.lod_bias = -(float) (int8_t) (rng() & 0xff) / 128.0f;
+                d.lod_bias = -(int32_t) (int8_t) (rng() & 0xff) * (1 << 13);
                 d.premult  = 0;
                 for (int k = 0; k < 4; k++)
                     d.cc[k] = (float) (rng() & 0xff) / 255.0f;
@@ -5222,7 +5191,7 @@ main(int argc, char **argv)
                 d.sec_en   = 0;
                 d.do_persp = (int) (rng() % 2);
                 d.sec_sel  = 0;
-                d.lod_bias = -(float) (int8_t) (rng() & 0xff) / 128.0f;
+                d.lod_bias = -(int32_t) (int8_t) (rng() & 0xff) * (1 << 13);
                 d.premult  = 0;
                 for (int k = 0; k < 4; k++)
                     d.cc[k] = (float) (rng() & 0xff) / 255.0f;
@@ -5432,7 +5401,7 @@ main(int argc, char **argv)
                 d.sec_en   = 0;
                 d.do_persp = (int) (rng() % 2);
                 d.sec_sel  = 0;
-                d.lod_bias = 0.0f;
+                d.lod_bias = 0;
                 d.premult  = 0;
                 for (int k = 0; k < 4; k++)
                     d.cc[k] = (float) (rng() & 0xff) / 255.0f;
@@ -5500,7 +5469,7 @@ main(int argc, char **argv)
                 d.sec_en   = 1;
                 d.do_persp = (int) (rng() % 2);
                 d.sec_sel  = (int) (rng() % 2);
-                d.lod_bias = -(float) (int8_t) (rng() & 0xff) / 128.0f;
+                d.lod_bias = -(int32_t) (int8_t) (rng() & 0xff) * (1 << 13);
                 d.premult  = 0;
                 for (int k = 0; k < 4; k++)
                     d.cc[k] = (float) (rng() & 0xff) / 255.0f;
@@ -5609,7 +5578,7 @@ main(int argc, char **argv)
                     d.sec_en   = dual;
                     d.do_persp = (int) (rng() % 2);
                     d.sec_sel  = dual ? (int) (rng() % 2) : 0;
-                    d.lod_bias = -(float) (int8_t) (rng() & 0xff) / 128.0f;
+                    d.lod_bias = -(int32_t) (int8_t) (rng() & 0xff) * (1 << 13);
                     d.premult  = 0;
                     for (int k = 0; k < 4; k++)
                         d.cc[k] = (float) (rng() & 0xff) / 255.0f;
@@ -5724,7 +5693,7 @@ main(int argc, char **argv)
                 d.sec_en   = dual;
                 d.do_persp = (int) (rng() % 2);
                 d.sec_sel  = (int) (rng() % 2);
-                d.lod_bias = 0.0f;
+                d.lod_bias = 0;
                 d.premult  = 0;
                 for (int k = 0; k < 4; k++)
                     d.cc[k] = (float) (rng() & 0xff) / 255.0f;
@@ -5909,7 +5878,7 @@ main(int argc, char **argv)
                 d.sec_en   = dual;
                 d.do_persp = (int) (rng() % 2);
                 d.sec_sel  = dual ? (int) (rng() % 2) : 0;
-                d.lod_bias = -(float) (int8_t) (rng() & 0xff) / 128.0f;
+                d.lod_bias = -(int32_t) (int8_t) (rng() & 0xff) * (1 << 13);
                 d.premult  = 0;
                 for (int k = 0; k < 4; k++)
                     d.cc[k] = (float) (rng() & 0xff) / 255.0f;
@@ -6064,7 +6033,7 @@ main(int argc, char **argv)
                 d.sec_en   = 0;
                 d.do_persp = (int) (rng() % 2);
                 d.sec_sel  = 0;
-                d.lod_bias = -(float) (int8_t) (rng() & 0xff) / 128.0f;
+                d.lod_bias = -(int32_t) (int8_t) (rng() & 0xff) * (1 << 13);
                 d.premult  = 0;
                 for (int k = 0; k < 4; k++)
                     d.cc[k] = (float) (rng() & 0xff) / 255.0f;
@@ -6177,7 +6146,7 @@ main(int argc, char **argv)
                 d.sec_en   = 1;
                 d.do_persp = (int) (rng() % 2);
                 d.sec_sel  = (int) (rng() % 2);
-                d.lod_bias = -(float) (int8_t) (rng() & 0xff) / 128.0f;
+                d.lod_bias = -(int32_t) (int8_t) (rng() & 0xff) * (1 << 13);
                 d.premult  = 0;
                 for (int k = 0; k < 4; k++)
                     d.cc[k] = (float) (rng() & 0xff) / 255.0f;
@@ -6340,7 +6309,7 @@ main(int argc, char **argv)
                 d.sec_en   = 1;
                 d.do_persp = (int) (rng() % 2);
                 d.sec_sel  = (int) (rng() % 2);
-                d.lod_bias = -(float) (int8_t) (rng() & 0xff) / 128.0f;
+                d.lod_bias = -(int32_t) (int8_t) (rng() & 0xff) * (1 << 13);
                 d.premult  = 0;
                 for (int k = 0; k < 4; k++)
                     d.cc[k] = (float) (rng() & 0xff) / 255.0f;
@@ -6500,7 +6469,7 @@ main(int argc, char **argv)
                 d.sec_en   = dual;
                 d.do_persp = (int) (rng() % 2);
                 d.sec_sel  = dual ? (int) (rng() % 2) : 0;
-                d.lod_bias = -(float) (int8_t) (rng() & 0xff) / 128.0f;
+                d.lod_bias = -(int32_t) (int8_t) (rng() & 0xff) * (1 << 13);
                 d.premult  = 0;
                 for (int k = 0; k < 4; k++)
                     d.cc[k] = (float) (rng() & 0xff) / 255.0f;
@@ -6702,7 +6671,7 @@ main(int argc, char **argv)
                     d.sec_en   = dual;
                     d.do_persp = (int) (rng() % 2);
                     d.sec_sel  = dual ? (int) (rng() % 2) : 0;
-                    d.lod_bias = -(float) (int8_t) (rng() & 0xff) / 128.0f;
+                    d.lod_bias = -(int32_t) (int8_t) (rng() & 0xff) * (1 << 13);
                     d.premult  = 0;
                     for (int k = 0; k < 4; k++)
                         d.cc[k] = (float) (rng() & 0xff) / 255.0f;
@@ -6862,7 +6831,7 @@ main(int argc, char **argv)
                     d.sec_en   = 1;
                     d.do_persp = (int) (rng() % 2);
                     d.sec_sel  = (int) (rng() % 2);
-                    d.lod_bias = -(float) (int8_t) (rng() & 0xff) / 128.0f;
+                    d.lod_bias = -(int32_t) (int8_t) (rng() & 0xff) * (1 << 13);
                     d.premult  = 0;
                     for (int k = 0; k < 4; k++)
                         d.cc[k] = (float) (rng() & 0xff) / 255.0f;
@@ -7090,7 +7059,7 @@ main(int argc, char **argv)
                        stays 0, like the 18000 table-fog phase) */
                     d.tex_en   = 1;
                     d.do_persp = (int) (rng() % 2);
-                    d.lod_bias = -(float) (int8_t) (rng() & 0xff) / 128.0f;
+                    d.lod_bias = -(int32_t) (int8_t) (rng() & 0xff) * (1 << 13);
                     for (int k = 0; k < 4; k++)
                         d.cc[k] = (float) (rng() & 0xff) / 255.0f;
                     if (cfg == 7) {
@@ -7234,7 +7203,7 @@ main(int argc, char **argv)
                     d.sec_en   = dual;
                     d.do_persp = (int) (rng() % 2);
                     d.sec_sel  = dual ? (int) (rng() % 2) : 0;
-                    d.lod_bias = -(float) (int8_t) (rng() & 0xff) / 128.0f;
+                    d.lod_bias = -(int32_t) (int8_t) (rng() & 0xff) * (1 << 13);
                     d.premult  = 0;
                     for (int k = 0; k < 4; k++)
                         d.cc[k] = (float) (rng() & 0xff) / 255.0f;
@@ -7416,7 +7385,7 @@ main(int argc, char **argv)
                     d.sec_en   = dual;
                     d.do_persp = (int) (rng() % 2);
                     d.sec_sel  = dual ? (int) (rng() % 2) : 0;
-                    d.lod_bias = -(float) (int8_t) (rng() & 0xff) / 128.0f;
+                    d.lod_bias = -(int32_t) (int8_t) (rng() & 0xff) * (1 << 13);
                     d.premult  = 0;
                     for (int k = 0; k < 4; k++)
                         d.cc[k] = (float) (rng() & 0xff) / 255.0f;
@@ -7553,7 +7522,7 @@ main(int argc, char **argv)
                     if (g_real_tex) {
                         d.do_persp = cfg & 1;
                         d.sec_sel = !!(cfg & 4);
-                        d.lod_bias = frand(-1.0f, 1.0f);
+                        d.lod_bias = ((int32_t) (rng() & 0xff) - 128) * (1 << 13);
                         for (int k = 0; k < 4; k++)
                             d.cc[k] = (float) (rng() & 0xff) / 255.0f;
                         if (d.tex_en)

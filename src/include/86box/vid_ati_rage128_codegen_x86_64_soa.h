@@ -147,6 +147,7 @@ r128_x64_pshift_imm(r128_x64_emit_t *e, int ext, int xd, int imm)
 
 #define r128_x64_pslld(e, d, n) r128_x64_pshift_imm(e, 6, d, n)
 #define r128_x64_psrld(e, d, n) r128_x64_pshift_imm(e, 2, d, n)
+#define r128_x64_psrad(e, d, n) r128_x64_pshift_imm(e, 4, d, n)
 
 /* CMPPS / CMPPD xd, xs, imm8: each lane of xd becomes all ones where
    the predicate holds and zero elsewhere. Only predicate 1 (LT) is

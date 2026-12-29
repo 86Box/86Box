@@ -547,21 +547,15 @@ r128_x64_soa_tex_ck(r128_x64_emit_t *e, const rage128_draw_state_t *ds)
 }
 
 /* Per-pixel LOD on four lanes, the need_lod block of
-   rage128_texstage_run. With the perspective-corrected screen
-   gradients (stage 1 takes the second coordinate set's when sec_sel,
-   SEC_TEX_CNTL_C:SEC_SRC_SEL_ST, selects it):
-     rho2 = max over x and y of (ds * texw)^2 + (dt * texh)^2
-     lod  = rho2 > 0 ? 0.5 * r3d_log2f_fast(rho2) + lod_bias : -1000
-   In: sp in xmm12 and tp in xmm14 (kept; xmm13 is not touched), and
-   the rhw lanes at R128_X64_SP_SOAT_RHW when the draw is perspective
-   correct. Out: lod in xmm11. Scratch xmm0, xmm1, xmm15, rax, and the
-   U0 and U1 slots, which hold no coordinates yet.
-
-   The arithmetic is the scalar r128_x64_emit_lod's, in the same order;
-   its branches become lane masks. maxps returns its second operand
-   when the operands are equal or either is NaN, so maxps(ax2, ay2)
-   gives the C's ax2 > ay2 ? ax2 : ay2. cmpltps is false on NaN, as the
-   C's rho2 > 0 test is. */
+   rage128_texstage_run (stage 1 takes the second coordinate set's
+   gradients when sec_sel, SEC_TEX_CNTL_C:SEC_SRC_SEL_ST, selects it): the
+   largest of the four derivatives in texels, then the integer sum of
+   r3d_lod. In: sp in xmm12 and tp in xmm14 (kept; xmm13 is not touched),
+   and the rhw lanes at R128_X64_SP_SOAT_RHW when the draw is perspective
+   correct. Out: the level in sixteenths, negative when magnified, in
+   xmm11. Scratch xmm0, xmm1, xmm15, rax, and the U1 slot, which holds no
+   coordinates yet. The magnitudes are compared as bits shifted left by
+   one, which drops the sign, as in the scalar r128_x64_lod_term. */
 static void
 r128_x64_soa_tex_lod(r128_x64_emit_t *e, const rage128_draw_state_t *ds, int st)
 {
@@ -573,169 +567,113 @@ r128_x64_soa_tex_lod(r128_x64_emit_t *e, const rage128_draw_state_t *ds, int st)
     int gw[2] = { (int) offsetof(r3d_texctx_t, dWdx),
                   (int) offsetof(r3d_texctx_t, dWdy) };
     int lodv  = e->cp_lodv[st];
-    int tw    = lodv + 0;
-    int th    = lodv + 16;
     int axis;
 
     r128_x64_ld(e, 1, X64_RAX, X64_RBX, (int) offsetof(r128_jit_tri_t, texctx));
-    if (ds->do_persp) {
-        /* iw2 = wp != 0 ? 1 / (wp*wp) : 0 -> U0; wp stays in xmm15 */
+    if (ds->do_persp)
         r128_x64_movaps_ld(e, 15, X64_RSP, R128_X64_SP_SOAT_RHW);
-        r128_x64_movaps_rr(e, 0, 15);
-        r128_x64_mulps(e, 0, 0);
-        r128_x64_sse_rip(e, 0, 0x28, 1, R128_X64_CP_ONEF);
-        r128_x64_divps(e, 1, 0);
-        r128_x64_xorps(e, 0, 0);
-        r128_x64_cmpp_imm(e, 0, 0, 15, 0); /* wp == 0      */
-        r128_x64_pandn(e, 0, 1);
-        r128_x64_movaps_st(e, 0, X64_RSP, R128_X64_SP_SOAT_U0);
-    }
     for (axis = 0; axis < 2; axis++) {
+        r128_x64_soa_tex_gsplat(e, 1, gs[axis]);
         if (ds->do_persp) {
-            /* ds = (dS*wp - sp*dW) * iw2 -> xmm1; dt likewise -> xmm11 */
-            r128_x64_soa_tex_gsplat(e, 1, gs[axis]);
+            /* dS * wp - sp * dW -> xmm1; the T one likewise -> xmm11 */
             r128_x64_mulps(e, 1, 15);
             r128_x64_soa_tex_gsplat(e, 0, gw[axis]);
             r128_x64_movaps_rr(e, 11, 0);
             r128_x64_mulps(e, 11, 12);
             r128_x64_subps(e, 1, 11);
-            r128_x64_sse_rm(e, 0, 0x59, 1, X64_RSP, R128_X64_SP_SOAT_U0);
             r128_x64_mulps(e, 0, 14);
             r128_x64_soa_tex_gsplat(e, 11, gt[axis]);
             r128_x64_mulps(e, 11, 15);
             r128_x64_subps(e, 11, 0);
-            r128_x64_sse_rm(e, 0, 0x59, 11, X64_RSP, R128_X64_SP_SOAT_U0);
-        } else {
-            r128_x64_soa_tex_gsplat(e, 1, gs[axis]);
+        } else
             r128_x64_soa_tex_gsplat(e, 11, gt[axis]);
-        }
-        r128_x64_sse_rip(e, 0, 0x59, 1, tw);  /* * texw   */
-        r128_x64_sse_rip(e, 0, 0x59, 11, th); /* * texh   */
-        r128_x64_mulps(e, 1, 1);
-        r128_x64_mulps(e, 11, 11);
-        r128_x64_addps(e, 1, 11); /* ax2, ay2 */
+        r128_x64_sse_rip(e, 0, 0x59, 1, lodv + 0);   /* * texw   */
+        r128_x64_sse_rip(e, 0, 0x59, 11, lodv + 16); /* * texh   */
+        r128_x64_pslld(e, 1, 1);
+        r128_x64_pslld(e, 11, 1);
+        r128_x64_pmaxud(e, 1, 11);
         if (!axis)
             r128_x64_movaps_st(e, 1, X64_RSP, R128_X64_SP_SOAT_U1);
     }
-    r128_x64_movaps_ld(e, 0, X64_RSP, R128_X64_SP_SOAT_U1);
-    r128_x64_sse_rr(e, 0, 0x5F, 0, 1); /* maxps: rho2 */
-    /* r3d_log2f_fast on every lane: exponent from bits 30:23 minus 127,
-       mantissa forced into [1, 2) by keeping bits 22:0 and ORing in the
-       bits of 1.0f, then the cubic. Lanes with rho2 <= 0 take -1000
-       below. */
-    r128_x64_xorps(e, 15, 15);
-    r128_x64_cmpltps(e, 15, 0); /* rho2 > 0 */
-    r128_x64_movaps_st(e, 15, X64_RSP, R128_X64_SP_SOAT_U0);
-    r128_x64_movaps_rr(e, 1, 0);
-    r128_x64_psrld(e, 1, 23);
-    r128_x64_sse_rip(e, 0x66, 0xDB, 1, R128_X64_CP_255I);
-    r128_x64_cvtdq2ps(e, 1, 1);
-    r128_x64_sse_rip(e, 0, 0x5C, 1, R128_X64_CP_127F); /* e        */
-    r128_x64_sse_rip(e, 0x66, 0xDB, 0, R128_X64_CP_MANT);
-    r128_x64_sse_rip(e, 0x66, 0xEB, 0, R128_X64_CP_ONEF); /* m        */
-    r128_x64_movaps_rr(e, 11, 0);
-    r128_x64_sse_rip(e, 0, 0x59, 11, R128_X64_CP_POLYV + 48);
-    r128_x64_sse_rip(e, 0, 0x58, 11, R128_X64_CP_POLYV + 32);
-    r128_x64_mulps(e, 11, 0);
-    r128_x64_sse_rip(e, 0, 0x58, 11, R128_X64_CP_POLYV + 16);
-    r128_x64_mulps(e, 11, 0);
-    r128_x64_sse_rip(e, 0, 0x58, 11, R128_X64_CP_POLYV + 0);
-    r128_x64_addps(e, 1, 11); /* log2     */
-    r128_x64_sse_rip(e, 0, 0x59, 1, R128_X64_CP_HALFF);
-    r128_x64_sse_rip(e, 0, 0x58, 1, lodv + 32); /* + bias   */
-    r128_x64_movaps_ld(e, 15, X64_RSP, R128_X64_SP_SOAT_U0);
-    r128_x64_sse_rip(e, 0, 0x28, 0, lodv + 48); /* -1000    */
-    r128_x64_pand(e, 1, 15);
-    r128_x64_pandn(e, 15, 0);
-    r128_x64_por(e, 1, 15);
-    r128_x64_movaps_rr(e, 11, 1);
+    r128_x64_movaps_ld(e, 11, X64_RSP, R128_X64_SP_SOAT_U1);
+    r128_x64_pmaxud(e, 11, 1);
+    r128_x64_psrld(e, 11, 4); /* n >> 3             */
+    if (ds->do_persp) {
+        r128_x64_pslld(e, 15, 1);
+        r128_x64_xorps(e, 1, 1);
+        r128_x64_pcmpeqd(e, 1, 15); /* 1/W is zero        */
+        r128_x64_psrld(e, 15, 4);
+        r128_x64_pslld(e, 15, 1);
+        r128_x64_psubd(e, 11, 15); /* - 2 * (q >> 3)     */
+    }
+    r128_x64_sse_rip(e, 0x66, 0xFE, 11, lodv + 32); /* paddd     */
+    r128_x64_psrad(e, 11, 16);
+    if (ds->do_persp)
+        r128_x64_por(e, 11, 1); /* -1: magnify        */
+}
+
+/* xmm11 = the level clamped to [0, top * 16]. A magnified lane becomes
+   level 0, the largest map, in both slot emitters below. */
+static void
+r128_x64_soa_tex_lvl(r128_x64_emit_t *e, int lodv)
+{
+    r128_x64_sse_rip(e, 0, 0x28, 0, lodv + 48);
+    r128_x64_pminsd(e, 11, 0);
+    r128_x64_xorps(e, 0, 0);
+    r128_x64_pmaxsd(e, 11, 0);
 }
 
 /* Per-lane mip slot for the mip-nearest classes (minb 2 and 3, and the
-   undocumented 6 and 7), as r3d_tex_sample picks it: a lane with
-   lod <= 0 samples the largest level, slot top; a lane with lod > 0
-   samples slot top - (int) (lvl + 0.5) with lvl = min(lod, top).
-   cvttps2dq truncates like r3d_f2i: a lane that keeps the result has
-   0 < lvl <= top, inside int range. In: lod in xmm11, which
-   is not needed afterwards. Out: slot indices at R128_X64_SP_SOAT_SL.
-   Scratch xmm0, xmm1, xmm15. ARM64 counterpart:
-   r128_a64_emit_soa_slots. */
+   undocumented 6 and 7), as r3d_tex_sample picks it: slot
+   top - ((lvl + 15) >> 4). In: the level in xmm11, which is not needed
+   afterwards. Out: slot indices at R128_X64_SP_SOAT_SL. Scratch xmm0.
+   ARM64 counterpart: r128_a64_emit_soa_slots. */
 static void
 r128_x64_soa_tex_slots(r128_x64_emit_t *e, int st)
 {
     int lodv = e->cp_lodv[st];
 
-    r128_x64_sse_rip(e, 0, 0x28, 0, lodv + 64); /* (float)top */
-    r128_x64_movaps_rr(e, 15, 0);
-    r128_x64_cmpltps(e, 15, 11); /* top < lod  */
-    r128_x64_movaps_rr(e, 1, 0);
-    r128_x64_pand(e, 1, 15);
-    r128_x64_pandn(e, 15, 11);
-    r128_x64_por(e, 1, 15); /* lvl        */
-    r128_x64_sse_rip(e, 0, 0x58, 1, R128_X64_CP_HALFF);
-    r128_x64_cvttps2dq(e, 1, 1);                /* l          */
-    r128_x64_sse_rip(e, 0, 0x28, 0, lodv + 80); /* top        */
-    r128_x64_psubd(e, 0, 1);                    /* top - l    */
-    r128_x64_xorps(e, 15, 15);
-    r128_x64_cmpltps(e, 15, 11); /* minify     */
-    r128_x64_sse_rip(e, 0, 0x28, 1, lodv + 80);
-    r128_x64_pand(e, 0, 15);
-    r128_x64_pandn(e, 15, 1);
-    r128_x64_por(e, 0, 15);
+    r128_x64_soa_tex_lvl(e, lodv);
+    r128_x64_splat_imm(e, 0, 15, X64_RAX);
+    r128_x64_paddd(e, 11, 0);
+    r128_x64_psrld(e, 11, 4);
+    r128_x64_sse_rip(e, 0, 0x28, 0, lodv + 64); /* top        */
+    r128_x64_psubd(e, 0, 11);
     r128_x64_movaps_st(e, 0, X64_RSP, R128_X64_SP_SOAT_SL);
 }
 
-/* Per-lane slot pair and 8.8 level weight for trilinear (minb 4 and 5),
-   the mip_linear branch of r3d_tex_sample: lvl = min(lod, top),
-   l0 = floor(lvl), f = lvl - l0, slotA = top - l0,
-   slotB = max(slotA - 1, 0), and the weight
-   w = (u32) (f * 256 + 0.5) that r3d_lerp_argb applies.
+/* Per-lane slot pair and level weight for trilinear (minb 4 and 5), the
+   mip_linear branch of r3d_tex_sample: slotA = top - (lvl >> 4),
+   slotB = max(slotA - 1, 0), and the low four bits of the level as a
+   weight out of 256.
 
-   Magnified lanes (lod <= 0) get slotA = slotB = top. The packed lerp
-   of two equal texels returns that texel for any weight from 0 to 256,
-   and f < 1 keeps w in that range, so these lanes come out as one
-   sample of the largest level, as in the C. (They use the minification
-   texel filter; when the magnification filter differs, the split pass
-   resamples them.) The minify mask is used by two selects; blendvps
-   takes its mask implicitly in xmm0, so the mask stays there for
-   both. In: lod in xmm11 (overwritten). Out: slotA
-   at R128_X64_SP_SOAT_SL, slotB at R128_X64_SP_SOAT_SLB, w at
-   R128_X64_SP_SOAT_WM. Scratch xmm0, xmm1, xmm15. ARM64 counterpart:
+   Magnified lanes have level 0, so slotA is the top slot and the weight 0,
+   for which the packed lerp returns slotA's texel: one sample of the
+   largest level, as in the C. (They use the minification texel filter;
+   when the magnification filter differs, the split pass resamples them.)
+   In: the level in xmm11 (overwritten). Out: slotA at
+   R128_X64_SP_SOAT_SL, slotB at R128_X64_SP_SOAT_SLB, the weight at
+   R128_X64_SP_SOAT_WM. Scratch xmm0, xmm1. ARM64 counterpart:
    r128_a64_emit_soa_slots_tri. */
 static void
 r128_x64_soa_tex_slots_tri(r128_x64_emit_t *e, int st)
 {
     int lodv = e->cp_lodv[st];
 
-    r128_x64_sse_rip(e, 0, 0x28, 0, lodv + 64); /* (float)top */
-    r128_x64_movaps_rr(e, 15, 0);
-    r128_x64_cmpltps(e, 15, 11); /* top < lod  */
-    r128_x64_movaps_rr(e, 1, 0);
-    r128_x64_pand(e, 1, 15);
-    r128_x64_pandn(e, 15, 11);
-    r128_x64_por(e, 1, 15);                             /* lvl        */
-    r128_x64_roundps(e, 0, 1, 9);                       /* floor(lvl) */
-    r128_x64_subps(e, 1, 0);                            /* f          */
-    r128_x64_cvttps2dq(e, 0, 0);                        /* l0         */
-    r128_x64_sse_rip(e, 0, 0x5B, 15, R128_X64_CP_256I); /* cvtdq2ps: 256.0f */
-    r128_x64_mulps(e, 1, 15);
-    r128_x64_sse_rip(e, 0, 0x58, 1, R128_X64_CP_HALFF);
-    r128_x64_cvttps2dq(e, 1, 1); /* w          */
+    r128_x64_soa_tex_lvl(e, lodv);
+    r128_x64_movaps_rr(e, 1, 11);
+    r128_x64_pslld(e, 1, 28);
+    r128_x64_psrld(e, 1, 24); /* (lvl & 15) << 4 */
     r128_x64_movaps_st(e, 1, X64_RSP, R128_X64_SP_SOAT_WM);
-    r128_x64_sse_rip(e, 0, 0x28, 1, lodv + 80); /* top        */
-    r128_x64_psubd(e, 1, 0);                    /* A = top-l0 */
-    r128_x64_xorps(e, 0, 0);
-    r128_x64_cmpltps(e, 0, 11);                  /* minify     */
-    r128_x64_sse_rip(e, 0, 0x28, 15, lodv + 80); /* top        */
-    r128_x64_movaps_rr(e, 11, 15);
-    r128_x64_sse38_rr(e, 0x14, 11, 1); /* blendvps   */
-    r128_x64_movaps_st(e, 11, X64_RSP, R128_X64_SP_SOAT_SL);
+    r128_x64_psrld(e, 11, 4);
+    r128_x64_sse_rip(e, 0, 0x28, 1, lodv + 64); /* top        */
+    r128_x64_psubd(e, 1, 11);
+    r128_x64_movaps_st(e, 1, X64_RSP, R128_X64_SP_SOAT_SL);
     r128_x64_pcmpeqd(e, 11, 11);
     r128_x64_paddd(e, 1, 11); /* A - 1      */
-    r128_x64_sse_rip(e, 0, 0x28, 11, R128_X64_CP_ZERO);
-    r128_x64_pmaxsd(e, 1, 11);         /* B          */
-    r128_x64_sse38_rr(e, 0x14, 15, 1); /* blendvps   */
-    r128_x64_movaps_st(e, 15, X64_RSP, R128_X64_SP_SOAT_SLB);
+    r128_x64_xorps(e, 0, 0);
+    r128_x64_pmaxsd(e, 1, 0);
+    r128_x64_movaps_st(e, 1, X64_RSP, R128_X64_SP_SOAT_SLB);
 }
 
 /* The SoA forms of r3d_f2i and r3d_f2u for r128_x64_soa_tex_axis, as
@@ -1132,13 +1070,14 @@ r128_x64_emit_soa_texstage_one(r128_x64_emit_t *e, const rage128_draw_state_t *d
     r128_x64_soa_tex_dot3(e, 12, 11, sa);
     r128_x64_soa_tex_dot3(e, 14, 11, ta);
     if (has_lod) {
-        r128_x64_soa_tex_lod(e, ds, st); /* lod -> xmm11  */
+        r128_x64_soa_tex_lod(e, ds, st); /* level -> xmm11 */
         if (split) {
-            /* mask of the lanes with lod > 0, which keep the
-               minification result */
-            r128_x64_xorps(e, 15, 15);
-            r128_x64_cmpltps(e, 15, 11);
-            r128_x64_movaps_st(e, 15, X64_RSP, R128_X64_SP_SOAT_MSK);
+            /* mask of the lanes with a level of 0 or more, which keep
+               the minification result */
+            r128_x64_movaps_rr(e, 0, 11);
+            r128_x64_pcmpeqd(e, 15, 15);
+            r128_x64_pcmpgtd(e, 0, 15);
+            r128_x64_movaps_st(e, 0, X64_RSP, R128_X64_SP_SOAT_MSK);
         }
         if (tri)
             r128_x64_soa_tex_slots_tri(e, st); /* -> SL/SLB/WM  */
@@ -1195,7 +1134,7 @@ r128_x64_emit_soa_texstage_one(r128_x64_emit_t *e, const rage128_draw_state_t *d
            the C's two r3d_tex_level calls. Pass A uses the slots in SL;
            pass B copies its SLB slots into SL, which the subroutine
            reads. The two results are then blended per lane by the
-           level weight, as r3d_lerp_argb(ca, cb, f) does. */
+           level weight, as the C does. */
         r128_x64_call_to(e, e->soa_csub[st]);
         if (ck && !ck_pass)
             r128_x64_soa_tex_ck(e, ds);
@@ -1219,10 +1158,10 @@ r128_x64_emit_soa_texstage_one(r128_x64_emit_t *e, const rage128_draw_state_t *d
             r128_x64_soa_tex_ck(e, ds);
     }
     if (split) {
-        /* Magnification pass (the C's lod <= 0 case): the
+        /* Magnification pass (the C's lod < 0 case): the
            minification result waits in CA, the largest level is
            sampled again with the magnification filter from the saved
-           s and t, and lanes with lod > 0 keep the minification texel
+           s and t, and minified lanes keep the minification texel
            (a bitwise select). A base-level minification pass leaves
            the top level's words in place, since the fetches only read
            them; a per-lane pass overwrote them, so they are rebuilt. */

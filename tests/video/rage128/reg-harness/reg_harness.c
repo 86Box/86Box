@@ -37682,7 +37682,7 @@ vectors_yuv_border(rage128_t *dev)
                     uint32_t ctl = (dt << 16) | wrap | (st ? 1u : 0u)
                                  | (mip ? 5u << 1 : (1u << 7) | ((uint32_t) filter << 1))
                                  | (filter ? 1u << 4 : 0u);
-                    float grad = mip ? 0.3535533906f : 0.0f;
+                    float grad = mip ? 0.375f : 0.0f;
 
                     wr(dev, RAGE128_TEX_SIZE_PITCH_C, tsp);
                     wr(dev, cntl_reg, ctl);
@@ -37739,7 +37739,8 @@ vectors_yuv_border(rage128_t *dev)
                         if (mip && mode != 2) {
                             /* At 3/16, the 4x4 map is in range and the
                                2x2 map has a 1/8 border contribution.
-                               A half-level LOD blends both maps. */
+                               At 1.5 texels a pixel the level is 8/16,
+                               which blends both maps evenly. */
                             uint32_t lower = border_mix(want, black, 224);
 
                             got = border_draw(dev, st, bs ? 0.1875f : 0.375f,
@@ -38660,6 +38661,213 @@ run_palette16(int verbose)
     harness_cfg_memory_mb = 32;
     rage128_t *dev = rage128_init(&ati_rage128_pro_device);
     vectors_palette16(dev);
+    close_dev(dev);
+    harness_log_quiet = quiet;
+}
+
+/* Mip level selection (r3d_lod and r3d_tex_sample). A 16x16 chain whose
+   five levels are solid grays shows which level, or which blend of two, a
+   pixel takes. step_s and step_t are the S and T steps along x in
+   texels of the largest level, or along y with along_y set, and q is the
+   constant 1/W of the triangle. The level is lg of the larger step less
+   2 lg q and LOD_BIAS / 128, lg being exponent plus mantissa less one,
+   rounded up to a sixteenth. Minification codes 2 and 3 round it up again
+   to a whole level; 4 and 5 blend by the sixteenths. filt holds the
+   minification code in bits 0 to 2 and the magnification filter in bit 3,
+   and s0 is the S coordinate at the origin. */
+static uint32_t
+mip_draw(rage128_t *dev, int st, uint32_t filt, uint32_t bias, float s0,
+         float step_s, float step_t, int along_y, float q)
+{
+    static rage128_raster_state_t rs;
+    r3d_vtx_t v[3];
+
+    wr(dev, RAGE128_PRIM_TEX_CNTL_C, (6u << 16) | (st ? 1u << 7 : filt << 1));
+    if (st)
+        wr(dev, RAGE128_SEC_TEX_CNTL_C, (6u << 16) | (filt << 1) | 1u);
+    wr(dev, RAGE128_TEX_CNTL_C, (bias << 24) | (st ? 0x30u : 0x10u));
+    memset(v, 0, sizeof(v));
+    for (int k = 0; k < 3; k++) {
+        v[k].z       = 0.25f;
+        v[k].rhw     = q;
+        v[k].diffuse = 0xffffffffu;
+        v[k].s = v[k].s2 = s0;
+    }
+    v[1].x = 64.0f;
+    v[2].y = 4.0f;
+    if (along_y) { /* 4 lines of step / 16 */
+        v[2].s = v[2].s2 = s0 + 0.25f * step_s;
+        v[2].t = v[2].t2 = 0.25f * step_t;
+    } else { /* 64 pixels of step / 16 */
+        v[1].s = v[1].s2 = s0 + 4.0f * step_s;
+        v[1].t = v[1].t2 = 4.0f * step_t;
+    }
+    *(uint32_t *) &dev->svga.vram[X64L_A + (1 * 64 + 2) * 4] = 0x11223344u;
+    rage128_raster_state_capture(dev, &rs);
+    rage128_raster_submit_tri(dev, &rs, &v[0], &v[1], &v[2]);
+    flush_sync(dev);
+    return *(uint32_t *) &dev->svga.vram[X64L_A + (1 * 64 + 2) * 4] & 0xffu;
+}
+
+static void
+vectors_mip_level(rage128_t *dev)
+{
+    /* grays 64 apart, so that a blend weight of n/16 adds 4 n */
+    static const uint32_t gray[5] = { 0x08, 0x48, 0x88, 0xc8, 0xc8 };
+    static const struct {
+        uint32_t minb, bias;
+        float    step_s, step_t, q;
+        uint32_t want;
+        int      along_y;
+    } row[] = {
+        /* no bias: the largest level up to one texel a pixel */
+        { 2, 0x00, 1.0f, 0.0f, 1.0f, 0x08 },
+        { 2, 0x00, 1.01f, 0.0f, 1.0f, 0x48 },
+        { 2, 0x00, 2.0f, 0.0f, 1.0f, 0x48 },
+        { 2, 0x00, 2.02f, 0.0f, 1.0f, 0x88 },
+        { 2, 0x00, 4.0f, 0.0f, 1.0f, 0x88 },
+        { 2, 0x00, 4.04f, 0.0f, 1.0f, 0xc8 },
+        /* the three biases the drivers write */
+        { 3, 0x0f, 1.11f, 0.0f, 1.0f, 0x08 },
+        { 3, 0x0f, 1.13f, 0.0f, 1.0f, 0x48 },
+        { 3, 0x0f, 2.22f, 0.0f, 1.0f, 0x48 },
+        { 3, 0x0f, 2.25f, 0.0f, 1.0f, 0x88 },
+        { 2, 0x7f, 1.98f, 0.0f, 1.0f, 0x08 },
+        { 2, 0x7f, 2.0f, 0.0f, 1.0f, 0x48 },
+        { 2, 0x7f, 3.96f, 0.0f, 1.0f, 0x48 },
+        { 2, 0x7f, 4.0f, 0.0f, 1.0f, 0x88 },
+        { 3, 0x3f, 1.48f, 0.0f, 1.0f, 0x08 },
+        { 3, 0x3f, 1.51f, 0.0f, 1.0f, 0x48 },
+        { 3, 0x3f, 2.96f, 0.0f, 1.0f, 0x48 },
+        { 3, 0x3f, 3.02f, 0.0f, 1.0f, 0x88 },
+        /* the lowest bias switches at half a texel a pixel */
+        { 2, 0x80, 0.5f, 0.0f, 1.0f, 0x08 },
+        { 2, 0x80, 0.51f, 0.0f, 1.0f, 0x48 },
+        /* the larger of two equal steps, not the length of the diagonal */
+        { 3, 0x3f, 1.45f, 1.45f, 1.0f, 0x08 },
+        { 3, 0x3f, 1.0f, 1.51f, 1.0f, 0x48 },
+        /* two levels blended in sixteenths, rounded up to one */
+        { 4, 0x00, 1.25f, 0.0f, 1.0f, 0x18 },
+        { 4, 0x00, 1.26f, 0.0f, 1.0f, 0x1c },
+        { 5, 0x00, 1.51f, 0.0f, 1.0f, 0x2c },
+        { 4, 0x00, 2.0f, 0.0f, 1.0f, 0x48 },
+        { 5, 0x00, 3.0f, 0.0f, 1.0f, 0x68 },
+        { 5, 0x00, 100.0f, 0.0f, 1.0f, 0xc8 },
+        /* 1/W a power of two changes nothing; at 0.75 lg reads -0.5 and
+           0.5625 its square, so the switch moves down to 0.889 */
+        { 2, 0x00, 1.0f, 0.0f, 0.5f, 0x08 },
+        { 2, 0x00, 1.01f, 0.0f, 0.5f, 0x48 },
+        { 2, 0x00, 0.88f, 0.0f, 0.75f, 0x08 },
+        { 2, 0x00, 0.9f, 0.0f, 0.75f, 0x48 },
+        /* a step counts by its magnitude, S or T, along x or y */
+        { 2, 0x00, -1.0f, 0.0f, 1.0f, 0x08 },
+        { 2, 0x00, -2.02f, 0.0f, 1.0f, 0x88 },
+        { 2, 0x00, 1.0f, -2.02f, 1.0f, 0x88 },
+        { 2, 0x00, 2.0f, 0.0f, 1.0f, 0x48, 1 },
+        { 2, 0x00, 2.02f, 0.0f, 1.0f, 0x88, 1 },
+        { 2, 0x00, 1.0f, 4.04f, 1.0f, 0xc8, 1 },
+        { 5, 0x00, 0.0f, -3.0f, 1.0f, 0x68, 1 },
+        /* a zero 1/W magnifies (modeled) */
+        { 2, 0x00, 4.04f, 0.0f, 0.0f, 0x08 },
+        { 5, 0x00, 4.04f, 0.0f, 0.0f, 0x08 },
+    };
+    /* MIN and MAG filters that differ: columns of the largest level
+       alternate 0x20 and 0x60, and S stays at 8.25 texels while T steps,
+       so a nearest fetch reads 0x20 and a bilinear one 0x30. The MAG
+       filter acts below one texel a pixel, the MIN filter from there on,
+       and codes 0 and 1 never leave the largest level. */
+    static const struct {
+        uint32_t filt;
+        float    step_t;
+        uint32_t want;
+    } fr[] = {
+        { 0 | 8, 0.9f, 0x30 },
+        { 0 | 8, 1.0f, 0x20 },
+        { 0 | 8, 3.0f, 0x20 },
+        { 1, 0.9f, 0x20 },
+        { 1, 1.0f, 0x30 },
+        { 1, 3.0f, 0x30 },
+        { 2 | 8, 0.9f, 0x30 },
+        { 2 | 8, 1.0f, 0x20 },
+        { 2 | 8, 1.01f, 0x48 },
+        { 3, 0.9f, 0x20 },
+        { 3, 1.0f, 0x30 },
+        { 3, 1.01f, 0x48 },
+    };
+    uint64_t jr0, jr1, jt, js, jm0, jm1;
+    uint64_t gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+    int      jv = rage128_jit_verify_mode(dev);
+    char     what[128];
+
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+    x64l_context(dev);
+    wr(dev, RAGE128_SCALE_3D_CNTL, 1u << 30);
+    wr(dev, RAGE128_TEX_SIZE_PITCH_C, 0x04440444u);
+    wr(dev, RAGE128_PRIM_TEX_COMBINE_CNTL_C, 0x00184041u);
+    wr(dev, RAGE128_SEC_TEX_COMBINE_CNTL_C, 0x00184041u);
+    for (int l = 0; l < 5; l++) {
+        uint32_t base = X64L_TEX + (l ? 0x300u + 0x100u * (uint32_t) l : 0u);
+
+        for (int i = 0; i < 256 >> (2 * l); i++)
+            ((uint32_t *) &dev->svga.vram[base])[i] = gray[l] * 0x01010101u;
+        wr(dev, RAGE128_PRIM_TEX_OFFSET_C(4 - l), base);
+        wr(dev, RAGE128_SEC_TEX_OFFSET_C(4 - l), base);
+    }
+    r128_texcache_dirty(dev, X64L_TEX, 0x800u);
+    for (int st = 0; st < 2; st++)
+        for (size_t i = 0; i < sizeof(row) / sizeof(row[0]); i++) {
+            uint32_t px = mip_draw(dev, st, row[i].minb, row[i].bias, 0.0f, row[i].step_s,
+                                   row[i].step_t, row[i].along_y, row[i].q);
+
+            snprintf(what, sizeof(what), "mip-level st=%d MIN %u bias %02x %c step %g/%g q %g", st,
+                     row[i].minb, row[i].bias, row[i].along_y ? 'y' : 'x', row[i].step_s,
+                     row[i].step_t, row[i].q);
+            printf("%s: %02x (want %02x)\n", what, px, row[i].want);
+            check32(what, px, row[i].want);
+        }
+    for (int i = 0; i < 256; i++)
+        ((uint32_t *) &dev->svga.vram[X64L_TEX])[i] = ((i & 1) ? 0x60u : 0x20u) * 0x01010101u;
+    r128_texcache_dirty(dev, X64L_TEX, 0x400u);
+    for (int st = 0; st < 2; st++)
+        for (size_t i = 0; i < sizeof(fr) / sizeof(fr[0]); i++) {
+            uint32_t px = mip_draw(dev, st, fr[i].filt, 0, 8.25f / 16.0f, 0.0f, fr[i].step_t, 0,
+                                   1.0f);
+
+            snprintf(what, sizeof(what), "mip-level st=%d MIN %u MAG %u step %g", st,
+                     fr[i].filt & 7u, fr[i].filt >> 3, fr[i].step_t);
+            printf("%s: %02x (want %02x)\n", what, px, fr[i].want);
+            check32(what, px, fr[i].want);
+        }
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_SCALE_3D_CNTL, 0);
+    wr(dev, 0x16c4, 0x00000006);
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (jv) {
+        printf("mip-level JIT: rows=%llu mismatch_rows=%llu\n",
+               (unsigned long long) (jr1 - jr0), (unsigned long long) (jm1 - jm0));
+        check_true("mip-level legs reach compiled rows", jr1 > jr0);
+        check_true("mip-level JIT matches", jm1 == jm0);
+    }
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        printf("mip-level GPU: segments=%llu mismatched=%llu\n",
+               (unsigned long long) (gs1 - gs0), (unsigned long long) (gb1 - gb0));
+        check_true("mip-level legs reach GPU segments", gs1 > gs0);
+        check_true("mip-level GPU matches", gb1 == gb0);
+    } else if (getenv("R128_GPU") && !strcmp(getenv("R128_GPU"), "verify"))
+        printf("SKIP mip-level GPU: verify backend unavailable\n");
+}
+
+static void
+run_mip_level(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    rage128_t *dev = rage128_init(&ati_rage128_pro_device);
+    vectors_mip_level(dev);
     close_dev(dev);
     harness_log_quiet = quiet;
 }
@@ -41548,7 +41756,7 @@ static const char *const shard_units[] = {
     "gpu2d-verify",
     "x64legs", "synctel", "yuv-border", "texture-alpha", "dither-init", "color-widen",
     "palette16",
-    "sec-persp", "sec-only", "dst-1555-4444", "plane-mask-alias", "zoff-tfog",
+    "mip-level", "sec-persp", "sec-only", "dst-1555-4444", "plane-mask-alias", "zoff-tfog",
     "stipple-fast", "lanegap-expectedfail", "gpu-carry", "gpu-r2d", "tex-keep",
     "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks",
     "maxx-secondary", "tex-keep-wrap", "tex-cache-wrap"
@@ -42288,6 +42496,8 @@ main(int argc, char **argv)
         run_color_widen(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("palette16"))
         run_palette16(argc > 1 && !strcmp(argv[1], "-v"));
+    if (unit_selected("mip-level"))
+        run_mip_level(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("sec-persp"))
         run_sec_persp(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("sec-only"))

@@ -1385,27 +1385,19 @@ r3d_tex_level(rage128_t *dev, const rage128_raster_state_t *rs, int st,
     }
 }
 
-/* Per-channel lerp of two ARGB8888 colors by f in [0,1]. */
-static uint32_t
-r3d_lerp_argb(uint32_t x, uint32_t y, float f)
-{
-    return r3d_lerp_packed(x, y, r3d_f2u(f * 256.0f + 0.5f));
-}
-
 /* Sample texture stage `st`; returns the filtered ARGB8888 color and,
    in *nearest, the nearest texel (the chroma key compares texels before
    filtering). The filter codes are PRIM_MIN_BLEND_FCN (SDK: Table 6-4,
    p. 6-40 / PDF 152): 0 nearest in the largest map, 1 bilinear in the
    largest map, 2 nearest in the nearest map, 3 bilinear in the nearest
    map, 4 "1x1 filtering", 5 trilinear. mag is the stage's decoded
-   nearest-or-bilinear flag (see r3d_stage_hdr_init). lod is the
-   log2 minification relative to the largest map (> 0 minifies), with
-   LOD_BIAS already applied. When has_lod is 0, no per-pixel derivatives
-   exist for this stage and the largest map is sampled with the stage's
-   filter. */
+   nearest-or-bilinear flag (see r3d_stage_hdr_init). lod is the mip
+   level in sixteenths from r3d_lod: 0 is the largest map, and a negative
+   level magnifies. When has_lod is 0, no per-pixel derivatives exist for
+   this stage and the largest map is sampled with the stage's filter. */
 static uint32_t
 r3d_tex_sample(rage128_t *dev, const rage128_raster_state_t *rs, int st,
-               r3d_stage_desc_t *d, float s, float t, float lod,
+               r3d_stage_desc_t *d, float s, float t, int lod,
                int has_lod, uint32_t *nearest)
 {
     uint32_t minb   = d->minb;
@@ -1420,13 +1412,13 @@ r3d_tex_sample(rage128_t *dev, const rage128_raster_state_t *rs, int st,
        the MAG filter's when magnifying. Without a per-pixel LOD the
        fetch is bilinear unless both filters are nearest. */
     if (!has_lod || mipdis || minb < 2) {
-        int linear = has_lod ? (lod > 0.0f ? (int) (minb & 1) : (mag == 1))
+        int linear = has_lod ? (lod >= 0 ? (int) (minb & 1) : (mag == 1))
                              : !(minb == 0 && mag == 0);
         return r3d_tex_level(dev, rs, st, d, top, s, t, linear, nearest);
     }
 
-    /* Magnifying (lod <= 0): the MAG filter picks the texel filter. */
-    if (lod <= 0.0f)
+    /* Magnifying: the MAG filter picks the texel filter. */
+    if (lod < 0)
         return r3d_tex_level(dev, rs, st, d, top, s, t, mag == 1, nearest);
 
     /* Minifying with mip maps. 2 takes the nearest texel in the nearest
@@ -1438,47 +1430,81 @@ r3d_tex_sample(rage128_t *dev, const rage128_raster_state_t *rs, int st,
        GL_LINEAR_MIPMAP_NEAREST to 3 (R128_MIN_BLEND_MIPLINEAR) and
        GL_NEAREST_MIPMAP_LINEAR to 4, and the Windows 98 Direct3D driver
        writes the Direct3D filter code minus 1 into [3:1] (RE:
-       ati3draa.dll @b00d8132). */
+       ati3draa.dll @b00d8132).
+
+       "Nearest map" is the next smaller one: 2 and 3 take the level
+       rounded up, so anything past one texel a pixel already leaves the
+       largest map. The LOD_BIAS values of both drivers fit that rule:
+       Mesa's 0x3f, half a level, turns it into rounding to nearest, and
+       the 0x7f the Windows 98 driver writes for these codes, a whole
+       level, into rounding down. The supplement's description of
+       LOD_BIAS says the same (see the draw-state setup). 4 and 5 blend by
+       the sixteenths of the level. Both the rounding and the blend's
+       four-bit weight are modeled. */
     {
-        float lvl          = lod > (float) top ? (float) top : lod;
-        int   texel_linear = (minb == 3 || minb == 5);
-        int   mip_linear   = (minb == 4 || minb == 5);
+        int lvl          = lod > top * 16 ? top * 16 : lod;
+        int texel_linear = (minb == 3 || minb == 5);
+        int mip_linear   = (minb == 4 || minb == 5);
 
         if (mip_linear) {
-            int      l0    = r3d_f2i(floorf(lvl));
-            float    f     = lvl - (float) l0;
-            int      slotA = top - l0;
-            int      slotB = top - (l0 + 1);
+            int      slotA = top - (lvl >> 4);
+            int      slotB = slotA > 0 ? slotA - 1 : 0;
+            uint32_t w     = (uint32_t) (lvl & 15);
             uint32_t ca, cb;
 
-            if (slotB < 0)
-                slotB = 0;
             ca = r3d_tex_level(dev, rs, st, d, slotA, s, t, texel_linear, nearest);
+            if (!w)
+                return ca;
             cb = r3d_tex_level(dev, rs, st, d, slotB, s, t, texel_linear, NULL);
-            return r3d_lerp_argb(ca, cb, f);
+            return r3d_lerp_packed(ca, cb, w << 4);
         }
-        return r3d_tex_level(dev, rs, st, d, top - r3d_f2i(lvl + 0.5f), s, t,
+        return r3d_tex_level(dev, rs, st, d, top - ((lvl + 15) >> 4), s, t,
                              texel_linear, nearest);
     }
 }
 
-/* Fast log2f for the per-pixel LOD: the float's exponent plus a cubic
-   least-squares fit of log2(m) for the mantissa m in [1, 2); the error
-   is at most 1.4e-3 of a mip level. Finite positive input only (the
-   caller checks rho2 > 0). */
-static inline float
-r3d_log2f_fast(float x)
+/* Bits of |x|. For finite values they order like the values, so the
+   largest of several magnitudes is an integer maximum. */
+static inline uint32_t
+r3d_abs_bits(float x)
 {
     union {
         float    f;
         uint32_t u;
-    } v     = { x };
-    float e = (float) (int) ((v.u >> 23) & 0xff) - 127.0f;
-    float m;
+    } v = { x };
 
-    v.u = (v.u & 0x007fffffu) | 0x3f800000u; /* mantissa -> [1,2) */
-    m   = v.f;
-    return e + (-2.133847707f + m * (3.010783972f + m * (-1.029521946f + m * 0.153918478f)));
+    return v.u & 0x7fffffffu;
+}
+
+static inline uint32_t
+r3d_max_u32(uint32_t a, uint32_t b)
+{
+    return a > b ? a : b;
+}
+
+/* The mip level of a pixel in sixteenths, negative when the texture is
+   magnified. n holds the bits of the largest stride, in texels of the
+   largest map and still multiplied by the square of the pixel's 1/W, q
+   the bits of |1/W| (1.0 for an affine stage):
+
+     level = lg(n) - 2 lg(q) - LOD_BIAS / 128, rounded up to 1/16
+
+   lg is a float's exponent plus its mantissa less one, which a shift of
+   the bits gives directly. It is exact at powers of two and at most 0.09
+   low between them. The sum runs in units of 2^-20 of a level; the
+   constant holds the two exponent biases and the round-up of 63/1024 of a
+   level, 1/1024 short of a full step so that an exact sixteenth stays put
+   after float rounding. The documents give no formula: the measure, lg and
+   the 1/16 step are modeled. So is the treatment of a 1/W that no visible
+   vertex gives: zero magnifies, and a negative one counts by its
+   magnitude. The JIT and GPU lanes run the same integer steps. */
+static inline int
+r3d_lod(uint32_t n, uint32_t q, int32_t bias)
+{
+    if (!q)
+        return -1;
+    return ((int32_t) (n >> 3) - 2 * (int32_t) (q >> 3) + bias
+            + R3D_LOD_ROUND) >> 16;
 }
 
 /* Alpha-blend factor for an ALPHA_BLND_SRC or ALPHA_BLND_DST code, as
@@ -1928,43 +1954,34 @@ rage128_texstage_run(void *tcv, float w0, float w1, float w2, float *col)
         float    tp  = w0 * tc->tta + w1 * tc->ttb + w2 * tc->ttc;
         float    s   = sp * ir;
         float    t   = tp * ir;
-        float    lod = 0.0f;
+        int      lod = 0;
         uint32_t tx, tnear;
 
-        /* Per-pixel LOD: log2 of the larger of the texel-space
-           derivative lengths along x and along y, taken through the
-           perspective divide. The documents do not give the chip's LOD
-           formula; this is the usual isotropic measure. It is computed
-           only when the sampler uses it (need_lod): for mip-map
+        /* Per-pixel LOD from the largest single derivative of S or T
+           along x or y, in texels. The derivative of a quotient S/Q is
+           (dS Q - S dQ) / Q^2, and r3d_lod takes the division by Q^2 in
+           the logarithm, so no divide is needed here. Taking the largest
+           component, not the length of a step, is modeled. The LOD is
+           computed only when the sampler uses it (need_lod): for mip-map
            selection, or when the MIN and MAG filters differ and the
            sign of the LOD picks between them. */
         if (ds->need_lod) {
-            float dsx, dsy, dtx, dty, ax2, ay2, rho2;
+            float    dsx = tc->dSdx, dsy = tc->dSdy;
+            float    dtx = tc->dTdx, dty = tc->dTdy;
+            uint32_t n;
 
             if (ds->do_persp) {
                 /* rhw is this same dot, computed once above. */
-                float wp  = rhw;
-                float iw2 = (wp != 0.0f) ? 1.0f / (wp * wp) : 0.0f;
-
-                dsx = (tc->dSdx * wp - sp * tc->dWdx) * iw2;
-                dsy = (tc->dSdy * wp - sp * tc->dWdy) * iw2;
-                dtx = (tc->dTdx * wp - tp * tc->dWdx) * iw2;
-                dty = (tc->dTdy * wp - tp * tc->dWdy) * iw2;
-            } else {
-                dsx = tc->dSdx;
-                dsy = tc->dSdy;
-                dtx = tc->dTdx;
-                dty = tc->dTdy;
+                dsx = dsx * rhw - sp * tc->dWdx;
+                dsy = dsy * rhw - sp * tc->dWdy;
+                dtx = dtx * rhw - tp * tc->dWdx;
+                dty = dty * rhw - tp * tc->dWdy;
             }
-            dsx *= ds->texw0;
-            dsy *= ds->texw0;
-            dtx *= ds->texh0;
-            dty *= ds->texh0;
-            ax2  = dsx * dsx + dtx * dtx;
-            ay2  = dsy * dsy + dty * dty;
-            rho2 = ax2 > ay2 ? ax2 : ay2;
-            lod  = rho2 > 0.0f ? 0.5f * r3d_log2f_fast(rho2) + ds->lod_bias
-                               : -1000.0f;
+            n   = r3d_max_u32(r3d_max_u32(r3d_abs_bits(dsx * ds->texw0),
+                                          r3d_abs_bits(dsy * ds->texw0)),
+                              r3d_max_u32(r3d_abs_bits(dtx * ds->texh0),
+                                          r3d_abs_bits(dty * ds->texh0)));
+            lod = r3d_lod(n, r3d_abs_bits(ds->do_persp ? rhw : 1.0f), ds->lod_bias);
         }
 
         tx = r3d_tex_sample(dev, rs, 0, &tc->sd0, s, t, lod, ds->need_lod,
@@ -2019,7 +2036,7 @@ rage128_texstage_run(void *tcv, float w0, float w1, float w2, float *col)
         float    tp2  = sel ? (w0 * tc->t2a + w1 * tc->t2b + w2 * tc->t2c)
                             : (w0 * tc->tta + w1 * tc->ttb + w2 * tc->ttc);
         float    s, t;
-        float    lod2 = 0.0f;
+        int      lod2 = 0;
         uint32_t tx;
 
         if (own) {
@@ -2042,33 +2059,23 @@ rage128_texstage_run(void *tcv, float w0, float w1, float w2, float *col)
         if (ds->need_lod2) {
             float gsx = sel ? tc->dS2dx : tc->dSdx, gsy = sel ? tc->dS2dy : tc->dSdy;
             float gtx = sel ? tc->dT2dx : tc->dTdx, gty = sel ? tc->dT2dy : tc->dTdy;
-            float dsx, dsy, dtx, dty, ax2, ay2, rho2;
+            float    dsx = gsx, dsy = gsy, dtx = gtx, dty = gty;
+            uint32_t n;
 
             if (persp2) {
-                float wp  = rhw2;
-                float iw2 = (wp != 0.0f) ? 1.0f / (wp * wp) : 0.0f;
                 float gwx = ds->sel_w ? tc->dW2dx : tc->dWdx;
                 float gwy = ds->sel_w ? tc->dW2dy : tc->dWdy;
 
-                dsx = (gsx * wp - sp2 * gwx) * iw2;
-                dsy = (gsy * wp - sp2 * gwy) * iw2;
-                dtx = (gtx * wp - tp2 * gwx) * iw2;
-                dty = (gty * wp - tp2 * gwy) * iw2;
-            } else {
-                dsx = gsx;
-                dsy = gsy;
-                dtx = gtx;
-                dty = gty;
+                dsx = gsx * rhw2 - sp2 * gwx;
+                dsy = gsy * rhw2 - sp2 * gwy;
+                dtx = gtx * rhw2 - tp2 * gwx;
+                dty = gty * rhw2 - tp2 * gwy;
             }
-            dsx *= ds->texw1;
-            dsy *= ds->texw1;
-            dtx *= ds->texh1;
-            dty *= ds->texh1;
-            ax2  = dsx * dsx + dtx * dtx;
-            ay2  = dsy * dsy + dty * dty;
-            rho2 = ax2 > ay2 ? ax2 : ay2;
-            lod2 = rho2 > 0.0f ? 0.5f * r3d_log2f_fast(rho2) + ds->lod_bias
-                               : -1000.0f;
+            n    = r3d_max_u32(r3d_max_u32(r3d_abs_bits(dsx * ds->texw1),
+                                           r3d_abs_bits(dsy * ds->texw1)),
+                               r3d_max_u32(r3d_abs_bits(dtx * ds->texh1),
+                                           r3d_abs_bits(dty * ds->texh1)));
+            lod2 = r3d_lod(n, r3d_abs_bits(persp2 ? rhw2 : 1.0f), ds->lod_bias);
         }
         tx = r3d_tex_sample(dev, rs, 1, &tc->sd1, s, t, lod2, ds->need_lod2,
                             NULL);
@@ -4982,14 +4989,13 @@ r3d_draw_state_derive(rage128_raster_state_t *rs)
     /* TEX_CNTL_C LOD_BIAS [31:24] is "an 8 bit signed fraction that
        affects the log of the stride": 0 switches maps when the stride
        passes 1.0, -128 at 0.5, and 127 just before 2.0, for both stages
-       (CCE 3D supplement, TEX_CNTL_C). So the model subtracts b / 128
-       from the LOD, a range of one level either way. The drivers seen
-       here all bias toward the finer map: Mesa r128 r128_tex.c r128TexEnv
-       writes 0x3f for a GL bias of 0, and the Windows 98 Direct3D driver
-       writes 0x0f normally and 0x7f for nearest-map filtering (RE:
-       ati3draa.dll @b00d8148). Whether the bias combines with the model's
-       LOD measure the way it does with the chip's is not known. */
-    ds->lod_bias = -(float) (int8_t) ((tc >> 24) & 0xff) / 128.0f;
+       (CCE 3D supplement, TEX_CNTL_C). So b / 128 is subtracted from the
+       level, a range of one level either way, held here in units of 2^-20
+       of a level. The drivers seen here all bias toward the finer map:
+       Mesa r128 r128_tex.c r128TexEnv writes 0x3f for a GL bias of 0, and
+       the Windows 98 Direct3D driver writes 0x0f normally and 0x7f for
+       nearest-map filtering (RE: ati3draa.dll @b00d8148). */
+    ds->lod_bias = -(int32_t) (int8_t) ((tc >> 24) & 0xff) * (1 << 13);
     /* Texture lighting combines the output of the texture stages with
        the iterated vertex color and alpha (SDK: Texture Mapping,
        p. 6-42 / PDF 154; SDK: Table 6-15, p. 6-46 / PDF 158; SDK: Table
