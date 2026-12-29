@@ -767,9 +767,12 @@ s3_virge_update_irq_timer(void *priv)
 static void
 s3_virge_serialport_ddc_write(virge_t *virge, uint8_t *reg, uint8_t val)
 {
+    /* Bit 4 = 0 leaves both lines alone, and they go high. */
+    if (val & 0x10)
+        i2c_gpio_set(virge->i2c, !!(val & SERIAL_PORT_SCW), !!(val & SERIAL_PORT_SDW));
+    else if (*reg & 0x10)
+        i2c_gpio_set(virge->i2c, 1, 1);
     *reg = val & ~(SERIAL_PORT_SCR | SERIAL_PORT_SDR);
-    if (*reg & 0x10)
-        i2c_gpio_set(virge->i2c, !!(*reg & SERIAL_PORT_SCW), !!(*reg & SERIAL_PORT_SDW));
 }
 
 static uint8_t
@@ -777,13 +780,12 @@ s3_virge_serialport_ddc_read(virge_t *virge, uint8_t reg)
 {
     uint8_t temp;
 
+    /* Bits 2 and 3 are the state of the pins, whether bit 4 lets this register drive them or not. */
     temp = reg;
-    if (reg & 0x10) {
-        if (i2c_gpio_get_scl(virge->i2c) && (reg & SERIAL_PORT_SCW))
-            temp |= SERIAL_PORT_SCR;
-        if (i2c_gpio_get_sda(virge->i2c) && (reg & SERIAL_PORT_SDW))
-            temp |= SERIAL_PORT_SDR;
-    }
+    if (i2c_gpio_get_scl(virge->i2c) && (!(reg & 0x10) || (reg & SERIAL_PORT_SCW)))
+        temp |= SERIAL_PORT_SCR;
+    if (i2c_gpio_get_sda(virge->i2c) && (!(reg & 0x10) || (reg & SERIAL_PORT_SDW)))
+        temp |= SERIAL_PORT_SDR;
     return temp;
 }
 
@@ -1242,12 +1244,9 @@ s3_virge_in(uint16_t addr, void *priv)
                     ret                      = svga->crtc[0x45];
                     break;
                 case 0x5c: /* General Output Port Register */
-                    ret = svga->crtc[svga->crtcreg] & 0xa0;
-                    if (((svga->miscout >> 2) & 3) == 3)
-                        ret |= svga->crtc[0x42] & 0x0f;
-                    else
-                        ret |= ((svga->miscout >> 2) & 3);
+                    ret = svga->crtc[0x5c];
                     if ((ret & 0xa0) == 0xa0) {
+                        ret &= ~0x50;
                         if ((svga->crtc[0x5c] & 0x40) && i2c_gpio_get_scl(virge->i2c))
                             ret |= 0x40;
                         if ((svga->crtc[0x5c] & 0x10) && i2c_gpio_get_sda(virge->i2c))

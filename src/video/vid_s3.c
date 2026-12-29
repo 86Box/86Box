@@ -2823,9 +2823,12 @@ s3_vblank_start(svga_t *svga)
 static void
 s3_serialport_ddc_write(s3_t *s3, uint8_t *reg, uint8_t val)
 {
-    *reg = val & ~(SERIAL_PORT_SCR | SERIAL_PORT_SDR);
+    /* Bit 4 = 0 leaves both lines alone, and they go high. */
     if (val & 0x10)
         i2c_gpio_set(s3->i2c, !!(val & SERIAL_PORT_SCW), !!(val & SERIAL_PORT_SDW));
+    else if (*reg & 0x10)
+        i2c_gpio_set(s3->i2c, 1, 1);
+    *reg = val & ~(SERIAL_PORT_SCR | SERIAL_PORT_SDR);
 }
 
 static uint8_t
@@ -2833,13 +2836,12 @@ s3_serialport_ddc_read(s3_t *s3, uint8_t reg)
 {
     uint8_t temp;
 
+    /* Bits 2 and 3 are the state of the pins, whether bit 4 lets this register drive them or not. */
     temp = reg;
-    if (reg & 0x10) {
-        if (i2c_gpio_get_scl(s3->i2c) && (reg & SERIAL_PORT_SCW))
-            temp |= SERIAL_PORT_SCR;
-        if (i2c_gpio_get_sda(s3->i2c) && (reg & SERIAL_PORT_SDW))
-            temp |= SERIAL_PORT_SDR;
-    }
+    if (i2c_gpio_get_scl(s3->i2c) && (!(reg & 0x10) || (reg & SERIAL_PORT_SCW)))
+        temp |= SERIAL_PORT_SCR;
+    if (i2c_gpio_get_sda(s3->i2c) && (!(reg & 0x10) || (reg & SERIAL_PORT_SDW)))
+        temp |= SERIAL_PORT_SDR;
     return temp;
 }
 
@@ -4777,11 +4779,16 @@ s3_in(uint16_t addr, void *priv)
                 case 0x51:
                     return svga->crtc[0x51];
                 case 0x5c: /* General Output Port Register */
-                    temp = svga->crtc[0x5c] & 0xf0;
-                    if (((svga->miscout >> 2) & 3) == 0x03)
-                        temp |= svga->crtc[0x42] & 0x0f;
-                    else
-                        temp |= ((svga->miscout >> 2) & 0x03);
+                    /* Bits 3-0 show the clock select to an external clock chip (Vision864 and Vision964
+                       p. 17-8). The Trios have no such pins and a plain register. */
+                    temp = svga->crtc[0x5c];
+                    if (s3->chip < S3_TRIO32) {
+                        temp &= 0xf0;
+                        if (((svga->miscout >> 2) & 3) == 0x03)
+                            temp |= svga->crtc[0x42] & 0x0f;
+                        else
+                            temp |= ((svga->miscout >> 2) & 0x03);
+                    }
                     if (s3->elsa_eeprom) {
                         temp &= 0xaf;
                         if ((svga->crtc[0x5c] & 0x10) && nmc93cxx_eeprom_read(s3->eeprom))
