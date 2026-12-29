@@ -1030,6 +1030,54 @@ info_cdrom(strbuf_t *sb, int i)
 }
 
 static int
+info_has_rdisk(int i)
+{
+    return (rdisk_drives[i].bus_type != RDISK_BUS_DISABLED) && rdisk_drives[i].image_path[0];
+}
+
+static void
+info_rdisk(strbuf_t *sb, int i)
+{
+    info_drive(sb, i, rdisk_drives[i].image_path);
+}
+
+static int
+info_has_mo(int i)
+{
+    return (mo_drives[i].bus_type != MO_BUS_DISABLED) && mo_drives[i].image_path[0];
+}
+
+static void
+info_mo(strbuf_t *sb, int i)
+{
+    info_drive(sb, i, mo_drives[i].image_path);
+}
+
+static int
+info_has_pccard(int i)
+{
+    return pcmcia_slots_active() && (i < pcmcia_socket_count());
+}
+
+static void
+info_pccard(strbuf_t *sb, int i)
+{
+    const int type = pcmcia_card_type[i];
+
+    sb_printf(sb, "{\"socket\":\"%c\",\"card\":", 'a' + i);
+    sb_json_string(sb, (type > 0) ? pcmcia_card_get_internal_name(type) : "none");
+    /* While one card is changed for another, the socket is empty for a time. */
+    sb_printf(sb, ",\"inserted\":%s", pcmcia_socket_card_name(i) ? "true" : "false");
+    if (pcmcia_card_is_cf(type)) {
+        char image[MAX_IMAGE_PATH_LEN];
+        pcmcia_cf_get_image(i, image, sizeof(image), NULL);
+        sb_printf(sb, ",\"file\":");
+        sb_json_string(sb, image);
+    }
+    sb_printf(sb, "}");
+}
+
+static int
 info_has_net(int i)
 {
     return network_dev_available(i);
@@ -1104,6 +1152,9 @@ static const info_part_t info_parts[] = {
     INFO_LIST(hdd, HDD_NUM),
     INFO_LIST(floppy, FDD_NUM),
     INFO_LIST(cdrom, CDROM_NUM),
+    INFO_LIST(rdisk, RDISK_NUM),
+    INFO_LIST(mo, MO_NUM),
+    INFO_LIST(pccard, PCMCIA_SOCKETS),
     INFO_LIST(net, NET_CARD_MAX),
     INFO_LIST(serial, SERIAL_MAX),
 #ifdef USE_GDBSTUB
