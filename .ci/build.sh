@@ -718,17 +718,18 @@ then
 		sudo sed -i -e 's/--enable-libproxy/--disable-libproxy/g' "$wget_portfile"
 		sudo sed -i -e 's/port:libproxy//g' "$wget_portfile"
 
-		while :
-		do
-			# Attempt to install dependencies.
+		# Keep tee from hiding a failed install without changing other pipelines.
+		while ! (
+			set -o pipefail
 			sudo "$macports/bin/port" install $(cat .ci/dependencies_macports.txt) 2>&1 | tee macports.log
-
+		)
+		do
 			# Check for port activation errors.
 			stuck_dep=$(grep " cannot be built while another version of " macports.log | cut -d" " -f10)
 			if [ -n "$stuck_dep" ]
 			then
 				# Deactivate the stuck dependency and try again.
-				sudo "$macports/bin/port" -f deactivate "$stuck_dep"
+				sudo "$macports/bin/port" -f deactivate "$stuck_dep" || exit 99
 				continue
 			fi
 
@@ -736,12 +737,18 @@ then
 			if [ -n "$stuck_dep" ]
 			then
 				# Activate the stuck dependency and try again.
-				sudo "$macports/bin/port" -f activate "$stuck_dep"
+				sudo "$macports/bin/port" -f activate "$stuck_dep" || exit 99
 				continue
 			fi
 
-			# Stop if no errors were found.
-			break
+			# The failing subport's configure output is only in its own log.
+			log=$(sed -n 's|^Error: See \(.*/main\.log\) for details\.$|\1|p' macports.log | head -n 1)
+			if [ -f "$log" ] && [ -r "$log" ]
+			then
+				echo "[!] Last 100 lines of $log" >&2
+				tail -n 100 "$log" >&2
+			fi
+			exit 99
 		done
 
 		# Remove MacPorts error detection log.
