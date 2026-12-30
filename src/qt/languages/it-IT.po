@@ -6897,6 +6897,9 @@ msgstr "Radio FM"
 msgid "Odd raster brightness (200-line mode)"
 msgstr "Luminosità delle righe dispari (modo a 200 righe)"
 
+msgid "Use GDC microcode"
+msgstr ""
+
 msgid "Linear interpolation (200-line graphics)"
 msgstr "Interpolazione lineare (grafica a 200 righe)"
 

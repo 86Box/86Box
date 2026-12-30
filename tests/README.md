@@ -102,6 +102,41 @@ masks with uPD72020 measurements, covering 14-bit wraparound and the order
 of the D1 and D2 updates. It also checks that an arc with DM omitted
 writes only its last dot when DC is `0x3fff`.
 
+#### Optional uPD7220 and uPD7220A microcode
+
+In **Settings > Display**, click **Configure** beside the internal video
+adapter and enable **Use GDC microcode**. This option defaults
+to off. It applies to the EC 1834 COL and to both GDCs on the PC-9801VX and
+DA. Boards with a uPD72020 always use the high-level processor.
+
+Supply your own `roms/video/upd7220/upd7220.bin` (256 bytes, 128 little-endian
+14-bit words). Both chips require CRC32 `b984efea`. If the file is missing,
+has the wrong length or fails validation, 86Box logs the failure and uses
+the high-level processor. The ROM drives command dispatch, register loads, FIFO
+readback, drawing and transfer sequencing, and display partition latching.
+The memory arbiter, DMA handshakes and drawing arithmetic remain shared.
+SCROLL runs at the board's latch point. Readback strobes are grouped by
+memory cycle. These timings are approximate.
+
+The default tests use small synthetic programs to check switching, routing,
+SCROLL return, reset and fallback. For the extra ROM checks, set
+`UPD7220_TEST_ROM` to an absolute file path. This enables microcode for
+both chip models in `Upd7220`, the COL display and DMA tests, and the
+PC-98 graphics fixtures. The mapping test checks both PC-98 GDCs after
+reset. Without a dump it checks fallback using a synthetic ROM with a
+valid layout and an unrecognized CRC32.
+
+Checks for reserved commands cover the paths selected by this ROM.
+For example, `A8h` selects the two-byte read loop while the high-level
+processor returns one byte per word. This has not been verified on a
+physical uPD7220 or uPD7220A.
+
+```sh
+cmake --build build --target vid_upd7220_tests vid_ec1834_col_tests pc98_graphics_tests pc98_video_mapping_tests
+UPD7220_TEST_ROM="$PWD/roms/video/upd7220/upd7220.bin" \
+  ctest --test-dir build -R '^(Upd7220|EC1834[.]COL|pc98_graphics|pc98_video_mapping)$' --output-on-failure --no-tests=error
+```
+
 To build the [PC-98 graphics tests](video/pc98/CMakeLists.txt) on their
 own without Qt or GoogleTest, use a separate build directory.
 

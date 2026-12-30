@@ -6836,6 +6836,9 @@ msgstr "FM 收音機"
 msgid "Odd raster brightness (200-line mode)"
 msgstr "奇數掃描行亮度 (200 行模式)"
 
+msgid "Use GDC microcode"
+msgstr ""
+
 msgid "Linear interpolation (200-line graphics)"
 msgstr "線性插補 (200 行圖形模式)"
 

@@ -223,7 +223,6 @@ rdat_counts(void)
     /* Word counts measured on an EC 1834 COL. */
     static const uint8_t counts[] = { 0, 1, 2, 5, 80 };
 
-    col_graphics();
     for (unsigned i = 0; i < sizeof(counts); i++)
         rdat_count(0xa0, counts[i]);
 
@@ -233,9 +232,11 @@ rdat_counts(void)
 }
 
 static void
-rdat_steps(upd7220_model_t model, unsigned dir)
+rdat_steps(upd7220_model_t model, unsigned dir, const uint8_t *rom)
 {
     upd7220_init(&g, model, NULL, rd, wr);
+    if (rom)
+        CHECK(upd7220_set_microcode(&g, rom, UPD7220_ROM_SIZE));
     param(0x0f, 0x16);
     param(0x47, 80);
     for (unsigned i = 0; i < 33; i++)
@@ -761,9 +762,266 @@ external_sync(void)
     CHECK(g.bus_hclock == 14 && g.bus_line == 5);
 }
 
+static void
+microcode_blank(void)
+{
+    /* Start both blanked and unblanked to distinguish setting DISP
+     * from simply ignoring 05h on the original 7220. */
+    for (unsigned de = 0; de < 2; de++) {
+        cmd(0x0c | de, NULL, 0);
+        CHECK(g.de == de && g.resync == !de);
+        cmd(0x05, NULL, 0);
+        CHECK(g.de == (g.model == upd7220) && !g.resync);
+    }
+}
+
+static void
+microcode_scroll(void)
+{
+    upd7220_init(&g, upd7220a, NULL, rd, wr);
+    for (unsigned i = 0; i < 16; i++)
+        g.ra[i] = i + 1;
+
+    /* Suspend a synthetic PRAM write loop between parameters. */
+    g.control[0x40] = 0x08a8; /* DB -> RA */
+    g.control[0x14] = 0x0869; /* DB -> M */
+    g.control[0x74] = 0x03a8; /* advance RA */
+    cmd(0x74, (const uint8_t[]) { 0x31, 0x42 }, 2);
+    CHECK(g.ra[4] == 0x31 && g.ra[5] == 0x42 && g.ra_addr == 6);
+
+    /* Redirect only the frame entry to RA8. Pass through ROA 20h as
+     * ordinary code and return with a nonstandard next address. */
+    g.control[0x60] = 0x0643; /* IMM(8) -> RA */
+    g.control[0x61] = 0x02c0; /* DADL -> 20h */
+    g.control[0x20] = 0x0289; /* DADH -> 44h */
+    g.control[0x44] = 0x0345; /* SLL  -> 62h */
+    g.control[0x62] = 0x030b; /* SLH  -> 45h */
+    g.control[0x45] = 0x0141; /* SCROLL_RET */
+    upd7220_latch_partitions(&g, 0x0f);
+    CHECK(!memcmp(g.ra_display, g.ra + 8, 4));
+    CHECK(!memcmp(g.ra_display + 4, g.ra + 4, 12));
+    CHECK(g.seq.roa == 0x14 && g.ra_addr == 6);
+    upd7220_write(&g, 0, 0x53);
+    upd7220_advance(&g, 4);
+    CHECK(g.ra[6] == 0x53 && g.ra_addr == 7);
+}
+
+/* Seed the control store directly for synthetic programs. The public
+ * loader accepts only a verified dump. */
+static void
+microcode_switch(void)
+{
+    uint8_t rom[UPD7220_ROM_SIZE] = { 0 };
+    upd7220_init(&g, upd7220, NULL, rd, wr);
+    CHECK(!upd7220_set_microcode(&g, rom, sizeof(rom)));
+    rom[0x81] = 0x0c;
+    CHECK(!upd7220_set_microcode(&g, rom, sizeof(rom) - 1));
+    CHECK(!upd7220_set_microcode(&g, rom, sizeof(rom))); /* valid layout, wrong CRC */
+    CHECK(!g.control[0x40]);
+    g.control[0x40] = 0x0a00; /* DB -> DISP */
+    microcode_blank();
+    upd7220_init(&g, upd7220a, NULL, rd, wr);
+    g.control[0x40] = 0x0a00;
+    microcode_blank();
+
+    upd7220_init(&g, upd7220, NULL, rd, wr);
+    g.control[0x40] = 0x08e0; /* indirect jump */
+    g.control[0x0f] = 0x0d00; /* 47h loads zoom instead of pitch */
+    upd7220_write(&g, 1, 0x47);
+    CHECK(!upd7220_set_microcode(&g, NULL, 0));
+    upd7220_advance(&g, 4);
+    CHECK(!g.busy_clocks && g.command_active && g.seq.roa == 0x0f);
+    upd7220_write(&g, 0, 0x32);
+    upd7220_advance(&g, 2);
+    CHECK(!g.pitch && g.disp == 3 && g.gchr == 2);
+    upd7220_reset(&g);
+    param(0x47, 0x56);
+    CHECK(!g.pitch && g.disp == 5 && g.gchr == 6);
+    CHECK(upd7220_set_microcode(&g, NULL, 0));
+    param(0x47, 80);
+    CHECK(g.pitch == 80);
+
+    /* Branch on A + 80h, selecting two different parameter destinations.
+     * Even a read command must follow this ROM into a write handler. */
+    upd7220_init(&g, upd7220a, NULL, rd, wr);
+    g.control[0x40] = 0x2108;
+    g.control[0x04] = 0x0c80;
+    g.control[0x05] = 0x0cc0;
+    param(0x7f, 0x12);
+    param(0xe0, 0x34);
+    CHECK(g.mask == 0x1234 && !g.fifo_count && !g.read_ready);
+
+    /* Rewire the reply order. Send the mask high byte first and omit
+     * the cursor bytes entirely, even for a standard CURD opcode. */
+    g.control[0x40] = 0x1183;
+    g.control[0x41] = 0x1100;
+    upd7220_write(&g, 1, 0xe0);
+    upd7220_advance(&g, 8);
+    CHECK(upd7220_read(&g, 1) == 0x12);
+    upd7220_advance(&g, 4);
+    CHECK(upd7220_read(&g, 1) == 0x34);
+    CHECK(!g.fifo_count && !g.read_ready);
+
+    /* A new dispatch must not overwrite the VRAM input latch. */
+    g.dbin          = 0x7654;
+    g.control[0x40] = 0x1000; /* DBINL -> FIFO */
+    upd7220_write(&g, 1, 0xe0);
+    upd7220_advance(&g, 6);
+    CHECK(upd7220_read(&g, 1) == 0x54);
+
+    upd7220_init(&g, upd72020, NULL, rd, wr);
+    CHECK(!upd7220_set_microcode(&g, rom, sizeof(rom)));
+    param(0x47, 40);
+    CHECK(g.pitch == 40);
+}
+
+static void
+microcode_commands(const uint8_t *rom, upd7220_model_t model)
+{
+    const uint8_t sync[] = { 2, 0x26, 0x82, 0x0c, 4, 1, 0xe0, 0x55 };
+    upd7220_init(&g, model, NULL, rd, wr);
+    CHECK(upd7220_set_microcode(&g, rom, UPD7220_ROM_SIZE));
+    cmd(0x00, sync, sizeof(sync));
+    CHECK(g.mode == 2 && g.aw == 40 && g.al == 480 && g.vbp == 21 && !g.de);
+    if (model == upd7220a) {
+        microcode_blank();
+        cursor(0x1234, 7);
+        cmd(0x09, NULL, 0);
+        CHECK(g.de && !g.resync && !g.ead);
+    }
+    cmd(0x6b, NULL, 0);
+    CHECK(g.de);
+    cmd(0x4b, (const uint8_t[]) { 0x8f, 0x4c, 0x72 }, 3);
+    CHECK(g.lr == 16 && g.dc && g.ctop == 12 && g.cbot == 14 && g.br == 9);
+    for (unsigned i = 0; i < 16; i++) {
+        cursor(0x23456, i);
+        CHECK(g.ead == 0x23456 && g.mask == (1u << i));
+    }
+    /* FFh goes through the read dispatcher to the CURD entry. */
+    const uint8_t curd[] = { 0x56, 0x34, 2, 0, 0x80 };
+    upd7220_write(&g, 1, 0xff);
+    for (unsigned i = 0; i < sizeof(curd); i++) {
+        upd7220_advance(&g, 32);
+        CHECK(upd7220_read(&g, 0) & UPD7220_SR_DRDY);
+        CHECK(upd7220_read(&g, 1) == curd[i]);
+    }
+    g.lad = 0x12345;
+    g.sr |= UPD7220_SR_LPEN;
+    upd7220_write(&g, 1, 0xc0);
+    upd7220_advance(&g, 32);
+    CHECK(!(g.sr & UPD7220_SR_LPEN));
+    for (unsigned i = 0; i < 3; i++) {
+        upd7220_advance(&g, 4);
+        CHECK(upd7220_read(&g, 1) == (uint8_t) (g.lad >> (8 * i)));
+    }
+
+    /* Interrupt a PRAM stream with SCROLL and resume at the same byte. */
+    cmd(0x74, (const uint8_t[]) { 1, 2, 3, 4 }, 4);
+    upd7220_latch_partitions(&g, 2);
+    CHECK(!memcmp(&g.ra[4], &g.ra_display[4], 4) && g.ra_display[5] == 2);
+    upd7220_write(&g, 0, 0x55);
+    upd7220_advance(&g, 8);
+    CHECK(g.ra[8] == 0x55 && g.ra_addr == 9);
+
+    param(0x47, 8);
+    figs(2, 3, 0x1234);
+    CHECK(g.figs.dc == 3 && g.figs.d == 0x1234 && g.figs.d2 == 0x1234);
+    CHECK(g.figs.d1 == 0x3fff && g.figs.dm == 0x3fff);
+    cursor(0x100, 0);
+    ram[0x100] = 0;
+    cmd(0x6c, NULL, 0);
+    CHECK(ram[0x100] == 5 && g.mask == 16);
+    cmd(0x7e, (const uint8_t[]) { 2, 1 }, 2);
+    cursor(0x100, 0);
+    figs(0x12, 1, 2);
+    ram[0x100] = ram[0xf8] = 0;
+    send(0x68, NULL, 0);
+    param(0x47, 9); /* Must wait for the second row, including DB -> A. */
+    CHECK(g.pitch == 9);
+    CHECK(ram[0x100] == 1 && ram[0xf8] == 2 && !(g.sr & UPD7220_SR_DRAW));
+
+    param(0x0f, 0);
+    figs(2, 0, 1);
+    cursor(0x120, 0);
+    mask(0xffff);
+    cmd(0x20, (const uint8_t[]) { 0xcd, 0xab, 0x34, 0x12 }, 4);
+    CHECK(ram[0x120] == 0xabcd && ram[0x121] == 0x1234);
+    ram[0x122] = ram[0x123] = 0xffff;
+    param(0x30, 0x42);
+    param(0x38, 0x53);
+    CHECK(ram[0x122] == 0xff42 && ram[0x123] == 0x53ff);
+    /* The 10h alias reaches the word loop despite CR bit 4. */
+    cmd(0x10, (const uint8_t[]) { 0x57, 0x13 }, 2);
+    CHECK(ram[0x124] == 0x1357);
+
+    param(0x0f, 2);
+    rdat_counts();
+    cursor(0x200, 0);
+    figs(2, 80, 1);
+    upd7220_write(&g, 1, 0xb8);
+    upd7220_advance(&g, 32);
+    CHECK(upd7220_read(&g, 1) == 0x80);
+    param(0x47, 42); /* abort the byte stream */
+    CHECK(g.pitch == 42 && !g.transfer_words_left && !(g.sr & UPD7220_SR_DRDY));
+
+    cursor(0x300, 0);
+    mask(0xffff);
+    figs(2, 0, 1);
+    cmd(0x24, NULL, 0);
+    CHECK((g.sr & UPD7220_SR_DMA) && g.dma_drq && g.dma_bytes_left == 2);
+    upd7220_dack_write(&g, 0x43);
+    upd7220_dack_write(&g, 0x21);
+    CHECK(!(g.sr & UPD7220_SR_DMA) && ram[0x300] == 0x2143);
+
+    send(0x62, NULL, 0);
+    send(0x47, (const uint8_t[]) { 99 }, 1);
+    upd7220_advance(&g, 1000);
+    CHECK(!g.busy_clocks && g.fifo_count == 2 && g.pitch == 42);
+    send(0x08, NULL, 0);
+    CHECK((g.ead == 0) == (model == upd7220a));
+    send(0x01, NULL, 0);
+    param(0x47, 88);
+    CHECK(g.pitch == 88 && !g.fifo_count && !g.ead);
+}
+
+static void
+microcode_rom(const char *path)
+{
+    uint8_t rom[UPD7220_ROM_SIZE + 1];
+    FILE   *fp = fopen(path, "rb");
+    CHECK(fp != NULL);
+    size_t size = fread(rom, 1, sizeof(rom), fp);
+    fclose(fp);
+    CHECK(size == UPD7220_ROM_SIZE);
+    upd7220_init(&g, upd72020, NULL, rd, wr);
+    CHECK(!upd7220_set_microcode(&g, rom, size));
+
+    /* A single low bit outside the dispatch entry passes the layout
+     * checks. Reject it without modifying the installed copy. */
+    upd7220_init(&g, upd7220a, NULL, rd, wr);
+    CHECK(upd7220_set_microcode(&g, rom, size));
+    rom[0] ^= 1;
+    CHECK(!upd7220_set_microcode(&g, rom, size));
+    rom[0] ^= 1;
+    for (unsigned i = 0; i < size; i += 2)
+        CHECK(g.control[i / 2] == (rom[i] | (rom[i + 1] << 8)));
+
+    microcode_commands(rom, upd7220);
+    microcode_commands(rom, upd7220a);
+    rdat_steps(upd7220, 2, rom);
+    rdat_steps(upd7220, 0, rom);
+    rdat_steps(upd7220a, 2, rom);
+    rdat_steps(upd7220a, 0, rom);
+}
+
 int
 main(void)
 {
+    microcode_switch();
+    microcode_scroll();
+    const char *path = getenv("UPD7220_TEST_ROM");
+    if (path && *path)
+        microcode_rom(path);
     model_commands();
     expanded_addresses();
     mixed_character_areas();
@@ -773,11 +1031,12 @@ main(void)
     sync_and_pitch();
     cursor_and_mask();
     word_writes();
+    col_graphics();
     rdat_counts();
-    rdat_steps(upd7220, 2);
-    rdat_steps(upd7220, 0);
-    rdat_steps(upd7220a, 2);
-    rdat_steps(upd7220a, 0);
+    rdat_steps(upd7220, 2, NULL);
+    rdat_steps(upd7220, 0, NULL);
+    rdat_steps(upd7220a, 2, NULL);
+    rdat_steps(upd7220a, 0, NULL);
     fill_rate();
     dma_raster_lines();
     dma_rate_and_rectangle();

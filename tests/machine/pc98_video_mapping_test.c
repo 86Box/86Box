@@ -98,9 +98,18 @@ pc98_gfx_mode_set(int mode)
     gfx_mode = mode;
 }
 
+static int         microcode_option;
+static unsigned    microcode_opens;
+static unsigned    microcode_size;
+static const char *microcode_path;
+
 int
 device_get_config_int(const char *name)
 {
+    if (!strcmp(name, "gdc_microcode")) {
+        CHECK(vx_roms || da_roms);
+        return microcode_option;
+    }
     if (!strcmp(name, "onboard_s3"))
         return wab_option;
     if (!strcmp(name, "onboard_gd5430"))
@@ -123,7 +132,21 @@ machine_get_config_int(char *name)
 FILE *
 rom_fopen(const char *path, char *mode)
 {
-    (void) mode;
+    if (!strcmp(path, UPD7220_ROM_PATH)) {
+        microcode_opens++;
+        if (microcode_path && *microcode_path)
+            return fopen(microcode_path, mode);
+        if (!microcode_size)
+            return NULL;
+        FILE *fp = tmpfile();
+        if (!fp)
+            abort();
+        /* A single MAST write at the dispatch root. */
+        for (unsigned i = 0; i < microcode_size; i++)
+            fputc(i == 0x81 ? 0x0c : 0, fp);
+        rewind(fp);
+        return fp;
+    }
     size_t   size = 0;
     unsigned seed = 0;
     if ((strstr(path, "pc9801vx/ipl.rom") && vx_roms) ||
@@ -192,6 +215,7 @@ rom_init_data(rom_t *rom, const uint8_t *data, uint32_t addr, int sz, int mask, 
 }
 
 void(pclog)(const char *fmt, ...) { (void) fmt; }
+void always_log(const char *fmt, ...) { (void) fmt; }
 void
 timer_enable(pc_timer_t *t)
 {
@@ -391,6 +415,45 @@ close_video(const device_t *dev, pc98_86box_t *d)
     dev->close(d);
     chipset_device->close(chipset);
     chipset = NULL;
+}
+
+static void
+test_microcode_config(void)
+{
+    const device_t *boards[] = { &pc9801_video_device, &pc9801da_video_device,
+                                 &pc9821ap2_video_device, &pc9821an_video_device,
+                                 &pc9801bx4_video_device, &pc9821xe10_video_device };
+    CHECK(!microcode_opens);
+    microcode_option = 1;
+    microcode_path   = getenv("UPD7220_TEST_ROM");
+    for (unsigned i = 0; i < sizeof(boards) / sizeof(boards[0]); i++) {
+        const device_config_t *cfg = boards[i]->config;
+        while (cfg && cfg->type != CONFIG_END && strcmp(cfg->name, "gdc_microcode"))
+            cfg++;
+        CHECK((cfg && cfg->type == CONFIG_BINARY && !cfg->default_int) == (i < 2));
+        microcode_size  = UPD7220_ROM_SIZE;
+        microcode_opens = 0;
+        pc98_86box_t *d = open_video(boards[i]);
+        CHECK(microcode_opens == (i < 2));
+        if (!d)
+            continue;
+        reset_video(boards[i], d);
+        bool enabled = i < 2 && microcode_path && *microcode_path;
+        CHECK(!!d->core.text_gdc.control[0x40] == enabled);
+        CHECK(!!d->core.graph_gdc.control[0x40] == enabled);
+        close_video(boards[i], d);
+    }
+    microcode_path = NULL;
+    const unsigned sizes[] = { 0, UPD7220_ROM_SIZE - 1, UPD7220_ROM_SIZE, UPD7220_ROM_SIZE + 1 };
+    for (unsigned i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        microcode_size = sizes[i];
+        pc98_86box_t *d = open_video(&pc9801_video_device);
+        if (!d)
+            continue;
+        CHECK(!d->core.text_gdc.control[0x40] && !d->core.graph_gdc.control[0x40]);
+        close_video(&pc9801_video_device, d);
+    }
+    microcode_option = 0;
 }
 
 /* Raster and clock tests need the core without ROMs or bus registration. */
@@ -1672,6 +1735,7 @@ main(void)
     CHECK(!pc9801_video_device.available());
     CHECK(pc9801_video_device.init(&pc9801_video_device) == NULL);
     font_roms = 1;
+    test_microcode_config();
     test_model(&pc9801_video_device, 2, 3);
     is386        = 1;
     cpu_16bitbus = 0;

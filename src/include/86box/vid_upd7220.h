@@ -76,6 +76,20 @@ typedef struct upd7220_figs_t {
     uint16_t dm;
 } upd7220_figs_t;
 
+enum { UPD7220_ROM_SIZE = 256 };
+
+typedef struct upd7220_sequencer_t {
+    uint8_t roa;       /* control store address, zero when idle */
+    uint8_t acc;
+    uint8_t bus;
+    uint8_t steps;     /* bound internal loops between external events */
+    uint8_t dma;       /* DMOD has selected the DMA pins */
+    uint8_t lanes;     /* PTNL/H loaded by FIFO strobes */
+    uint8_t reading;
+    uint8_t read_wait; /* wait for the memory arbiter to fill DBIN */
+    uint8_t next_row;  /* character row continuation */
+} upd7220_sequencer_t;
+
 typedef struct upd7220_t {
     upd7220_model_t           model;
     void                     *opaque;
@@ -193,14 +207,18 @@ typedef struct upd7220_t {
      * engine runs, leaving the input FIFO available to the host. */
     uint8_t  work_kind;
     uint8_t  work_dir;
-    uint8_t  work_side;
-    uint8_t  work_pattern_index;
     uint16_t work_data;
     uint32_t work_index;
     uint32_t work_row;
     int32_t  work_error;
     uint16_t work_arc_d1;
     uint16_t work_arc_d2;
+
+    uint16_t            dbin; /* VRAM input latch, retained between commands */
+    upd7220_sequencer_t seq;
+    /* Keep the control store across reset. A zero entry word selects the
+     * high-level command processor. Must remain last. */
+    uint16_t control[UPD7220_ROM_SIZE / 2];
 } upd7220_t;
 
 void upd7220_init(upd7220_t *gdc, upd7220_model_t model, void *opaque,
@@ -208,6 +226,10 @@ void upd7220_init(upd7220_t *gdc, upd7220_model_t model, void *opaque,
 void upd7220_reset(upd7220_t *gdc);
 /* UPD7220_OPT_* bits. They survive upd7220_reset(). */
 void upd7220_set_options(upd7220_t *gdc, unsigned options);
+
+/* Install the verified 128 x 14-bit ROM after init/reset. Failure leaves
+ * the control store intact. Pass NULL and zero for high-level emulation. */
+bool upd7220_set_microcode(upd7220_t *gdc, const uint8_t *rom, size_t size);
 
 /* offset 0 = parameter/status; offset 1 = command/FIFO data */
 void    upd7220_write(upd7220_t *gdc, unsigned offset, uint8_t data);
