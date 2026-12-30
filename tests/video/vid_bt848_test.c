@@ -677,6 +677,73 @@ test_rf_static(const device_t *info)
     video_input_set_emu_time_override(false, 0);
 }
 
+/* VRO/VRE come with FIELD's edge, a blanking interval after the last line, so
+   that a program looping back at the end of a frame (Linux's bttv) still waits
+   at its SYNC while the driver takes the last line's interrupt. */
+static void
+test_vreset_timing(const device_t *info)
+{
+    bt848_t *dev = bt_init(info);
+
+    dev->pci[0][0x04] = 0x06;  /* memory, bus master */
+    bt_w(dev, 0, 0x00c, 0x12); /* 720x480 YUY2, both fields */
+    bt_w(dev, 0, 0x08c, 0x12);
+    bt_w(dev, 0, 0x01c, 0xd0);
+    bt_w(dev, 0, 0x09c, 0xd0);
+    bt_w(dev, 0, 0x014, 0x04); /* VACTIVE 104h: 130 lines a field */
+    bt_w(dev, 0, 0x094, 0x04);
+    bt_w(dev, 0, 0x0d4, 0x44);
+    bt_w(dev, 0, 0x0dc, 0x03);
+
+    /* SYNC FM1, the lines (dropped), JUMP (RISCI), SYNC VRO/VRE, JUMP back */
+    for (int odd = 1; odd >= 0; odd--) {
+        const uint32_t lines = 130;
+        uint32_t       p     = PROG;
+        uint32_t       sync;
+
+        put32(p, ((uint32_t) OP_SYNC << 28) | (1u << 15) | ST_FM1);
+        put32(p + 4, 0);
+        p += 8;
+        for (uint32_t i = 0; i < lines; i++, p += 4)
+            put32(p, (OP_SKIP << 28) | (1u << 27) | (1u << 26) | (720 * 2));
+        sync = p + 8;
+        put32(p, ((uint32_t) OP_JUMP << 28) | (1u << 24));
+        put32(p + 4, sync);
+        put32(sync, ((uint32_t) OP_SYNC << 28) | (odd ? ST_VRO : ST_VRE));
+        put32(sync + 4, 0);
+        put32(sync + 8, (uint32_t) OP_JUMP << 28);
+        put32(sync + 12, PROG);
+
+        dev->field    = !odd;
+        dev->blanking = 0;
+        bt_w(dev, 0, 0x10c, 0);
+        bt_w(dev, 0, 0x114, PROG);
+        bt_w(dev, 0, 0x10c, DMA_FIFO_ENABLE | DMA_RISC_ENABLE);
+        bt_w(dev, 0, 0x100, 0xffffffff);
+
+        /* the field's lines are out: interrupt, same FIELD, waiting at the SYNC */
+        bt_field_timer(dev);
+        assert(dev->video.int_stat & INT_RISCI);
+        assert(!(dev->video.int_stat & INT_FDSR));
+        assert(!!(bt_video_read(dev, 0x100) & INT_FIELD) == !odd);
+        assert(bt_video_read(dev, 0x120) == sync);
+
+        /* FIELD's edge: past it, waiting for the next field's data */
+        bt_field_timer(dev);
+        assert(!!(bt_video_read(dev, 0x100) & INT_FIELD) == odd);
+        assert(bt_video_read(dev, 0x120) == PROG);
+        assert(!(dev->video.int_stat & INT_FDSR));
+    }
+
+    /* a FIFO turned off in the blanking interval gets no stray VRO/VRE */
+    bt_field_timer(dev);
+    bt_w(dev, 0, 0x10c, 0);
+    bt_field_timer(dev);
+    assert(!dev->video.qcount);
+
+    bt_close(dev);
+}
+
 int
 main(void)
 {
@@ -702,6 +769,8 @@ main(void)
         test_tv_stations(&cx878a_device);
         test_rf_static(&bt848_device);
         test_rf_static(&cx878a_device);
+        test_vreset_timing(&bt848_device);
+        test_vreset_timing(&cx878a_device);
         test_878a_capture();
         video_input_consumer_detach(c);
     }
