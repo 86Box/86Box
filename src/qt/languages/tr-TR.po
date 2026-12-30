@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-30 13:07+0000\n"
+"PO-Revision-Date: 2026-12-30 15:08+0000\n"
 "Last-Translator: Hisuzu <185547947+sentogahara@users.noreply.github.com>\n"
 "Language-Team: Turkish <https://weblate.86box.net/projects/86box/86box/tr/>\n"
 "Language: tr-TR\n"
@@ -703,6 +703,9 @@ msgstr "Tuş tekrarı:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
 msgstr ""
+"Basılı tuşların, emüle edilen klavyenin emüle edilen zamanda yinelemesiyle "
+"mi, yoksa ana sistemin tuş tekrarlama mekanizması tarafından girdilendiğinde "
+"mi yineleneceğini belirler."
 
 msgid "Emulated keyboard"
 msgstr "Emüle edilen klavye"
@@ -810,7 +813,7 @@ msgid "Stereo"
 msgstr "Stereo"
 
 msgid "Stereo Sound Module"
-msgstr ""
+msgstr "Stereo Ses Modülü"
 
 msgid "&Add"
 msgstr "&Ekle"
@@ -1337,13 +1340,13 @@ msgid "Adapters"
 msgstr "Aygıtlar"
 
 msgid "Primary (COM1, COM2)"
-msgstr ""
+msgstr "Birincil (COM1, COM2)"
 
 msgid "Secondary (COM3, COM4)"
-msgstr ""
+msgstr "İkincil (COM3, COM4)"
 
 msgid "Both"
-msgstr ""
+msgstr "İkisi de"
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -1430,10 +1433,12 @@ msgid "PCMCIA:"
 msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
-msgstr ""
+msgstr "PC Card köprüsü:"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
+"Dizüstü bilgisayarlarda ve PC Card adaptör kartlarında bulunan Intel 82365SL "
+"uyumlu PC Card denetleyicileri."
 
 msgid "Network:"
 msgstr "Ağ:"
@@ -1445,10 +1450,10 @@ msgid "Socket %1: %2"
 msgstr "Soket %1: %2"
 
 msgid "PC Cards"
-msgstr ""
+msgstr "PC Card'lar"
 
 msgid "PC Card &%1 (%2) %3"
-msgstr ""
+msgstr "PC Card &%1 (%2) %3"
 
 msgid "PC Card %1 (%2) %3"
 msgstr ""
@@ -1457,7 +1462,7 @@ msgid "Interrupt wiring"
 msgstr ""
 
 msgid "ISA IRQs (laptop)"
-msgstr ""
+msgstr "ISA IRQ'ları (dizüstü bilgisayar)"
 
 msgid "PCI INTA# (add-in card)"
 msgstr ""
@@ -1591,10 +1596,10 @@ msgid "Steering wheel (3-axis, 4-button)"
 msgstr "3 eksenli ve 4 düğmeli direksiyon"
 
 msgid "Thrustmaster Formula T1/T2 with adapter"
-msgstr "Adaptörlü Thrustmaster Formula T1/T2"
+msgstr "Thrustmaster Formula T1/T2 (adaptörlü)"
 
 msgid "Thrustmaster Formula T1/T2 without adapter"
-msgstr "Adaptörsüz Thrustmaster Formula T1/T2"
+msgstr "Thrustmaster Formula T1/T2 (adaptörsüz)"
 
 msgid "None"
 msgstr "Hiçbiri"
@@ -1652,6 +1657,8 @@ msgstr "86Box'a hoşgeldiniz!"
 
 msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
 msgstr ""
+"<html><head/><body><h1>86Box'a Hoşgeldiniz!</h1><p>Başlamak için, <a "
+"href=\"#newmachine\">yeni bir makine oluşturun</a>.</p></body></html>"
 
 msgid "Internal device"
 msgstr "Dahili aygıt"
@@ -1893,6 +1900,8 @@ msgstr ""
 
 msgid "The PD cartridge image could not be created:\n%1"
 msgstr ""
+"PD kartuş görüntüsü oluşturulamadı:\n"
+"%1"
 
 msgid "%1 Device Configuration"
 msgstr "%1 Aygıt Seçenekleri"
@@ -1943,7 +1952,7 @@ msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
 msgid "CPU mode"
-msgstr ""
+msgstr "İşlemci modu"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 SASI arayüzü"
@@ -2006,7 +2015,7 @@ msgid "Chibi-oto ADPCM memory (256 KiB)"
 msgstr "Chibi-oto ADPCM belleği (256 KiB)"
 
 msgid "Sound BIOS at CC000H (SW2)"
-msgstr "CC000H (SW2) adresindeki ses BIOS'u"
+msgstr "CC000H adresinde ses BIOS'u (SW2)"
 
 msgid "Port base"
 msgstr "Port tabanı"
@@ -2184,7 +2193,7 @@ msgstr "%1 kullanılıyor"
 
 msgid "%n machine(s) active"
 msgid_plural "%n machines active"
-msgstr[0] ""
+msgstr[0] "%n makine aktif"
 
 msgid " (+%n more)"
 msgid_plural " (+%n more)"
@@ -2289,10 +2298,10 @@ msgid "Select an icon"
 msgstr "Bir simge seç"
 
 msgid "Use a custom icon:"
-msgstr ""
+msgstr "Özel bir simge kullan:"
 
 msgid "Could not open the icon file."
-msgstr ""
+msgstr "Simge dosyası açılamadı."
 
 msgid "C&lone…"
 msgstr "K&lonla…"
@@ -2537,7 +2546,7 @@ msgid "Differencing VHD"
 msgstr "Farklandıran VHD"
 
 msgid "QCOW2 image"
-msgstr ""
+msgstr "QCOW2 görüntüsü"
 
 msgid "QCOW2 images"
 msgstr "QCOW2 görüntüleri"
@@ -2574,9 +2583,13 @@ msgstr ""
 
 msgid "Safe writes (QCOW2): order every write on the host disk; slower"
 msgstr ""
+"Güvenli yazma (QCOW2): her ana diske veri yazma işlemini sıralar; daha yavaş"
 
 msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
 msgstr ""
+"Ana sistemin çökmesi ya da güç kaybı yaşaması durumunda görüntünün tutarlı "
+"kalmasını sağlar. Bunun yanı sıra, makinenin önbellek temizleme işlemlerini "
+"veriler ana sistem diskine yazılana kadar bekletir."
 
 msgid "Large blocks (2 MB)"
 msgstr "Büyük bloklar (2 MB)"
@@ -3360,7 +3373,7 @@ msgid "RTC IRQ"
 msgstr "RTC IRQ"
 
 msgid "GLaTICK BIOS extension"
-msgstr ""
+msgstr "GLaTICK BIOS uzantısı"
 
 msgid "RTC Port Address"
 msgstr "RTC Bağlantı Noktası Adresi"
@@ -3405,10 +3418,10 @@ msgid "Codec"
 msgstr "Codec"
 
 msgid "Enable legacy audio at power-on"
-msgstr ""
+msgstr "Açılış sırasında eski sesi etkinleştir"
 
 msgid "Connect SB-Link cable with supported boards"
-msgstr ""
+msgstr "Desteklenen kartlarla birlikte SB-Link kablosu bağla"
 
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "0x04 \"86Box'tan çık\" komutunu etkinleştir"
@@ -3534,34 +3547,34 @@ msgid "EMS Fast Mode (16-bit EMS)"
 msgstr ""
 
 msgid "Off (8-bit)"
-msgstr ""
+msgstr "Kapalı (8 bit)"
 
 msgid "On (16-bit)"
-msgstr ""
+msgstr "Açık (16 bit)"
 
 msgid "Dual Page Mode"
-msgstr ""
+msgstr "Çift Sayfa Modu"
 
 msgid "Conventional Memory Starting Address"
-msgstr ""
+msgstr "Geleneksel Bellek Başlangıç Adresi"
 
 msgid "Memory used for Base 640K"
-msgstr ""
+msgstr "Temel 640K için kullanılan bellek"
 
 msgid "Up to 256K"
-msgstr ""
+msgstr "256K'ya kadar"
 
 msgid "Up to 512K"
-msgstr ""
+msgstr "512K'ya kadar"
 
 msgid "Up to 768K"
-msgstr ""
+msgstr "768K'ya kadar"
 
 msgid "Conventional Memory"
-msgstr ""
+msgstr "Geleneksel Bellek"
 
 msgid "260H (default)"
-msgstr ""
+msgstr "260H (varsayılan)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
 msgstr ""
@@ -6859,10 +6872,10 @@ msgid "Enable MIDI interrupt (SW10 off)"
 msgstr ""
 
 msgid "Joystick port at 1480h"
-msgstr ""
+msgstr "1480h adresinde oyun kolu portu"
 
 msgid "Sound BIOS at CC000H (SW4 off)"
-msgstr ""
+msgstr "CC000H adresinde ses BIOS'u (SW4 kapalı)"
 
 msgid "PnP assigned"
 msgstr ""
@@ -6886,46 +6899,50 @@ msgid "Reserve all of the disk space now without writing it. Where the file syst
 msgstr ""
 
 msgid "Write the whole image with zeros."
-msgstr ""
+msgstr "Tüm görüntünün üzerine sıfırlar yaz."
 
 msgid "Parent image not found"
-msgstr ""
+msgstr "Ana görüntü bulunamadı"
 
 msgid "Select the parent image"
-msgstr ""
+msgstr "Ana görüntüyü seç"
 
 msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
 msgstr ""
+"Bu QCOW2 görüntüsünün ana görüntüsü bulunamadı:\n"
+"%1\n"
+"\n"
+"Ana görüntüyü seçmek ister misiniz?"
 
 msgid "Could not change the parent image."
-msgstr ""
+msgstr "Ana görüntü değiştirilemedi."
 
 msgid "QCOW2, VHD and raw images"
-msgstr ""
+msgstr "QCOW2, VHD ve ham görüntüler"
 
 msgid "Unsupported parent image"
-msgstr ""
+msgstr "Desteklenmeyen ana görüntü"
 
 msgid "A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."
 msgstr ""
 
 msgid "Failed to read the parent image."
-msgstr ""
+msgstr "Ana görüntü okunamadı."
 
 msgid "The parent image of this disk image cannot be read."
-msgstr ""
+msgstr "Disk görüntüsünün ana görüntüsü okunamıyor."
 
 msgid "SB IRQ"
-msgstr ""
+msgstr "SB IRQ'su"
 
 msgid "SCSI address"
-msgstr ""
+msgstr "SCSI adresi"
 
 msgid "SCSI IRQ"
-msgstr ""
+msgstr "SCSI IRQ'su"
 
 msgid "Drive type"
-msgstr ""
+msgstr "Sürücü tipi"
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
 msgstr ""
