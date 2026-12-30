@@ -5278,7 +5278,6 @@ blit_trap(mystique_t *mystique)
 
     switch (mystique->dwgreg.dwgctrl_running & DWGCTRL_ATYPE_MASK) {
         case DWGCTRL_ATYPE_BLK:
-        case DWGCTRL_ATYPE_RPL:
             for (y = 0; y < mystique->dwgreg.length; y++) {
                 uint8_t const *const trans = &trans_masks[trans_sel][(mystique->dwgreg.selline & 3) * 4];
                 int16_t              x_l   = mystique->dwgreg.fxleft & 0xffff;
@@ -5321,7 +5320,7 @@ blit_trap(mystique_t *mystique)
                                 break;
 
                             default:
-                                mystique_unsupported("TRAP BLK/RPL PWIDTH %x %08x\n", mystique->maccess_running & MACCESS_PWIDTH_MASK, mystique->dwgreg.dwgctrl_running);
+                                mystique_unsupported("TRAP BLK PWIDTH %x %08x\n", mystique->maccess_running & MACCESS_PWIDTH_MASK, mystique->dwgreg.dwgctrl_running);
                         }
                     }
                     len--;
@@ -5348,6 +5347,8 @@ blit_trap(mystique_t *mystique)
             }
             break;
 
+        /* RPL applies the Boolean operation too: 0, ~S, S or 1, the four that need no destination. */
+        case DWGCTRL_ATYPE_RPL:
         case DWGCTRL_ATYPE_RSTR:
             for (y = 0; y < mystique->dwgreg.length; y++) {
                 uint8_t const *const trans = &trans_masks[trans_sel][(mystique->dwgreg.selline & 3) * 4];
@@ -5404,7 +5405,7 @@ blit_trap(mystique_t *mystique)
                                 break;
 
                             default:
-                                mystique_unsupported("TRAP RSTR PWIDTH %x %08x\n", mystique->maccess_running & MACCESS_PWIDTH_MASK, mystique->dwgreg.dwgctrl_running);
+                                mystique_unsupported("TRAP RPL/RSTR PWIDTH %x %08x\n", mystique->maccess_running & MACCESS_PWIDTH_MASK, mystique->dwgreg.dwgctrl_running);
                         }
                     }
                     x_l++;
