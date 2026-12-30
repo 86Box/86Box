@@ -41426,6 +41426,172 @@ run_zoff_tfog(int verbose)
     harness_log_quiet = quiet;
 }
 
+/* Float vertex colors. A vertex's float color components (VC_FORMAT
+   DIFFUSE_BGR, DIFFUSE_A and SPEC_BGR) and its float fog factor (SPEC_F)
+   run from 0 to 1 (SDK: Table F-45, p. F-52 / PDF 342). Each becomes an
+   8-bit level: multiplied by 256, cut and clamped to 0-255 (modeled).
+   Every value below is sent in every field of an inline triangle whose
+   three vertices are equal, and one pixel shows the level: the diffuse
+   color itself, the specular color added to black, or white under black
+   fog, where the pixel is the fog factor. The packed forms carry 8-bit
+   levels already and must arrive unchanged. */
+#define FLC_NUM 24
+
+struct flc_val {
+    uint32_t bits;  /* the IEEE single */
+    uint32_t level;
+};
+
+static void
+flc_draw(rage128_t *dev, uint32_t fmt, const uint32_t *fields, int nf)
+{
+    static const float xy[3][2] = { { 0.0f, 0.0f }, { 0.0f, 16.0f }, { 16.0f, 0.0f } };
+    uint32_t          *ring     = (uint32_t *) (ram + RING_PHYS);
+    uint32_t           n;
+
+    memset(&dev->svga.vram[0x00300000u], 0x11, 64 * 16 * 4);
+    wr(dev, RAGE128_PM4_BUFFER_CNTL, 0);
+    wr(dev, RAGE128_PM4_BUFFER_OFFSET, RING_CARD_ADDR);
+    wr(dev, RAGE128_PM4_BUFFER_DL_RPTR, 0);
+    wr(dev, RAGE128_PM4_BUFFER_DL_WPTR, 0);
+    wr(dev, RAGE128_PM4_BUFFER_CNTL, 0x8000000a);
+    n         = 0;
+    ring[n++] = 0xc0002500u | ((uint32_t) (3 * (3 + nf) + 1) << 16);
+    ring[n++] = fmt;
+    ring[n++] = 0x00030034; /* three vertices, ring walk, triangle list */
+    for (int i = 0; i < 3; i++) {
+        ring[n++] = f2u(xy[i][0]);
+        ring[n++] = f2u(xy[i][1]);
+        ring[n++] = 0x3e800000; /* z 0.25 */
+        for (int k = 0; k < nf; k++)
+            ring[n++] = fields[k];
+    }
+    wr(dev, RAGE128_PM4_BUFFER_DL_WPTR, n);
+    drain_sync(dev);
+    flush_sync(dev);
+}
+
+static void
+vectors_float_color(rage128_t *dev)
+{
+    const struct flc_val val[FLC_NUM] = {
+        { f2u(0.0f), 0 },            { f2u(1.0f), 255 },
+        { f2u(0.003f), 0 },          { f2u(0.998f), 255 },
+        { f2u(1.0f / 256.0f), 1 },   { 0x3b7fffffu, 0 },          /* just below 1/256 */
+        { f2u(127.0f / 256.0f), 127 }, { f2u(128.0f / 256.0f), 128 },
+        { 0x3effffffu, 127 },          /* just below 128/256 */
+        { f2u(129.0f / 256.0f), 129 }, { f2u(200.5f / 256.0f), 200 },
+        { f2u(254.0f / 256.0f), 254 }, { f2u(255.0f / 256.0f), 255 },
+        { 0x3f7fffffu, 255 },          /* just below 1.0 */
+        { f2u(100.0f / 255.0f), 100 }, { f2u(254.0f / 255.0f), 254 },
+        { f2u(2.0f), 255 },          { f2u(1e30f), 255 },
+        { 0x7f800000u, 255 },        { 0xff800000u, 0 },          /* +inf, -inf */
+        { f2u(-0.5f), 0 },           { f2u(-1e30f), 0 },
+        { 0x7fc00000u, 0 },          { 0x80000001u, 0 }           /* NaN, -denormal */
+    };
+    const uint32_t *px;
+    uint32_t       *tbl;
+    uint64_t        jr0, jr1, jt, js, jm0, jm1;
+    uint64_t        gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+    char            row[96];
+
+    harness_ram_alloc();
+    memset(ram + GART_TABLE_PHYS, 0, 0x2000);
+    tbl = (uint32_t *) (ram + GART_TABLE_PHYS);
+    tbl[RING_CARD_ADDR >> 12] = RING_PHYS;
+    pci_wr8(0x04, 0x07);
+    wr(dev, RAGE128_BUS_CNTL,
+       rd(dev, RAGE128_BUS_CNTL) & ~RAGE128_BUS_CNTL_BUS_MASTER_DIS);
+    gart_table_on(dev, GART_TABLE_PHYS);
+    wr(dev, RAGE128_AGP_BASE, 0);
+
+    /* 8888 target 64 px wide at 0x300000, no texture, Z or blend */
+    x64l_context(dev);
+    wr(dev, 0x16f0, 0x1fff1fff);
+    wr(dev, RAGE128_DST_PITCH_OFFSET_C, 0x01000000 | (0x00300000u >> 5));
+    wr(dev, RAGE128_FOG_COLOR_C, 0);
+    px = (const uint32_t *) &dev->svga.vram[0x00300000u + (2 * 64 + 2) * 4];
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+
+    for (int i = 0; i < FLC_NUM; i++) {
+        const struct flc_val *b = &val[i];
+        const struct flc_val *g = &val[(i + 1) % FLC_NUM];
+        const struct flc_val *r = &val[(i + 2) % FLC_NUM];
+        const struct flc_val *a = &val[(i + 3) % FLC_NUM];
+        uint32_t              f[4];
+
+        f[0] = b->bits;
+        f[1] = g->bits;
+        f[2] = r->bits;
+        f[3] = a->bits;
+        wr(dev, RAGE128_TEX_CNTL_C, 0);
+        flc_draw(dev, RAGE128_VCF_DIFFUSE_BGR | RAGE128_VCF_DIFFUSE_A, f, 4);
+        snprintf(row, sizeof(row), "float color: diffuse, blue %08x", b->bits);
+        check32(row, *px, (a->level << 24) | (r->level << 16) | (g->level << 8) | b->level);
+
+        /* opaque black plus the specular color */
+        f[0] = 0xff000000u;
+        f[1] = b->bits;
+        f[2] = g->bits;
+        f[3] = r->bits;
+        wr(dev, RAGE128_TEX_CNTL_C, 0x800);
+        flc_draw(dev, RAGE128_VCF_DIFFUSE_ARGB | RAGE128_VCF_SPEC_BGR, f, 4);
+        snprintf(row, sizeof(row), "float color: specular, blue %08x", b->bits);
+        check32(row, *px, 0xff000000u | (r->level << 16) | (g->level << 8) | b->level);
+
+        f[0] = 0xffffffffu;
+        f[1] = b->bits;
+        wr(dev, RAGE128_TEX_CNTL_C, 0x80);
+        flc_draw(dev, RAGE128_VCF_DIFFUSE_ARGB | RAGE128_VCF_SPEC_F, f, 2);
+        snprintf(row, sizeof(row), "float color: fog factor %08x", b->bits);
+        check32(row, *px, 0xff000000u | (b->level * 0x010101u));
+    }
+
+    {
+        uint32_t f[2] = { 0x7f80fe01u, 0 };
+
+        wr(dev, RAGE128_TEX_CNTL_C, 0);
+        flc_draw(dev, RAGE128_VCF_DIFFUSE_ARGB, f, 1);
+        check32("float color: packed diffuse is unchanged", *px, 0x7f80fe01u);
+        f[0] = 0xff000000u;
+        f[1] = 0xff80fe01u;
+        wr(dev, RAGE128_TEX_CNTL_C, 0x800);
+        flc_draw(dev, RAGE128_VCF_DIFFUSE_ARGB | RAGE128_VCF_SPEC_FRGB, f, 2);
+        check32("float color: packed specular is unchanged", *px, 0xff80fe01u);
+        f[0] = 0xffffffffu;
+        f[1] = 0x80000000u;
+        wr(dev, RAGE128_TEX_CNTL_C, 0x80);
+        flc_draw(dev, RAGE128_VCF_DIFFUSE_ARGB | RAGE128_VCF_SPEC_FRGB, f, 2);
+        check32("float color: packed fog factor is unchanged", *px, 0xff808080u);
+    }
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (rage128_jit_verify_mode(dev)) {
+        check_true("float color: draws reach compiled rows", jr1 > jr0);
+        check_true("float color: JIT matches", jm1 == jm0);
+    }
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        check_true("float color: draws reach GPU segments", gs1 > gs0);
+        check_true("float color: GPU matches", gb1 == gb0);
+    }
+}
+
+static void
+run_float_color(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    rage128_t *dev = rage128_init(&ati_rage128_pro_device);
+    vectors_float_color(dev);
+    close_dev(dev);
+    harness_log_quiet = quiet;
+}
+
 /* Polygon stipple on the fast lanes. Brush type 9 in DP_DATATYPE
    [11:8] is the 32x32 mono pattern held in BRUSH_DATA0..31 (RRG:
    DP_DATATYPE, p. 3-169 / PDF 187); a clear bit drops the pixel before
@@ -43695,6 +43861,7 @@ static const char *const shard_units[] = {
     "palette16",
     "mip-level", "corner-cut", "point-rule", "line-rule",
     "sec-persp", "sec-only", "dst-1555-4444", "plane-mask-alias", "zoff-tfog",
+    "float-color",
     "stipple-fast", "lanegap-expectedfail", "gpu-carry", "gpu-r2d", "tex-keep",
     "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks",
     "maxx-secondary", "tex-keep-wrap", "tex-cache-wrap"
@@ -44454,6 +44621,8 @@ main(int argc, char **argv)
         run_plane_mask_alias(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("zoff-tfog"))
         run_zoff_tfog(argc > 1 && !strcmp(argv[1], "-v"));
+    if (unit_selected("float-color"))
+        run_float_color(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("stipple-fast"))
         run_stipple_fast(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("tex-keep"))

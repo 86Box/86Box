@@ -370,6 +370,22 @@ rage128_3d_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
 
 /* r3d_vtx_t lives in vid_ati_rage128.h (shared with the raster module). */
 
+/* A float color component of a vertex as the 8-bit level the setup engine
+   works with: multiplied by 256, cut to a whole number and clamped to
+   0-255, so 1.0 and 255/256 are both 255. The guides give only the range
+   [0, 1]; the scale and the cut are modeled on measurements of a
+   Rage 128 GL. The compares come before the conversion, since converting
+   NaN or a value out of range to an unsigned integer is undefined in C
+   and differs between hosts; NaN gives 0 (not documented). Below 1.0 the
+   product is exact and less than 256. */
+static inline uint32_t
+r3d_color_level(float v)
+{
+    if (!(v > 0.0f))
+        return 0;
+    return (v >= 1.0f) ? 255 : (uint32_t) (v * 256.0f);
+}
+
 /* Decode one vertex. The fields VC_FORMAT selects appear in the fixed
    order of the FTLVERTEX table (SDK: Table F-45, pp. F-51-F-53 /
    PDF 341-343). The caller guarantees that stride dwords are present. */
@@ -401,8 +417,7 @@ r3d_decode_vertex(uint32_t fmt, const uint32_t *d, r3d_vtx_t *v)
            traffic (format 0x087, 10 dwords per vertex). When only one of
            the two flags is set, the missing part defaults to white or
            opaque. */
-        float    fb = 1.0f, fg = 1.0f, fr = 1.0f, fa = 1.0f;
-        uint32_t cb, cg, cr, ca;
+        float fb = 1.0f, fg = 1.0f, fr = 1.0f, fa = 1.0f;
 
         if (fmt & RAGE128_VCF_DIFFUSE_BGR) {
             memcpy(&fb, &d[i++], 4);
@@ -411,47 +426,29 @@ r3d_decode_vertex(uint32_t fmt, const uint32_t *d, r3d_vtx_t *v)
         }
         if (fmt & RAGE128_VCF_DIFFUSE_A)
             memcpy(&fa, &d[i++], 4);
-        /* The compares are written so that NaN clamps to 0 on every host:
-           converting NaN to an unsigned integer is undefined in C, and
-           arm64 and x86-64 give different results. */
-        fb         = (fb > 0.0f) ? (fb > 1.0f ? 1.0f : fb) : 0.0f;
-        fg         = (fg > 0.0f) ? (fg > 1.0f ? 1.0f : fg) : 0.0f;
-        fr         = (fr > 0.0f) ? (fr > 1.0f ? 1.0f : fr) : 0.0f;
-        fa         = (fa > 0.0f) ? (fa > 1.0f ? 1.0f : fa) : 0.0f;
-        cb         = (uint32_t) (fb * 255.0f + 0.5f);
-        cg         = (uint32_t) (fg * 255.0f + 0.5f);
-        cr         = (uint32_t) (fr * 255.0f + 0.5f);
-        ca         = (uint32_t) (fa * 255.0f + 0.5f);
-        v->diffuse = (ca << 24) | (cr << 16) | (cg << 8) | cb;
+        v->diffuse = (r3d_color_level(fa) << 24) | (r3d_color_level(fr) << 16)
+            | (r3d_color_level(fg) << 8) | r3d_color_level(fb);
     }
     if (fmt & RAGE128_VCF_DIFFUSE_ARGB)
         v->diffuse = d[i++];
     if (fmt & RAGE128_VCF_SPEC_BGR) {
         /* Float specular: blue, green, red (SDK: Table F-45, p. F-52 /
            PDF 342). The fog byte keeps its default. */
-        float    sb, sg, sr;
-        uint32_t cb, cg, cr;
+        float sb, sg, sr;
 
         memcpy(&sb, &d[i++], 4);
         memcpy(&sg, &d[i++], 4);
         memcpy(&sr, &d[i++], 4);
-        sb      = (sb > 0.0f) ? (sb > 1.0f ? 1.0f : sb) : 0.0f; /* NaN -> 0, as diffuse */
-        sg      = (sg > 0.0f) ? (sg > 1.0f ? 1.0f : sg) : 0.0f;
-        sr      = (sr > 0.0f) ? (sr > 1.0f ? 1.0f : sr) : 0.0f;
-        cb      = (uint32_t) (sb * 255.0f + 0.5f);
-        cg      = (uint32_t) (sg * 255.0f + 0.5f);
-        cr      = (uint32_t) (sr * 255.0f + 0.5f);
-        v->spec = (v->spec & 0xff000000u) | (cr << 16) | (cg << 8) | cb;
+        v->spec = (v->spec & 0xff000000u) | (r3d_color_level(sr) << 16)
+            | (r3d_color_level(sg) << 8) | r3d_color_level(sb);
     }
     if (fmt & RAGE128_VCF_SPEC_F) {
-        /* Fog factor as a float, 1.0 = unfogged, the same meaning as the
-           packed fog byte divided by 255. */
+        /* Fog factor as a float, 1.0 = unfogged, converted like a color
+           component to the byte the packed form carries. */
         float ff;
 
         memcpy(&ff, &d[i++], 4);
-        ff      = (ff > 0.0f) ? (ff > 1.0f ? 1.0f : ff) : 0.0f; /* NaN -> 0, as diffuse */
-        v->spec = (v->spec & 0x00ffffffu)
-            | ((uint32_t) (ff * 255.0f + 0.5f) << 24);
+        v->spec = (v->spec & 0x00ffffffu) | (r3d_color_level(ff) << 24);
     }
     if (fmt & RAGE128_VCF_SPEC_FRGB)
         v->spec = d[i++];
