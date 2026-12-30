@@ -125,6 +125,7 @@
 #define MACHINE_IDE_INTERNAL      0x0000000800000000ULL /* sys int IDE only with the Internal controller */
 #define MACHINE_SASI              0x0000010000000000ULL /* sys has int SASI */
 #define MACHINE_JAPANESE          0x0000001000000000ULL /* sys is Japanese: its DOS uses code page 932 */
+#define MACHINE_TURBO_XT_IO       0x0000020000000000ULL /* sys has the turbo XT I/O wait states above 4.77 MHz */
 /* Combined flags. */
 #define MACHINE_LPT               (MACHINE_LPT_PRI | MACHINE_LPT_SEC | MACHINE_LPT_TER)
 #define MACHINE_UART_DUAL         (MACHINE_UART_PRI | MACHINE_UART_SEC)

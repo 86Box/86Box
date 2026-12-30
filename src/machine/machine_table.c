@@ -447,7 +447,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC,
-        .flags     = MACHINE_FLAGS_NONE,
+        .flags     = MACHINE_TURBO_XT_IO,
         .ram       = {
             .min  = 64,
             .max  = 256,
@@ -494,7 +494,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC,
-        .flags     = MACHINE_FLAGS_NONE,
+        .flags     = MACHINE_TURBO_XT_IO,
         .ram       = {
             .min  = 256,
             .max  = 640,
