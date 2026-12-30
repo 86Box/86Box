@@ -3178,6 +3178,9 @@ const machine_t machines[] = {
             .min_multi   = 0,
             .max_multi   = 0
         },
+        /* The IPL checks the PIT by counting port reads: with the turbo XT I/O wait
+           states it counts too few and halts. */
+        .cpu_io_cycles = 5,
         .bus_flags = MACHINE_PC,
         .flags     = MACHINE_VIDEO_FIXED | MACHINE_FDC | MACHINE_KEYBOARD | MACHINE_MOUSE | MACHINE_JAPANESE | MACHINE_UART_PRI,
         .ram       = {
