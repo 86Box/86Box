@@ -950,7 +950,21 @@ mystique_in(uint16_t addr, void *priv)
         case 0x3D5:
             if ((svga->crtcreg >= 0x19 && svga->crtcreg <= 0x21) || svga->crtcreg == 0x23 || svga->crtcreg == 0x25 || svga->crtcreg >= 0x27)
                 temp = 0;
-            else if (svga->crtcreg == 0x24)
+            else if (svga->crtcreg == 0x22) {
+                /* CRTC22, the CPU read latch: the latch of the plane GCTL4 selects, or the
+                   colour compare result in read mode 1. In odd/even mode the low bit of the
+                   plane number is the address' bit 0, which is set for this port. */
+                if (svga->readmode) {
+                    temp = 0xff;
+                    for (uint8_t i = 0; i < 4; i++) {
+                        if (svga->colournocare & (1 << i))
+                            temp &= ~(svga->latch.b[i] ^ ((svga->colourcompare & (1 << i)) ? 0xff : 0x00));
+                    }
+                } else if (svga->chain2_read)
+                    temp = svga->latch.b[(svga->readplane & 2) | 1];
+                else
+                    temp = svga->latch.b[svga->readplane];
+            } else if (svga->crtcreg == 0x24)
                 /* CRTC24: bit 7 is set while the attribute controller expects a data value. */
                 temp = svga->attrff ? 0x80 : 0x00;
             else if (svga->crtcreg == 0x26)
