@@ -5986,9 +5986,16 @@ pkt3_paint(rage128_t *dev, uint32_t op, uint32_t g, const uint32_t *pl, uint32_t
         /* Connected points, y << 16 | x (x in [13:0]). The Windows
            98 display driver copies them straight from GDI, one dword
            per point, with no closing point and no endpoint
-           adjustment (RE: ati2draa.drv @82c6, a file offset). */
-        int phase = (int) ((dev->brush_yx >> 16) & 0x1f);
+           adjustment (RE: ati2draa.drv @82c6, a file offset). The
+           packet clears BRUSH_Y_X before its first segment, an origin
+           from its own header included, so every polyline starts its
+           pattern at pixel 0 and carries it on between its own segments
+           only. That is modeled, not documented. The register is left
+           holding the position the last segment ended at, by the
+           POLY_LINE rule of rage128_2d_line_phase_done. */
+        int phase = 0;
 
+        dev->brush_yx = 0;
         for (; p + 1 < count; p++)
             rage128_2d_line(dev,
                             rage128_sx14(pl[p]),

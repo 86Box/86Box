@@ -1332,9 +1332,9 @@ vectors_brush_anchor(rage128_t *dev)
     check32("2d: packet anchor loads BRUSH_Y_X", rd(dev, 0x1474), 0x00000301);
 
     /* 0x95 polyline, brush 6, pattern bit 6 only, anchor [20:16] = 1:
-       the phase starts at 1, so pixel 0 reads pattern pixel 1 and pixel
-       1 pattern pixel 2. With the order bit clear those are bits 6 and
-       5 of byte 0 (903): set, then clear. */
+       the packet clears BRUSH_Y_X, so the anchor is lost and pixel 0
+       reads pattern pixel 0, pixel 1 pattern pixel 1. With the order bit
+       clear those are bits 7 and 6 of byte 0 (903): clear, then set. */
     memset(&dev->svga.vram[0x00300000], 0x99, 64 * 16 * 4);
     pl[0] = (1u << 1) | (1u << 3) | (6u << 4) | (6u << 8) | (0xf0u << 16)
         | (1u << 28) | (1u << 29) | (1u << 30) | (1u << 31);
@@ -1345,10 +1345,10 @@ vectors_brush_anchor(rage128_t *dev)
     pl[8] = (2u << 16) | 0u;        /* (y 2, x 0) */
     pl[9] = (2u << 16) | 8u;        /* (y 2, x 8), endpoint excluded */
     rage128_2d_packet3(dev, 0x95u << 8, pl, 10);
-    check32("2d: line phase seed 1: pixel 0 reads bit 6", PX(0, 2),
+    check32("2d: polyline with line phase 1 in its header: pixel 0 reads bit 7", PX(0, 2),
+            pat32_bytewise_bit(0x00000040u, 0, 0) ? 0x00808080u : 0x00404040u);
+    check32("2d: polyline with line phase 1 in its header: pixel 1 reads bit 6", PX(1, 2),
             pat32_bytewise_bit(0x00000040u, 1, 0) ? 0x00808080u : 0x00404040u);
-    check32("2d: line phase seed 1: pixel 1 reads bit 5", PX(1, 2),
-            pat32_bytewise_bit(0x00000040u, 2, 0) ? 0x00808080u : 0x00404040u);
     wr(dev, 0x1474, 0);
 #undef PX
 }
@@ -1456,7 +1456,8 @@ vectors_line_phase_every_exit(rage128_t *dev)
             (rd(dev, 0x1474) >> 16) & 0x1f, 8);
     wr(dev, 0x16ec, 0);
 
-    /* B: 0x95 polyline seeded at phase 1 leaves the pointer at 9 */
+    /* B: 0x95 polyline of 8 pixels with phase 1 in its header: the packet
+       clears BRUSH_Y_X, so it starts at 0 and leaves the pointer at 8 */
     memset(&dev->svga.vram[0x00300000], 0x99, 64 * 16 * 4);
     pl[0] = (1u << 1) | (1u << 3) | (6u << 4) | (6u << 8) | (0xf0u << 16)
         | (1u << 28) | (1u << 29) | (1u << 30) | (1u << 31);
@@ -1470,9 +1471,9 @@ vectors_line_phase_every_exit(rage128_t *dev)
     pl[8] = (2u << 16) | 0u;
     pl[9] = (2u << 16) | 8u;
     rage128_2d_packet3(dev, 0x95u << 8, pl, 10);
-    check32("2d line: control: the polyline paints from phase 1", PX(0, 2), 0x00404040);
+    check32("2d line: control: the polyline paints from phase 0", PX(0, 2), 0x00808080);
     check32("2d line: a 0x95 polyline writes its end phase back",
-            (rd(dev, 0x1474) >> 16) & 0x1f, 9);
+            (rd(dev, 0x1474) >> 16) & 0x1f, 8);
 
     wr(dev, 0x146c, g | (13u << 4));
     wr(dev, 0x1474, 0);
@@ -32327,7 +32328,8 @@ vectors_brush_903(rage128_t *dev)
     }
     wr(dev, RAGE128_BRUSH_Y_X, 0);
 
-    /* 0x95 polyline (0,2) -> (40,2), endpoint excluded, phase seed 3 */
+    /* 0x95 polyline (0,2) -> (40,2), endpoint excluded; the packet clears
+       the phase 3 in BRUSH_Y_X, so pixel 0 is pattern pixel 0 */
     for (int lsb = 0; lsb < 2; lsb++) {
         int ok = 1;
 
@@ -32351,7 +32353,7 @@ vectors_brush_903(rage128_t *dev)
             uint32_t want = pre;
 
             if (x < 40)
-                want = pat32_bytewise_bit(brush_reg32_row(0), 3 + x, lsb) ? fg : bg;
+                want = pat32_bytewise_bit(brush_reg32_row(0), x, lsb) ? fg : bg;
             ok = ok && B903(x, 2) == want && B903(x, 1) == pre && B903(x, 3) == pre;
         }
         check_true(poly[lsb], ok);
@@ -33388,6 +33390,71 @@ vectors_line_walk_poly(rage128_t *dev)
 
     lw_restore(dev);
     check_log("2d line walk: the 2D oracle saw no queued polyline mismatch",
+              "VERIFY MISMATCH", 0);
+}
+
+/* The pattern position of dashed polylines: each packet starts at pattern
+   pixel 0, whatever BRUSH_Y_X held or its own header loads, and carries
+   the pattern on between its own segments only. Afterwards BRUSH_Y_X
+   [20:16] is the position the last segment ended at, the rest 0. */
+static void
+vectors_polyline_phase(rage128_t *dev)
+{
+    /* 20 + 7 and 13 + 21 pixels, 29 and 36 with DST_LAST_PEL: no total
+       is a multiple of 8 */
+    static const int a[3][2] = { { 5, 5 }, { 25, 10 }, { 25, 17 } };
+    static const int b[3][2] = { { 50, 60 }, { 41, 47 }, { 20, 40 } };
+    static uint32_t  want[LW_DIM * LW_DIM];
+    struct lw_set    s;
+    char             what[160];
+    uint32_t         pl[8];
+
+    flush_sync(dev);
+    harness_log_tail_reset();
+
+    for (int lane = 0; lane < 4; lane++)
+        for (int last = 0; last < 2; last++) {
+            int phase = 0, n;
+
+            s       = lw_lane[lane & 1];
+            s.brush = lane < 2 ? 6 : 7;
+            s.cntl  = last ? LW_LAST : 0;
+            n = snprintf(what, sizeof(what),
+                         "2d line walk: dashed polyline, brush %u, ROP %02x, LAST_PEL %d: ",
+                         s.brush, s.rop, last);
+            lw_begin(dev, want);
+            wr(dev, RAGE128_BRUSH_Y_X, (5u << 16) | (3u << 8) | 2u);
+            lw_poly(dev, want, &s, a, 3, &phase);
+            snprintf(what + n, sizeof(what) - (size_t) n, "starts at pattern pixel 0");
+            check_true(what, lw_same(dev, want));
+            snprintf(what + n, sizeof(what) - (size_t) n, "BRUSH_Y_X after it");
+            check32(what, rd(dev, RAGE128_BRUSH_Y_X), last ? 29u << 16 : 27u << 16);
+            phase = 0;
+            lw_poly(dev, want, &s, b, 3, &phase);
+            snprintf(what + n, sizeof(what) - (size_t) n, "a second one starts afresh");
+            check_true(what, lw_same(dev, want));
+            snprintf(what + n, sizeof(what) - (size_t) n, "BRUSH_Y_X after the second");
+            check32(what, rd(dev, RAGE128_BRUSH_Y_X), last ? 4u << 16 : 2u << 16);
+        }
+
+    /* A solid polyline with an origin in its header leaves BRUSH_Y_X 0. */
+    s = lw_lane[0];
+    wr(dev, RAGE128_DP_CNTL, 0x00000003);
+    pl[0] = lw_gmc(&s) | (1u << 31);
+    pl[1] = 0x01018000u;
+    pl[2] = 0;
+    pl[3] = 0x1fff1fffu;
+    pl[4] = LW_FG;
+    pl[5] = (7u << 16) | (3u << 8) | 5u; /* BRUSH_Y_X */
+    pl[6] = (5u << 16) | 5u;
+    pl[7] = (9u << 16) | 20u;
+    rage128_2d_packet3(dev, 0x95u << 8, pl, 8);
+    flush_sync(dev);
+    check32("2d line walk: a solid polyline clears BRUSH_Y_X, its header's origin included",
+            rd(dev, RAGE128_BRUSH_Y_X), 0);
+
+    lw_restore(dev);
+    check_log("2d line walk: the 2D oracle saw no queued dashed polyline mismatch",
               "VERIFY MISMATCH", 0);
 }
 
@@ -36880,6 +36947,7 @@ run_gpu2d_verify(void)
     vectors_line_brush_905(dev);
     vectors_line_walk_reg(dev);
     vectors_line_walk_poly(dev);
+    vectors_polyline_phase(dev);
     vectors_brush10_24bpp(dev);
     vectors_set_mode_24bpp(dev);
     vectors_rmw_24bpp_src_stride(dev);
