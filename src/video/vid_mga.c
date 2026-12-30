@@ -709,6 +709,21 @@ static void     blit_iload_write(mystique_t *mystique, uint32_t data, int size);
 static const uint8_t mystique_seq_mask[5]  = { 0x03, 0x3d, 0x0f, 0x3f, 0x0e };
 static const uint8_t mystique_gctl_mask[9] = { 0x0f, 0x0f, 0x0f, 0x1f, 0x03, 0x7b, 0x0f, 0x0f, 0xff };
 
+/* OPTION bit 12 doubles the units of the CRTC's start address and line offset on the chips
+   with WRAM: it is interleave on the 2064W and the low bit of memconfig on the 2164W. On the
+   1064SG and 1164SG the bit is memconfig, the kind of SGRAM chips fitted, which a driver may
+   set (BeOS does) and which has nothing to do with the CRTC. The G100's bit is memconfig as
+   well, but its BIOS always sets it and the G100's offset unit of two slices is modelled
+   through it here, so the G100 is left as it was. */
+static int
+mystique_interleave(const mystique_t *mystique)
+{
+    if ((mystique->type == MGA_1064SG) || (mystique->type == MGA_1164SG))
+        return 0;
+
+    return !!(mystique->pci_regs[0x41] & (OPTION_INTERLEAVE >> 8));
+}
+
 /* Number of CRTCEXT registers: 00h to 05h, and 06h on the G100. The rest of the index range
    (up to 07h) is reserved. */
 static int
@@ -821,7 +836,7 @@ mystique_out(uint16_t addr, uint8_t val, void *priv)
 
                 svga->memaddr_latch      = (((mystique->crtcext_regs[0] & CRTCX_R0_STARTADD_MASK) << 16) |
                                              (svga->crtc[0xc] << 8) | svga->crtc[0xd]) + ((svga->crtc[8] & 0x60) >> 5);
-                if ((mystique->pci_regs[0x41] & (OPTION_INTERLEAVE >> 8))) {
+                if (mystique_interleave(mystique)) {
                     svga->rowoffset <<= 1;
                     svga->memaddr_latch <<= 1;
                 }
@@ -1003,7 +1018,7 @@ mystique_vblank_start(svga_t *svga)
 
     if (mystique->crtcext_regs[3] & CRTCX_R3_MGAMODE) {
         svga->memaddr_latch      = ((mystique->crtcext_regs[0] & CRTCX_R0_STARTADD_MASK) << 16) | (svga->crtc[0xc] << 8) | svga->crtc[0xd];
-        if (mystique->pci_regs[0x41] & (OPTION_INTERLEAVE >> 8))
+        if (mystique_interleave(mystique))
             svga->memaddr_latch <<= 1;
     }
 }
@@ -1098,7 +1113,7 @@ mystique_recalctimings(svga_t *svga)
         if (mystique->type >= MGA_1064SG)
             svga->memaddr_latch = ((mystique->crtcext_regs[0] & CRTCX_R0_STARTADD_MASK) << 16) | (svga->crtc[0xc] << 8) | svga->crtc[0xd];
 
-        if ((mystique->pci_regs[0x41] & (OPTION_INTERLEAVE >> 8))) {
+        if (mystique_interleave(mystique)) {
             svga->rowoffset <<= 1;
             if (mystique->type >= MGA_1064SG)
                 svga->memaddr_latch <<= 1;
