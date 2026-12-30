@@ -190,6 +190,14 @@
         __VA_ARGS__, { NULL }     \
     }
 
+/* CPU families a board doesn't take, where CPU_BLOCK would block others of
+   the same type. */
+#define CPU_BLOCK_FAMILY(...) \
+    (const char *const[])     \
+    {                         \
+        __VA_ARGS__, NULL     \
+    }
+
 /* Make sure it's always an invalid value to avoid misdetections. */
 #define MACHINE_AVAILABLE 0xffffffffffffffffULL
 
@@ -364,9 +372,10 @@ typedef struct _machine_cpu_ {
     uint16_t       max_voltage;
     float          min_multi;
     float          max_multi;
-    /* Both optional. fits replaces the limits above. board may read the
-       machine's settings, and is also called for machines not running. */
+    /* All optional. fits replaces the limits above and block_family. board may
+       read the machine's settings, and is also called for machines not running. */
     const machine_cpu_fit_t *fits;
+    const char *const       *block_family;
     void                   (*board)(int m, machine_cpu_board_t *board);
 } machine_cpu_t;
 
