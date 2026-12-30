@@ -443,8 +443,8 @@ typedef struct _machine_ {
     const device_t        *tablet_device;
     const device_t        *snd_device;
     const device_t        *net_device;
-    const device_t        *ide_device;  /* on-board IDE chip, not the chipset's */
-    const device_t        *scsi_device; /* on-board SCSI chip */
+    const device_t        *hdc_device;  /* on-board hard disk controller, not the chipset's */
+    const device_t        *scsi_device; /* on-board SCSI chip, independent with IDE */
     const device_t        *pcmcia_device; /* on-board PC Card controller */
 #else
     void                  *device;
@@ -455,7 +455,7 @@ typedef struct _machine_ {
     void                  *tablet_device;
     void                  *snd_device;
     void                  *net_device;
-    void                  *ide_device;
+    void                  *hdc_device;
     void                  *scsi_device;
     void                  *pcmcia_device;
 #endif
@@ -502,9 +502,9 @@ extern const device_t *machine_get_mouse_device(int m);
 extern const device_t *machine_get_tablet_device(int m);
 extern const device_t *machine_get_snd_device(int m);
 extern const device_t *machine_get_net_device(int m);
-extern const device_t *machine_get_pcmcia_device(int m);
-extern const device_t *machine_get_ide_device(int m);
+extern const device_t *machine_get_hdc_device(int m);
 extern const device_t *machine_get_scsi_device(int m);
+extern const device_t *machine_get_pcmcia_device(int m);
 #endif
 extern const char *    machine_get_internal_name_ex(int m);
 extern const char *    machine_get_nvr_name_ex(int m);

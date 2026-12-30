@@ -83,8 +83,8 @@ machine_pc9821ap2_init(const machine_t *model)
     nec_pc98_attach_video(chipset, video);
     device_add_params(&pc9821ap2_motherboard_device, chipset);
     device_add(&pc9821_cache_device);
-    if (model->ide_device)
-        device_add(model->ide_device);
+    if (model->hdc_device)
+        device_add_inst(model->hdc_device, 1);
     sound_card_current[0] = SOUND_INTERNAL;
     machine_snd           = device_add(model->snd_device);
 
@@ -175,8 +175,8 @@ machine_pc9821an_init(const machine_t *model)
     nec_pc98_attach_video(chipset, video);
     device_add_params(&pc9821an_motherboard_device, chipset);
     device_add(&pc9821an_cache_device);
-    if (model->ide_device)
-        device_add(model->ide_device);
+    if (model->hdc_device)
+        device_add_inst(model->hdc_device, 1);
     sound_card_current[0] = SOUND_INTERNAL;
     machine_snd           = device_add(model->snd_device);
 
