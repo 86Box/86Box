@@ -31,7 +31,7 @@ struct OsdExplorerConfig {
 
 struct OsdExplorerResult {
     OsdExplorerResultType type = OsdExplorerResultType::None;
-    std::array<char, 1024>   path = {};
+    std::string           path;
 };
 
 class OsdExplorer {
@@ -61,7 +61,10 @@ public:
     };
 
     void Open(const OsdExplorerConfig &config);
+
+    /* Draw it as a window of the OSD's, or into the caller's own window. */
     OsdExplorerResult Draw();
+    OsdExplorerResult DrawContents();
 
 private:
     bool         SetCurrentPath(const fs::path &path);

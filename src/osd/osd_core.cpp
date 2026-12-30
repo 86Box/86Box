@@ -50,6 +50,7 @@ extern "C"
 
 #include "osd_core.hpp"
 #include "osd_explorer.hpp"
+#include "osd_media.hpp"
 
 /* ------------------------------------------------------------------ */
 /*  Constants                                                          */
@@ -242,104 +243,19 @@ extern "C" void osd_core_log_push_c(const char *line)
 }
 
 /* ------------------------------------------------------------------ */
-/*  File extensions per media type                                     */
-/* ------------------------------------------------------------------ */
-static const char *const floppy_exts[] = {
-    ".0??", ".1??", ".??0",
-    ".86f", ".cq?", ".ddi", ".dsk",
-    ".fdf", ".fdi", ".flp", ".hdm", ".im?", ".json", ".mfm", ".pfi", ".pri", ".psi", ".raw", ".scp",
-    ".td0", ".vfd", ".xdf",
-    nullptr
-};
-
-/* .ccd/.nrg/.mdf not supported by backend; .mdx is encrypted MDS. */
-static const char *const cd_exts[] = {
-    ".iso", ".cue", ".toc", ".ccd", ".mds", ".mdx", ".b5t", ".b6t", ".nrg", ".aaruf", ".aaruformat", ".aif", ".chd", nullptr
-};
-
-static const char *const rdisk_exts[] = {
-    ".im?", ".rdi", ".sdi", ".zdi", nullptr
-};
-
-static const char *const cart_exts[] = {
-    ".a", ".b", ".jrc", nullptr
-};
-
-static const char *const mo_exts[] = {
-    ".im?", ".mdi", nullptr
-};
-
-/* ------------------------------------------------------------------ */
 /*  File browser helpers                                               */
 /* ------------------------------------------------------------------ */
-static const char *const *exts_for_view(OsdView v)
+static media_kind_t
+kind_for_view(OsdView v)
 {
     switch (v) {
-        case VIEW_FILE_FLOPPY: return floppy_exts;
-        case VIEW_FILE_CD:     return cd_exts;
-        case VIEW_FILE_RDISK:  return rdisk_exts;
-        case VIEW_FILE_CART:   return cart_exts;
-        case VIEW_FILE_MO:     return mo_exts;
-        default:               return nullptr;
-    }
-}
-
-/* Last path mounted from each view */
-static char osd_last_mount[VIEW_MEDIA_TYPE][OSD_PATH_CAPACITY];
-
-/* Strip the wp:// write protection marker and check the path suits the view */
-static char *usable_path(OsdView view, char *path)
-{
-    if (path == nullptr)
-        return nullptr;
-
-    if (strstr(path, "wp://") == path)
-        path += 5;
-
-    /* Check if we are on a file (image) or directory (VISO folder) */
-    const bool suits = (view == VIEW_CD_FOLDER) ? plat_dir_check(path) : plat_file_check(path);
-
-    return suits ? path : nullptr;
-}
-
-/* Get image path from current mount, last mount in view or history */
-template <size_t entries>
-static char *
-last_known_path(OsdView view, char *mounted, char *(&history)[entries])
-{
-    char *candidates[] = { mounted, osd_last_mount[view] };
-
-    for (char *candidate : candidates)
-        if ((candidate = usable_path(view, candidate)) != nullptr)
-            return candidate;
-
-    /* Slots run newest first and can have gaps, so take the first usable one */
-    for (char *entry : history)
-        if ((entry = usable_path(view, entry)) != nullptr)
-            return entry;
-
-    return nullptr;
-}
-
-static const char *
-browser_initial_path(OsdView view)
-{
-    fdd_drive_t *drv = &drives[0];
-
-    switch (view) {
-        case VIEW_FILE_FLOPPY:
-            return last_known_path(view, drv->image_path, drives[0].image_history);
+        case VIEW_FILE_FLOPPY: return MEDIA_FLOPPY;
         case VIEW_FILE_CD:
-        case VIEW_CD_FOLDER:
-            return last_known_path(view, cdrom[0].image_path, cdrom[0].image_history);
-        case VIEW_FILE_RDISK:
-            return last_known_path(view, rdisk_drives[0].image_path, rdisk_drives[0].image_history);
-        case VIEW_FILE_CART:
-            return last_known_path(view, cart_fns[0], cart_image_history[0]);
-        case VIEW_FILE_MO:
-            return last_known_path(view, mo_drives[0].image_path, mo_drives[0].image_history);
-        default:
-            return nullptr;
+        case VIEW_CD_FOLDER:   return MEDIA_CDROM;
+        case VIEW_FILE_RDISK:  return MEDIA_RDISK;
+        case VIEW_FILE_CART:   return MEDIA_CARTRIDGE;
+        case VIEW_FILE_MO:     return MEDIA_MO;
+        default:               return MEDIA_KIND_MAX;
     }
 }
 
@@ -353,27 +269,7 @@ static void mount_path(const char *path)
     snprintf(msg, sizeof(msg), "Loading: %s", path);
     osd_log_push(msg);
     pclog_toggle_suppr();
-    switch (current_view) {
-        case VIEW_FILE_FLOPPY:
-            media_mount(MEDIA_FLOPPY, 0, path, 0, nullptr);
-            break;
-        case VIEW_FILE_CD:
-        case VIEW_CD_FOLDER:
-            media_mount(MEDIA_CDROM, 0, path, 0, nullptr);
-            break;
-        case VIEW_FILE_RDISK:
-            media_mount(MEDIA_RDISK, 0, path, 0, nullptr);
-            break;
-        case VIEW_FILE_CART:
-            media_mount(MEDIA_CARTRIDGE, 0, path, 0, nullptr);
-            break;
-        case VIEW_FILE_MO:
-            media_mount(MEDIA_MO, 0, path, 0, nullptr);
-            break;
-        default:
-            pclog_toggle_suppr();
-            return;
-    }
+    media_mount(kind_for_view(current_view), 0, path, 0, nullptr);
     pclog_toggle_suppr();
 }
 
@@ -577,14 +473,16 @@ view_accept_label(OsdView v)
 static void
 open_browser(OsdView view)
 {
+    const media_kind_t kind         = kind_for_view(view);
+    const bool         folder       = (view == VIEW_CD_FOLDER);
+    const std::string  initial_path = osd_media_initial_path(kind, 0, folder);
+
     explorer_config.title           = view_title(view);
     explorer_config.accept_label    = view_accept_label(view);
-    explorer_config.mode            = (view == VIEW_CD_FOLDER) ? OsdExplorerMode::Directory : OsdExplorerMode::File;
-    explorer_config.extension_globs = exts_for_view(view);
-    /* Archives mount as a FAT disk, or as a virtual ISO on a CD. */
-    explorer_config.archives        = (view == VIEW_FILE_FLOPPY) || (view == VIEW_FILE_CD) || (view == VIEW_FILE_RDISK) ||
-                                      (view == VIEW_FILE_MO);
-    explorer_config.initial_path    = browser_initial_path(view);
+    explorer_config.mode            = folder ? OsdExplorerMode::Directory : OsdExplorerMode::File;
+    explorer_config.extension_globs = folder ? nullptr : osd_media_extensions(kind);
+    explorer_config.archives        = !folder && osd_media_takes_archives(kind);
+    explorer_config.initial_path    = initial_path.c_str(); /* only used by Open() */
 
     explorer.Open(explorer_config);
     current_view = view;
@@ -781,14 +679,16 @@ static bool draw_log(void)
 static bool draw_browser(void)
 {
     OsdExplorerResult result = explorer.Draw();
-    if (result.type == OsdExplorerResultType::Accepted) {
-        /* Record selected path in osd_last_mount for next run. */
-        snprintf(osd_last_mount[current_view], OSD_PATH_CAPACITY, "%s", result.path.data());
+    if ((result.type == OsdExplorerResultType::Accepted) && !osd_media_path_fits(result.path))
+        osd_core_show_message("The path is too long");
+    else if (result.type == OsdExplorerResultType::Accepted) {
+        /* Start there the next time. */
+        osd_media_set_last_picked(kind_for_view(current_view), current_view == VIEW_CD_FOLDER, result.path.c_str());
 
         /* Mount the image/folder and report it. Posting the message dismisses
          * the OSD, handing input back to the machine. */
-        mount_path(result.path.data());
-        osd_core_show_message("Loading %s", result.path.data());
+        mount_path(result.path.c_str());
+        osd_core_show_message("Loading %s", result.path.c_str());
     } else if (result.type == OsdExplorerResultType::Cancelled)
         show_main_menu();
 
