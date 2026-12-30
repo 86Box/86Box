@@ -79,6 +79,7 @@ int codegen_addr_bound(ir_data_t *ir, int addr_reg, uint32_t *bound, int *is_con
 
 int call_far_rm(codeblock_t *block, ir_data_t *ir, int is32, int sel_reg, uint16_t sel, uint32_t ret_pc);
 void *call_far_func(codeblock_t *block, int is32);
+void  jmp_far(ir_data_t *ir, int sel_reg, uint16_t sel, uint32_t old_pc);
 
 /*A wide0 DS or SS (CPU_STATUS_NOTWIDE0DS), now and in every run of the block*/
 static inline int
