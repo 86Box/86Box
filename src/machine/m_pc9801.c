@@ -168,8 +168,8 @@ machine_pc9801vx_init(const machine_t *model)
         return 0;
     nec_pc98_attach_video(chipset, video);
     device_add_params(&pc9801vx_motherboard_device, chipset);
-    if (model->ide_device)
-        device_add(model->ide_device);
+    if (model->hdc_device)
+        device_add_inst(model->hdc_device, 1);
     if ((sound_card_current[0] == SOUND_INTERNAL) && (machine_get_snd_device(machine) != NULL))
         machine_snd = device_add(machine_get_snd_device(machine));
 
@@ -265,8 +265,8 @@ machine_pc9801da_init(const machine_t *model)
         return 0;
     nec_pc98_attach_video(chipset, video);
     void *motherboard = device_add_params(&pc9801da_motherboard_device, chipset);
-    if (model->ide_device)
-        device_add(model->ide_device);
+    if (model->hdc_device)
+        device_add_inst(model->hdc_device, 1);
 
     if (scsi_card_current[0] == SCSI_CARD_INTERNAL)
         device_add_inst(model->scsi_device, 1);
@@ -360,8 +360,8 @@ machine_pc9801bx4_init(const machine_t *model)
     nec_pc98_attach_video(chipset, video);
     device_add_params(&pc9801bx4_motherboard_device, chipset);
     device_add(&pc9801bx4_cache_device);
-    if (model->ide_device)
-        device_add(model->ide_device);
+    if (model->hdc_device)
+        device_add_inst(model->hdc_device, 1);
     if ((sound_card_current[0] == SOUND_INTERNAL) && (machine_get_snd_device(machine) != NULL))
         machine_snd = device_add(machine_get_snd_device(machine));
 
@@ -440,8 +440,8 @@ machine_pc9821xe10_init(const machine_t *model)
     nec_pc98_attach_video(chipset, video);
     device_add_params(&pc9821xe10_motherboard_device, chipset);
     device_add(&pc9801bx4_cache_device);
-    if (model->ide_device)
-        device_add(model->ide_device);
+    if (model->hdc_device)
+        device_add_inst(model->hdc_device, 1);
     if ((sound_card_current[0] == SOUND_INTERNAL) && (machine_get_snd_device(machine) != NULL))
         machine_snd = device_add(machine_get_snd_device(machine));
 

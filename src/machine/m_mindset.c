@@ -510,7 +510,7 @@ mind_add_hard_disk(void)
         if (hdd[i].bus_type != HDD_BUS_SASI)
             continue;
 
-        device_add(&mindset_sasi_device);
+        device_add_inst(&mindset_sasi_device, 1);
         return;
     }
 }

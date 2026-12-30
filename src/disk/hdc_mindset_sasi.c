@@ -13,7 +13,7 @@
  *          format and up to two drives. Its BIOS comes on a 16 KB ROM
  *          cartridge, which the system BIOS starts from slot 1 at 80000h.
  *          The cartridge is loaded by the cartridge slots; this module only
- *          reads its geometry type table through the cartridge resource API.
+ *          selects the drive type index on the jumper port.
  *
  *          A4 and A5 pick one of four registers in the module's window:
  *
@@ -31,18 +31,16 @@
 #include <stdlib.h>
 #include <string.h>
 #include <86box/86box.h>
-#include <86box/cartridge.h>
 #include <86box/device.h>
 #include <86box/timer.h>
 #include <86box/hdd.h>
-#include <86box/indicator.h>
 #include <86box/io.h>
 #include <86box/ui.h>
+#include <86box/plat.h>
+#include <86box/indicator.h>
 #include <86box/m_mindset.h>
 #include <86box/pc98_sasi.h>
 #include <86box/plat_unused.h>
-
-#define MIND_HDC_CART_BASE  0x00080000
 
 /* The second module socket: the stereo sound module sits in the first. */
 #define MIND_HDC_PORT       0x80c0
@@ -67,21 +65,89 @@
 #define MIND_HDC_SW_IRQ     0x80
 #define MIND_HDC_SW_OPEN    0x7f
 
-/* The drive types in the cartridge: 16 bytes each, with the cylinders in the
-   first word and the heads after it. */
-#define MIND_HDC_TYPE_TABLE 0x02d0
-#define MIND_HDC_TYPES      4
+/* Drive type configuration values. Auto (0) matches the geometry entered
+   in the hard disk configuration against the fixed list of cartridge drive
+   types. The other entries force the type index returned on the jumper port;
+   the cartridge ROM version is not known at load time, so the labels only
+   distinguish the entries by geometry, Alt (same geometry, different retry
+   byte) and the ROM file pair whose table entry the geometry comes from. The
+   selected entry has to match the table in the cartridge that is loaded. */
+enum {
+    MIND_HDC_CFG_AUTO = 0,
+    MIND_HDC_CFG_TYPE0,        /* 306/4/17 (used by both ROM tables) */
+    MIND_HDC_CFG_TYPE1,        /* 306/4/17 (different retry times) */
+    MIND_HDC_CFG_TYPE2_X127,   /* 306/8/17 (HI/LO.bin table) */
+    MIND_HDC_CFG_TYPE3_X127,   /* 306/12/17 (HI/LO.bin table) */
+    MIND_HDC_CFG_TYPE2_V102,   /* 612/4/17 (0375/A900.bin table) */
+    MIND_HDC_CFG_TYPE3_V102,   /* 841/8/17 (0375/A900.bin table) */
+};
 
 typedef struct mindset_sasi_t {
     pc98_sasi_t core;
     int8_t      unit_hdd[PC98_SASI_MAX_UNITS];    /* index into hdd[], -1 = none */
     uint32_t    unit_blocks[PC98_SASI_MAX_UNITS];
     uint8_t     id_mode;
-    uint8_t     irq_enable;
     uint8_t     irq;
+    uint8_t     irq_enable;
+    int         drive_type;                       /* -1 = auto, 0..3 = forced type */
+    int         drive_cfg;                        /* selected MIND_HDC_CFG_* value */
 } mindset_sasi_t;
 
-static uint8_t mind_hdc_drive_type(const mindset_sasi_t *dev);
+typedef struct mind_hdc_geom_t {
+    uint16_t cylinders;
+    uint8_t  heads;
+    uint8_t  spt;
+} mind_hdc_geom_t;
+
+typedef struct mind_hdc_type_t {
+    int             cfg;
+    uint8_t         type;
+    mind_hdc_geom_t geom;
+} mind_hdc_type_t;
+
+/* Fixed list of drive types provided by the Hard Disk cartridge ROMs. The
+   type 0 entry precedes the type 1 Alt entry so Auto picks type 0 for the
+   shared 306/4/17 geometry. */
+static const mind_hdc_type_t mind_hdc_types[] = {
+    // clang-format off
+    { MIND_HDC_CFG_TYPE0,      0, { 306,  4, 17 } },
+    { MIND_HDC_CFG_TYPE1,      1, { 306,  4, 17 } },
+    { MIND_HDC_CFG_TYPE2_X127, 2, { 306,  8, 17 } },
+    { MIND_HDC_CFG_TYPE3_X127, 3, { 306, 12, 17 } },
+    { MIND_HDC_CFG_TYPE2_V102, 2, { 612,  4, 17 } },
+    { MIND_HDC_CFG_TYPE3_V102, 3, { 841,  8, 17 } },
+    // clang-format on
+};
+
+static const mind_hdc_type_t *
+mind_hdc_find_cfg(int cfg)
+{
+    for (size_t i = 0; i < (sizeof(mind_hdc_types) / sizeof(mind_hdc_types[0])); i++) {
+        if (mind_hdc_types[i].cfg == cfg)
+            return &mind_hdc_types[i];
+    }
+
+    return NULL;
+}
+
+static int
+mind_hdc_config_type(int cfg)
+{
+    switch (cfg) {
+        case MIND_HDC_CFG_TYPE0:
+            return 0;
+        case MIND_HDC_CFG_TYPE1:
+            return 1;
+        case MIND_HDC_CFG_TYPE2_V102:
+        case MIND_HDC_CFG_TYPE2_X127:
+            return 2;
+        case MIND_HDC_CFG_TYPE3_V102:
+        case MIND_HDC_CFG_TYPE3_X127:
+            return 3;
+        default:
+            return -1;
+    }
+}
 
 /* The system controller's output port switches every socket's window at once. */
 static mindset_sasi_t *mind_hdc;
@@ -171,8 +237,12 @@ mind_hdc_read(uint16_t port, void *priv)
             break;
 
         case 0x20:
-            ret = (MIND_HDC_SW_OPEN & ~(mind_hdc_drive_type(dev) << 4)) |
-                  (dev->irq ? MIND_HDC_SW_IRQ : 0x00);
+            {
+                const uint8_t type = (dev->drive_type >= 0) ? (uint8_t) dev->drive_type : 0;
+
+                ret = (MIND_HDC_SW_OPEN & ~(type << 4)) |
+                      (dev->irq ? MIND_HDC_SW_IRQ : 0x00);
+            }
             break;
 
         default:
@@ -230,23 +300,168 @@ mindset_sasi_window_id_mode(int on)
         mind_hdc->id_mode = !!on;
 }
 
+/* The drive geometry may be larger than the cartridge geometry (for example
+   647/4/17 with a 612/4/17 type); the cartridge geometry must fit inside it. */
+static int
+mind_hdc_geom_matches(const mind_hdc_geom_t *geom, uint32_t tracks, uint32_t heads, uint32_t spt)
+{
+    return (tracks >= geom->cylinders) && (heads == geom->heads) && (spt == geom->spt);
+}
+
+static const mind_hdc_type_t *
+mind_hdc_type_for_geom(uint32_t tracks, uint32_t heads, uint32_t spt)
+{
+    const mind_hdc_type_t *best = NULL;
+
+    for (size_t candidate = 0; candidate < (sizeof(mind_hdc_types) / sizeof(mind_hdc_types[0])); candidate++) {
+        const mind_hdc_type_t *entry = &mind_hdc_types[candidate];
+
+        if (!mind_hdc_geom_matches(&entry->geom, tracks, heads, spt))
+            continue;
+        if ((best != NULL) && (entry->geom.cylinders <= best->geom.cylinders))
+            continue;
+
+        best = entry;
+    }
+
+    return best;
+}
+
 static void
 mind_hdc_attach(mindset_sasi_t *dev)
 {
+    const int       forced = (dev->drive_cfg != MIND_HDC_CFG_AUTO);
+    int             selected_type = dev->drive_type;
+    int             selected_geom_ok = 0;
+    int             ref_index = -1;
+    mind_hdc_geom_t ref_geom = { 0 };
+    mind_hdc_geom_t selected_geom = { 0 };
+
+    /* All drives share the module jumpers, so their matched cartridge geometry
+    must be the same even when the physical drives differ in size. */
+    for (uint8_t i = 0; i < HDD_NUM; i++) {
+        const unsigned unit = hdd[i].sasi_channel;
+
+        if ((hdd[i].bus_type != HDD_BUS_SASI) || (unit >= PC98_SASI_MAX_UNITS))
+            continue;
+
+        const mind_hdc_type_t *entry = forced ? mind_hdc_find_cfg(dev->drive_cfg)
+                                              : mind_hdc_type_for_geom(hdd[i].tracks, hdd[i].hpc, hdd[i].spt);
+        if ((entry == NULL) ||
+            !mind_hdc_geom_matches(&entry->geom, hdd[i].tracks, hdd[i].hpc, hdd[i].spt))
+            continue;
+
+        if (ref_index < 0) {
+            ref_geom  = entry->geom;
+            ref_index = i;
+            continue;
+        }
+
+        if ((entry->geom.cylinders == ref_geom.cylinders) &&
+            (entry->geom.heads == ref_geom.heads) &&
+            (entry->geom.spt == ref_geom.spt))
+            continue;
+
+        char message[sizeof(hdd[i].fn) + sizeof(hdd[ref_index].fn) + 512];
+
+        snprintf(message, sizeof(message),
+                 plat_get_string(STRING_MINDSET_HDC_GEOM_MISMATCH),
+                 unit, hdd[i].fn, entry->geom.cylinders, entry->geom.heads, entry->geom.spt,
+                 hdd[ref_index].fn, ref_geom.cylinders, ref_geom.heads, ref_geom.spt);
+        ui_msgbox(MBX_ERROR, message);
+
+        for (uint8_t j = 0; j < HDD_NUM; j++) {
+            const unsigned skip_unit = hdd[j].sasi_channel;
+
+            if ((hdd[j].bus_type == HDD_BUS_SASI) && (skip_unit < PC98_SASI_MAX_UNITS))
+                hdd_image_close(j);
+        }
+
+        if (dev->drive_type < 0)
+            dev->drive_type = 0;
+        return;
+    }
+
+    if (forced) {
+        const mind_hdc_type_t *entry = mind_hdc_find_cfg(dev->drive_cfg);
+
+        if (entry != NULL) {
+            selected_type    = entry->type;
+            selected_geom    = entry->geom;
+            selected_geom_ok = 1;
+        }
+    }
+
     for (uint8_t i = 0; i < HDD_NUM; i++) {
         const unsigned unit = hdd[i].sasi_channel;
 
         if ((hdd[i].bus_type != HDD_BUS_SASI) || (unit >= PC98_SASI_MAX_UNITS) || (dev->unit_hdd[unit] >= 0))
             continue;
 
+        /* Use the geometry entered in the hard disk configuration; the image
+           loader may replace it with geometry from the image metadata. */
+        const uint32_t tracks = hdd[i].tracks;
+        const uint32_t heads  = hdd[i].hpc;
+        const uint32_t spt    = hdd[i].spt;
+
+        mind_hdc_geom_t geom     = { 0 };
+        int             type     = -1;
+        int             table_ok = 0;
+        int             matched  = 0;
+
+        if (selected_type >= 0) {
+            type     = selected_type;
+            geom     = selected_geom;
+            table_ok = selected_geom_ok;
+            matched  = selected_geom_ok && mind_hdc_geom_matches(&selected_geom, tracks, heads, spt);
+        } else {
+            const mind_hdc_type_t *entry = mind_hdc_type_for_geom(tracks, heads, spt);
+
+            if (entry != NULL) {
+                type             = entry->type;
+                geom             = entry->geom;
+                selected_type    = entry->type;
+                selected_geom    = entry->geom;
+                selected_geom_ok = 1;
+                table_ok         = 1;
+                matched          = 1;
+            }
+        }
+
+        if (!matched) {
+            char message[sizeof(hdd[i].fn) + 512];
+
+            if (forced && table_ok)
+                snprintf(message, sizeof(message),
+                         plat_get_string(STRING_MINDSET_HDC_GEOM_SETTING),
+                         unit, hdd[i].fn, tracks, heads, spt,
+                         geom.cylinders, geom.heads, geom.spt);
+            else if (forced)
+                snprintf(message, sizeof(message),
+                         plat_get_string(STRING_MINDSET_HDC_TYPE_INVALID),
+                         unit, hdd[i].fn);
+            else if (type >= 0)
+                snprintf(message, sizeof(message),
+                         plat_get_string(STRING_MINDSET_HDC_GEOM_TYPE),
+                         unit, hdd[i].fn, tracks, heads, spt, type,
+                         geom.cylinders, geom.heads, geom.spt);
+            else
+                snprintf(message, sizeof(message),
+                         plat_get_string(STRING_MINDSET_HDC_GEOM_UNSUP),
+                         unit, hdd[i].fn, tracks, heads, spt);
+            ui_msgbox(MBX_ERROR, message);
+            hdd_image_close(i);
+            continue;
+        }
+
         if (hdd_image_load(i) <= 0)
             continue;
 
         if (hdd_image_get_sector_size(i) != MIND_HDC_BLOCK_SIZE) {
-            char message[sizeof(hdd[i].fn) + 128];
+            char message[sizeof(hdd[i].fn) + 512];
 
             snprintf(message, sizeof(message),
-                     "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors.",
+                     plat_get_string(STRING_MINDSET_HDC_SECTOR_SIZE),
                      unit, hdd[i].fn);
             ui_msgbox(MBX_ERROR, message);
             hdd_image_close(i);
@@ -256,56 +471,9 @@ mind_hdc_attach(mindset_sasi_t *dev)
         dev->unit_hdd[unit]    = (int8_t) i;
         dev->unit_blocks[unit] = hdd_image_get_last_sector(i) + 1;
     }
-}
 
-/* Set the jumpers for the attached drives, which share them: the type with the
-   geometry of the first one, or else the largest that fits on all of them. */
-static uint8_t
-mind_hdc_drive_type(const mindset_sasi_t *dev)
-{
-    uint32_t blocks     = 0;
-    uint32_t best_size  = 0;
-    uint8_t  best       = 0;
-    int      first      = -1;
-
-    for (int unit = 0; unit < PC98_SASI_MAX_UNITS; unit++) {
-        if (dev->unit_hdd[unit] < 0)
-            continue;
-        if (first < 0)
-            first = dev->unit_hdd[unit];
-        if ((blocks == 0) || (dev->unit_blocks[unit] < blocks))
-            blocks = dev->unit_blocks[unit];
-    }
-
-    for (uint8_t type = 0; type < MIND_HDC_TYPES; type++) {
-        int      complete = 1;
-        uint8_t  entry[16];
-        uint32_t offset   = MIND_HDC_CART_BASE + MIND_HDC_TYPE_TABLE + (type << 4);
-
-        for (int i = 0; i < (int) sizeof(entry); i++) {
-            if (!cart_read_resource(offset + (uint32_t) i, &entry[i])) {
-                complete = 0;
-                break;
-            }
-        }
-        if (!complete)
-            continue;
-
-        const uint32_t cylinders = entry[0] | (entry[1] << 8);
-        const uint32_t size      = cylinders * entry[2] * MIND_HDC_SPT;
-
-        if (size > blocks)
-            continue;
-        if ((first >= 0) && (hdd[first].tracks == cylinders) && (hdd[first].hpc == entry[2]) &&
-            (hdd[first].spt == MIND_HDC_SPT))
-            return type;
-        if (size > best_size) {
-            best      = type;
-            best_size = size;
-        }
-    }
-
-    return best;
+    if (dev->drive_type < 0)
+        dev->drive_type = (selected_type >= 0) ? selected_type : 0;
 }
 
 static void
@@ -332,6 +500,13 @@ mind_hdc_init(UNUSED(const device_t *info))
 
     if (dev == NULL)
         return NULL;
+
+    dev->drive_type = -1;
+    dev->drive_cfg  = device_get_config_int("drive_type");
+
+    const int type = mind_hdc_config_type(dev->drive_cfg);
+    if (type >= 0)
+        dev->drive_type = type;
 
     pc98_sasi_init(&dev->core, &ops);
     pc98_sasi_set_format(&dev->core, MIND_HDC_BLOCK_SIZE, MIND_HDC_SPT);
@@ -366,6 +541,28 @@ mind_hdc_close(void *priv)
     free(dev);
 }
 
+static const device_config_t mindset_sasi_config[] = {
+    // clang-format off
+    {
+        .name           = "drive_type",
+        .description    = "Drive type",
+        .type           = CONFIG_SELECTION,
+        .default_int    = MIND_HDC_CFG_AUTO,
+        .selection      = {
+            { .description = "Auto",                     .value = MIND_HDC_CFG_AUTO       },
+            { .description = "306/4/17",                 .value = MIND_HDC_CFG_TYPE0      },
+            { .description = "306/4/17 (Alt)",           .value = MIND_HDC_CFG_TYPE1      },
+            { .description = "306/8/17 (HI/LO.bin)",     .value = MIND_HDC_CFG_TYPE2_X127 },
+            { .description = "306/12/17 (HI/LO.bin)",    .value = MIND_HDC_CFG_TYPE3_X127 },
+            { .description = "612/4/17 (0375/A900.bin)", .value = MIND_HDC_CFG_TYPE2_V102 },
+            { .description = "841/8/17 (0375/A900.bin)", .value = MIND_HDC_CFG_TYPE3_V102 },
+            { .description = ""                                                           }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
 const device_t mindset_sasi_device = {
     .name          = "Mindset Hard Disk Module",
     .internal_name = "mindset_sasi",
@@ -377,5 +574,5 @@ const device_t mindset_sasi_device = {
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = mindset_sasi_config
 };

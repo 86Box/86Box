@@ -5631,7 +5631,7 @@ ide_plan(ide_owner_t owners[IDE_BUS_MAX], int mach, const int hdc[], const int s
        channels end up wired to the onboard drives. */
     if ((m->flags & MACHINE_IDE_QUAD) &&
         (!(m->flags & MACHINE_IDE_INTERNAL) || (hdc[0] == HDC_INTERNAL))) {
-        ide_plan_claim(&plan, ide_plan_boards(m->ide_device, 1), m->ide_device, 1, 1);
+        ide_plan_claim(&plan, ide_plan_boards(m->hdc_device, 1), m->hdc_device, 1, 1);
         for (int board = 0; board < 4; board++) {
             if (m->flags & (MACHINE_IDE_PRI << board))
                 ide_plan_claim(&plan, 1 << board, NULL, 0, 1);
