@@ -29,7 +29,9 @@
  *          several models wait for one that was just written. The mask is
  *          checked for every 16-bit and SIB form, and each model is checked
  *          to wait for the registers of the form, and for no other, as it
- *          does for [reg] with 32 bits.
+ *          does for [reg] with 32 bits. A model that holds an instruction
+ *          back to pair it must charge its wait once, whether it pairs or
+ *          not.
  *
  *          Runs headless. No VM, no hardware.
  *
@@ -176,9 +178,9 @@ feed(const codegen_timing_t *timing, uint32_t addr, const insn_t *ins, int op_32
     return addr + ins->len;
 }
 
-/* The cycles one model charges for two instructions as one block. */
+/* The cycles one model charges for three instructions as one block. */
 static int
-run_pair(int m, int cpu_type, const insn_t *first, const insn_t *second, int op_32)
+run_three(int m, int cpu_type, const insn_t *first, const insn_t *second, const insn_t *third, int op_32)
 {
     const codegen_timing_t *timing = models[m].timing;
     uint32_t                addr   = BLOCK_BASE;
@@ -186,6 +188,7 @@ run_pair(int m, int cpu_type, const insn_t *first, const insn_t *second, int op_
     memset(image, 0x90, sizeof(image));
     memcpy(&image[BLOCK_BASE], first->bytes, first->len);
     memcpy(&image[BLOCK_BASE + first->len], second->bytes, second->len);
+    memcpy(&image[BLOCK_BASE + first->len + second->len], third->bytes, third->len);
 
     harness_cpu.cpu_type = cpu_type;
     k5_model_1_2 = 0;
@@ -196,10 +199,21 @@ run_pair(int m, int cpu_type, const insn_t *first, const insn_t *second, int op_
     codegen_block_cycles = 0;
     timing->block_start();
     addr = feed(timing, addr, first, op_32);
-    (void) feed(timing, addr, second, op_32);
+    addr = feed(timing, addr, second, op_32);
+    if (third->len)
+        (void) feed(timing, addr, third, op_32);
     timing->block_end();
 
     return codegen_block_cycles;
+}
+
+/* The same for two. */
+static int
+run_pair(int m, int cpu_type, const insn_t *first, const insn_t *second, int op_32)
+{
+    static const insn_t none = { 0 };
+
+    return run_three(m, cpu_type, first, second, &none, op_32);
 }
 
 static const char *reg8_names[8]  = { "AL", "CL", "DL", "BL", "AH", "CH", "DH", "BH" };
@@ -375,12 +389,60 @@ check_sib(void)
     printf("SIB addresses: %i cases\n", cases);
 }
 
+/* The Pentium and the WinChip 2 wait one clock for an address register. Each
+   row runs twice: behind the write it waits for, and behind the same write to
+   another register. NEG and CDQ pair with nothing, so that only the wait tells
+   the two runs apart. */
+static void
+check_wait_once(void)
+{
+    static const struct {
+        const char *model;
+        const char *text;
+        insn_t      write;
+        insn_t      other;
+        insn_t      load;
+        insn_t      next;
+    } rows[] = {
+        /* The load is held back, but CDQ cannot pair with it */
+        { "pentium",  "NEG EBX ; MOV EAX,[EBX] ; CDQ",
+          { 2, { 0xf7, 0xdb } }, { 2, { 0xf7, 0xde } }, { 2, { 0x8b, 0x03 } }, { 1, { 0x99 } }       },
+        { "winchip2", "NEG EBX ; PADDB MM0,[EBX] ; CDQ",
+          { 2, { 0xf7, 0xdb } }, { 2, { 0xf7, 0xde } }, { 3, { 0x0f, 0xfc, 0x03 } }, { 1, { 0x99 } } },
+        /* The load waits and pairs */
+        { "pentium",  "NEG EBX ; MOV EAX,[EBX] ; MOV ECX,EDX",
+          { 2, { 0xf7, 0xdb } }, { 2, { 0xf7, 0xde } }, { 2, { 0x8b, 0x03 } }, { 2, { 0x89, 0xd1 } } },
+        /* The write is held back, the one that waits is not */
+        { "pentium",  "MOV EBX,[EBX] ; NEG [EBX]",
+          { 2, { 0x8b, 0x1b } }, { 2, { 0x8b, 0x0b } }, { 2, { 0xf7, 0x1b } }, { 0 }                 }
+    };
+    int cases = 0;
+
+    for (int i = 0; i < (int) (sizeof(rows) / sizeof(rows[0])); i++) {
+        for (int m = 0; m < NR_MODELS; m++) {
+            if (strcmp(models[m].name, rows[i].model))
+                continue;
+
+            int wait = run_three(m, models[m].cpu_type, &rows[i].write, &rows[i].load, &rows[i].next, OP_32);
+            int none = run_three(m, models[m].cpu_type, &rows[i].other, &rows[i].load, &rows[i].next, OP_32);
+
+            cases++;
+            if (wait != none + 1)
+                fail("FAIL %s: %s = %i cycles, without the wait %i, expected one apart\n",
+                     models[m].name, rows[i].text, wait, none);
+        }
+    }
+
+    printf("one wait: %i cases\n", cases);
+}
+
 int
 main(void)
 {
     check_setcc();
     check_addr16();
     check_sib();
+    check_wait_once();
 
     if (failures) {
         printf("%i failure(s)\n", failures);
