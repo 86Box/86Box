@@ -255,6 +255,182 @@ fail(const char *fmt, ...)
 }
 
 /* ------------------------------------------------------------------ */
+/* The Pentium                                                         */
+/* ------------------------------------------------------------------ */
+
+typedef struct {
+    const char *text;
+    insn_t      ins[2];
+    int         clocks;
+} priced_t;
+
+/* The cycles of one or two instructions on the Pentium. They stand between
+   two CDQ, which pair with nothing and hide the clock of a 0F prefix. */
+static int
+pentium_clocks(const insn_t *ins)
+{
+    const codegen_timing_t *timing = &codegen_timing_pentium;
+    const insn_t            cdq    = { 1, { 0x99 } };
+    const insn_t           *all[4] = { &cdq, &ins[0], &ins[1], &cdq };
+    uint32_t                addr   = BLOCK_BASE;
+
+    memset(image, 0x90, sizeof(image));
+    for (int i = 0; i < 4; i++) {
+        memcpy(&image[addr], all[i]->bytes, all[i]->len);
+        addr += all[i]->len;
+    }
+
+    harness_cpu.cpu_type = CPU_PENTIUM;
+    codegen_block_cycles = 0;
+    timing->load(NULL);
+    timing->block_start();
+    addr = BLOCK_BASE;
+    for (int i = 0; i < 4; i++) {
+        int prefix = (all[i]->bytes[0] == 0x0f);
+
+        if (!all[i]->len)
+            continue;
+        timing->start();
+        if (prefix)
+            timing->prefix(0x0f, read32(addr + 1));
+        timing->opcode(image[addr + prefix], read32(addr + prefix + 1), OP_32, addr + prefix + 1);
+        addr += all[i]->len;
+    }
+    timing->block_end();
+
+    return codegen_block_cycles - 4;
+}
+
+static void
+check_priced(const char *what, const priced_t *cases, int count)
+{
+    for (int i = 0; i < count; i++) {
+        int clocks = pentium_clocks(cases[i].ins);
+
+        if (clocks != cases[i].clocks)
+            fail("FAIL pentium: %s = %i cycles, expected %i\n", cases[i].text, clocks, cases[i].clocks);
+    }
+
+    printf("Pentium, %s: %i cases\n", what, count);
+}
+
+/* Measured on a Pentium MMX, unless marked. Intel's manual has the same
+   figures, but 10 for the 32-bit multiply and 4 for a shift or rotate of
+   memory by CL. */
+static void
+check_pentium_clocks(void)
+{
+    static const priced_t cases[] = {
+        { "NOT EBX",                       { { 2, { 0xf7, 0xd3 } } },                                         1 },
+        { "NEG BL",                        { { 2, { 0xf6, 0xdb } } },                                         1 },
+        { "NOT [ESI]",                     { { 2, { 0xf7, 0x16 } } },                                         3 },
+        { "SETZ BL",                       { { 3, { 0x0f, 0x94, 0xc3 } } },                                   1 },
+        { "SETZ [ESI]",                    { { 3, { 0x0f, 0x94, 0x06 } } },                                   2 },
+        { "SHL EBX,CL",                    { { 2, { 0xd3, 0xe3 } } },                                         4 },
+        { "SAR BL,CL",                     { { 2, { 0xd2, 0xfb } } },                                         4 },
+        { "ROL [ESI],CL",                  { { 2, { 0xd3, 0x06 } } },                                         5 },
+        { "CALL EBX",                      { { 2, { 0xff, 0xd3 } } },                                         2 },
+        { "CALL [ESI]",                    { { 2, { 0xff, 0x16 } } },                                         2 },
+        { "MUL ECX",                       { { 2, { 0xf7, 0xe1 } } },                                         9 },
+        { "IMUL [ESI]",                    { { 2, { 0xf7, 0x2e } } },                                         9 },
+        { "IMUL EBX,ECX",                  { { 3, { 0x0f, 0xaf, 0xd9 } } },                                   9 },
+        { "IMUL EBX,ECX,5",                { { 3, { 0x6b, 0xd9, 0x05 } } },                                   9 },
+        { "MOV EBX,EDI ; SHL EDX,CL",      { { 2, { 0x8b, 0xdf } }, { 2, { 0xd3, 0xe2 } } },                  5 },
+        { "SHL EDX,CL ; MOV EBX,EDI",      { { 2, { 0xd3, 0xe2 } }, { 2, { 0x8b, 0xdf } } },                  5 },
+        /* No figure of the chip: RCL and RCR add a clock for each step when they
+           run, and these are the clocks without the steps */
+        { "RCL EDX,CL ; MOV EBX,EDI",      { { 2, { 0xd3, 0xd2 } }, { 2, { 0x8b, 0xdf } } },                  2 },
+        { "RCR [ESI],CL ; MOV EBX,EDI",    { { 2, { 0xd3, 0x1e } }, { 2, { 0x8b, 0xdf } } },                  4 },
+        { "MOV EBX,EDI ; TEST EDX,1",      { { 2, { 0x8b, 0xdf } }, { 6, { 0xf7, 0xc2, 0x01, 0, 0, 0 } } },   2 },
+        { "TEST EDX,1 ; MOV EBX,EDI",      { { 6, { 0xf7, 0xc2, 0x01, 0, 0, 0 } }, { 2, { 0x8b, 0xdf } } },   2 },
+        { "TEST BYTE [ESI],1 ; MOV EBX,EDI", { { 3, { 0xf6, 0x06, 0x01 } }, { 2, { 0x8b, 0xdf } } },          3 },
+        { "MOV EBX,EDI ; ADD EDX,1",       { { 2, { 0x8b, 0xdf } }, { 3, { 0x83, 0xc2, 0x01 } } },            1 },
+        { "MOV EBX,EDI ; ADC EDX,1",       { { 2, { 0x8b, 0xdf } }, { 3, { 0x83, 0xd2, 0x01 } } },            2 },
+        { "ADC EDX,1 ; MOV EBX,EDI",       { { 3, { 0x83, 0xd2, 0x01 } }, { 2, { 0x8b, 0xdf } } },            1 },
+        { "MOV EBX,EDI ; SBB DWORD [ESI],1", { { 2, { 0x8b, 0xdf } }, { 6, { 0x81, 0x1e, 0x01, 0, 0, 0 } } }, 4 }
+    };
+
+    check_priced("clocks and pairs", cases, sizeof(cases) / sizeof(cases[0]));
+}
+
+/* The cycles of an instruction alone, of a register or [ESI], or behind MOV
+   EBX,EDI. */
+static void
+check_member(int behind, const insn_t *ins, int clocks)
+{
+    static const insn_t mov = { 2, { 0x8b, 0xdf } };
+    const insn_t        pair[2] = { behind ? mov : *ins, behind ? *ins : (insn_t) { 0 } };
+    int                 got  = pentium_clocks(pair);
+
+    if (got != clocks)
+        fail("FAIL pentium: %s%02X %02X %02X = %i cycles, expected %i\n", behind ? "MOV EBX,EDI ; " : "",
+             ins->bytes[0], ins->bytes[1], ins->bytes[2], got, clocks);
+}
+
+/* Every member of the groups above, for a register and for memory. */
+static void
+check_pentium_groups(void)
+{
+    static const uint8_t alu[3]    = { 0x80, 0x81, 0x83 };
+    static const uint8_t length[3] = { 3, 6, 3 };
+    int                  cases     = 0;
+
+    for (int memory = 0; memory < 2; memory++) {
+        uint8_t modrm = memory ? 0x06 : 0xc2; /* [ESI], or EDX or DL */
+
+        /* SETcc */
+        for (int cc = 0; cc < 16; cc++) {
+            const insn_t set = { 3, { 0x0f, (uint8_t) (0x90 | cc), modrm } };
+
+            check_member(0, &set, memory ? 2 : 1);
+            cases++;
+        }
+
+        /* ROL, ROR, SHL, SHR, SAL and SAR by CL, 8 and 32 bits */
+        for (int op = 0; op < 16; op++) {
+            const insn_t shift = { 2, { (uint8_t) (0xd2 | (op & 1)), (uint8_t) (modrm | ((op >> 1) << 3)) } };
+
+            if ((op >> 1) == 2 || (op >> 1) == 3) /* RCL and RCR */
+                continue;
+            check_member(0, &shift, memory ? 5 : 4);
+            check_member(1, &shift, memory ? 6 : 5);
+            cases += 2;
+        }
+
+        /* ADD, OR, ADC, SBB, AND, SUB, XOR and CMP with a number: ADC and SBB do
+           not go into the V pipe */
+        for (int form = 0; form < 3; form++) {
+            for (int op = 0; op < 8; op++) {
+                const insn_t number = { length[form], { alu[form], (uint8_t) (modrm | (op << 3)), 1 } };
+                int          alone  = !memory ? 1 : ((op == 7) ? 2 : 3);
+
+                check_member(0, &number, alone);
+                check_member(1, &number, alone + (op == 2 || op == 3));
+                cases += 2;
+            }
+        }
+
+        /* TEST, NOT, NEG, MUL and IMUL, 8 and 32 bits */
+        for (int wide = 0; wide < 2; wide++) {
+            const insn_t test = { wide ? 6 : 3, { (uint8_t) (0xf6 | wide), modrm, 1 } };
+            const insn_t inv  = { 2, { (uint8_t) (0xf6 | wide), (uint8_t) (modrm | (2 << 3)) } };
+            const insn_t neg  = { 2, { (uint8_t) (0xf6 | wide), (uint8_t) (modrm | (3 << 3)) } };
+            const insn_t mul  = { 2, { (uint8_t) (0xf6 | wide), (uint8_t) (modrm | (4 << 3)) } };
+            const insn_t imul = { 2, { (uint8_t) (0xf6 | wide), (uint8_t) (modrm | (5 << 3)) } };
+
+            check_member(1, &test, memory ? 3 : 2);
+            check_member(0, &inv, memory ? 3 : 1);
+            check_member(0, &neg, memory ? 3 : 1);
+            check_member(0, &mul, wide ? 9 : 11);
+            check_member(0, &imul, wide ? 9 : 11);
+            cases += 5;
+        }
+    }
+
+    printf("Pentium, every member of the groups: %i cases\n", cases);
+}
+
+/* ------------------------------------------------------------------ */
 /* SETcc r8                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -439,6 +615,8 @@ check_wait_once(void)
 int
 main(void)
 {
+    check_pentium_clocks();
+    check_pentium_groups();
     check_setcc();
     check_addr16();
     check_sib();
