@@ -1820,6 +1820,7 @@ generate_call:
       unrolled copy repeats, so its event is not replayed*/
     codegen_timing_peek   = lock_illegal;
     codegen_timing_priced = 0;
+    codegen_timing_x87_pc = (fpu_softfloat ? fpu_state.cwd : cpu_state.npxc) & 0x300;
     codegen_timing_opcode(opcode, fetchdat, op_32, op_pc);
     codegen_timing_peek  = 0;
     codegen_op_priced    = codegen_timing_priced;

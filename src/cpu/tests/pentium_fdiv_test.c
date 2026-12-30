@@ -1,0 +1,190 @@
+/*
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
+ *
+ *          This file is part of the 86Box distribution.
+ *
+ *          The Pentium timing model's divides by precision.
+ *
+ *          The clocks of FDIV and FIDIV depend on the precision control of
+ *          the x87 control word: 39 and 42 in 64 bits, 6 less in 53 and 20
+ *          less in 24 (Pentium Processor Family Developer's Manual Vol. 3,
+ *          241430, FDIV and FIDIV). Every divide is fed to the model eight
+ *          and nine times, and the ninth has to cost that much. An FXCH or
+ *          an FLD behind it must not change what the precision saves. No
+ *          other instruction may follow the precision, FSQRT neither.
+ *
+ *          The precision is set by hand here. That codegen.c passes on the
+ *          one of the guest is outside this test.
+ *
+ *          Runs headless. No VM, no hardware.
+ */
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+
+#include <86box/86box.h>
+#include "cpu.h"
+#include <86box/mem.h>
+#include <86box/plat_unused.h>
+#include "codegen.h"
+#include "codegen_ops.h"
+#include "codegen_timing_common.h"
+
+/* What the model reaches outside itself */
+int codegen_block_cycles = 0;
+
+void
+fatal(const char *fmt, ...)
+{
+    va_list ap;
+
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    exit(2);
+}
+
+int
+cpu_has_feature(UNUSED(int feature))
+{
+    return 0;
+}
+
+/* An escape, a ModR/M byte (memory operands are [ESI]), and an instruction
+   ahead of it that keeps the stack level, or 0 */
+typedef struct {
+    const char *text;
+    uint8_t     escape;
+    uint8_t     modrm;
+    uint8_t     fld;
+    int         clocks; /* in 64 bits, the FLD included */
+} form_t;
+
+static const form_t divides[] = {
+    {  "FDIV m32",       0xd8, 0x36, 0, 39 },
+    {  "FDIVR m32",      0xd8, 0x3e, 0, 39 },
+    {  "FDIV ST,ST(1)",  0xd8, 0xf1, 0, 39 },
+    {  "FDIVR ST,ST(1)", 0xd8, 0xf9, 0, 39 },
+    {  "FDIV m64",       0xdc, 0x36, 0, 39 },
+    {  "FDIVR m64",      0xdc, 0x3e, 0, 39 },
+    {  "FDIVR ST(1),ST", 0xdc, 0xf1, 0, 39 },
+    {  "FDIV ST(1),ST",  0xdc, 0xf9, 0, 39 },
+    {  "FLD ; FDIVRP",   0xde, 0xf1, 1, 40 },
+    {  "FLD ; FDIVP",    0xde, 0xf9, 1, 40 },
+    {  "FIDIV m32",      0xda, 0x36, 0, 42 },
+    {  "FIDIVR m32",     0xda, 0x3e, 0, 42 },
+    {  "FIDIV m16",      0xde, 0x36, 0, 42 },
+    {  "FIDIVR m16",     0xde, 0x3e, 0, 42 }
+};
+
+#define NR_DIVIDES ((int) (sizeof(divides) / sizeof(divides[0])))
+
+/* Behind a divide: FXCH pairs with FDIV, and FLD can start before the divide
+   ends, as it does not need the result */
+static const struct {
+    const char *text;
+    uint8_t     modrm; /* of D9 */
+} followers[] = {
+    { "FXCH ST(1)", 0xc9 },
+    { "FLD m32",    0x06 }
+};
+
+/* What a divide saves, by precision control. 01b is reserved: a Pentium MMX
+   divides as in 64 bits */
+static const int saves[4] = { 20, 0, 6, 0 };
+
+static void
+feed(uint8_t escape, uint8_t modrm)
+{
+    codegen_timing_pentium.start();
+    codegen_timing_pentium.prefix(escape, modrm);
+    codegen_timing_pentium.opcode(modrm, modrm, 0x300, 0);
+}
+
+static int
+run(const form_t *form, uint8_t follower, int count, int pc)
+{
+    codegen_timing_x87_pc = pc << 8;
+    codegen_block_cycles  = 0;
+    codegen_timing_pentium.load(NULL);
+    codegen_timing_pentium.block_start();
+    while (count--) {
+        if (form->fld)
+            feed(0xd9, 0xc0);
+        feed(form->escape, form->modrm);
+        if (follower)
+            feed(0xd9, follower);
+    }
+    codegen_timing_pentium.block_end();
+    return codegen_block_cycles;
+}
+
+int
+main(void)
+{
+    int cases    = 0;
+    int failures = 0;
+
+    if ((codegen_timing_x87_pc & 0x300) != 0x300) {
+        printf("FAIL without a control word the precision is not 64 bits\n");
+        failures++;
+    }
+
+    for (int i = 0; i < NR_DIVIDES; i++) {
+        for (int pc = 0; pc < 4; pc++) {
+            int wanted = divides[i].clocks - saves[pc];
+            int got    = run(&divides[i], 0, 9, pc) - run(&divides[i], 0, 8, pc);
+
+            cases++;
+            if (got != wanted) {
+                printf("FAIL %s, precision control %i = %i clocks, expected %i\n", divides[i].text, pc, got, wanted);
+                failures++;
+            }
+
+            /* The clocks before integer work can go on are the same in each */
+            cases++;
+            if (run(&divides[i], 0, 1, pc) != run(&divides[i], 0, 1, 3)) {
+                printf("FAIL one %s follows precision control %i\n", divides[i].text, pc);
+                failures++;
+            }
+
+            for (int j = 0; j < 2; j++) {
+                const uint8_t modrm = followers[j].modrm;
+
+                wanted = run(&divides[i], modrm, 9, 3) - run(&divides[i], modrm, 8, 3) - saves[pc];
+                got    = run(&divides[i], modrm, 9, pc) - run(&divides[i], modrm, 8, pc);
+                cases++;
+                if (got != wanted) {
+                    printf("FAIL %s ; %s, precision control %i = %i clocks, expected %i\n", divides[i].text, followers[j].text, pc, got, wanted);
+                    failures++;
+                }
+            }
+        }
+    }
+
+    /* Every other x87 form, the ones that are no instruction included */
+    for (int escape = 0xd8; escape < 0xe0; escape++) {
+        for (int modrm = 0; modrm < 256; modrm++) {
+            const form_t form = { "", (uint8_t) escape, (uint8_t) modrm, 0, 0 };
+
+            if (!(escape & 1) && ((modrm & 0x30) == 0x30) && ((escape != 0xda) || (modrm < 0xc0)))
+                continue;
+            for (int pc = 0; pc < 3; pc++) {
+                cases++;
+                if (run(&form, 0, 2, pc) != run(&form, 0, 2, 3)) {
+                    printf("FAIL %02X %02X follows precision control %i\n", escape, modrm, pc);
+                    failures++;
+                }
+            }
+        }
+    }
+
+    printf("divides by precision: %i cases, %i failure(s)\n", cases, failures);
+    return !!failures;
+}

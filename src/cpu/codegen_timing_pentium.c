@@ -775,6 +775,18 @@ static uint64_t opcode_timings_p6_de_mod3[8] = {
     // clang-format on
 };
 
+/*FDIV and FIDIV in 24 and 53 bits; the tables above have them in 64. Pentium
+  Processor Family Developer's Manual Vol. 3 (241430), FDIV: 39 clocks, 20 less
+  in 24 bits, 6 less in 53*/
+static uint64_t opcode_timings_p6_fdiv[2][8] = {
+    { [6] = PAIR_FX | FPU_CYCLES(19,18,2), [7] = PAIR_FX | FPU_CYCLES(19,18,2) },
+    { [6] = PAIR_FX | FPU_CYCLES(33,32,2), [7] = PAIR_FX | FPU_CYCLES(33,32,2) }
+};
+static uint64_t opcode_timings_p6_fidiv[2][8] = {
+    { [6] = PAIR_NP | FPU_CYCLES(22,18,2), [7] = PAIR_NP | FPU_CYCLES(22,18,2) },
+    { [6] = PAIR_NP | FPU_CYCLES(36,32,2), [7] = PAIR_NP | FPU_CYCLES(36,32,2) }
+};
+
 static uint64_t opcode_timings_p6_df[8] = {
     // clang-format off
 /*      FILDiw                                                      FISTiw                          FISTPiw*/
@@ -1192,6 +1204,14 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
                     deps    = mod3 ? opcode_deps_mod3 : opcode_deps;
                     break;
             }
+    }
+
+    /*A divide (/6 and /7 of D8, DA, DC and DE) is faster in 24 bits (00b) and
+      in 53 (10b)*/
+    if ((last_prefix & 0xf9) == 0xd8 && opcode >= 6 && timings[opcode] != INVALID && !(codegen_timing_x87_pc & 0x100)) {
+        const int pc53 = codegen_timing_x87_pc >> 9;
+
+        timings = ((last_prefix & 2) && !mod3) ? opcode_timings_p6_fidiv[pc53] : opcode_timings_p6_fdiv[pc53];
     }
 
     if (u_pipe_full) {
