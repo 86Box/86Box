@@ -5846,8 +5846,10 @@ r3d_buffer_draw(rage128_t *dev, const uint32_t *pl, uint32_t count,
    VC_FORMAT, VC_CNTL and then, for the indexed walk, the 16-bit indices
    in pairs (SDK: Table F-52, p. F-57 / PDF 347). The vertices are in a
    buffer reached through the GART. In captured Quake III Arena traffic
-   the OpenGL driver sends every draw this way: indexed walk, independent
-   triangles, format 0x087. */
+   the Windows OpenGL driver sends about one draw packet in 25 this way,
+   as an indexed walk of independent triangles in format 0x087 or 0x387,
+   and these packets carry more than half of its vertices; the others
+   are inline 3D_RNDR_GEN_PRIM draws. */
 static void
 rage128_3d_draw_packet(rage128_t *dev, const uint32_t *pl, uint32_t count)
 {
