@@ -29,9 +29,9 @@
    opcode's parity gives the wrong width, a table per member of the 0F 00, 0F 01
    and 0F BA groups, and the x87 stack reads and pushes.
 
-   The K5 reads this set, and the Pentium its two opcode maps. The opcode_deps
-   tables are the ones the other models were tuned against; moving a model onto
-   these moves its figures. A table the two sets would hold identically exists
+   The K5 reads this set, and the Pentium its two opcode maps and the 0F BA
+   group. The opcode_deps tables are the ones the other models were tuned
+   against; moving a model onto these moves its figures. A table the two sets would hold identically exists
    once, as opcode_deps_*, and codegen_timing_common.h maps its opcode_xdeps_*
    name onto it. */
 

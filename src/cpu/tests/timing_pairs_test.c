@@ -496,6 +496,7 @@ check_writers(const char *what, const writer_t *writers, int count)
 #define ECX_ (1 << 1)
 #define EDX_ (1 << 2)
 #define EBX_ (1 << 3)
+#define ESP_ (1 << 4)
 #define EBP_ (1 << 5)
 #define ESI_ (1 << 6)
 #define EDI_ (1 << 7)
@@ -628,6 +629,56 @@ check_strings(void)
     };
 
     check_entries("strings, XLAT and POPA", entries, sizeof(entries) / sizeof(entries[0]));
+}
+
+/* Not every register written makes the next load wait: the ones that do, as
+   measured on a Pentium MMX. BTS and BTC were not, they are taken to be like
+   BTR. And who waits for ESP behind LEAVE. */
+static void
+check_pentium_waits(void)
+{
+    static const writer_t writers[] = {
+        { "XADD EBP,ECX",    { 3, { 0x0f, 0xc1, 0xcd } },       EBP_        },
+        { "CMPXCHG EBP,ECX", { 3, { 0x0f, 0xb1, 0xcd } },       EBP_        },
+        { "BT ESI,5",        { 4, { 0x0f, 0xba, 0xe6, 0x05 } }, 0           },
+        { "BTS ESI,5",       { 4, { 0x0f, 0xba, 0xee, 0x05 } }, ESI_        },
+        { "BTR ESI,5",       { 4, { 0x0f, 0xba, 0xf6, 0x05 } }, ESI_        },
+        { "BTC ESI,5",       { 4, { 0x0f, 0xba, 0xfe, 0x05 } }, ESI_        },
+        { "BTR [ESI],5",     { 4, { 0x0f, 0xba, 0x36, 0x05 } }, 0           },
+        { "MUL ECX",         { 2, { 0xf7, 0xe1 } },             EAX_ | EDX_ },
+        { "DIV ECX",         { 2, { 0xf7, 0xf1 } },             EDX_        },
+        { "IDIV ECX",        { 2, { 0xf7, 0xf9 } },             EAX_        },
+        { "DIV CL",          { 2, { 0xf6, 0xf1 } },             EAX_        },
+        { "LEAVE",           { 1, { 0xc9 } },                   ESP_ | EBP_ },
+        { "ENTER 0,0",       { 4, { 0xc8, 0x00, 0x00, 0x00 } }, ESP_        }
+    };
+    static const priced_t cases[] = {
+        { "POPA ; MOV EAX,[EAX]",  { { 1, { 0x61 } }, { 2, { 0x8b, 0x00 } } },             7 },
+        { "POPA ; MOV EAX,[ECX]",  { { 1, { 0x61 } }, { 2, { 0x8b, 0x01 } } },             7 },
+        { "POPA ; MOV EAX,[EDX]",  { { 1, { 0x61 } }, { 2, { 0x8b, 0x02 } } },             6 },
+        { "POPA ; MOV EAX,[EBX]",  { { 1, { 0x61 } }, { 2, { 0x8b, 0x03 } } },             6 },
+        { "POPA ; MOV EAX,[EBP]",  { { 1, { 0x61 } }, { 3, { 0x8b, 0x45, 0x00 } } },       6 },
+        { "POPA ; MOV EAX,[ESI]",  { { 1, { 0x61 } }, { 2, { 0x8b, 0x06 } } },             6 },
+        { "POPA ; MOV EAX,[EDI]",  { { 1, { 0x61 } }, { 2, { 0x8b, 0x07 } } },             6 },
+        { "LEAVE ; RET",           { { 1, { 0xc9 } }, { 1, { 0xc3 } } },                   6 },
+        { "LEAVE ; RET 4",         { { 1, { 0xc9 } }, { 3, { 0xc2, 0x04, 0x00 } } },       7 },
+        { "LEAVE ; POP EBX",       { { 1, { 0xc9 } }, { 1, { 0x5b } } },                   5 },
+        { "LEAVE ; LEAVE",         { { 1, { 0xc9 } }, { 1, { 0xc9 } } },                   6 },
+        { "POP EBP ; RET",         { { 1, { 0x5d } }, { 1, { 0xc3 } } },                   3 },
+        { "POP EBP ; RET 4",       { { 1, { 0x5d } }, { 3, { 0xc2, 0x04, 0x00 } } },       4 },
+        { "ADD ESP,4 ; RET",       { { 3, { 0x83, 0xc4, 0x04 } }, { 1, { 0xc3 } } },       4 }
+    };
+
+    check_writers("registers waited for", writers, sizeof(writers) / sizeof(writers[0]));
+    check_priced("waits behind POPA, for the stack", cases, sizeof(cases) / sizeof(cases[0]));
+
+    /* ENTER does not wait behind LEAVE. */
+    const insn_t leave[2]       = { { 1, { 0xc9 } } };
+    const insn_t enter[2]       = { { 4, { 0xc8, 0x00, 0x00, 0x00 } } };
+    const insn_t leave_enter[2] = { leave[0], enter[0] };
+
+    if (pentium_clocks(leave_enter) != pentium_clocks(leave) + pentium_clocks(enter))
+        fail("FAIL pentium: LEAVE ; ENTER 0,0 waits\n");
 }
 
 /* LES and MOV from and to a segment register have even opcodes, but full
@@ -870,6 +921,7 @@ main(void)
     check_pentium_groups();
     check_pentium_writes();
     check_pentium_targets_0f();
+    check_pentium_waits();
     check_targets();
     check_accumulator();
     check_strings();

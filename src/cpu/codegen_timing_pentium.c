@@ -1029,6 +1029,67 @@ check_agi(uint64_t *deps, uint8_t opcode, uint32_t fetchdat, int op_32)
     return (regmask_modified & addr_regmask) & ~REGMASK_IMPL_ESP;
 }
 
+/*RET with an immediate counts as an explicit change of ESP, but waits for ESP
+  like RET. ENTER and LEAVE do not wait for it*/
+static uint64_t
+get_addr_deps(uint8_t prefix, uint8_t opcode, uint64_t deps)
+{
+    if (prefix == 0x0f || (prefix & 0xf8) == 0xd8)
+        return deps;
+    if (opcode == 0xc2)
+        return deps | IMPL_ESP;
+    if (opcode == 0xc8 || opcode == 0xc9)
+        return deps & ~IMPL_ESP;
+    return deps;
+}
+
+/*The registers the next instruction waits for, behind one that does not pair.
+  Measured on a Pentium MMX: not every register written makes it wait*/
+static uint32_t
+get_wait_regmask(uint8_t prefix, uint8_t opcode, uint64_t deps, uint32_t fetchdat, int op_32)
+{
+    if (prefix == 0x0f) {
+        switch (opcode) {
+            case 0xb0: /*CMPXCHG. Writes EAX only if the operands differ*/
+            case 0xb1:
+                deps &= ~DSTDEP_EAX;
+                break;
+            case 0xba: /*BTS, BTR and BTC with an immediate*/
+                if ((fetchdat & 0xc0) == 0xc0)
+                    deps = opcode_xdeps_0f_ba_mod3[(fetchdat >> 3) & 7];
+                break;
+            case 0xc0: /*XADD. No wait for the second operand*/
+            case 0xc1:
+                deps &= ~DSTDEP_REG;
+                break;
+
+            default:
+                break;
+        }
+    } else if ((prefix & 0xf8) != 0xd8) {
+        switch (opcode) {
+            case 0x61: /*POPA. No wait for those popped before ECX and EAX*/
+                deps &= ~(DSTDEP_EDX | DSTDEP_EBX | DSTDEP_EBP | DSTDEP_ESI | DSTDEP_EDI);
+                break;
+            case 0xc8: /*ENTER. No wait for EBP. PUSH waits for ESP*/
+                return 1 << REG_ESP;
+            case 0xc9: /*LEAVE. RET and POP wait for ESP*/
+                return (1 << REG_ESP) | (1 << REG_EBP);
+            case 0xf7: /*32-bit DIV. No wait for EAX. 32-bit IDIV. No wait for EDX*/
+                if ((fetchdat & 0x38) == 0x30 && (op_32 & 0x100))
+                    deps &= ~DSTDEP_EAX;
+                if ((fetchdat & 0x38) == 0x38 && (op_32 & 0x100))
+                    deps &= ~DSTDEP_EDX;
+                break;
+
+            default:
+                break;
+        }
+    }
+
+    return get_dstdep_mask(deps, fetchdat, !(opcode & 1));
+}
+
 static void
 codegen_instruction(uint64_t *timings, uint64_t *deps, uint8_t opcode, uint32_t fetchdat, int decode_delay_offset, int op_32, int exec_delay)
 {
@@ -1113,6 +1174,8 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
     int       mod3      = ((fetchdat & 0xc0) == 0xc0);
     int       bit8      = !(opcode & 1);
     int       agi_stall = 0;
+    uint8_t   byte      = opcode; /*opcode may become the index into a group*/
+    uint64_t  addr_deps;
 
     switch (last_prefix) {
         case 0x0f:
@@ -1322,11 +1385,12 @@ nopair:
         }
     }
     /*Instruction can not pair and must run now*/
-    if (check_agi(deps, opcode, fetchdat, op_32))
+    addr_deps = get_addr_deps(last_prefix, byte, deps[opcode]);
+    if (check_agi(&addr_deps, 0, fetchdat, op_32))
         agi_stall = 1;
     codegen_instruction(timings, deps, opcode, fetchdat, decode_delay_offset, op_32, agi_stall);
     decode_delay_offset = 0;
-    regmask_modified    = get_dstdep_mask(deps[opcode], fetchdat, bit8);
+    regmask_modified    = get_wait_regmask(last_prefix, byte, deps[opcode], fetchdat, op_32);
 }
 
 void
