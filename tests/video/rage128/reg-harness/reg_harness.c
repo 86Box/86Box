@@ -34021,6 +34021,211 @@ vectors_yuv_convert(rage128_t *dev)
     wr(dev, RAGE128_DP_GUI_MASTER_CNTL, 0x00000002u | (15u << 4) | (6u << 8) | (3u << 12) | (0xccu << 16) | (2u << 24));
 }
 
+/* Gradient rectangles are dithered and rounded like a 3D draw, by
+   TEX_CNTL (0x1800, or its other address 0x1c9c) and SCALE_3D_CNTL. The
+   expected pixels are worked out here from the measured rule: a channel
+   v kept at n bits becomes s = (v * (2^n - 1) + ((v >> 7) + 1) * 2^(n-1)
+   - 1) >> 4 sixteenths of a step (green by its two top bits), and
+   (s + 15 - B) >> 4 is stored, B from the 4x4 table at the pixel's place
+   on the surface. ROUND_EN with dithering off adds half a step to the
+   colors. ARGB4444 is only ever cut, and 8888 is stored as it is. */
+#define GDT_W 64u
+#define GDT_H 24u
+
+struct gdt {
+    uint32_t dt, tex_reg, tex, s3d;
+    int      x, y, w, h;       /* the rect */
+    int      cx0, cy0;         /* scissor's top left corner */
+    int      aux;              /* 1 = a subtractive rect over (20..27, 8..11) */
+    int      bright;           /* 1 = all channels rise from 248 past 255 */
+};
+
+/* Indexed by gdt.bright. */
+static const uint32_t gdt_start[2][3] = { { 0x000a0000, 0x00240000, 0x00ea0000 },
+                                          { 0x00f80000, 0x00f80000, 0x00f80000 } };
+static const uint32_t gdt_sx[2][3]    = { { 0x0000612a, 0x00036765, 0xfffe5376 },
+                                          { 0x00004000, 0x00004000, 0x00004000 } };
+static const uint32_t gdt_sy[2][3]    = { { 0x00021000, 0xffff8000, 0x00004321 }, { 0, 0, 0 } };
+
+static uint32_t
+gdt_want(const struct gdt *g, int x, int y)
+{
+    static const uint8_t bay[4][4] = {
+        { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 }
+    };
+    int c[3], dith, rnd, less = bay[y & 3][(x + 2 * ((y >> 2) & 1)) & 3];
+
+    for (int k = 0; k < 3; k++) {
+        int64_t a = (int64_t) (int32_t) gdt_start[g->bright][k]
+                  + (int64_t) (int32_t) gdt_sx[g->bright][k] * (x - g->x)
+                  + (int64_t) (int32_t) gdt_sy[g->bright][k] * (y - g->y);
+
+        a >>= 16;
+        c[k] = a < 0 ? 0 : a > 255 ? 255 : (int) a;
+    }
+    if (g->dt == 6)
+        return 0xff000000u | ((uint32_t) c[0] << 16) | ((uint32_t) c[1] << 8) | (uint32_t) c[2];
+    if (g->dt == 15)
+        return 0xf000u | ((uint32_t) (c[0] >> 4) << 8) | ((uint32_t) (c[1] >> 4) << 4) | (uint32_t) (c[2] >> 4);
+    dith = (g->tex & 0x100) && !((g->s3d & 0x0a) == 0x0a && (g->tex & 0x200));
+    rnd  = !dith && (g->s3d & 0x10);
+    for (int k = 0; k < 3; k++) {
+        int n = (k == 1 && g->dt == 4) ? 6 : 5;
+
+        if (dith) {
+            int half = (k == 1) ? ((c[k] >> 6) + 1) << (n - 2) : ((c[k] >> 7) + 1) << (n - 1);
+
+            c[k] = (((c[k] * ((1 << n) - 1) + half - 1) >> 4) + 15 - less) >> 4;
+        } else {
+            int v = c[k] + (rnd ? 1 << (7 - n) : 0);
+
+            c[k] = (v > 255 ? 255 : v) >> (8 - n);
+        }
+    }
+    if (g->dt == 4)
+        return ((uint32_t) c[0] << 11) | ((uint32_t) c[1] << 5) | (uint32_t) c[2];
+    return 0x8000u | ((uint32_t) c[0] << 10) | ((uint32_t) c[1] << 5) | (uint32_t) c[2];
+}
+
+static uint32_t
+gdt_px(rage128_t *dev, uint32_t dt, int x, int y)
+{
+    uint32_t i = (uint32_t) y * GDT_W + (uint32_t) x;
+
+    return dt == 6 ? *(uint32_t *) &dev->svga.vram[S906_DPKT + i * 4]
+                   : *(uint16_t *) &dev->svga.vram[S906_DPKT + i * 2];
+}
+
+/* Draw g with the writes of the Windows 2000 display driver and return
+   the number of surface pixels that are wrong, those outside the rect
+   included. */
+static int
+gdt_run(rage128_t *dev, const struct gdt *g)
+{
+    uint32_t fill = g->dt == 6 ? 0xa5a5a5a5u : 0xa5a5u;
+    int      bad  = 0;
+
+    memset(&dev->svga.vram[S906_DPKT], 0xa5, GDT_W * GDT_H * 4);
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_SCALE_3D_CNTL, g->s3d);
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, 0x0acc300au | (15u << 4) | (g->dt << 8));
+    wr(dev, RAGE128_DST_OFFSET, S906_DPKT);
+    wr(dev, RAGE128_DST_PITCH, GDT_W / 8);
+    wr(dev, RAGE128_SC_TOP_LEFT, ((uint32_t) g->cy0 << 16) | (uint32_t) g->cx0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, ((GDT_H - 1) << 16) | (GDT_W - 1));
+    wr(dev, RAGE128_AUX1_SC_LEFT, 20);
+    wr(dev, RAGE128_AUX1_SC_LEFT + 4, 27);
+    wr(dev, RAGE128_AUX1_SC_LEFT + 8, 8);
+    wr(dev, RAGE128_AUX1_SC_LEFT + 12, 11);
+    wr(dev, RAGE128_AUX_SC_CNTL, g->aux ? 3 : 0);
+    wr(dev, g->tex_reg, g->tex);
+    for (uint32_t k = 0; k < 3; k++) {
+        wr(dev, 0x1a40 + k * 12, gdt_sx[g->bright][k]);
+        wr(dev, 0x1a44 + k * 12, gdt_sy[g->bright][k]);
+        wr(dev, 0x1a48 + k * 12, gdt_start[g->bright][k]);
+    }
+    wr(dev, RAGE128_DST_X_Y, ((uint32_t) g->x << 16) | (uint32_t) g->y);
+    wr(dev, RAGE128_DST_HEIGHT_WIDTH, ((uint32_t) g->h << 16) | (uint32_t) g->w);
+    flush_sync(dev);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    for (int y = 0; y < (int) GDT_H; y++)
+        for (int x = 0; x < (int) GDT_W; x++) {
+            int in = x >= g->x && x < g->x + g->w && y >= g->y && y < g->y + g->h
+                && x >= g->cx0 && y >= g->cy0
+                && !(g->aux && x >= 20 && x <= 27 && y >= 8 && y <= 11);
+
+            bad += gdt_px(dev, g->dt, x, y) != (in ? gdt_want(g, x, y) : fill);
+        }
+    return bad;
+}
+
+static void
+vectors_gradient_dither(rage128_t *dev)
+{
+    static const struct {
+        uint32_t    dt;
+        const char *name;
+    } fmt[4] = { { 4, "565" }, { 3, "1555" }, { 15, "4444" }, { 6, "8888" } };
+    static const struct {
+        uint32_t    tex, s3d;
+        const char *name;
+    } how[] = {
+        { 0x000, 0x80, "cut"                                       },
+        { 0x000, 0x90, "ROUND_EN"                                  },
+        { 0x100, 0x82, "table dither"                              },
+        { 0x100, 0x92, "table dither, ROUND_EN ignored"            },
+        { 0x300, 0x8a, "DITHER_INIT with ALPHA_EN, dither is off"  },
+    };
+    uint64_t q0 = 0, q1 = 0, b0 = 0, b1 = 0;
+    int      gpu = dev->gpu && rage128_gpu_2d_verifying(dev);
+    int      nq  = 0;
+    char     what[128];
+
+    flush_sync(dev);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    if (gpu) {
+        harness_gpu_fab_q2d(dev->gpu, 7, &q0, NULL, NULL, NULL);
+        b0 = harness_gpu_q2d_bad(dev->gpu, 7);
+    }
+    for (unsigned f = 0; f < 4; f++) {
+        struct gdt g = { fmt[f].dt, RAGE128_TEX_CNTL, 0, 0, 9, 6, 40, 16, 0, 0, 0, 0 };
+
+        for (unsigned i = 0; i < sizeof(how) / sizeof(how[0]); i++) {
+            g.tex = how[i].tex;
+            g.s3d = how[i].s3d;
+            snprintf(what, sizeof(what), "gradient %s: %s, wrong pixels", fmt[f].name, how[i].name);
+            check32(what, (uint32_t) gdt_run(dev, &g), 0);
+            nq++;
+        }
+        g.tex     = 0x100;
+        g.s3d     = 0x82;
+        g.tex_reg = RAGE128_TEX_CNTL_C;
+        snprintf(what, sizeof(what), "gradient %s: table dither set at 0x1c9c, wrong pixels", fmt[f].name);
+        check32(what, (uint32_t) gdt_run(dev, &g), 0);
+        g.cx0 = 14;
+        g.cy0 = 9;
+        snprintf(what, sizeof(what), "gradient %s: dithered and clipped at (14, 9), wrong pixels", fmt[f].name);
+        check32(what, (uint32_t) gdt_run(dev, &g), 0);
+        g.cx0 = g.cy0 = 0;
+        g.aux         = 1;
+        snprintf(what, sizeof(what), "gradient %s: dithered around an aux scissor, wrong pixels", fmt[f].name);
+        check32(what, (uint32_t) gdt_run(dev, &g), 0);
+        nq += 3;
+    }
+    /* Half a step added to 252..255 must stop at 255, not wrap to black. */
+    for (unsigned f = 0; f < 2; f++) {
+        struct gdt g = { fmt[f].dt, RAGE128_TEX_CNTL, 0, 0x90, 9, 6, 40, 16, 0, 0, 0, 1 };
+
+        snprintf(what, sizeof(what), "gradient %s: ROUND_EN up to 255, wrong pixels", fmt[f].name);
+        check32(what, (uint32_t) gdt_run(dev, &g), 0);
+        nq++;
+    }
+    {
+        /* red 10 plus 0.38 a pixel: 1.2 steps of 5 bits and rising */
+        struct gdt g = { 4, RAGE128_TEX_CNTL, 0x100, 0x82, 0, 0, 8, 1, 0, 0, 0, 0 };
+        uint32_t   v = 0;
+
+        (void) gdt_run(dev, &g);
+        nq++;
+        for (int x = 0; x < 6; x++)
+            v = (v << 4) | (gdt_px(dev, 4, x, 0) >> 11);
+        check32("gradient 565: red of a caption's first six pixels", v, 0x212121);
+    }
+    if (gpu) {
+        harness_gpu_fab_q2d(dev->gpu, 7, &q1, NULL, NULL, NULL);
+        b1 = harness_gpu_q2d_bad(dev->gpu, 7);
+        check32("gradient: GPU: every rectangle queued on table 7", (uint32_t) (q1 - q0), (uint32_t) nq);
+        check32("gradient: GPU: the table-7 oracle finds the queue equal to the walk",
+                (uint32_t) (b1 - b0), 0);
+    }
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_SCALE_3D_CNTL, 0);
+    wr(dev, RAGE128_SC_TOP_LEFT, 0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, 0x00000002u | (15u << 4) | (6u << 8) | (3u << 12) | (0xccu << 16) | (2u << 24));
+}
+
 /* 939: the scaler alpha blend in the shape the Windows 2000 display
    driver's AlphaBlend sends it (Explorer's translucent selection
    rectangle): the interpolator alpha at 0x1a88-0x1a90 set to (0, 0,
@@ -37169,6 +37374,7 @@ run_gpu2d_verify(void)
     vectors_scale_pitch_bit9(dev);
     vectors_reg_scale_906(dev);
     vectors_yuv_convert(dev);
+    vectors_gradient_dither(dev);
     vectors_stretch_rows_921(dev);
     vectors_stretch_rows_930(dev);
     vectors_scale_alpha_939(dev);

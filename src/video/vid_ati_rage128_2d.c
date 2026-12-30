@@ -260,22 +260,26 @@ rage128_2d_stride(uint32_t pitch, int bpp)
 
 /* Pack 8-bit R, G and B into the destination pixel format. Only the
    gradient fill uses it (rage128_2d_grad_px), whose channels come from
-   8.16 fixed-point start and slope values. An 8 bpp destination has no
-   RGB packing here, so it gets the brush foreground color. */
+   8.16 fixed-point start and slope values. x and y are the pixel's
+   place on the destination surface: a 16-bit format is dithered or
+   rounded by the 3D pipe's rule (rage128_3d_pack_gradient), which
+   depends on it. An 8 bpp destination has no RGB packing here, so it
+   gets the brush foreground color. */
 static uint32_t
-rage128_2d_pack_rgb(rage128_t *dev, int r, int g, int b)
+rage128_2d_pack_rgb(rage128_t *dev, int r, int g, int b, int x, int y)
 {
-    switch (rage128_dp_dst_dt(dev)) {
-        case 4: /* RGB 565 */
-            return ((uint32_t) (r >> 3) << 11) | ((uint32_t) (g >> 2) << 5) | (uint32_t) (b >> 3);
-        case 3: /* aRGB 1555 */
-            return 0x8000u | ((uint32_t) (r >> 3) << 10) | ((uint32_t) (g >> 3) << 5) | (uint32_t) (b >> 3);
+    uint32_t dt   = rage128_dp_dst_dt(dev);
+    uint32_t argb = 0xff000000u | ((uint32_t) r << 16) | ((uint32_t) g << 8) | (uint32_t) b;
+
+    switch (dt) {
+        case 3:  /* aRGB 1555 */
+        case 4:  /* RGB 565 */
         case 15: /* aRGB 4444 */
-            return 0xf000u | ((uint32_t) (r >> 4) << 8) | ((uint32_t) (g >> 4) << 4) | (uint32_t) (b >> 4);
+            return rage128_3d_pack_gradient(dev, dt, argb, x, y);
         case 5: /* 24 bpp */
-            return ((uint32_t) r << 16) | ((uint32_t) g << 8) | (uint32_t) b;
+            return argb & 0x00ffffffu;
         case 6: /* aRGB 8888 */
-            return 0xff000000u | ((uint32_t) r << 16) | ((uint32_t) g << 8) | (uint32_t) b;
+            return argb;
         default: /* 8 bpp: keep the brush color */
             return dev->dp_brush_frgd_clr;
     }
@@ -7236,10 +7240,12 @@ rage128_2d_fill_solid(rage128_t *dev, int x, int y, int w, int h, uint32_t color
 }
 
 /* One gradient pixel: start + slope_x * kx + slope_y * ky per channel
-   (8.16 fixed point), clamped, packed to the destination format. The CPU
-   walk and the queue path both use it, so the two cannot differ. */
+   (8.16 fixed point), clamped, packed to the destination format. kx and
+   ky count from the rect's own corner, x and y are the same pixel's
+   place on the destination surface. The CPU walk and the queue path both
+   use it, so the two cannot differ. */
 static uint32_t
-rage128_2d_grad_px(rage128_t *dev, int kx, int ky)
+rage128_2d_grad_px(rage128_t *dev, int kx, int ky, int x, int y)
 {
     int ch[3];
 
@@ -7251,16 +7257,16 @@ rage128_2d_grad_px(rage128_t *dev, int kx, int ky)
 
         ch[c] = v8 < 0 ? 0 : (v8 > 255 ? 255 : v8);
     }
-    return rage128_2d_pack_rgb(dev, ch[0], ch[1], ch[2]);
+    return rage128_2d_pack_rgb(dev, ch[0], ch[1], ch[2], x, y);
 }
 
 /* Queue a gradient fill. The stored bytes depend only on the latched
-   gradient values (no source and no destination read: the pipe color is
-   written directly), so the rect is worked out into the staging ring
-   and queued as copies; the destination is never mapped. With aux off
-   the whole rect is one staged copy (so a tall gradient needs no run
-   cap); with aux on it is queued as runs per row. 0 = not queued (the
-   re-walk stores the same bytes). */
+   gradient values and the dither state (no source and no destination
+   read: the pipe color is written directly), so the rect is worked out
+   into the staging ring and queued as copies; the destination is never
+   mapped. With aux off the whole rect is one staged copy (so a tall
+   gradient needs no run cap); with aux on it is queued as runs per row.
+   0 = not queued (the re-walk stores the same bytes). */
 static int
 rage128_2d_queue_grad(rage128_t *dev, int x, int y, int w, int h,
                       int kx0, int ky0, int bpp)
@@ -7293,7 +7299,8 @@ rage128_2d_queue_grad(rage128_t *dev, int x, int y, int w, int h,
         }
         for (int row = 0; row < h; row++)
             for (int col = 0; col < w; col++) {
-                uint32_t pix = rage128_2d_grad_px(dev, kx0 + col, ky0 + row);
+                uint32_t pix = rage128_2d_grad_px(dev, kx0 + col, ky0 + row,
+                                                  x + col, y + row);
 
                 for (int b = 0; b < bpp; b++)
                     *st++ = (uint8_t) (pix >> ((b & 3) * 8));
@@ -7320,8 +7327,8 @@ rage128_2d_queue_grad(rage128_t *dev, int x, int y, int w, int h,
                                                    x + col, y + row);
 
                 if (store) {
-                    uint32_t pix = rage128_2d_grad_px(dev, kx0 + col,
-                                                      ky0 + row);
+                    uint32_t pix = rage128_2d_grad_px(dev, kx0 + col, ky0 + row,
+                                                      x + col, y + row);
 
                     if (rs < 0)
                         rs = col;
@@ -7439,7 +7446,7 @@ rage128_2d_fill_gradient(rage128_t *dev, int x, int y, int w, int h)
 
             if (aux_on && !rage128_aux_sc_pass_2d(dev->aux_sc_cntl, dev->aux_sc_rect, x + col, y + row))
                 continue;
-            pix = rage128_2d_grad_px(dev, kx0 + col, ky0 + row);
+            pix = rage128_2d_grad_px(dev, kx0 + col, ky0 + row, x + col, y + row);
             if (cca) {
                 uint32_t dpx = 0;
                 int      cr;
