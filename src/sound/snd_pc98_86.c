@@ -277,8 +277,8 @@ pc98_86_pcm_update(pc98_86_t *dev, uint32_t position)
 }
 
 /* With the CD drive's headphone output cabled to the line-in, the line-in
- * volume sets the CD audio's level. The CD audio gain stands in for the
- * drive's own volume knob. */
+ * volume sets the CD audio's level. The mixer's CD audio slider still works
+ * on top of this, and does the job of the volume knob on the drive. */
 static void
 pc98_86_filter_cd_audio(UNUSED(int channel), double *buffer, void *priv)
 {
