@@ -7159,7 +7159,14 @@ mystique_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, voi
             mystique->pci_regs[0x41] = val;
             break;
         case 0x42:
-            mystique->pci_regs[0x42] = val & 0x1f;
+            /* OPTION bits 23:16. The 2064W and 2164W have nogscale in bit 21 above rfhcnt (19:16)
+               and eepromwt (20); the 1064SG and G100 have no such bit. Matrox's drivers read it
+               back: with the bit lost they take the chip for one that was never set up and reset
+               it and reprogram the memory clock at every start. */
+            if ((mystique->type == MGA_2064W) || (mystique->type == MGA_2164W))
+                mystique->pci_regs[0x42] = val & 0x3f;
+            else
+                mystique->pci_regs[0x42] = val & 0x1f;
             break;
         case 0x43:
             mystique->pci_regs[0x43] = val;
