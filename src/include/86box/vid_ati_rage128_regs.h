@@ -1110,6 +1110,8 @@
 #define RAGE128_DP_CNTL_DST_Y_TILE (1 << 4) /* rectangular tiling in Y; the device moves
                                                DST_Y on by the drawn height */
 #define RAGE128_DP_CNTL_DST_LAST_PEL (1 << 5) /* 1 = draw the last pixel of a line */
+#define RAGE128_DP_CNTL_BRES_SIGN  (1 << 8) /* 0 = a zero Bresenham error counts as positive;
+                                               1 = only in two of the line directions */
 #define RAGE128_DP_CNTL_POLY_LINE  (1 << 15) /* 1 = not the last line of a polyline */
 #define RAGE128_DP_DATATYPE        0x16c4
 #define RAGE128_DP_MIX             0x16c8

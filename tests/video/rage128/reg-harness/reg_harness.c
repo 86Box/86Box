@@ -33023,6 +33023,267 @@ vectors_line_brush_905(rage128_t *dev)
               "VERIFY MISMATCH", 0);
 }
 
+/* The Bresenham walk of register-started lines. The expected pixels come
+   from the closed form of the walk, not from a second copy of its loop:
+   for a line of major extent M and minor extent m, set up as in ATI's
+   sample (SDK: Drawing Lines, p. 4-14 / PDF 88: ERR = -M, INC = 2m,
+   DEC = -2M, LNTH = M + 1), pixel i has taken floor((2mi + M) / 2M)
+   minor steps where a zero error term counts as positive and
+   floor((2mi + M - 1) / 2M) where it does not. BRES_SIGN picks which
+   (RRG: DP_CNTL, p. 3-166 / PDF 184). ARGB8888, 64x64 at 0x300000,
+   prefill 0x99. */
+#define LW_DIM  64
+#define LW_PRE  0x99999999u
+#define LW_FG   0x00808080u
+#define LW_BG   0x00404040u
+#define LW_PAT  0xf0c3a551u /* 32x1 line pattern, no symmetry */
+#define LW_SIGN (1u << 8)   /* DP_CNTL BRES_SIGN */
+#define LW_LAST (1u << 5)   /* DP_CNTL DST_LAST_PEL */
+
+struct lw_set {
+    uint32_t rop;     /* 0xf0 PATCOPY or 0x5a PATINVERT */
+    uint32_t brush;   /* 13 solid, 6 pattern fg/bg, 7 pattern fg/leave alone */
+    uint32_t cntl;    /* DP_CNTL bits next to the directions */
+    int      sc[4];   /* scissor left, top, right, bottom, inclusive */
+};
+
+/* Plot n pixels of the line from (x0, y0) toward (x0 + dx, y0 + dy) into
+   the expected image, the first one at pattern position phase. */
+static void
+lw_want(uint32_t *want, const struct lw_set *s, int x0, int y0, int dx, int dy,
+        int n, int phase)
+{
+    int ax = abs(dx), ay = abs(dy);
+    int sx = dx < 0 ? -1 : 1, sy = dy < 0 ? -1 : 1;
+    int ymaj = ay > ax, major = ymaj ? ay : ax, minor = ymaj ? ax : ay;
+    int ties = !(s->cntl & LW_SIGN) || (ymaj ? sx < 0 : sy < 0);
+
+    for (int i = 0; i < n; i++) {
+        int k   = major ? (2 * minor * i + major - !ties) / (2 * major) : 0;
+        int x   = x0 + sx * (ymaj ? k : i), y = y0 + sy * (ymaj ? i : k);
+        int set = s->brush == 13 || pat32_bytewise_bit(LW_PAT, (phase + i) & 31, 0);
+
+        if (x < s->sc[0] || y < s->sc[1] || x > s->sc[2] || y > s->sc[3]
+            || (!set && s->brush == 7))
+            continue;
+        want[y * LW_DIM + x] = (set ? LW_FG : LW_BG)
+            ^ (s->rop == 0x5a ? want[y * LW_DIM + x] : 0);
+    }
+}
+
+static uint32_t
+lw_gmc(const struct lw_set *s)
+{
+    return (1u << 1) | (1u << 3) | (s->brush << 4) | (6u << 8) | (s->rop << 16)
+        | (1u << 28) | (1u << 29) | (1u << 30);
+}
+
+static void
+lw_begin(rage128_t *dev, uint32_t *want)
+{
+    flush_sync(dev);
+    memset(&dev->svga.vram[0x00300000], 0x99, LW_DIM * LW_DIM * 4);
+    for (int i = 0; i < LW_DIM * LW_DIM; i++)
+        want[i] = LW_PRE;
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+}
+
+static int
+lw_same(rage128_t *dev, const uint32_t *want)
+{
+    flush_sync(dev);
+    return !memcmp(&dev->svga.vram[0x00300000], want, LW_DIM * LW_DIM * 4);
+}
+
+/* Everything a register-started line needs but its Bresenham terms:
+   pattern phase 3, the start, and the direction and major axis of
+   (dx, dy). */
+static void
+lw_reg_setup(rage128_t *dev, const struct lw_set *s, int x0, int y0, int dx, int dy)
+{
+    int ymaj = abs(dy) > abs(dx);
+
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, lw_gmc(s));
+    wr(dev, RAGE128_DST_PITCH_OFFSET, (8u << 21) | (0x300000u >> 5));
+    wr(dev, RAGE128_SC_TOP_LEFT, ((uint32_t) s->sc[1] << 16) | (uint32_t) s->sc[0]);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, ((uint32_t) s->sc[3] << 16) | (uint32_t) s->sc[2]);
+    wr(dev, RAGE128_DP_BRUSH_FRGD_CLR, LW_FG);
+    wr(dev, RAGE128_DP_BRUSH_BKGD_CLR, LW_BG);
+    wr(dev, RAGE128_BRUSH_DATA0, LW_PAT);
+    wr(dev, RAGE128_BRUSH_Y_X, 3u << 16);
+    wr(dev, RAGE128_DP_CNTL, s->cntl);
+    wr(dev, RAGE128_DP_CNTL_XDIR_YDIR_YMAJOR,
+       (dx < 0 ? 0u : (1u << 31)) | (dy < 0 ? 0u : (1u << 15)) | (ymaj ? (1u << 2) : 0u));
+    wr(dev, RAGE128_DST_Y_X, ((uint32_t) y0 << 16) | (uint32_t) x0);
+}
+
+/* One register-started line with both end points. */
+static void
+lw_reg_line(rage128_t *dev, uint32_t *want, const struct lw_set *s,
+            int x0, int y0, int dx, int dy)
+{
+    int ax = abs(dx), ay = abs(dy), ymaj = ay > ax;
+    int major = ymaj ? ay : ax, minor = ymaj ? ax : ay;
+
+    lw_reg_setup(dev, s, x0, y0, dx, dy);
+    wr(dev, RAGE128_DST_BRES_ERR, (uint32_t) -major & 0xfffffu);
+    wr(dev, RAGE128_DST_BRES_INC, (uint32_t) (2 * minor));
+    wr(dev, RAGE128_DST_BRES_DEC, (uint32_t) (-2 * major) & 0xfffffu);
+    wr(dev, RAGE128_DST_BRES_LNTH, (uint32_t) major + 1);
+    lw_want(want, s, x0, y0, dx, dy, major + 1, 3);
+}
+
+static void
+lw_restore(rage128_t *dev)
+{
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL,
+       (1u << 1) | (1u << 3) | (13u << 4) | (6u << 8) | (0xf0u << 16)
+           | (1u << 28) | (1u << 29) | (1u << 30));
+    wr(dev, RAGE128_DP_CNTL, 0x00000003);
+    wr(dev, RAGE128_SC_TOP_LEFT, 0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_BRUSH_Y_X, 0);
+}
+
+/* Extents (major, minor). The error term reaches zero on (20,10) and
+   (24,4) and never on (19,7), (21,10), the diagonal and the flat line. */
+static const int lw_slope[6][2] = {
+    { 20, 10 }, { 24, 4 }, { 19, 7 }, { 21, 10 }, { 20, 20 }, { 20, 0 }
+};
+
+/* Solid PATCOPY queues as merged fills on a GPU lane, PATINVERT as
+   read-modify-write runs. The scissored lane starts outside the scissor
+   and ends inside, so clipped pixels must still use up pattern bits. */
+static const char *const lw_lane_name[4] = {
+    "solid", "XOR", "dashed", "dashed, start clipped"
+};
+static const struct lw_set lw_lane[4] = {
+    { 0xf0, 13, 0, {  0,  0, 63, 63 } },
+    { 0x5a, 13, 0, {  0,  0, 63, 63 } },
+    { 0xf0,  6, 0, {  0,  0, 63, 63 } },
+    { 0x5a,  7, 0, { 26, 26, 38, 38 } }
+};
+
+static void
+lw_octant(int oct, const int *slope, int *dx, int *dy)
+{
+    *dx = (oct & 4) ? slope[1] : slope[0];
+    *dy = (oct & 4) ? slope[0] : slope[1];
+    if (oct & 1)
+        *dx = -*dx;
+    if (oct & 2)
+        *dy = -*dy;
+}
+
+static void
+vectors_line_walk_reg(rage128_t *dev)
+{
+    static uint32_t want[LW_DIM * LW_DIM], rev[LW_DIM * LW_DIM];
+    struct lw_set   s;
+    char            what[128];
+
+    flush_sync(dev);
+    harness_log_tail_reset();
+
+    /* ATI's sample from (0,0) to (4,4) */
+    s = lw_lane[0];
+    lw_begin(dev, want);
+    lw_reg_line(dev, want, &s, 0, 0, 4, 4);
+    check_true("2d line walk: a register line from (0,0) to (4,4) is the diagonal",
+               lw_same(dev, want) && want[4 * LW_DIM + 4] == LW_FG);
+
+    for (int lane = 0; lane < 4; lane++)
+        for (int sign = 0; sign < 2; sign++)
+            for (int oct = 0; oct < 8; oct++) {
+                int ok = 1;
+
+                s      = lw_lane[lane];
+                s.cntl = sign ? LW_SIGN : 0;
+                for (int i = 0; i < 6; i++) {
+                    int dx, dy;
+
+                    lw_octant(oct, lw_slope[i], &dx, &dy);
+                    lw_begin(dev, want);
+                    if (lane == 3)
+                        lw_reg_line(dev, want, &s, 32 - dx, 32 - dy, dx, dy);
+                    else
+                        lw_reg_line(dev, want, &s, 32, 32, dx, dy);
+                    ok = ok && lw_same(dev, want);
+                }
+                snprintf(what, sizeof(what),
+                         "2d line walk: register line, %s, BRES_SIGN %d, %s major, %s, %s",
+                         lw_lane_name[lane], sign, (oct & 4) ? "Y" : "X",
+                         (oct & 1) ? "left" : "right", (oct & 2) ? "up" : "down");
+                check_true(what, ok);
+            }
+
+    /* DST_BRES_ERR, DST_BRES_INC and DST_BRES_DEC all 0: ten pixels along
+       the major axis and no minor step, whatever BRES_SIGN says; solid
+       and XOR, one per queue path. */
+    for (int sign = 0; sign < 2; sign++)
+        for (int oct = 0; oct < 8; oct++) {
+            int ok = 1, dx, dy;
+
+            lw_octant(oct, lw_slope[0], &dx, &dy);
+            for (int lane = 0; lane < 2; lane++) {
+                s      = lw_lane[lane];
+                s.cntl = sign ? LW_SIGN : 0;
+                lw_begin(dev, want);
+                lw_reg_setup(dev, &s, 32, 32, dx, dy);
+                wr(dev, RAGE128_DST_BRES_ERR, 0);
+                wr(dev, RAGE128_DST_BRES_INC, 0);
+                wr(dev, RAGE128_DST_BRES_DEC, 0);
+                wr(dev, RAGE128_DST_BRES_LNTH, 10);
+                for (int i = 0; i < 10; i++) {
+                    int x = 32 + ((oct & 4) ? 0 : (oct & 1) ? -i : i);
+                    int y = 32 + (!(oct & 4) ? 0 : (oct & 2) ? -i : i);
+
+                    want[y * LW_DIM + x] = lane ? LW_PRE ^ LW_FG : LW_FG;
+                }
+                ok = ok && lw_same(dev, want);
+            }
+            snprintf(what, sizeof(what),
+                     "2d line walk: all terms 0, no minor step, BRES_SIGN %d, %s major, %s, %s",
+                     sign, (oct & 4) ? "Y" : "X", (oct & 1) ? "left" : "right",
+                     (oct & 2) ? "up" : "down");
+            check_true(what, ok);
+        }
+
+    /* A line with ties and its reverse: the same pixels with BRES_SIGN
+       set, different ones with it clear. */
+    for (int sign = 0; sign < 2; sign++) {
+        s      = lw_lane[0];
+        s.cntl = sign ? LW_SIGN : 0;
+        lw_begin(dev, want);
+        lw_reg_line(dev, want, &s, 10, 10, 20, 10);
+        flush_sync(dev);
+        memcpy(rev, &dev->svga.vram[0x00300000], sizeof(rev));
+        lw_begin(dev, want);
+        lw_reg_line(dev, want, &s, 30, 20, -20, -10);
+        flush_sync(dev);
+        check_true(sign ? "2d line walk: BRES_SIGN 1: a line and its reverse cover the same pixels"
+                        : "2d line walk: BRES_SIGN 0: a line and its reverse differ at the ties",
+                   (memcmp(rev, &dev->svga.vram[0x00300000], sizeof(rev)) == 0) == sign);
+    }
+
+    /* The GMC write sets DP_CNTL bits 0, 1 and 15 and leaves BRES_SIGN. */
+    wr(dev, RAGE128_DP_CNTL, LW_SIGN);
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, lw_gmc(&lw_lane[0]));
+    check32("2d line walk: a GMC write leaves BRES_SIGN set",
+            rd(dev, RAGE128_DP_CNTL), 0x00008003u | LW_SIGN);
+    wr(dev, RAGE128_DP_CNTL, 0);
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, lw_gmc(&lw_lane[0]));
+    check32("2d line walk: a GMC write leaves BRES_SIGN clear",
+            rd(dev, RAGE128_DP_CNTL), 0x00008003u);
+
+    lw_restore(dev);
+    check_log("2d line walk: the 2D oracle saw no queued line mismatch",
+              "VERIFY MISMATCH", 0);
+}
+
 /* 906: the register-started scale blit. The register sequence is the
    one the guide's scaled-blit example programs (SDK: Drawing Rectangles,
    pp. 4-12-4-13 / PDF 86-87), with the source format in
@@ -36510,6 +36771,7 @@ run_gpu2d_verify(void)
     vectors_hostdata_paint_1039(dev);
     vectors_hostbrush_1052(dev);
     vectors_line_brush_905(dev);
+    vectors_line_walk_reg(dev);
     vectors_brush10_24bpp(dev);
     vectors_set_mode_24bpp(dev);
     vectors_rmw_24bpp_src_stride(dev);
