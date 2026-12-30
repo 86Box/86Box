@@ -412,7 +412,6 @@ cpu_has_feature(int feature)
 
 static CPU        cpu_slowed;             /* the CPU's table entry at a reduced clock */
 static double     cpu_input_clock   = 0.0; /* clock the board feeds the CPU, in Hz, 0 for its normal one */
-static int        cpu_isa_slowed    = 0;  /* the ISA bus slows down with that clock */
 static int        cpu_turbo_pressed = 1;  /* state of the turbo button in effect */
 static ATOMIC_INT cpu_turbo_button  = 1;  /* state of the turbo button, set by the UI thread */
 
@@ -503,7 +502,7 @@ cpu_update_clock(void)
 
     /* An ISA bus that keeps its speed takes fewer cycles of a slower CPU. */
     isa_cycles = cpu_s->atclk_div;
-    if (!cpu_isa_slowed && (cpu_s == &cpu_slowed))
+    if (cpu_s == &cpu_slowed)
         isa_cycles = MAX(1, (int) (((double) isa_cycles * cpu_s->rspeed) / cpu_board_speed(machine, &cpu_f->cpus[cpu])));
 
     cpu_set_pci_speed(0);
@@ -519,7 +518,6 @@ cpu_reset_clock(void)
 {
     cpu_turbo_pressed = 1;
     cpu_input_clock   = 0.0;
-    cpu_isa_slowed    = 0;
 }
 
 /* The board changes the clock it feeds the CPU, in Hz; 0 goes back to its
@@ -527,20 +525,6 @@ cpu_reset_clock(void)
 void
 cpu_set_input_clock(double clock)
 {
-    cpu_isa_slowed = 0;
-
-    if (cpu_input_clock != clock) {
-        cpu_input_clock = clock;
-        cpu_update_clock();
-    }
-}
-
-/* The same, on a board that divides the ISA bus clock from the CPU's. */
-void
-cpu_set_input_and_isa_clock(double clock)
-{
-    cpu_isa_slowed = 1;
-
     if (cpu_input_clock != clock) {
         cpu_input_clock = clock;
         cpu_update_clock();
