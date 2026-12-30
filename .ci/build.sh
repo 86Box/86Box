@@ -745,6 +745,8 @@ then
 			log=$(sed -n 's|^Error: See \(.*/main\.log\) for details\.$|\1|p' macports.log | head -n 1)
 			if [ -f "$log" ] && [ -r "$log" ]
 			then
+				# Qt's warnings and summary can push the first CMake error out of the tail.
+				grep -F -m 3 -B 5 -A 30 'CMake Error' "$log" >&2 || :
 				echo "[!] Last 100 lines of $log" >&2
 				tail -n 100 "$log" >&2
 			fi
