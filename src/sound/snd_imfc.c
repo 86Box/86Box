@@ -896,8 +896,8 @@ imfc_load_rom(uint8_t *dst)
         fclose(fp);
         if (n == IMFC_ROM_SIZE && extra == EOF)
             return 1;
-        pclog("IMFC: invalid ROM size in '%s' (%zu bytes, expected %u)\n",
-              paths[i], n, (unsigned) IMFC_ROM_SIZE);
+        pclog("IMFC: invalid ROM size in '%s' (%u bytes, expected %u)\n",
+              paths[i], (unsigned) n, (unsigned) IMFC_ROM_SIZE);
     }
     return 0;
 }
