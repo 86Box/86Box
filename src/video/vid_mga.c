@@ -709,6 +709,23 @@ static void     blit_iload_write(mystique_t *mystique, uint32_t data, int size);
 static const uint8_t mystique_seq_mask[5]  = { 0x03, 0x3d, 0x0f, 0x3f, 0x0e };
 static const uint8_t mystique_gctl_mask[9] = { 0x0f, 0x0f, 0x0f, 0x1f, 0x03, 0x7b, 0x0f, 0x0f, 0xff };
 
+/* A value of the given width in two's complement, as 32 bits. */
+static __inline uint32_t
+mystique_sext(uint32_t val, int bits)
+{
+    const uint32_t mask = (1u << bits) - 1;
+
+    return (val & (1u << (bits - 1))) ? (val | ~mask) : (val & mask);
+}
+
+/* AR0 has 18 bits: a blit's source line ends where the low 18 bits of the running source
+   address equal it, also when the source lies above 256 KB. */
+static __inline int
+mystique_at_ar0(const mystique_t *mystique, uint32_t src_addr)
+{
+    return !((src_addr ^ mystique->dwgreg.ar[0]) & 0x0003ffff);
+}
+
 /* OPTION bit 12 doubles the units of the CRTC's start address and line offset on the chips
    with WRAM: it is interleave on the 2064W and the low bit of memconfig on the 2164W. On the
    1064SG and 1164SG the bit is memconfig, the kind of SGRAM chips fitted, which a driver may
@@ -2674,26 +2691,29 @@ mystique_accel_ctrl_write_l(uint32_t addr, uint32_t val, void *priv)
                 blit_iload_write(mystique, val, 32);
             break;
 
+        /* The AR registers hold values in two's complement, 18 bits wide (AR1 and AR3: 24); the
+           bits above are reserved and a driver that follows the book writes them as zero (BeOS:
+           3FD80h in AR5 for the pitch -640 of a bottom-up blit). */
         case REG_AR0:
-            mystique->dwgreg.ar[0] = val;
+            mystique->dwgreg.ar[0] = mystique_sext(val, 18);
             break;
         case REG_AR1:
-            mystique->dwgreg.ar[1] = val;
+            mystique->dwgreg.ar[1] = mystique_sext(val, 24);
             break;
         case REG_AR2:
-            mystique->dwgreg.ar[2] = val;
+            mystique->dwgreg.ar[2] = mystique_sext(val, 18);
             break;
         case REG_AR3:
-            mystique->dwgreg.ar[3] = val;
+            mystique->dwgreg.ar[3] = mystique_sext(val, 24);
             break;
         case REG_AR4:
-            mystique->dwgreg.ar[4] = val;
+            mystique->dwgreg.ar[4] = mystique_sext(val, 18);
             break;
         case REG_AR5:
-            mystique->dwgreg.ar[5] = val;
+            mystique->dwgreg.ar[5] = mystique_sext(val, 18);
             break;
         case REG_AR6:
-            mystique->dwgreg.ar[6] = val;
+            mystique->dwgreg.ar[6] = mystique_sext(val, 18);
             break;
 
         case REG_DR0_Z32LSB:
@@ -3672,7 +3692,7 @@ blit_idump_idump(mystique_t *mystique)
                             while (count < 32) {
                                 val |= (svga->vram[mystique->dwgreg.src_addr & mystique->vram_mask] << count);
 
-                                if (mystique->dwgreg.src_addr == mystique->dwgreg.ar[0]) {
+                                if (mystique_at_ar0(mystique, mystique->dwgreg.src_addr)) {
                                     mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
                                     mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
                                     mystique->dwgreg.src_addr = mystique->dwgreg.ar[3];
@@ -3699,7 +3719,7 @@ blit_idump_idump(mystique_t *mystique)
                             while (count < 32) {
                                 val |= (((uint16_t *) svga->vram)[mystique->dwgreg.src_addr & mystique->vram_mask_w] << count);
 
-                                if (mystique->dwgreg.src_addr == mystique->dwgreg.ar[0]) {
+                                if (mystique_at_ar0(mystique, mystique->dwgreg.src_addr)) {
                                     mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
                                     mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
                                     mystique->dwgreg.src_addr = mystique->dwgreg.ar[3];
@@ -3741,7 +3761,7 @@ blit_idump_idump(mystique_t *mystique)
                             while ((count < 32) && !mystique->dwgreg.idump_end_of_line) {
                                 val64 |= (uint64_t) ((*(uint32_t *) &svga->vram[(mystique->dwgreg.src_addr * 3) & mystique->vram_mask]) & 0xffffff) << count;
 
-                                if (mystique->dwgreg.src_addr == mystique->dwgreg.ar[0]) {
+                                if (mystique_at_ar0(mystique, mystique->dwgreg.src_addr)) {
                                     mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
                                     mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
                                     mystique->dwgreg.src_addr = mystique->dwgreg.ar[3];
@@ -3785,7 +3805,7 @@ blit_idump_idump(mystique_t *mystique)
                         case MACCESS_PWIDTH_32:
                             val = (((uint32_t *) svga->vram)[mystique->dwgreg.src_addr & mystique->vram_mask_l] << count);
 
-                            if (mystique->dwgreg.src_addr == mystique->dwgreg.ar[0]) {
+                            if (mystique_at_ar0(mystique, mystique->dwgreg.src_addr)) {
                                 mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
                                 mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
                                 mystique->dwgreg.src_addr = mystique->dwgreg.ar[3];
@@ -3896,7 +3916,7 @@ blit_fbitblt(mystique_t *mystique)
                 }
             }
 
-            if (src_addr == mystique->dwgreg.ar[0] || x == x_end)
+            if (mystique_at_ar0(mystique, src_addr) || x == x_end)
                 break;
             src_addr += x_dir;
             x += x_dir;
@@ -6199,7 +6219,7 @@ blit_bitblt(mystique_t *mystique)
                                 }
                             }
 
-                            if (src_addr == mystique->dwgreg.ar[0]) {
+                            if (mystique_at_ar0(mystique, src_addr)) {
                                 mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
                                 mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
                                 src_addr = mystique->dwgreg.ar[3];
@@ -6312,7 +6332,7 @@ blit_bitblt(mystique_t *mystique)
                                 }
                             }
 
-                            if (src_addr == mystique->dwgreg.ar[0]) {
+                            if (mystique_at_ar0(mystique, src_addr)) {
                                 mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
                                 mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
                                 src_addr = mystique->dwgreg.ar[3];
@@ -6399,7 +6419,7 @@ blit_bitblt(mystique_t *mystique)
                                 }
                             }
 
-                            if (src_addr == mystique->dwgreg.ar[0]) {
+                            if (mystique_at_ar0(mystique, src_addr)) {
                                 mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
                                 mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
                                 src_addr = mystique->dwgreg.ar[3];
@@ -6496,7 +6516,7 @@ blit_bitblt(mystique_t *mystique)
 
                             if (mystique->dwgreg.dwgctrl_running & DWGCTRL_PATTERN)
                                 src_addr = ((src_addr + x_dir) & 7) | (src_addr & ~7);
-                            else if (src_addr == mystique->dwgreg.ar[0]) {
+                            else if (mystique_at_ar0(mystique, src_addr)) {
                                 mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
                                 mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
                                 src_addr = mystique->dwgreg.ar[3];
