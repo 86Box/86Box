@@ -1018,6 +1018,7 @@ extern int             machine_at_abpb4_init(const machine_t *);
 extern int             machine_at_arb1476_init(const machine_t *);
 extern int             machine_at_tf486_init(const machine_t *);
 extern int             machine_at_ms4145_init(const machine_t *);
+extern int             machine_at_exp8449_init(const machine_t *);
 extern int             machine_at_win486pci_init(const machine_t *);
 
 /* OPTi 802G */
