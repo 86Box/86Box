@@ -704,6 +704,11 @@ static void     mystique_iload_write_l(uint32_t addr, uint32_t val, void *priv);
 static uint32_t blit_idump_read(mystique_t *mystique);
 static void     blit_iload_write(mystique_t *mystique, uint32_t data, int size);
 
+/* Bits the sequencer registers SEQ0 to SEQ4 and the graphics controller registers GCTL0 to
+   GCTL8 have: the others are reserved in the books of all four chips and read zero. */
+static const uint8_t mystique_seq_mask[5]  = { 0x03, 0x3d, 0x0f, 0x3f, 0x0e };
+static const uint8_t mystique_gctl_mask[9] = { 0x0f, 0x0f, 0x0f, 0x1f, 0x03, 0x7b, 0x0f, 0x0f, 0xff };
+
 /* Number of CRTCEXT registers: 00h to 05h, and 06h on the G100. The rest of the index range
    (up to 07h) is reserved. */
 static int
@@ -735,9 +740,29 @@ mystique_out(uint16_t addr, uint8_t val, void *priv)
             }
             break;
 
+        case 0x3c4:
+            /* The sequencer index has three bits (seqx<2:0>). */
+            val &= 7;
+            break;
+        case 0x3c5:
+            /* Registers 05h to 07h are reserved, and the reserved bits of SEQ0 to SEQ4 are not
+               kept: FFh written to them reads back as 03h, 3Dh, 0Fh, 3Fh and 0Eh. */
+            if (svga->seqaddr > 4)
+                return;
+            val &= mystique_seq_mask[svga->seqaddr];
+            break;
+
+        case 0x3ce:
+            /* The graphics controller index has four bits (gctlx<3:0>). */
+            val &= 15;
+            break;
         case 0x3cf:
-            if ((svga->gdcaddr & 15) == 6 && svga->gdcreg[6] != val) {
-                svga->gdcreg[svga->gdcaddr & 15] = val;
+            /* Registers 09h to 0Fh are reserved; reserved bits are not kept. */
+            if (svga->gdcaddr > 8)
+                return;
+            val &= mystique_gctl_mask[svga->gdcaddr];
+            if (svga->gdcaddr == 6 && svga->gdcreg[6] != val) {
+                svga->gdcreg[6] = val;
                 mystique_recalc_mapping(mystique);
                 return;
             }
@@ -865,6 +890,22 @@ mystique_in(uint16_t addr, void *priv)
                 temp = 0;
             else
                 temp = svga->attrregs[svga->attraddr];
+            break;
+
+        case 0x3c5:
+            /* A reserved sequencer index reads zeroes. */
+            if (svga->seqaddr > 4)
+                temp = 0x00;
+            else
+                temp = svga_in(addr, svga);
+            break;
+
+        case 0x3cf:
+            /* A reserved graphics controller index reads zeroes. */
+            if (svga->gdcaddr > 8)
+                temp = 0x00;
+            else
+                temp = svga_in(addr, svga);
             break;
 
         case 0x3c7:
