@@ -25,6 +25,12 @@
  *          is checked to time an odd SETcc exactly as the even one next to
  *          it.
  *
+ *          A memory operand is addressed through one or two registers, and
+ *          several models wait for one that was just written. The mask is
+ *          checked for every 16-bit form, and each model is checked to wait
+ *          for the registers of the form, and for no other, as it does for
+ *          [reg] with 32 bits.
+ *
  *          Runs headless. No VM, no hardware.
  *
  * Authors: skiretic.
@@ -159,20 +165,20 @@ typedef struct {
 /* Feed one instruction at addr to the model, the way the recompiler does: a
    0F goes through the prefix hook and the byte after it is the opcode. */
 static uint32_t
-feed(const codegen_timing_t *timing, uint32_t addr, const insn_t *ins)
+feed(const codegen_timing_t *timing, uint32_t addr, const insn_t *ins, int op_32)
 {
     timing->start();
     if (image[addr] == 0x0f) {
         timing->prefix(0x0f, read32(addr + 1));
-        timing->opcode(image[addr + 1], read32(addr + 2), OP_32, addr + 2);
+        timing->opcode(image[addr + 1], read32(addr + 2), op_32, addr + 2);
     } else
-        timing->opcode(image[addr], read32(addr + 1), OP_32, addr + 1);
+        timing->opcode(image[addr], read32(addr + 1), op_32, addr + 1);
     return addr + ins->len;
 }
 
 /* The cycles one model charges for two instructions as one block. */
 static int
-run_pair(int m, int cpu_type, const insn_t *first, const insn_t *second)
+run_pair(int m, int cpu_type, const insn_t *first, const insn_t *second, int op_32)
 {
     const codegen_timing_t *timing = models[m].timing;
     uint32_t                addr   = BLOCK_BASE;
@@ -184,10 +190,13 @@ run_pair(int m, int cpu_type, const insn_t *first, const insn_t *second)
     harness_cpu.cpu_type = cpu_type;
     k5_model_1_2 = 0;
 
+    /* Some models keep the registers of the block before. */
+    if (timing->load)
+        timing->load(NULL);
     codegen_block_cycles = 0;
     timing->block_start();
-    addr = feed(timing, addr, first);
-    (void) feed(timing, addr, second);
+    addr = feed(timing, addr, first, op_32);
+    (void) feed(timing, addr, second, op_32);
     timing->block_end();
 
     return codegen_block_cycles;
@@ -263,8 +272,8 @@ check_setcc(void)
             for (int i = 0; i < 2; i++) {
                 int    base = i ? reg : (reg & 3);
                 insn_t load = load_through(base);
-                int    even = run_pair(m, models[m].cpu_type, &seto, &load);
-                int    odd  = run_pair(m, models[m].cpu_type, &setno, &load);
+                int    even = run_pair(m, models[m].cpu_type, &seto, &load, OP_32);
+                int    odd  = run_pair(m, models[m].cpu_type, &setno, &load, OP_32);
 
                 cases++;
                 if (odd != even)
@@ -278,10 +287,76 @@ check_setcc(void)
     printf("SETcc r8: %i cases\n", cases);
 }
 
+/* ------------------------------------------------------------------ */
+/* Address registers                                                   */
+/* ------------------------------------------------------------------ */
+
+/* The registers a memory operand names, against the shared mask, and against
+   what each model charges for a load behind a write to each register: as much
+   as with [reg] if the form names it, as with another register if not. */
+static int
+check_form(const insn_t *load, int op_32, uint32_t expected)
+{
+    uint32_t modrm = load->bytes[1] | ((uint32_t) load->bytes[2] << 8);
+    int      cases = 0;
+
+    /* 200h is the address size. 100h is the operand size, which must not matter. */
+    for (int size = 0; size <= 0x100; size += 0x100) {
+        uint32_t mask = get_addr_regmask(opcode_deps[0x8b], modrm, op_32 ^ size);
+
+        cases++;
+        if (mask != expected)
+            fail("FAIL mask: %i-bit address, %i-bit operand, ModR/M %02X, SIB %02X names %03x, expected %03x\n",
+                 (op_32 & 0x200) ? 32 : 16, ((op_32 ^ size) & 0x100) ? 32 : 16,
+                 load->bytes[1], load->bytes[2], mask, expected);
+    }
+
+    for (int m = 0; m < NR_MODELS; m++) {
+        for (int reg = 0; reg < 8; reg++) {
+            const insn_t add    = { 2, { 0x03, (uint8_t) (0xc0 | (reg << 3) | reg) } };
+            int          named  = !!(expected & (1u << reg));
+            insn_t       known  = load_through(named ? reg : ((reg == 6) ? 7 : 6));
+            int          wanted = run_pair(m, models[m].cpu_type, &add, &known, OP_32);
+            int          got    = run_pair(m, models[m].cpu_type, &add, load, op_32);
+
+            cases++;
+            if (got != wanted)
+                fail("FAIL %s: ADD %s ; load with %i-bit address, ModR/M %02X, SIB %02X = %i cycles, expected %i\n",
+                     models[m].name, reg32_names[reg], (op_32 & 0x200) ? 32 : 16,
+                     load->bytes[1], load->bytes[2], got, wanted);
+        }
+    }
+    return cases;
+}
+
+/* MOV AX,[...] with every 16-bit form. Mod 0 with r/m 6 is a plain offset. */
+static void
+check_addr16(void)
+{
+    static const uint8_t regs[8] = {
+        (1 << 3) | (1 << 6), (1 << 3) | (1 << 7), /* BX+SI, BX+DI */
+        (1 << 5) | (1 << 6), (1 << 5) | (1 << 7), /* BP+SI, BP+DI */
+        1 << 6, 1 << 7, 1 << 5, 1 << 3            /* SI, DI, BP, BX */
+    };
+    int cases = 0;
+
+    for (int mod = 0; mod < 3; mod++) {
+        for (int rm = 0; rm < 8; rm++) {
+            int          offset = (mod == 0 && rm == 6);
+            const insn_t load   = { offset ? 4 : (2 + mod), { 0x8b, (uint8_t) ((mod << 6) | rm) } };
+
+            cases += check_form(&load, 0, offset ? 0 : regs[rm]);
+        }
+    }
+
+    printf("16-bit addresses: %i cases\n", cases);
+}
+
 int
 main(void)
 {
     check_setcc();
+    check_addr16();
 
     if (failures) {
         printf("%i failure(s)\n", failures);

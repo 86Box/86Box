@@ -251,28 +251,28 @@ get_addr_regmask(uint64_t data, uint32_t fetchdat, int op_32)
                 if ((modrm & 0xc7) != 0x06) {
                     switch (modrm & 7) {
                         case 0:
-                            addr_regmask = REG_BX | REG_SI;
+                            addr_regmask = (1 << REG_BX) | (1 << REG_SI);
                             break;
                         case 1:
-                            addr_regmask = REG_BX | REG_DI;
+                            addr_regmask = (1 << REG_BX) | (1 << REG_DI);
                             break;
                         case 2:
-                            addr_regmask = REG_BP | REG_SI;
+                            addr_regmask = (1 << REG_BP) | (1 << REG_SI);
                             break;
                         case 3:
-                            addr_regmask = REG_BP | REG_DI;
+                            addr_regmask = (1 << REG_BP) | (1 << REG_DI);
                             break;
                         case 4:
-                            addr_regmask = REG_SI;
+                            addr_regmask = (1 << REG_SI);
                             break;
                         case 5:
-                            addr_regmask = REG_DI;
+                            addr_regmask = (1 << REG_DI);
                             break;
                         case 6:
-                            addr_regmask = REG_BP;
+                            addr_regmask = (1 << REG_BP);
                             break;
                         case 7:
-                            addr_regmask = REG_BX;
+                            addr_regmask = (1 << REG_BX);
                             break;
                     }
                 }
