@@ -44,15 +44,21 @@ drq(void *p, int level)
     ((fixture_t *) p)->drq = level;
 }
 static void
-init_gdc(void)
+init_gdc_model(upd7220_model_t model)
 {
     memset(&f, 0, sizeof(f));
-    upd7220_init(&f.g, upd7220a, &f, rd, wr);
+    upd7220_init(&f.g, model, &f, rd, wr);
     f.g.drq_changed = drq;
     f.g.mode        = 2;
     f.g.pitch       = 40;
     f.g.ra[8] = f.g.ra[9] = 0xff;
     f.g.pattern           = 0xffff;
+}
+
+static void
+init_gdc(void)
+{
+    init_gdc_model(upd7220a);
 }
 
 static uint8_t
@@ -679,17 +685,90 @@ long_parameter_stream(void)
 }
 
 static void
-rectangle_character_and_empty_work(void)
+rectangle_counters(void)
+{
+    /* PC-9821V200 graphics GDC, RDAT98 1.4 and 1.6. Start at 7FC0h,
+     * dAD=4, DIR=2. The last four words are rows 0, -1, -2 and -3. */
+    static const struct {
+        uint16_t dc, d, d2, d1, dm, ead, mask, rows[4];
+    } cases[] = {
+        { 0, 5, 3, 0x3fff, 5, 0x7fc0, 0x0200, { 0x01f0 } },
+        { 1, 5, 3, 0x3fff, 5, 0x7f48, 0x0200, { 0x03f0, 0x0200, 0x0200 } },
+        { 2, 5, 3, 0x3fff, 1, 0x7f98, 0x0040, { 0x03f0, 0x0380 } },
+        { 3, 5, 3, 0x3fff, 5, 0x7fc0, 0x0010, { 0x03f0, 0x0210, 0x0210, 0x03f0 } },
+        { 4, 5, 3, 0x3fff, 2, 0x7fc0, 0x0200, { 0x03f0, 0x0240, 0x03c0 } },
+        { 3, 6, 4, 0x3ffe, 2, 0x7fc0, 0x0040, { 0x00f0, 0x00c0, 0x00c0 } }
+    };
+    const uint8_t cursor[] = { 0xc0, 0x7f, 0x40 };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        init_gdc_model(upd72020);
+        cmd(&f.g, 0x49, cursor, sizeof(cursor));
+        figs(&f.g, 8, 2, cases[i].dc, cases[i].d, cases[i].d2, cases[i].d1, cases[i].dm);
+        cmd(&f.g, 0x6c, NULL, 0);
+        CHECK(!(gdc_status() & UPD7220_SR_DRAW));
+        CHECK(f.g.ead == cases[i].ead && f.g.mask == cases[i].mask);
+        for (unsigned row = 0; row < 4; row++)
+            CHECK(f.ram[0x7fc0 - row * 40] == cases[i].rows[row]);
+    }
+}
+
+static void
+rectangle_wrap(void)
+{
+    /* RDAT98 1.7 on the uPD72020. D=5, D1=-3 passes through negative
+     * values before reaching zero. A zero in D, D2 or DM takes a full
+     * counter period, including when the value is loaded at a corner. */
+    static const struct {
+        uint16_t dir, dc, d, d2, d1, dm, writes, ead, mask;
+    } cases[] = {
+        { 2, 0, 5, 0, 0x3ffd, 0,  5463, 0x7fd5, 0x0800 },
+        { 2, 0, 0, 0, 0x3ffc, 0,  4096, 0x7f80, 0x0010 },
+        { 0, 1, 4, 0, 0x3ffc, 4,  4097, 0x7fa8, 0x0010 },
+        { 0, 2, 4, 4, 0x3ffc, 0,  4098, 0x7f80, 0x0010 },
+        { 2, 0, 4, 0, 0x0004, 0,  4095, 0x7f80, 0x0008 },
+        { 2, 0, 0, 0, 0x3fff, 0, 16384, 0x8280, 0x0010 }
+    };
+    const uint8_t cursor[] = { 0x80, 0x7e, 0x40 };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        init_gdc_model(upd72020);
+        cmd(&f.g, 0x49, cursor, sizeof(cursor));
+        figs(&f.g, 8, cases[i].dir, cases[i].dc, cases[i].d, cases[i].d2, cases[i].d1, cases[i].dm);
+        cmd(&f.g, 0x6c, NULL, 0);
+        CHECK(!(gdc_status() & UPD7220_SR_DRAW));
+        CHECK(f.writes == cases[i].writes);
+        CHECK(f.g.ead == cases[i].ead && f.g.mask == cases[i].mask);
+    }
+}
+
+static void
+rectangle_busy(void)
+{
+    /* RDAT98 1.7 cases N and P still had DRAW set at the polling limit.
+     * Neither counter can reach zero. RESET must still interrupt drawing. */
+    const uint8_t cursor[] = { 0x80, 0x7e, 0x40 };
+    for (unsigned i = 0; i < 2; i++) {
+        init_gdc_model(upd72020);
+        cmd(&f.g, 0x49, cursor, sizeof(cursor));
+        figs(&f.g, 8, 2, 0, i ? 4 : 5, 0, i ? 0 : 0x3ffe, 0);
+        upd7220_write(&f.g, 1, 0x6c);
+        upd7220_advance(&f.g, 18 + 4 * 16384);
+        CHECK(f.writes == 16384 && (gdc_status() & UPD7220_SR_DRAW));
+        upd7220_advance(&f.g, 4);
+        CHECK(f.writes == 16385);
+        cmd(&f.g, 0x00, NULL, 0);
+        CHECK(f.writes == 16385 && !(gdc_status() & UPD7220_SR_DRAW));
+    }
+}
+
+static void
+rectangle_and_character_timing(void)
 {
     init_gdc();
-    figs(&f.g, 8, 2, 0, 11, 9, 0x3fff, 0x3fff);
+    figs(&f.g, 8, 2, 3, 11, 9, 0x3fff, 11);
     upd7220_write(&f.g, 1, 0x6c);
     upd7220_advance(&f.g, 18 + 4 * 40 - 1);
     CHECK(f.writes == 39 && (gdc_status() & UPD7220_SR_DRAW));
     upd7220_advance(&f.g, 1);
-    CHECK(f.writes == 40 && !(gdc_status() & UPD7220_SR_DRAW));
-    figs(&f.g, 8, 2, 0, 0, 0, 0x3fff, 0x3fff);
-    cmd(&f.g, 0x6c, NULL, 0);
     CHECK(f.writes == 40 && !(gdc_status() & UPD7220_SR_DRAW));
 
     uint8_t zoom = 2;
@@ -955,11 +1034,12 @@ rendering_characterization(void)
      * Hashes include the whole VRAM, final EAD/mask/direction and write count.
      * The GCHRD snapshot was retaken once its rows were aligned and drawn
      * from RA15; graphics_character_geometry checks that picture directly.
-     * nec_figure_patterns verifies the rectangle's continuous pattern phase.
+     * The rectangle snapshot uses a closed 11 by 9 step path. See
+     * rectangle_counters for cursor positions and nec_figure_patterns for phase.
      * The arc snapshot uses the D1 and D2 updates checked by nec_arc_steps. */
     const uint64_t expected[] = {
         UINT64_C(0xdb749d3f831dc543), UINT64_C(0x5ed936d4dfdfeee9),
-        UINT64_C(0x87895f1202e6d158), UINT64_C(0xa0f8a6e7832fc33d),
+        UINT64_C(0x87895f1202e6d158), UINT64_C(0x44488e087a519fed),
         UINT64_C(0xd1c9e4aabd76b0ad)
     };
     const unsigned types[] = { 0, 1, 4, 8, 2 };
@@ -980,9 +1060,11 @@ rendering_characterization(void)
                     uint8_t z   = (uint8_t) zoom;
                     cmd(&f.g, 0x46, &z, 1);
                     cmd(&f.g, (uint8_t) (0x20 | mod), NULL, 0);
-                    unsigned d = kind == 2 ? 23 : (kind == 3 ? 11 : 8);
-                    figs(&f.g, types[kind], dir, kind == 4 ? 5 : 17, d, 9, 0x3ff9,
-                         kind == 2 ? 3 : 0x3fff);
+                    if (types[kind] == 8)
+                        figs(&f.g, 8, dir, 3, 11, 9, 0x3fff, 11);
+                    else
+                        figs(&f.g, types[kind], dir, kind == 4 ? 5 : 17, kind == 2 ? 23 : 8,
+                             9, 0x3ff9, kind == 2 ? 3 : 0x3fff);
                     cmd(&f.g, kind == 4 ? 0x68 : 0x6c, NULL, 0);
                     uint64_t hash = UINT64_C(14695981039346656037);
                     for (unsigned a = 0; a < 0x40000; a++) {
@@ -1587,7 +1669,10 @@ main(void)
     nec_arc_steps();
     nec_arc_default_dm();
     long_parameter_stream();
-    rectangle_character_and_empty_work();
+    rectangle_counters();
+    rectangle_wrap();
+    rectangle_busy();
+    rectangle_and_character_timing();
     rendering_characterization();
     graphics_character_geometry();
     nec_sync_counts();
