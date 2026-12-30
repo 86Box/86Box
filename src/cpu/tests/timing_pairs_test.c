@@ -27,9 +27,9 @@
  *
  *          A memory operand is addressed through one or two registers, and
  *          several models wait for one that was just written. The mask is
- *          checked for every 16-bit form, and each model is checked to wait
- *          for the registers of the form, and for no other, as it does for
- *          [reg] with 32 bits.
+ *          checked for every 16-bit and SIB form, and each model is checked
+ *          to wait for the registers of the form, and for no other, as it
+ *          does for [reg] with 32 bits.
  *
  *          Runs headless. No VM, no hardware.
  *
@@ -352,11 +352,35 @@ check_addr16(void)
     printf("16-bit addresses: %i cases\n", cases);
 }
 
+/* MOV EAX,[...] with every SIB form. Index 4 is none; base 5 is EBP, but none
+   with mod 0. */
+static void
+check_sib(void)
+{
+    static const uint8_t len[3] = { 3, 4, 7 };
+    int                  cases  = 0;
+
+    for (int mod = 0; mod < 3; mod++) {
+        for (int sib = 0; sib < 256; sib++) {
+            int          base     = sib & 7;
+            int          index    = (sib >> 3) & 7;
+            int          no_base  = (mod == 0 && base == 5);
+            uint32_t     expected = (no_base ? 0 : (1 << base)) | ((index == 4) ? 0 : (1 << index));
+            const insn_t load     = { no_base ? 7 : len[mod], { 0x8b, (uint8_t) ((mod << 6) | 4), (uint8_t) sib } };
+
+            cases += check_form(&load, OP_32, expected);
+        }
+    }
+
+    printf("SIB addresses: %i cases\n", cases);
+}
+
 int
 main(void)
 {
     check_setcc();
     check_addr16();
+    check_sib();
 
     if (failures) {
         printf("%i failure(s)\n", failures);
