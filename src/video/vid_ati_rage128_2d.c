@@ -260,22 +260,26 @@ rage128_2d_stride(uint32_t pitch, int bpp)
 
 /* Pack 8-bit R, G and B into the destination pixel format. Only the
    gradient fill uses it (rage128_2d_grad_px), whose channels come from
-   8.16 fixed-point start and slope values. An 8 bpp destination has no
-   RGB packing here, so it gets the brush foreground color. */
+   8.16 fixed-point start and slope values. x and y are the pixel's
+   place on the destination surface: a 16-bit format is dithered or
+   rounded by the 3D pipe's rule (rage128_3d_pack_gradient), which
+   depends on it. An 8 bpp destination has no RGB packing here, so it
+   gets the brush foreground color. */
 static uint32_t
-rage128_2d_pack_rgb(rage128_t *dev, int r, int g, int b)
+rage128_2d_pack_rgb(rage128_t *dev, int r, int g, int b, int x, int y)
 {
-    switch (rage128_dp_dst_dt(dev)) {
-        case 4: /* RGB 565 */
-            return ((uint32_t) (r >> 3) << 11) | ((uint32_t) (g >> 2) << 5) | (uint32_t) (b >> 3);
-        case 3: /* aRGB 1555 */
-            return 0x8000u | ((uint32_t) (r >> 3) << 10) | ((uint32_t) (g >> 3) << 5) | (uint32_t) (b >> 3);
+    uint32_t dt   = rage128_dp_dst_dt(dev);
+    uint32_t argb = 0xff000000u | ((uint32_t) r << 16) | ((uint32_t) g << 8) | (uint32_t) b;
+
+    switch (dt) {
+        case 3:  /* aRGB 1555 */
+        case 4:  /* RGB 565 */
         case 15: /* aRGB 4444 */
-            return 0xf000u | ((uint32_t) (r >> 4) << 8) | ((uint32_t) (g >> 4) << 4) | (uint32_t) (b >> 4);
+            return rage128_3d_pack_gradient(dev, dt, argb, x, y);
         case 5: /* 24 bpp */
-            return ((uint32_t) r << 16) | ((uint32_t) g << 8) | (uint32_t) b;
+            return argb & 0x00ffffffu;
         case 6: /* aRGB 8888 */
-            return 0xff000000u | ((uint32_t) r << 16) | ((uint32_t) g << 8) | (uint32_t) b;
+            return argb;
         default: /* 8 bpp: keep the brush color */
             return dev->dp_brush_frgd_clr;
     }
@@ -2514,73 +2518,67 @@ rage128_2d_lrq_queue(rage128_t *dev, struct r128_lrq *q, uint8_t rop,
     return 1;
 }
 
-/* Queue a line segment: the same Bresenham walk as rage128_2d_line, but
-   each plotted pixel joins a merged 1-row fill whose dword is the brush
-   color put through the ROP (ROP that does not use the destination,
-   write mask fully open, 32 bpp; the caller checked). Advances *phase
-   exactly as the walk would; the caller puts it back before any
-   re-walk. 0 = not queued (a partial queue is harmless: the re-walk
-   stores the same bytes). */
+/* The line engine's walk: the next pixel, the error term with its two
+   addends, the major axis and the step along each axis. */
+struct r128_bres {
+    int     x;
+    int     y;
+    int32_t e;
+    int32_t inc;
+    int32_t dec;
+    int     ymajor;
+    int     xstep;
+    int     ystep;
+    int     zero_steps; /* an error term of zero steps the minor axis */
+};
+
+/* Whether an error term of zero counts as positive. With BRES_SIGN 0 it
+   always does; with BRES_SIGN 1 only on an X-major line with DST_Y_DIR 0
+   and on a Y-major line with DST_X_DIR 0, so that a line and its reverse
+   plot the same pixels (RRG: DP_CNTL, p. 3-166 / PDF 184). */
 static int
-rage128_2d_queue_line(rage128_t *dev, int x0, int y0, int x1, int y1,
-                      uint32_t pat32, int pat_en, int pat_la, int *phase,
-                      uint8_t rop)
+rage128_2d_bres_zero_steps(const rage128_t *dev, int ymajor, int xstep, int ystep)
 {
-    if (rage128_2d_tiled_any(dev))
-        return 0; /* tiled surfaces take the CPU walk */
-    int                aux_on = (dev->aux_sc_cntl & RAGE128_AUX_SC_ENB_MASK) != 0;
-    uint32_t           v_set  = rage128_rop3(rop, dev->dp_brush_frgd_clr, 0, 0);
-    uint32_t           v_clr  = rage128_rop3(rop, dev->dp_brush_bkgd_clr, 0, 0);
-    int                cx0, cy0, cx1, cy1;
-    int                dx       = x1 > x0 ? x1 - x0 : x0 - x1;
-    int                dy       = y1 > y0 ? y1 - y0 : y0 - y1;
-    int                sx       = x0 < x1 ? 1 : -1;
-    int                sy       = y0 < y1 ? 1 : -1;
-    int                err      = dx - dy;
-    int                last_pel = (dev->dp_cntl & RAGE128_DP_CNTL_DST_LAST_PEL) != 0;
-    struct r128_line_q q        = { 0 };
-
-    rage128_2d_clip(dev, &cx0, &cy0, &cx1, &cy1);
-    for (;;) {
-        int set    = 1;
-        int at_end = (x0 == x1 && y0 == y1);
-
-        if (at_end && !last_pel)
-            break; /* DST_LAST_PEL 0: last pixel not drawn */
-        if (pat_en) {
-            set = rage128_2d_pat32_bit(dev, pat32, *phase);
-            (*phase)++;
-        }
-        if ((set || !pat_la)
-            && x0 >= cx0 && x0 <= cx1 && y0 >= cy0 && y0 <= cy1
-            && (!aux_on || rage128_aux_sc_pass_2d(dev->aux_sc_cntl, dev->aux_sc_rect, x0, y0))) {
-            if (!rage128_2d_lineq_px(dev, &q, x0, y0, set ? v_set : v_clr))
-                return 0;
-        }
-        if (at_end)
-            break;
-        int e2 = err * 2;
-        if (e2 > -dy) {
-            err -= dy;
-            x0 += sx;
-        }
-        if (e2 < dx) {
-            err += dx;
-            y0 += sy;
-        }
-    }
-    return rage128_2d_lineq_flush(dev, &q);
+    return !(dev->dp_cntl & RAGE128_DP_CNTL_BRES_SIGN)
+        || (ymajor ? xstep < 0 : ystep < 0);
 }
 
-/* Queue a Bresenham line started by register writes: the same plot pass
-   as rage128_2d_bres_line, on a copy of the walk state made by the
-   caller. Same rules as rage128_2d_queue_line (the pattern position
-   advances in *phase; the caller puts it back before any re-walk). */
+/* Move from a plotted pixel to the next one: step the major axis, add
+   DST_BRES_INC, and only then test the error term; if it counts as
+   positive, step the minor axis and add DST_BRES_DEC. The guide does not
+   state this order. It follows from ATI's line sample, which loads
+   ERR = -major, INC = 2 * minor, DEC = -2 * major and LNTH = major + 1
+   (SDK: Drawing Lines, p. 4-14 / PDF 88): only a test after the addition
+   ends that walk on the line's end point for every slope. */
+static inline void
+rage128_2d_bres_step(struct r128_bres *w)
+{
+    if (w->ymajor)
+        w->y += w->ystep;
+    else
+        w->x += w->xstep;
+    w->e += w->inc;
+    if (w->e > 0 || (w->e == 0 && w->zero_steps)) {
+        if (w->ymajor)
+            w->x += w->xstep;
+        else
+            w->y += w->ystep;
+        w->e += w->dec;
+    }
+}
+
+/* Queue a line of n pixels: the same plot pass as rage128_2d_bres_line
+   and rage128_2d_line, on a copy of the caller's walk state (w is passed
+   by value), but each plotted pixel joins a merged 1-row fill whose dword
+   is the brush color put through the ROP (ROP that does not use the
+   destination, write mask fully open, 32 bpp; the caller checked).
+   Advances *phase exactly as the walk would; the caller puts it back
+   before any re-walk. 0 = not queued (a partial queue is harmless: the
+   re-walk stores the same bytes). */
 static int
-rage128_2d_queue_bres(rage128_t *dev, int x, int y, int n, int32_t inc,
-                      int32_t dec, int32_t e, int ymajor, int xstep,
-                      int ystep, int zero_pos, uint32_t pat32, int pat_en,
-                      int pat_la, int *phase, uint8_t rop)
+rage128_2d_queue_bres(rage128_t *dev, struct r128_bres w, int n,
+                      uint32_t pat32, int pat_en, int pat_la, int *phase,
+                      uint8_t rop)
 {
     if (rage128_2d_tiled_any(dev))
         return 0; /* tiled surfaces take the CPU walk */
@@ -2599,93 +2597,23 @@ rage128_2d_queue_bres(rage128_t *dev, int x, int y, int n, int32_t inc,
             (*phase)++;
         }
         if ((set || !pat_la)
-            && x >= cx0 && x <= cx1 && y >= cy0 && y <= cy1
-            && (!aux_on || rage128_aux_sc_pass_2d(dev->aux_sc_cntl, dev->aux_sc_rect, x, y))) {
-            if (!rage128_2d_lineq_px(dev, &q, x, y, set ? v_set : v_clr))
+            && w.x >= cx0 && w.x <= cx1 && w.y >= cy0 && w.y <= cy1
+            && (!aux_on || rage128_aux_sc_pass_2d(dev->aux_sc_cntl, dev->aux_sc_rect, w.x, w.y))) {
+            if (!rage128_2d_lineq_px(dev, &q, w.x, w.y, set ? v_set : v_clr))
                 return 0;
         }
-        if (zero_pos ? e >= 0 : e > 0) {
-            if (ymajor)
-                x += xstep;
-            else
-                y += ystep;
-            e += dec;
-        }
-        e += inc;
-        if (ymajor)
-            y += ystep;
-        else
-            x += xstep;
+        rage128_2d_bres_step(&w);
     }
     return rage128_2d_lineq_flush(dev, &q);
 }
 
-/* Read-modify-write form of rage128_2d_queue_line: same walk,
-   foreground and background runs, any ROP3 and write mask. Same rules
-   as rage128_2d_queue_line (the pattern position advances; the caller
-   puts it back before a re-walk). */
+/* Read-modify-write form of rage128_2d_queue_bres: same walk, foreground
+   and background runs, any ROP3 and write mask, same pattern position
+   rules. */
 static int
-rage128_2d_queue_line_rmw(rage128_t *dev, int x0, int y0, int x1, int y1,
+rage128_2d_queue_bres_rmw(rage128_t *dev, struct r128_bres w, int n,
                           uint32_t pat32, int pat_en, int pat_la,
                           int *phase, uint8_t rop, int bpp)
-{
-    if (rage128_2d_tiled_any(dev))
-        return 0; /* tiled surfaces take the CPU walk */
-    int             aux_on = (dev->aux_sc_cntl & RAGE128_AUX_SC_ENB_MASK) != 0;
-    int             cx0, cy0, cx1, cy1;
-    int             dx       = x1 > x0 ? x1 - x0 : x0 - x1;
-    int             dy       = y1 > y0 ? y1 - y0 : y0 - y1;
-    int             sx       = x0 < x1 ? 1 : -1;
-    int             sy       = y0 < y1 ? 1 : -1;
-    int             err      = dx - dy;
-    int             last_pel = (dev->dp_cntl & RAGE128_DP_CNTL_DST_LAST_PEL) != 0;
-    struct r128_lrq q        = { 0 };
-
-    rage128_2d_clip(dev, &cx0, &cy0, &cx1, &cy1);
-    for (;;) {
-        int set    = 1;
-        int at_end = (x0 == x1 && y0 == y1);
-
-        if (at_end && !last_pel)
-            break; /* DST_LAST_PEL 0: last pixel not drawn */
-        if (pat_en) {
-            set = rage128_2d_pat32_bit(dev, pat32, *phase);
-            (*phase)++;
-        }
-        if ((set || !pat_la)
-            && x0 >= cx0 && x0 <= cx1 && y0 >= cy0 && y0 <= cy1
-            && (!aux_on || rage128_aux_sc_pass_2d(dev->aux_sc_cntl, dev->aux_sc_rect, x0, y0))) {
-            if (!rage128_2d_lrq_px(&q, x0, y0, set ? 0 : 1)) {
-                rage128_gpu_2d_qskip(dev, 8, 8);
-                return 0;
-            }
-        }
-        if (at_end)
-            break;
-        int e2 = err * 2;
-        if (e2 > -dy) {
-            err -= dy;
-            x0 += sx;
-        }
-        if (e2 < dx) {
-            err += dx;
-            y0 += sy;
-        }
-    }
-    if (!rage128_2d_lrq_flush(&q)) {
-        rage128_gpu_2d_qskip(dev, 8, 8);
-        return 0;
-    }
-    return rage128_2d_lrq_queue(dev, &q, rop, bpp);
-}
-
-/* Read-modify-write form of rage128_2d_queue_bres (foreground and
-   background runs, same pattern position rules). */
-static int
-rage128_2d_queue_bres_rmw(rage128_t *dev, int x, int y, int n, int32_t inc,
-                          int32_t dec, int32_t e, int ymajor, int xstep,
-                          int ystep, int zero_pos, uint32_t pat32, int pat_en,
-                          int pat_la, int *phase, uint8_t rop, int bpp)
 {
     if (rage128_2d_tiled_any(dev))
         return 0; /* tiled surfaces take the CPU walk */
@@ -2702,25 +2630,14 @@ rage128_2d_queue_bres_rmw(rage128_t *dev, int x, int y, int n, int32_t inc,
             (*phase)++;
         }
         if ((set || !pat_la)
-            && x >= cx0 && x <= cx1 && y >= cy0 && y <= cy1
-            && (!aux_on || rage128_aux_sc_pass_2d(dev->aux_sc_cntl, dev->aux_sc_rect, x, y))) {
-            if (!rage128_2d_lrq_px(&q, x, y, set ? 0 : 1)) {
+            && w.x >= cx0 && w.x <= cx1 && w.y >= cy0 && w.y <= cy1
+            && (!aux_on || rage128_aux_sc_pass_2d(dev->aux_sc_cntl, dev->aux_sc_rect, w.x, w.y))) {
+            if (!rage128_2d_lrq_px(&q, w.x, w.y, set ? 0 : 1)) {
                 rage128_gpu_2d_qskip(dev, 8, 8);
                 return 0;
             }
         }
-        if (zero_pos ? e >= 0 : e > 0) {
-            if (ymajor)
-                x += xstep;
-            else
-                y += ystep;
-            e += dec;
-        }
-        e += inc;
-        if (ymajor)
-            y += ystep;
-        else
-            x += xstep;
+        rage128_2d_bres_step(&w);
     }
     if (!rage128_2d_lrq_flush(&q)) {
         rage128_gpu_2d_qskip(dev, 8, 8);
@@ -2729,8 +2646,13 @@ rage128_2d_queue_bres_rmw(rage128_t *dev, int x, int y, int n, int32_t inc,
     return rage128_2d_lrq_queue(dev, &q, rop, bpp);
 }
 
-/* Line segment from two endpoints (Bresenham), with the brush as the
-   ROP3 pattern operand, clipped by the scissor. The last pixel follows
+/* Line segment from two endpoints, with the brush as the ROP3 pattern
+   operand, clipped by the scissor. The walk is the line engine's
+   (rage128_2d_bres_step), set up as in ATI's line sample: ERR = -major,
+   INC = 2 * minor, DEC = -2 * major (SDK: Drawing Lines, p. 4-14 /
+   PDF 88), so the BRES_SIGN bit latched in DP_CNTL picks which way a tie
+   goes, as for a line started by register writes. That the packet leaves
+   BRES_SIGN alone is modeled, not documented. The last pixel follows
    DP_CNTL.DST_LAST_PEL (RRG: DP_CNTL, p. 3-165 / PDF 183). At its
    default of 0 the last pixel is not drawn, so the joint between two
    polyline segments is drawn once (which matters under XOR), and the
@@ -2754,12 +2676,27 @@ rage128_2d_line(rage128_t *dev, int x0, int y0, int x1, int y1,
     int              cca = rage128_2d_ccmp_setup(dev, 0, bpp, bpp, &cc);
     r128_surf_t      sd;
     int              cx0, cy0, cx1, cy1;
-    int              dx  = x1 > x0 ? x1 - x0 : x0 - x1;
-    int              dy  = y1 > y0 ? y1 - y0 : y0 - y1;
-    int              sx  = x0 < x1 ? 1 : -1;
-    int              sy  = y0 < y1 ? 1 : -1;
-    int              err = dx - dy;
-    int              bx1, by0, by1;
+    int              dx     = x1 > x0 ? x1 - x0 : x0 - x1;
+    int              dy     = y1 > y0 ? y1 - y0 : y0 - y1;
+    int              ymajor = dy > dx;
+    int              major  = ymajor ? dy : dx;
+    int              minor  = ymajor ? dx : dy;
+    int              xstep  = x0 < x1 ? 1 : -1;
+    int              ystep  = y0 < y1 ? 1 : -1;
+    /* major pixels reach up to the last pixel without drawing it */
+    int              n      = major + ((dev->dp_cntl & RAGE128_DP_CNTL_DST_LAST_PEL) != 0);
+    struct r128_bres w      = {
+        .x          = x0,
+        .y          = y0,
+        .e          = -major,
+        .inc        = 2 * minor,
+        .dec        = -2 * major,
+        .ymajor     = ymajor,
+        .xstep      = xstep,
+        .ystep      = ystep,
+        .zero_steps = rage128_2d_bres_zero_steps(dev, ymajor, xstep, ystep)
+    };
+    int bx1, by0, by1;
 
     rage128_2d_clip(dev, &cx0, &cy0, &cx1, &cy1);
     /* The window is the segment's bounding box cut by the scissor. If
@@ -2801,10 +2738,10 @@ rage128_2d_line(rage128_t *dev, int x0, int y0, int x1, int y1,
                                   (uint32_t) (by1 - by0 + 1))
             : 0;
         ok = dind
-            ? rage128_2d_queue_line(dev, x0, y0, x1, y1, pat32, pat_en,
-                                    pat_la, phase, rop)
-            : rage128_2d_queue_line_rmw(dev, x0, y0, x1, y1, pat32,
-                                        pat_en, pat_la, phase, rop, bpp);
+            ? rage128_2d_queue_bres(dev, w, n, pat32, pat_en, pat_la,
+                                    phase, rop)
+            : rage128_2d_queue_bres_rmw(dev, w, n, pat32, pat_en, pat_la,
+                                        phase, rop, bpp);
         if (ok) {
             if (dind)
                 rage128_gpu_2d_qdone(dev, 6);
@@ -2825,20 +2762,17 @@ rage128_2d_line(rage128_t *dev, int x0, int y0, int x1, int y1,
         return;
     }
 
-    for (;;) {
-        int set    = 1;
-        int at_end = (x0 == x1 && y0 == y1);
+    for (int i = 0; i < n; i++) {
+        int set = 1;
 
-        if (at_end && !(dev->dp_cntl & RAGE128_DP_CNTL_DST_LAST_PEL))
-            break; /* DST_LAST_PEL 0: last pixel not drawn */
         if (pat_en) {
             set = rage128_2d_pat32_bit(dev, pat32, *phase);
             (*phase)++;
         }
         if ((set || !pat_la)
-            && x0 >= cx0 && x0 <= cx1 && y0 >= cy0 && y0 <= cy1
-            && (!aux_on || rage128_aux_sc_pass_2d(dev->aux_sc_cntl, dev->aux_sc_rect, x0, y0))) {
-            uint32_t a   = dev->dst_offset + ((uint32_t) y0 * rage128_2d_dst_stride(dev, bpp) + x0 * bpp);
+            && w.x >= cx0 && w.x <= cx1 && w.y >= cy0 && w.y <= cy1
+            && (!aux_on || rage128_aux_sc_pass_2d(dev->aux_sc_cntl, dev->aux_sc_rect, w.x, w.y))) {
+            uint32_t a   = dev->dst_offset + ((uint32_t) w.y * rage128_2d_dst_stride(dev, bpp) + w.x * bpp);
             uint32_t pat = set ? dev->dp_brush_frgd_clr : dev->dp_brush_bkgd_clr;
             int      cok = 1;
 
@@ -2859,17 +2793,7 @@ rage128_2d_line(rage128_t *dev, int x0, int y0, int x1, int y1,
             }
             rage128_2d_mark_dirty(dev, &sd, a, bpp);
         }
-        if (at_end)
-            break;
-        int e2 = err * 2;
-        if (e2 > -dy) {
-            err -= dy;
-            x0 += sx;
-        }
-        if (e2 < dx) {
-            err += dx;
-            y0 += sy;
-        }
+        rage128_2d_bres_step(&w);
     }
     r128_surf_commit(dev, &sd);
     rage128_2d_vq_end(dev);
@@ -2880,26 +2804,23 @@ rage128_2d_line(rage128_t *dev, int x0, int y0, int x1, int y1,
    R128SubsequentSolidBresenhamLine and
    R128SubsequentDashedBresenhamLine). It walks the latched setup
    (DST_BRES_ERR, DST_BRES_INC, DST_BRES_DEC, DST_BRES_LNTH; RRG:
-   DST_BRES_ERR, pp. 3-142-3-143 / PDF 160-161): the major axis steps
-   every pixel; when the error term is positive (or zero, see the
-   BRES_SIGN note below) the minor axis steps too and DST_BRES_DEC is
-   added; DST_BRES_INC is added every pixel. The
-   brush goes through the ROP3, scissor and write mask as in
-   rage128_2d_line. The guide lists five brush types for patterned
-   lines (SDK: Drawing Lines, p. 4-15 / PDF 89): types 2 and 3, the 8x1
-   mono pattern in the low byte of BRUSH_DATA0; types 6 and 7, the 32x1
-   mono pattern in BRUSH_DATA0; and type 11, the 8x1 color pattern of
-   destination-format pixels packed from BRUSH_DATA0 on. Types 2 and 6
-   expand to foreground and background, 3 and 7 to foreground and leave
-   alone. Any other brush type draws the solid foreground. A pattern is
-   read along the line, not by screen position: the pointer starts at
-   BRUSH_Y_X [20:16], "initial value used for BRUSH_X pointer in drawing
-   Lines" (SDK: Table F-1, p. F-16 / PDF 306), and advances by one for
-   every pixel of the walk. A 32-pixel pattern takes it mod 32; an
-   8-pixel pattern taking it mod 8 is modeled, not documented. Under
-   POLY_LINE the line leaves that position advanced; otherwise it is
-   left alone (the X driver's dashed line writes it before every
-   segment). */
+   DST_BRES_ERR, pp. 3-142-3-143 / PDF 160-161), one
+   rage128_2d_bres_step per pixel. The brush goes through the ROP3,
+   scissor and write mask as in rage128_2d_line. The guide lists five
+   brush types for patterned lines (SDK: Drawing Lines, p. 4-15 / PDF
+   89): types 2 and 3, the 8x1 mono pattern in the low byte of
+   BRUSH_DATA0; types 6 and 7, the 32x1 mono pattern in BRUSH_DATA0; and
+   type 11, the 8x1 color pattern of destination-format pixels packed
+   from BRUSH_DATA0 on. Types 2 and 6 expand to foreground and
+   background, 3 and 7 to foreground and leave alone. Any other brush
+   type draws the solid foreground. A pattern is read along the line,
+   not by screen position: the pointer starts at BRUSH_Y_X [20:16],
+   "initial value used for BRUSH_X pointer in drawing Lines" (SDK: Table
+   F-1, p. F-16 / PDF 306), and advances by one for every pixel of the
+   walk. A 32-pixel pattern takes it mod 32; an 8-pixel pattern taking
+   it mod 8 is modeled, not documented. Under POLY_LINE the line leaves
+   that position advanced; otherwise it is left alone (the X driver's
+   dashed line writes it before every segment). */
 /* DP_CNTL_XDIR_YDIR_YMAJOR holds the DP_CNTL [2:0] direction bits at
    other positions: DST_X_DIR [31], DST_Y_DIR [15], DST_Y_MAJOR [2]
    (RRG: DP_CNTL_XDIR_YDIR_YMAJOR, p. 3-170 / PDF 188; RRG: DP_CNTL,
@@ -2948,22 +2869,26 @@ rage128_2d_bres_line(rage128_t *dev, uint32_t dir)
     int      ymajor = (dir & RAGE128_DP_LINE_Y_MAJOR) != 0;
     int      xstep  = (dir & RAGE128_DP_LINE_X_DIR) ? 1 : -1;
     int      ystep  = (dir & RAGE128_DP_LINE_Y_DIR) ? 1 : -1;
-    /* BRES_SIGN (RRG: DP_CNTL, p. 3-166 / PDF 184) lists two cases in
-       which a zero error term counts as positive: an X-major line with
-       DST_Y_DIR 0 and a Y-major line with DST_X_DIR 0. The code applies
-       that rule from the direction bits; in every other case a zero
-       error term does not step the minor axis. This makes a line and
-       its reverse plot the same pixels, so closed outlines meet. */
-    int zero_pos = (!ymajor && ystep < 0) || (ymajor && xstep < 0);
-    int n        = (int) (dev->bres_lnth & 0x3fff);
+    int      n      = (int) (dev->bres_lnth & 0x3fff);
     /* The error, increment and decrement fields are [19:0] (RRG:
        DST_BRES_ERR, pp. 3-142-3-143 / PDF 160-161); << 12 then >> 12
        keeps the field and sign-extends it. */
-    int32_t          inc = (int32_t) (dev->bres_inc << 12) >> 12;
-    int32_t          dec = (int32_t) (dev->bres_dec << 12) >> 12;
-    int32_t          e   = (int32_t) (dev->bres_err << 12) >> 12;
-    int              x   = dev->gui_dst_x;
-    int              y   = dev->gui_dst_y;
+    struct r128_bres w = {
+        .x          = dev->gui_dst_x,
+        .y          = dev->gui_dst_y,
+        .e          = (int32_t) (dev->bres_err << 12) >> 12,
+        .inc        = (int32_t) (dev->bres_inc << 12) >> 12,
+        .dec        = (int32_t) (dev->bres_dec << 12) >> 12,
+        .ymajor     = ymajor,
+        .xstep      = xstep,
+        .ystep      = ystep,
+        .zero_steps = rage128_2d_bres_zero_steps(dev, ymajor, xstep, ystep)
+    };
+    /* With all three terms zero the error stays zero for the whole line,
+       and the line never steps the minor axis, whatever BRES_SIGN says
+       (modeled, not documented). */
+    if (!w.e && !w.inc && !w.dec)
+        w.zero_steps = 0;
     struct r128_ccmp cc;
     int              cca = rage128_2d_ccmp_setup(dev, 0, bpp, bpp, &cc);
     r128_surf_t      sd;
@@ -2977,32 +2902,20 @@ rage128_2d_bres_line(rage128_t *dev, uint32_t dir)
     /* Pass 1: the bounding box of the walk, so a destination that may
        live in AGP memory is mapped once for the whole line. */
     {
-        int     px = x, py = y;
-        int32_t pe = e;
+        struct r128_bres b = w;
 
-        xa = xb = px;
-        ya = yb = py;
+        xa = xb = b.x;
+        ya = yb = b.y;
         for (int i = 0; i < n; i++) {
-            if (px < xa)
-                xa = px;
-            if (px > xb)
-                xb = px;
-            if (py < ya)
-                ya = py;
-            if (py > yb)
-                yb = py;
-            if (zero_pos ? pe >= 0 : pe > 0) {
-                if (ymajor)
-                    px += xstep;
-                else
-                    py += ystep;
-                pe += dec;
-            }
-            pe += inc;
-            if (ymajor)
-                py += ystep;
-            else
-                px += xstep;
+            if (b.x < xa)
+                xa = b.x;
+            if (b.x > xb)
+                xb = b.x;
+            if (b.y < ya)
+                ya = b.y;
+            if (b.y > yb)
+                yb = b.y;
+            rage128_2d_bres_step(&b);
         }
     }
     if (ya < cy0)
@@ -3048,12 +2961,10 @@ rage128_2d_bres_line(rage128_t *dev, uint32_t dir)
                                   (uint32_t) (yb - ya + 1))
             : 0;
         ok = dind
-            ? rage128_2d_queue_bres(dev, x, y, n, inc, dec, e, ymajor,
-                                    xstep, ystep, zero_pos, pat32, pat_en,
-                                    pat_la, &phase, rop)
-            : rage128_2d_queue_bres_rmw(dev, x, y, n, inc, dec, e, ymajor,
-                                        xstep, ystep, zero_pos, pat32,
-                                        pat_en, pat_la, &phase, rop, bpp);
+            ? rage128_2d_queue_bres(dev, w, n, pat32, pat_en, pat_la,
+                                    &phase, rop)
+            : rage128_2d_queue_bres_rmw(dev, w, n, pat32, pat_en, pat_la,
+                                        &phase, rop, bpp);
         if (ok) {
             if (dind)
                 rage128_gpu_2d_qdone(dev, 6);
@@ -3092,9 +3003,9 @@ rage128_2d_bres_line(rage128_t *dev, uint32_t dir)
             phase++;
         }
         if ((set || !pat_la)
-            && x >= cx0 && x <= cx1 && y >= cy0 && y <= cy1
-            && (!aux_on || rage128_aux_sc_pass_2d(dev->aux_sc_cntl, dev->aux_sc_rect, x, y))) {
-            uint32_t a   = dev->dst_offset + ((uint32_t) y * rage128_2d_dst_stride(dev, bpp) + x * bpp);
+            && w.x >= cx0 && w.x <= cx1 && w.y >= cy0 && w.y <= cy1
+            && (!aux_on || rage128_aux_sc_pass_2d(dev->aux_sc_cntl, dev->aux_sc_rect, w.x, w.y))) {
+            uint32_t a   = dev->dst_offset + ((uint32_t) w.y * rage128_2d_dst_stride(dev, bpp) + w.x * bpp);
             uint32_t pat = col_en ? colpx
                                   : (set ? dev->dp_brush_frgd_clr : dev->dp_brush_bkgd_clr);
             int      cok = 1;
@@ -3116,18 +3027,7 @@ rage128_2d_bres_line(rage128_t *dev, uint32_t dir)
             }
             rage128_2d_mark_dirty(dev, &sd, a, bpp);
         }
-        if (zero_pos ? e >= 0 : e > 0) {
-            if (ymajor)
-                x += xstep;
-            else
-                y += ystep;
-            e += dec;
-        }
-        e += inc;
-        if (ymajor)
-            y += ystep;
-        else
-            x += xstep;
+        rage128_2d_bres_step(&w);
     }
     r128_surf_commit(dev, &sd);
     rage128_2d_vq_end(dev);
@@ -3865,21 +3765,16 @@ rage128_2d_val_argb(uint32_t v, int dt)
     }
 }
 
-/* A packed YUV 4:2:2 texel (datatype 11 or 12) through the YUV to RGB
-   converter, ARGB8888 out. The chroma comes from the aligned pair of
+/* A packed YUV 4:2:2 texel (datatype 11 or 12) as 0xff, Y, U and V, one
+   byte each from the top, so that the scaler filter can blend it like an
+   ARGB8888 value. The chroma comes from the aligned pair of
    pixels that share it (this assumes the source lines are a whole
    number of qwords, as SECONDARY_SCALE_PITCH requires; RRG:
    SECONDARY_SCALE_PITCH, p. 3-160 / PDF 178). The bytes of a pair are
    Y0 U Y1 V for datatype 11 (VYUY) and U Y0 V Y1 for datatype 12 (YVYU)
-   (Rage Pro guide, sec. 8.5, the packed pixel table). The equations are
-   the CCIR-601 ones of the Rage Pro guide, sec. 8.4.5, scaled by 128.
-   DP_CONVERSION_TEMP picks the red equation: 0 = red at 6500 K, green
-   and blue at 9300 K; 1 = all at 9300 K (RRG: DP_DATATYPE, p. 3-170 /
-   PDF 188). The result is clamped to 0..255. The rounding (here
-   rounding down) is not documented. */
+   (Rage Pro guide, sec. 8.5, the packed pixel table). */
 static uint32_t
-rage128_2d_yuv_texel_argb(const rage128_t *dev, const r128_surf_t *s,
-                          uint32_t addr, int sdt)
+rage128_2d_yuv_texel(const r128_surf_t *s, uint32_t addr, int sdt)
 {
     uint32_t pa  = addr & ~3u;
     int      odd = (int) (addr >> 1) & 1;
@@ -3887,7 +3782,7 @@ rage128_2d_yuv_texel_argb(const rage128_t *dev, const r128_surf_t *s,
     uint8_t  p1  = *r128_surf_at((r128_surf_t *) s, pa + 1);
     uint8_t  p2  = *r128_surf_at((r128_surf_t *) s, pa + 2);
     uint8_t  p3  = *r128_surf_at((r128_surf_t *) s, pa + 3);
-    int      y, u, v, r, g, b;
+    uint32_t y, u, v;
 
     if (sdt == 11) {
         y = odd ? p2 : p0;
@@ -3898,26 +3793,50 @@ rage128_2d_yuv_texel_argb(const rage128_t *dev, const r128_surf_t *s,
         u = p0;
         v = p2;
     }
-    if (dev->dp_datatype & 0x80000000u)
-        r = (144 * y + 200 * v - 27904) >> 7;
-    else
-        r = (144 * y + 400 * v - 53504) >> 7;
-    g = (144 * y - 104 * v - 50 * u + 17408) >> 7;
-    b = (144 * y + 256 * u - 35072) >> 7;
-    if (r < 0)
-        r = 0;
-    else if (r > 255)
-        r = 255;
-    if (g < 0)
-        g = 0;
-    else if (g > 255)
-        g = 255;
-    if (b < 0)
-        b = 0;
-    else if (b > 255)
-        b = 255;
-    return 0xff000000u | ((uint32_t) r << 16) | ((uint32_t) g << 8)
+    return 0xff000000u | (y << 16) | (u << 8) | v;
+}
+
+static inline int
+rage128_2d_clampi(int v, int lo, int hi)
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+/* The scaler's YUV to RGB converter: Y, U and V as rage128_2d_yuv_texel
+   packs them in, ARGB8888 out. Y is held to 16..235 and U and V to
+   16..240 first, the range the Rage Pro guide asks for (sec. 8.4.5). The
+   Rage 128 guides give no equations; the gains in 64ths and the rounding
+   are modeled for every chip from a measured Rage 128 GL.
+   DP_CONVERSION_TEMP (DP_DATATYPE bit 31) is not used. The guide gives
+   it two settings, 0 = red at 6500 K, green and blue at 9300 K, and
+   1 = all at 9300 K (RRG: DP_DATATYPE, p. 3-170 / PDF 188). The measured
+   red gain, 100/64, belongs to setting 0, the reset value, and equals
+   the 25/16 that the Rage Pro guide gives for red at 9300 K, so setting
+   1 has no other gain to select. That both settings convert alike is
+   modeled. */
+static uint32_t
+rage128_2d_yuv_argb(uint32_t yuv)
+{
+    int y = rage128_2d_clampi((int) ((yuv >> 16) & 0xff), 16, 235) - 16;
+    int u = rage128_2d_clampi((int) ((yuv >> 8) & 0xff), 16, 240) - 128;
+    int v = rage128_2d_clampi((int) (yuv & 0xff), 16, 240) - 128;
+    int r, g, b;
+
+    y = (74 * y + 32) >> 6;
+    r = rage128_2d_clampi(y + ((100 * v) >> 6), 0, 255);
+    g = rage128_2d_clampi(y - ((25 * u) >> 6) - ((52 * v) >> 6), 0, 255);
+    b = rage128_2d_clampi(y + 2 * u, 0, 255);
+    return (yuv & 0xff000000u) | ((uint32_t) r << 16) | ((uint32_t) g << 8)
         | (uint32_t) b;
+}
+
+/* 1 = the stretch goes through the YUV to RGB converter: a packed YUV
+   4:2:2 source and a destination of another format, which
+   rage128_2d_scale_pair_ok limits to RGB. */
+static inline int
+rage128_2d_yuv_converts(int sdt, int ddt)
+{
+    return (sdt == 11 || sdt == 12) && sdt != ddt;
 }
 
 /* One stretch-source texel. An 8 bpp palette-index source going to a
@@ -3925,11 +3844,11 @@ rage128_2d_yuv_texel_argb(const rage128_t *dev, const r128_surf_t *s,
    LOAD_PALETTE packet stores its entries there as RGB565; reading them
    in that format, whatever loaded the palette, is modeled. They widen
    to 8 bits a channel, and the pack converts them to the destination
-   format. A packed YUV 4:2:2 source going to an
-   RGB destination goes through the YUV to RGB converter. Everything
-   else converts directly (a YUV source going to the same YUV format
-   stays a raw unit, through the 11, 12 and 14 cases of the texel and
-   pack helpers). */
+   format. A packed YUV 4:2:2 source going to an RGB destination comes
+   back as Y, U and V, which the caller converts after its filter.
+   Everything else converts directly (a YUV source going to the same YUV
+   format stays a raw unit, through the 11, 12 and 14 cases of the texel
+   and pack helpers). */
 static uint32_t
 rage128_2d_stretch_texel(const rage128_t *dev, const r128_surf_t *s,
                          uint32_t addr, int sdt, int ddt, int usepal)
@@ -3939,8 +3858,8 @@ rage128_2d_stretch_texel(const rage128_t *dev, const r128_surf_t *s,
 
         return rage128_2d_val_argb(dev->tex_pal16[idx], 4);
     }
-    if ((sdt == 11 || sdt == 12) && sdt != ddt)
-        return rage128_2d_yuv_texel_argb(dev, s, addr, sdt);
+    if (rage128_2d_yuv_converts(sdt, ddt))
+        return rage128_2d_yuv_texel(s, addr, sdt);
     return rage128_2d_texel_argb(s, addr, sdt);
 }
 
@@ -3957,7 +3876,8 @@ rage128_2d_lerp_argb(uint32_t c0, uint32_t c1, uint32_t w)
 
 /* Work out one destination pixel of the stretch walk (the row values
    are computed by the caller): key test on the raw texel, texel fetch,
-   optional bilinear blend, pack to the destination format. Returns 1 =
+   optional bilinear blend, YUV to RGB conversion of a packed YUV 4:2:2
+   source, pack to the destination format. Returns 1 =
    store *out, 0 = keyed out. The CPU walk and the queue path both use
    it, so the two cannot differ. xph is the 16.16 fraction the
    accumulator starts at. argb, when not NULL, also gets the texel as
@@ -3999,6 +3919,11 @@ rage128_2d_stretch_resolve(rage128_t *dev, const r128_surf_t *ssrc,
 
         c = rage128_2d_lerp_argb(top, bot, wy);
     }
+    /* The filter blends Y, U and V, each texel with its own pair's
+       chroma, and the converter comes after it (modeled for every chip
+       from a measured Rage 128 GL). */
+    if (rage128_2d_yuv_converts(sdt, ddt))
+        c = rage128_2d_yuv_argb(c);
     if (argb)
         *argb = c;
     *out = rage128_2d_argb_pack(c, ddt);
@@ -6090,9 +6015,16 @@ pkt3_paint(rage128_t *dev, uint32_t op, uint32_t g, const uint32_t *pl, uint32_t
         /* Connected points, y << 16 | x (x in [13:0]). The Windows
            98 display driver copies them straight from GDI, one dword
            per point, with no closing point and no endpoint
-           adjustment (RE: ati2draa.drv @82c6, a file offset). */
-        int phase = (int) ((dev->brush_yx >> 16) & 0x1f);
+           adjustment (RE: ati2draa.drv @82c6, a file offset). The
+           packet clears BRUSH_Y_X before its first segment, an origin
+           from its own header included, so every polyline starts its
+           pattern at pixel 0 and carries it on between its own segments
+           only. That is modeled, not documented. The register is left
+           holding the position the last segment ended at, by the
+           POLY_LINE rule of rage128_2d_line_phase_done. */
+        int phase = 0;
 
+        dev->brush_yx = 0;
         for (; p + 1 < count; p++)
             rage128_2d_line(dev,
                             rage128_sx14(pl[p]),
@@ -7308,10 +7240,12 @@ rage128_2d_fill_solid(rage128_t *dev, int x, int y, int w, int h, uint32_t color
 }
 
 /* One gradient pixel: start + slope_x * kx + slope_y * ky per channel
-   (8.16 fixed point), clamped, packed to the destination format. The CPU
-   walk and the queue path both use it, so the two cannot differ. */
+   (8.16 fixed point), clamped, packed to the destination format. kx and
+   ky count from the rect's own corner, x and y are the same pixel's
+   place on the destination surface. The CPU walk and the queue path both
+   use it, so the two cannot differ. */
 static uint32_t
-rage128_2d_grad_px(rage128_t *dev, int kx, int ky)
+rage128_2d_grad_px(rage128_t *dev, int kx, int ky, int x, int y)
 {
     int ch[3];
 
@@ -7323,16 +7257,16 @@ rage128_2d_grad_px(rage128_t *dev, int kx, int ky)
 
         ch[c] = v8 < 0 ? 0 : (v8 > 255 ? 255 : v8);
     }
-    return rage128_2d_pack_rgb(dev, ch[0], ch[1], ch[2]);
+    return rage128_2d_pack_rgb(dev, ch[0], ch[1], ch[2], x, y);
 }
 
 /* Queue a gradient fill. The stored bytes depend only on the latched
-   gradient values (no source and no destination read: the pipe color is
-   written directly), so the rect is worked out into the staging ring
-   and queued as copies; the destination is never mapped. With aux off
-   the whole rect is one staged copy (so a tall gradient needs no run
-   cap); with aux on it is queued as runs per row. 0 = not queued (the
-   re-walk stores the same bytes). */
+   gradient values and the dither state (no source and no destination
+   read: the pipe color is written directly), so the rect is worked out
+   into the staging ring and queued as copies; the destination is never
+   mapped. With aux off the whole rect is one staged copy (so a tall
+   gradient needs no run cap); with aux on it is queued as runs per row.
+   0 = not queued (the re-walk stores the same bytes). */
 static int
 rage128_2d_queue_grad(rage128_t *dev, int x, int y, int w, int h,
                       int kx0, int ky0, int bpp)
@@ -7365,7 +7299,8 @@ rage128_2d_queue_grad(rage128_t *dev, int x, int y, int w, int h,
         }
         for (int row = 0; row < h; row++)
             for (int col = 0; col < w; col++) {
-                uint32_t pix = rage128_2d_grad_px(dev, kx0 + col, ky0 + row);
+                uint32_t pix = rage128_2d_grad_px(dev, kx0 + col, ky0 + row,
+                                                  x + col, y + row);
 
                 for (int b = 0; b < bpp; b++)
                     *st++ = (uint8_t) (pix >> ((b & 3) * 8));
@@ -7392,8 +7327,8 @@ rage128_2d_queue_grad(rage128_t *dev, int x, int y, int w, int h,
                                                    x + col, y + row);
 
                 if (store) {
-                    uint32_t pix = rage128_2d_grad_px(dev, kx0 + col,
-                                                      ky0 + row);
+                    uint32_t pix = rage128_2d_grad_px(dev, kx0 + col, ky0 + row,
+                                                      x + col, y + row);
 
                     if (rs < 0)
                         rs = col;
@@ -7511,7 +7446,7 @@ rage128_2d_fill_gradient(rage128_t *dev, int x, int y, int w, int h)
 
             if (aux_on && !rage128_aux_sc_pass_2d(dev->aux_sc_cntl, dev->aux_sc_rect, x + col, y + row))
                 continue;
-            pix = rage128_2d_grad_px(dev, kx0 + col, ky0 + row);
+            pix = rage128_2d_grad_px(dev, kx0 + col, ky0 + row, x + col, y + row);
             if (cca) {
                 uint32_t dpx = 0;
                 int      cr;

@@ -1332,9 +1332,9 @@ vectors_brush_anchor(rage128_t *dev)
     check32("2d: packet anchor loads BRUSH_Y_X", rd(dev, 0x1474), 0x00000301);
 
     /* 0x95 polyline, brush 6, pattern bit 6 only, anchor [20:16] = 1:
-       the phase starts at 1, so pixel 0 reads pattern pixel 1 and pixel
-       1 pattern pixel 2. With the order bit clear those are bits 6 and
-       5 of byte 0 (903): set, then clear. */
+       the packet clears BRUSH_Y_X, so the anchor is lost and pixel 0
+       reads pattern pixel 0, pixel 1 pattern pixel 1. With the order bit
+       clear those are bits 7 and 6 of byte 0 (903): clear, then set. */
     memset(&dev->svga.vram[0x00300000], 0x99, 64 * 16 * 4);
     pl[0] = (1u << 1) | (1u << 3) | (6u << 4) | (6u << 8) | (0xf0u << 16)
         | (1u << 28) | (1u << 29) | (1u << 30) | (1u << 31);
@@ -1345,10 +1345,10 @@ vectors_brush_anchor(rage128_t *dev)
     pl[8] = (2u << 16) | 0u;        /* (y 2, x 0) */
     pl[9] = (2u << 16) | 8u;        /* (y 2, x 8), endpoint excluded */
     rage128_2d_packet3(dev, 0x95u << 8, pl, 10);
-    check32("2d: line phase seed 1: pixel 0 reads bit 6", PX(0, 2),
+    check32("2d: polyline with line phase 1 in its header: pixel 0 reads bit 7", PX(0, 2),
+            pat32_bytewise_bit(0x00000040u, 0, 0) ? 0x00808080u : 0x00404040u);
+    check32("2d: polyline with line phase 1 in its header: pixel 1 reads bit 6", PX(1, 2),
             pat32_bytewise_bit(0x00000040u, 1, 0) ? 0x00808080u : 0x00404040u);
-    check32("2d: line phase seed 1: pixel 1 reads bit 5", PX(1, 2),
-            pat32_bytewise_bit(0x00000040u, 2, 0) ? 0x00808080u : 0x00404040u);
     wr(dev, 0x1474, 0);
 #undef PX
 }
@@ -1456,7 +1456,8 @@ vectors_line_phase_every_exit(rage128_t *dev)
             (rd(dev, 0x1474) >> 16) & 0x1f, 8);
     wr(dev, 0x16ec, 0);
 
-    /* B: 0x95 polyline seeded at phase 1 leaves the pointer at 9 */
+    /* B: 0x95 polyline of 8 pixels with phase 1 in its header: the packet
+       clears BRUSH_Y_X, so it starts at 0 and leaves the pointer at 8 */
     memset(&dev->svga.vram[0x00300000], 0x99, 64 * 16 * 4);
     pl[0] = (1u << 1) | (1u << 3) | (6u << 4) | (6u << 8) | (0xf0u << 16)
         | (1u << 28) | (1u << 29) | (1u << 30) | (1u << 31);
@@ -1470,9 +1471,9 @@ vectors_line_phase_every_exit(rage128_t *dev)
     pl[8] = (2u << 16) | 0u;
     pl[9] = (2u << 16) | 8u;
     rage128_2d_packet3(dev, 0x95u << 8, pl, 10);
-    check32("2d line: control: the polyline paints from phase 1", PX(0, 2), 0x00404040);
+    check32("2d line: control: the polyline paints from phase 0", PX(0, 2), 0x00808080);
     check32("2d line: a 0x95 polyline writes its end phase back",
-            (rd(dev, 0x1474) >> 16) & 0x1f, 9);
+            (rd(dev, 0x1474) >> 16) & 0x1f, 8);
 
     wr(dev, 0x146c, g | (13u << 4));
     wr(dev, 0x1474, 0);
@@ -32327,7 +32328,8 @@ vectors_brush_903(rage128_t *dev)
     }
     wr(dev, RAGE128_BRUSH_Y_X, 0);
 
-    /* 0x95 polyline (0,2) -> (40,2), endpoint excluded, phase seed 3 */
+    /* 0x95 polyline (0,2) -> (40,2), endpoint excluded; the packet clears
+       the phase 3 in BRUSH_Y_X, so pixel 0 is pattern pixel 0 */
     for (int lsb = 0; lsb < 2; lsb++) {
         int ok = 1;
 
@@ -32351,7 +32353,7 @@ vectors_brush_903(rage128_t *dev)
             uint32_t want = pre;
 
             if (x < 40)
-                want = pat32_bytewise_bit(brush_reg32_row(0), 3 + x, lsb) ? fg : bg;
+                want = pat32_bytewise_bit(brush_reg32_row(0), x, lsb) ? fg : bg;
             ok = ok && B903(x, 2) == want && B903(x, 1) == pre && B903(x, 3) == pre;
         }
         check_true(poly[lsb], ok);
@@ -33023,6 +33025,439 @@ vectors_line_brush_905(rage128_t *dev)
               "VERIFY MISMATCH", 0);
 }
 
+/* The Bresenham walk of register-started lines. The expected pixels come
+   from the closed form of the walk, not from a second copy of its loop:
+   for a line of major extent M and minor extent m, set up as in ATI's
+   sample (SDK: Drawing Lines, p. 4-14 / PDF 88: ERR = -M, INC = 2m,
+   DEC = -2M, LNTH = M + 1), pixel i has taken floor((2mi + M) / 2M)
+   minor steps where a zero error term counts as positive and
+   floor((2mi + M - 1) / 2M) where it does not. BRES_SIGN picks which
+   (RRG: DP_CNTL, p. 3-166 / PDF 184). ARGB8888, 64x64 at 0x300000,
+   prefill 0x99. */
+#define LW_DIM  64
+#define LW_PRE  0x99999999u
+#define LW_FG   0x00808080u
+#define LW_BG   0x00404040u
+#define LW_PAT  0xf0c3a551u /* 32x1 line pattern, no symmetry */
+#define LW_SIGN (1u << 8)   /* DP_CNTL BRES_SIGN */
+#define LW_LAST (1u << 5)   /* DP_CNTL DST_LAST_PEL */
+
+struct lw_set {
+    uint32_t rop;     /* 0xf0 PATCOPY or 0x5a PATINVERT */
+    uint32_t brush;   /* 13 solid, 6 pattern fg/bg, 7 pattern fg/leave alone */
+    uint32_t cntl;    /* DP_CNTL bits next to the directions */
+    int      sc[4];   /* scissor left, top, right, bottom, inclusive */
+};
+
+/* Plot n pixels of the line from (x0, y0) toward (x0 + dx, y0 + dy) into
+   the expected image, the first one at pattern position phase. */
+static void
+lw_want(uint32_t *want, const struct lw_set *s, int x0, int y0, int dx, int dy,
+        int n, int phase)
+{
+    int ax = abs(dx), ay = abs(dy);
+    int sx = dx < 0 ? -1 : 1, sy = dy < 0 ? -1 : 1;
+    int ymaj = ay > ax, major = ymaj ? ay : ax, minor = ymaj ? ax : ay;
+    int ties = !(s->cntl & LW_SIGN) || (ymaj ? sx < 0 : sy < 0);
+
+    for (int i = 0; i < n; i++) {
+        int k   = major ? (2 * minor * i + major - !ties) / (2 * major) : 0;
+        int x   = x0 + sx * (ymaj ? k : i), y = y0 + sy * (ymaj ? i : k);
+        int set = s->brush == 13 || pat32_bytewise_bit(LW_PAT, (phase + i) & 31, 0);
+
+        if (x < s->sc[0] || y < s->sc[1] || x > s->sc[2] || y > s->sc[3]
+            || (!set && s->brush == 7))
+            continue;
+        want[y * LW_DIM + x] = (set ? LW_FG : LW_BG)
+            ^ (s->rop == 0x5a ? want[y * LW_DIM + x] : 0);
+    }
+}
+
+static uint32_t
+lw_gmc(const struct lw_set *s)
+{
+    return (1u << 1) | (1u << 3) | (s->brush << 4) | (6u << 8) | (s->rop << 16)
+        | (1u << 28) | (1u << 29) | (1u << 30);
+}
+
+static void
+lw_begin(rage128_t *dev, uint32_t *want)
+{
+    flush_sync(dev);
+    memset(&dev->svga.vram[0x00300000], 0x99, LW_DIM * LW_DIM * 4);
+    for (int i = 0; i < LW_DIM * LW_DIM; i++)
+        want[i] = LW_PRE;
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+}
+
+static int
+lw_same(rage128_t *dev, const uint32_t *want)
+{
+    flush_sync(dev);
+    return !memcmp(&dev->svga.vram[0x00300000], want, LW_DIM * LW_DIM * 4);
+}
+
+/* Everything a register-started line needs but its Bresenham terms:
+   pattern phase 3, the start, and the direction and major axis of
+   (dx, dy). */
+static void
+lw_reg_setup(rage128_t *dev, const struct lw_set *s, int x0, int y0, int dx, int dy)
+{
+    int ymaj = abs(dy) > abs(dx);
+
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, lw_gmc(s));
+    wr(dev, RAGE128_DST_PITCH_OFFSET, (8u << 21) | (0x300000u >> 5));
+    wr(dev, RAGE128_SC_TOP_LEFT, ((uint32_t) s->sc[1] << 16) | (uint32_t) s->sc[0]);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, ((uint32_t) s->sc[3] << 16) | (uint32_t) s->sc[2]);
+    wr(dev, RAGE128_DP_BRUSH_FRGD_CLR, LW_FG);
+    wr(dev, RAGE128_DP_BRUSH_BKGD_CLR, LW_BG);
+    wr(dev, RAGE128_BRUSH_DATA0, LW_PAT);
+    wr(dev, RAGE128_BRUSH_Y_X, 3u << 16);
+    wr(dev, RAGE128_DP_CNTL, s->cntl);
+    wr(dev, RAGE128_DP_CNTL_XDIR_YDIR_YMAJOR,
+       (dx < 0 ? 0u : (1u << 31)) | (dy < 0 ? 0u : (1u << 15)) | (ymaj ? (1u << 2) : 0u));
+    wr(dev, RAGE128_DST_Y_X, ((uint32_t) y0 << 16) | (uint32_t) x0);
+}
+
+/* One register-started line with both end points. */
+static void
+lw_reg_line(rage128_t *dev, uint32_t *want, const struct lw_set *s,
+            int x0, int y0, int dx, int dy)
+{
+    int ax = abs(dx), ay = abs(dy), ymaj = ay > ax;
+    int major = ymaj ? ay : ax, minor = ymaj ? ax : ay;
+
+    lw_reg_setup(dev, s, x0, y0, dx, dy);
+    wr(dev, RAGE128_DST_BRES_ERR, (uint32_t) -major & 0xfffffu);
+    wr(dev, RAGE128_DST_BRES_INC, (uint32_t) (2 * minor));
+    wr(dev, RAGE128_DST_BRES_DEC, (uint32_t) (-2 * major) & 0xfffffu);
+    wr(dev, RAGE128_DST_BRES_LNTH, (uint32_t) major + 1);
+    lw_want(want, s, x0, y0, dx, dy, major + 1, 3);
+}
+
+static void
+lw_restore(rage128_t *dev)
+{
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL,
+       (1u << 1) | (1u << 3) | (13u << 4) | (6u << 8) | (0xf0u << 16)
+           | (1u << 28) | (1u << 29) | (1u << 30));
+    wr(dev, RAGE128_DP_CNTL, 0x00000003);
+    wr(dev, RAGE128_SC_TOP_LEFT, 0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_BRUSH_Y_X, 0);
+}
+
+/* Extents (major, minor). The error term reaches zero on (20,10) and
+   (24,4) and never on (19,7), (21,10), the diagonal and the flat line. */
+static const int lw_slope[6][2] = {
+    { 20, 10 }, { 24, 4 }, { 19, 7 }, { 21, 10 }, { 20, 20 }, { 20, 0 }
+};
+
+/* Solid PATCOPY queues as merged fills on a GPU lane, PATINVERT as
+   read-modify-write runs. The scissored lane starts outside the scissor
+   and ends inside, so clipped pixels must still use up pattern bits. */
+static const char *const lw_lane_name[4] = {
+    "solid", "XOR", "dashed", "dashed, start clipped"
+};
+static const struct lw_set lw_lane[4] = {
+    { 0xf0, 13, 0, {  0,  0, 63, 63 } },
+    { 0x5a, 13, 0, {  0,  0, 63, 63 } },
+    { 0xf0,  6, 0, {  0,  0, 63, 63 } },
+    { 0x5a,  7, 0, { 26, 26, 38, 38 } }
+};
+
+static void
+lw_octant(int oct, const int *slope, int *dx, int *dy)
+{
+    *dx = (oct & 4) ? slope[1] : slope[0];
+    *dy = (oct & 4) ? slope[0] : slope[1];
+    if (oct & 1)
+        *dx = -*dx;
+    if (oct & 2)
+        *dy = -*dy;
+}
+
+static void
+vectors_line_walk_reg(rage128_t *dev)
+{
+    static uint32_t want[LW_DIM * LW_DIM], rev[LW_DIM * LW_DIM];
+    struct lw_set   s;
+    char            what[128];
+
+    flush_sync(dev);
+    harness_log_tail_reset();
+
+    /* ATI's sample from (0,0) to (4,4) */
+    s = lw_lane[0];
+    lw_begin(dev, want);
+    lw_reg_line(dev, want, &s, 0, 0, 4, 4);
+    check_true("2d line walk: a register line from (0,0) to (4,4) is the diagonal",
+               lw_same(dev, want) && want[4 * LW_DIM + 4] == LW_FG);
+
+    for (int lane = 0; lane < 4; lane++)
+        for (int sign = 0; sign < 2; sign++)
+            for (int oct = 0; oct < 8; oct++) {
+                int ok = 1;
+
+                s      = lw_lane[lane];
+                s.cntl = sign ? LW_SIGN : 0;
+                for (int i = 0; i < 6; i++) {
+                    int dx, dy;
+
+                    lw_octant(oct, lw_slope[i], &dx, &dy);
+                    lw_begin(dev, want);
+                    if (lane == 3)
+                        lw_reg_line(dev, want, &s, 32 - dx, 32 - dy, dx, dy);
+                    else
+                        lw_reg_line(dev, want, &s, 32, 32, dx, dy);
+                    ok = ok && lw_same(dev, want);
+                }
+                snprintf(what, sizeof(what),
+                         "2d line walk: register line, %s, BRES_SIGN %d, %s major, %s, %s",
+                         lw_lane_name[lane], sign, (oct & 4) ? "Y" : "X",
+                         (oct & 1) ? "left" : "right", (oct & 2) ? "up" : "down");
+                check_true(what, ok);
+            }
+
+    /* DST_BRES_ERR, DST_BRES_INC and DST_BRES_DEC all 0: ten pixels along
+       the major axis and no minor step, whatever BRES_SIGN says; solid
+       and XOR, one per queue path. */
+    for (int sign = 0; sign < 2; sign++)
+        for (int oct = 0; oct < 8; oct++) {
+            int ok = 1, dx, dy;
+
+            lw_octant(oct, lw_slope[0], &dx, &dy);
+            for (int lane = 0; lane < 2; lane++) {
+                s      = lw_lane[lane];
+                s.cntl = sign ? LW_SIGN : 0;
+                lw_begin(dev, want);
+                lw_reg_setup(dev, &s, 32, 32, dx, dy);
+                wr(dev, RAGE128_DST_BRES_ERR, 0);
+                wr(dev, RAGE128_DST_BRES_INC, 0);
+                wr(dev, RAGE128_DST_BRES_DEC, 0);
+                wr(dev, RAGE128_DST_BRES_LNTH, 10);
+                for (int i = 0; i < 10; i++) {
+                    int x = 32 + ((oct & 4) ? 0 : (oct & 1) ? -i : i);
+                    int y = 32 + (!(oct & 4) ? 0 : (oct & 2) ? -i : i);
+
+                    want[y * LW_DIM + x] = lane ? LW_PRE ^ LW_FG : LW_FG;
+                }
+                ok = ok && lw_same(dev, want);
+            }
+            snprintf(what, sizeof(what),
+                     "2d line walk: all terms 0, no minor step, BRES_SIGN %d, %s major, %s, %s",
+                     sign, (oct & 4) ? "Y" : "X", (oct & 1) ? "left" : "right",
+                     (oct & 2) ? "up" : "down");
+            check_true(what, ok);
+        }
+
+    /* A line with ties and its reverse: the same pixels with BRES_SIGN
+       set, different ones with it clear. */
+    for (int sign = 0; sign < 2; sign++) {
+        s      = lw_lane[0];
+        s.cntl = sign ? LW_SIGN : 0;
+        lw_begin(dev, want);
+        lw_reg_line(dev, want, &s, 10, 10, 20, 10);
+        flush_sync(dev);
+        memcpy(rev, &dev->svga.vram[0x00300000], sizeof(rev));
+        lw_begin(dev, want);
+        lw_reg_line(dev, want, &s, 30, 20, -20, -10);
+        flush_sync(dev);
+        check_true(sign ? "2d line walk: BRES_SIGN 1: a line and its reverse cover the same pixels"
+                        : "2d line walk: BRES_SIGN 0: a line and its reverse differ at the ties",
+                   (memcmp(rev, &dev->svga.vram[0x00300000], sizeof(rev)) == 0) == sign);
+    }
+
+    /* The GMC write sets DP_CNTL bits 0, 1 and 15 and leaves BRES_SIGN. */
+    wr(dev, RAGE128_DP_CNTL, LW_SIGN);
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, lw_gmc(&lw_lane[0]));
+    check32("2d line walk: a GMC write leaves BRES_SIGN set",
+            rd(dev, RAGE128_DP_CNTL), 0x00008003u | LW_SIGN);
+    wr(dev, RAGE128_DP_CNTL, 0);
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, lw_gmc(&lw_lane[0]));
+    check32("2d line walk: a GMC write leaves BRES_SIGN clear",
+            rd(dev, RAGE128_DP_CNTL), 0x00008003u);
+
+    lw_restore(dev);
+    check_log("2d line walk: the 2D oracle saw no queued line mismatch",
+              "VERIFY MISMATCH", 0);
+}
+
+/* A POLYLINE packet over the given points. Each segment is one walk of
+   lw_want without its end point, or with it under DST_LAST_PEL; the
+   pattern runs on from segment to segment, *phase giving the position the
+   first one starts at. */
+static void
+lw_poly(rage128_t *dev, uint32_t *want, const struct lw_set *s,
+        const int (*pt)[2], int npt, int *phase)
+{
+    uint32_t pl[24], n = 0;
+
+    wr(dev, RAGE128_DP_CNTL, 0x00000003u | s->cntl);
+    pl[n++] = lw_gmc(s);
+    pl[n++] = 0x01018000u; /* DST_PITCH_OFFSET */
+    pl[n++] = ((uint32_t) s->sc[1] << 16) | (uint32_t) s->sc[0];
+    pl[n++] = ((uint32_t) s->sc[3] << 16) | (uint32_t) s->sc[2];
+    if (s->brush == 6)
+        pl[n++] = LW_BG;
+    pl[n++] = LW_FG;
+    if (s->brush != 13)
+        pl[n++] = LW_PAT;
+    for (int i = 0; i < npt; i++)
+        pl[n++] = ((uint32_t) pt[i][1] << 16) | (uint32_t) pt[i][0];
+    rage128_2d_packet3(dev, 0x95u << 8, pl, n);
+    for (int i = 0; i + 1 < npt; i++) {
+        int dx = pt[i + 1][0] - pt[i][0], dy = pt[i + 1][1] - pt[i][1];
+        int len = (abs(dx) > abs(dy) ? abs(dx) : abs(dy)) + ((s->cntl & LW_LAST) != 0);
+
+        lw_want(want, s, pt[i][0], pt[i][1], dx, dy, len, *phase);
+        *phase += len;
+    }
+}
+
+static void
+vectors_line_walk_poly(rage128_t *dev)
+{
+    /* slopes of 1/2, where the error term reaches zero, and a repeated
+       point, a segment of no length */
+    static const int ties[6][2] = { { 10, 10 }, { 30, 20 }, { 10, 30 }, { 20, 50 }, { 30, 30 }, { 50, 40 } };
+    static const int rept[5][2] = { { 5, 5 }, { 5, 5 }, { 20, 9 }, { 20, 9 }, { 30, 40 } };
+    static uint32_t  want[LW_DIM * LW_DIM];
+    struct lw_set    s;
+    char             what[128];
+    int              phase;
+
+    flush_sync(dev);
+    harness_log_tail_reset();
+
+    s = lw_lane[0];
+    lw_begin(dev, want);
+    phase = 0;
+    lw_poly(dev, want, &s, ties, 2, &phase);
+    check_true("2d line walk: a polyline from (10,10) to (30,20) steps on the first tie",
+               lw_same(dev, want) && want[11 * LW_DIM + 11] == LW_FG
+                   && want[20 * LW_DIM + 30] == LW_PRE);
+
+    for (int lane = 0; lane < 4; lane++)
+        for (int mode = 0; mode < 4; mode++) {
+            for (int oct = 0; oct < 8; oct++) {
+                int ok = 1;
+
+                s      = lw_lane[lane];
+                s.cntl = ((mode & 1) ? LW_SIGN : 0) | ((mode & 2) ? LW_LAST : 0);
+                for (int i = 0; i < 6; i++) {
+                    int dx, dy, pt[2][2];
+
+                    lw_octant(oct, lw_slope[i], &dx, &dy);
+                    pt[0][0] = lane == 3 ? 32 - dx : 32;
+                    pt[0][1] = lane == 3 ? 32 - dy : 32;
+                    pt[1][0] = pt[0][0] + dx;
+                    pt[1][1] = pt[0][1] + dy;
+                    lw_begin(dev, want);
+                    wr(dev, RAGE128_BRUSH_Y_X, 0);
+                    phase = 0;
+                    lw_poly(dev, want, &s, (const int(*)[2]) pt, 2, &phase);
+                    ok = ok && lw_same(dev, want);
+                }
+                snprintf(what, sizeof(what),
+                         "2d line walk: polyline, %s, BRES_SIGN %d, LAST_PEL %d, %s major, %s, %s",
+                         lw_lane_name[lane], mode & 1, mode >> 1, (oct & 4) ? "Y" : "X",
+                         (oct & 1) ? "left" : "right", (oct & 2) ? "up" : "down");
+                check_true(what, ok);
+            }
+            /* joints: drawn once, or twice under DST_LAST_PEL, which XOR
+               shows as the old pixel */
+            lw_begin(dev, want);
+            wr(dev, RAGE128_BRUSH_Y_X, 0);
+            phase = 0;
+            lw_poly(dev, want, &s, ties, 6, &phase);
+            snprintf(what, sizeof(what),
+                     "2d line walk: polyline of five tie segments, %s, BRES_SIGN %d, LAST_PEL %d",
+                     lw_lane_name[lane], mode & 1, mode >> 1);
+            check_true(what, lw_same(dev, want));
+            lw_begin(dev, want);
+            wr(dev, RAGE128_BRUSH_Y_X, 0);
+            phase = 0;
+            lw_poly(dev, want, &s, rept, 5, &phase);
+            snprintf(what, sizeof(what),
+                     "2d line walk: polyline with repeated points, %s, BRES_SIGN %d, LAST_PEL %d",
+                     lw_lane_name[lane], mode & 1, mode >> 1);
+            check_true(what, lw_same(dev, want));
+        }
+
+    lw_restore(dev);
+    check_log("2d line walk: the 2D oracle saw no queued polyline mismatch",
+              "VERIFY MISMATCH", 0);
+}
+
+/* The pattern position of dashed polylines: each packet starts at pattern
+   pixel 0, whatever BRUSH_Y_X held or its own header loads, and carries
+   the pattern on between its own segments only. Afterwards BRUSH_Y_X
+   [20:16] is the position the last segment ended at, the rest 0. */
+static void
+vectors_polyline_phase(rage128_t *dev)
+{
+    /* 20 + 7 and 13 + 21 pixels, 29 and 36 with DST_LAST_PEL: no total
+       is a multiple of 8 */
+    static const int a[3][2] = { { 5, 5 }, { 25, 10 }, { 25, 17 } };
+    static const int b[3][2] = { { 50, 60 }, { 41, 47 }, { 20, 40 } };
+    static uint32_t  want[LW_DIM * LW_DIM];
+    struct lw_set    s;
+    char             what[160];
+    uint32_t         pl[8];
+
+    flush_sync(dev);
+    harness_log_tail_reset();
+
+    for (int lane = 0; lane < 4; lane++)
+        for (int last = 0; last < 2; last++) {
+            int phase = 0, n;
+
+            s       = lw_lane[lane & 1];
+            s.brush = lane < 2 ? 6 : 7;
+            s.cntl  = last ? LW_LAST : 0;
+            n = snprintf(what, sizeof(what),
+                         "2d line walk: dashed polyline, brush %u, ROP %02x, LAST_PEL %d: ",
+                         s.brush, s.rop, last);
+            lw_begin(dev, want);
+            wr(dev, RAGE128_BRUSH_Y_X, (5u << 16) | (3u << 8) | 2u);
+            lw_poly(dev, want, &s, a, 3, &phase);
+            snprintf(what + n, sizeof(what) - (size_t) n, "starts at pattern pixel 0");
+            check_true(what, lw_same(dev, want));
+            snprintf(what + n, sizeof(what) - (size_t) n, "BRUSH_Y_X after it");
+            check32(what, rd(dev, RAGE128_BRUSH_Y_X), last ? 29u << 16 : 27u << 16);
+            phase = 0;
+            lw_poly(dev, want, &s, b, 3, &phase);
+            snprintf(what + n, sizeof(what) - (size_t) n, "a second one starts afresh");
+            check_true(what, lw_same(dev, want));
+            snprintf(what + n, sizeof(what) - (size_t) n, "BRUSH_Y_X after the second");
+            check32(what, rd(dev, RAGE128_BRUSH_Y_X), last ? 4u << 16 : 2u << 16);
+        }
+
+    /* A solid polyline with an origin in its header leaves BRUSH_Y_X 0. */
+    s = lw_lane[0];
+    wr(dev, RAGE128_DP_CNTL, 0x00000003);
+    pl[0] = lw_gmc(&s) | (1u << 31);
+    pl[1] = 0x01018000u;
+    pl[2] = 0;
+    pl[3] = 0x1fff1fffu;
+    pl[4] = LW_FG;
+    pl[5] = (7u << 16) | (3u << 8) | 5u; /* BRUSH_Y_X */
+    pl[6] = (5u << 16) | 5u;
+    pl[7] = (9u << 16) | 20u;
+    rage128_2d_packet3(dev, 0x95u << 8, pl, 8);
+    flush_sync(dev);
+    check32("2d line walk: a solid polyline clears BRUSH_Y_X, its header's origin included",
+            rd(dev, RAGE128_BRUSH_Y_X), 0);
+
+    lw_restore(dev);
+    check_log("2d line walk: the 2D oracle saw no queued dashed polyline mismatch",
+              "VERIFY MISMATCH", 0);
+}
+
 /* 906: the register-started scale blit. The register sequence is the
    one the guide's scaled-blit example programs (SDK: Drawing Rectangles,
    pp. 4-12-4-13 / PDF 86-87), with the source format in
@@ -33374,6 +33809,421 @@ vectors_reg_scale_906(rage128_t *dev)
     wr(dev, RAGE128_SCALE_3D_CNTL, 0);
     wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0);
     wr(dev, RAGE128_SCALE_3D_DATATYPE, 0);
+}
+
+/* The scaler's YUV to RGB converter, reached by a stretch from a packed
+   YUV 4:2:2 source to an RGB destination. The expected pixels are the
+   measured rule worked out here: Y held to 16..235, U and V to 16..240,
+   y = (74 * (Y - 16) + 32) >> 6, red y + (100 * V' >> 6), green
+   y - (25 * U' >> 6) - (52 * V' >> 6), blue y + 2 * U', with
+   U' = U - 128 and V' = V - 128. With the filter on, Y, U and V are
+   blended first and converted after. */
+#define YCV_W 32u
+#define YCV_H 16u
+
+static uint32_t
+ycv_rgb(int y, int u, int v)
+{
+    int c[3];
+
+    y    = y < 16 ? 16 : y > 235 ? 235 : y;
+    u    = (u < 16 ? 16 : u > 240 ? 240 : u) - 128;
+    v    = (v < 16 ? 16 : v > 240 ? 240 : v) - 128;
+    y    = (74 * (y - 16) + 32) >> 6;
+    c[0] = y + ((100 * v) >> 6);
+    c[1] = y - ((25 * u) >> 6) - ((52 * v) >> 6);
+    c[2] = y + 2 * u;
+    for (int i = 0; i < 3; i++)
+        c[i] = c[i] < 0 ? 0 : c[i] > 255 ? 255 : c[i];
+    return 0xff000000u | ((uint32_t) c[0] << 16) | ((uint32_t) c[1] << 8) | (uint32_t) c[2];
+}
+
+/* Channel k (0 = Y, 1 = U, 2 = V) of source pixel (x, y). */
+static int
+ycv_chan(rage128_t *dev, int sdt, uint32_t x, uint32_t y, int k)
+{
+    const uint8_t *p = &dev->svga.vram[S906_SRC + y * YCV_W * 2 + (x & ~1u) * 2];
+
+    if (sdt == 11)
+        return k == 0 ? p[(x & 1) * 2] : p[k == 1 ? 1 : 3];
+    return k == 0 ? p[(x & 1) * 2 + 1] : p[k == 1 ? 0 : 2];
+}
+
+static uint32_t
+ycv_pack(uint32_t c, uint32_t ddt)
+{
+    uint32_t r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, b = c & 0xff;
+
+    switch (ddt) {
+        case 3:
+            return 0x8000u | ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+        case 4:
+            return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+        case 15:
+            return 0xf000u | ((r >> 4) << 8) | (g & 0xf0) | (b >> 4);
+        default:
+            return c;
+    }
+}
+
+/* Send the stretch as a 0x96 packet and count the pixels of the w x h
+   rect at (0, 0) that differ from the model. inc is both increments,
+   filt the bilinear filter, warm GMC_CONVERSION_TEMP. When late is not
+   NULL it gets the number of pixels that a conversion before the filter
+   would draw differently. */
+static int
+ycv_run(rage128_t *dev, int sdt, uint32_t ddt, uint32_t w, uint32_t h, uint32_t inc,
+        int filt, int warm, int *late)
+{
+    uint32_t pl[13];
+    int      bad = 0;
+
+    memset(&dev->svga.vram[S906_DPKT], S906_FILL, S906_DPX * 4 * h);
+    wr(dev, RAGE128_SCALE_SCR_HEIGHT_WIDTH, (YCV_H << 16) | YCV_W);
+    flush_sync(dev);
+    pl[0]  = 0x00000002u | (15u << 4) | (ddt << 8) | (3u << 12) | ((uint32_t) warm << 15)
+           | (0xccu << 16) | (2u << 24);
+    pl[1]  = ((S906_DPX / 8) << 21) | (S906_DPKT >> 5);
+    pl[2]  = filt ? 0x100u : 0x500u;
+    pl[3]  = 0x00800000u;
+    pl[4]  = 0x02180840u;
+    pl[5]  = (uint32_t) sdt;
+    pl[6]  = S906_SRC;
+    pl[7]  = YCV_W / 8;
+    pl[8]  = 0;
+    pl[9]  = inc;
+    pl[10] = inc;
+    pl[11] = 0;
+    pl[12] = (h << 16) | w;
+    rage128_2d_packet3(dev, 0x96u << 8, pl, 13);
+    flush_sync(dev);
+    if (late)
+        *late = 0;
+    for (uint32_t y = 0; y < h; y++)
+        for (uint32_t x = 0; x < w; x++) {
+            uint32_t sx = (x * inc) >> 16, sy = (y * inc) >> 16;
+            uint32_t sx1 = sx + 1 < YCV_W ? sx + 1 : sx, sy1 = sy + 1 < YCV_H ? sy + 1 : sy;
+            int      wx = filt ? (int) ((x * inc >> 8) & 0xff) : 0;
+            int      wy = filt ? (int) ((y * inc >> 8) & 0xff) : 0;
+            uint32_t want, first = 0xff000000u, corner[4], got;
+            int      c[3];
+
+            for (int k = 0; k < 3; k++) {
+                int t = (ycv_chan(dev, sdt, sx, sy, k) * (256 - wx)
+                         + ycv_chan(dev, sdt, sx1, sy, k) * wx) >> 8;
+                int b = (ycv_chan(dev, sdt, sx, sy1, k) * (256 - wx)
+                         + ycv_chan(dev, sdt, sx1, sy1, k) * wx) >> 8;
+
+                c[k] = (t * (256 - wy) + b * wy) >> 8;
+            }
+            want = ycv_pack(ycv_rgb(c[0], c[1], c[2]), ddt);
+            for (int i = 0; i < 4; i++) {
+                uint32_t cx = (i & 1) ? sx1 : sx, cy = (i & 2) ? sy1 : sy;
+
+                corner[i] = ycv_rgb(ycv_chan(dev, sdt, cx, cy, 0), ycv_chan(dev, sdt, cx, cy, 1),
+                                    ycv_chan(dev, sdt, cx, cy, 2));
+            }
+            for (int sh = 0; sh < 24; sh += 8) {
+                int t = ((int) ((corner[0] >> sh) & 0xff) * (256 - wx)
+                         + (int) ((corner[1] >> sh) & 0xff) * wx) >> 8;
+                int b = ((int) ((corner[2] >> sh) & 0xff) * (256 - wx)
+                         + (int) ((corner[3] >> sh) & 0xff) * wx) >> 8;
+
+                first |= (uint32_t) ((t * (256 - wy) + b * wy) >> 8) << sh;
+            }
+            if (late && ycv_pack(first, ddt) != want)
+                ++*late;
+            if (ddt == 6)
+                got = *(uint32_t *) &dev->svga.vram[S906_DPKT + (y * S906_DPX + x) * 4];
+            else
+                got = *(uint16_t *) &dev->svga.vram[S906_DPKT + (y * S906_DPX + x) * 2];
+            bad += got != want;
+        }
+    return bad;
+}
+
+static void
+vectors_yuv_convert(rage128_t *dev)
+{
+    static const uint32_t ddts[4] = { 6, 4, 3, 15 };
+    static const struct {
+        uint8_t     y, u, v;
+        uint32_t    want;
+        const char *name;
+    } known[] = {
+        { 128, 128, 160, 0xffb46882u, "128,128,160 is 180,104,130" },
+        { 235, 128, 128, 0xfffdfdfdu, "235,128,128 is 253 gray"    },
+        { 16,  128, 128, 0xff000000u, "16,128,128 is black"        },
+        { 255, 128, 128, 0xfffdfdfdu, "Y 255 is held to 235"       },
+        { 0,   128, 128, 0xff000000u, "Y 0 is held to 16"          },
+        { 128, 255, 128, 0xff8257ffu, "U 255 is held to 240"       },
+        { 128, 128, 0,   0xff00dd82u, "V 0 is held to 16"          },
+    };
+    uint64_t q0 = 0, q1 = 0, b0 = 0, b1 = 0;
+    int      gpu = dev->gpu && rage128_gpu_2d_verifying(dev);
+    int      nq = 0, late = 0;
+    char     what[128];
+    uint8_t *src = &dev->svga.vram[S906_SRC];
+
+    flush_sync(dev);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_SC_TOP_LEFT, 0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    if (gpu) {
+        harness_gpu_fab_q2d(dev->gpu, 5, &q0, NULL, NULL, NULL);
+        b0 = harness_gpu_q2d_bad(dev->gpu, 5);
+    }
+
+    for (unsigned i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+        for (uint32_t n = 0; n < YCV_W * YCV_H * 2; n += 4) {
+            src[n] = src[n + 2] = known[i].y;
+            src[n + 1]          = known[i].u;
+            src[n + 3]          = known[i].v;
+        }
+        (void) ycv_run(dev, 11, 6, YCV_W, YCV_H, 0x10000u, 0, 0, NULL);
+        nq++;
+        snprintf(what, sizeof(what), "2d yuv: Y,U,V %s", known[i].name);
+        check32(what, *(uint32_t *) &dev->svga.vram[S906_DPKT], known[i].want);
+    }
+
+    /* every byte value in every channel */
+    s906_src(dev, YCV_W * YCV_H * 2);
+    for (int sdt = 11; sdt <= 12; sdt++) {
+        const char *order = sdt == 11 ? "VYUY" : "YVYU";
+
+        for (int d = 0; d < 4; d++) {
+            snprintf(what, sizeof(what), "2d yuv: %s 1:1 into datatype %u, wrong pixels", order, ddts[d]);
+            check32(what, (uint32_t) ycv_run(dev, sdt, ddts[d], YCV_W, YCV_H, 0x10000u, 0, 0, NULL), 0);
+            nq++;
+        }
+        snprintf(what, sizeof(what), "2d yuv: %s with GMC_CONVERSION_TEMP set, wrong pixels", order);
+        check32(what, (uint32_t) ycv_run(dev, sdt, 6, YCV_W, YCV_H, 0x10000u, 0, 1, NULL), 0);
+        snprintf(what, sizeof(what), "2d yuv: %s 2x filtered into 8888, wrong pixels", order);
+        check32(what, (uint32_t) ycv_run(dev, sdt, 6, YCV_W * 2, YCV_H, 0x8000u, 1, 0, &late), 0);
+        snprintf(what, sizeof(what), "2d yuv: control: %s converting before the filter differs", order);
+        check_true(what, late > 100);
+        snprintf(what, sizeof(what), "2d yuv: %s filtered by 0x6b30 into 565, wrong pixels", order);
+        check32(what, (uint32_t) ycv_run(dev, sdt, 4, YCV_W * 2, YCV_H, 0x6b30u, 1, 0, NULL), 0);
+        nq += 3;
+    }
+
+    if (gpu) {
+        harness_gpu_fab_q2d(dev->gpu, 5, &q1, NULL, NULL, NULL);
+        b1 = harness_gpu_q2d_bad(dev->gpu, 5);
+        check32("2d yuv: GPU: every stretch queued on table 5", (uint32_t) (q1 - q0), (uint32_t) nq);
+        check32("2d yuv: GPU: the table-5 oracle finds the queue equal to the walk",
+                (uint32_t) (b1 - b0), 0);
+    }
+    wr(dev, RAGE128_SCALE_SCR_HEIGHT_WIDTH, 0);
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, 0x00000002u | (15u << 4) | (6u << 8) | (3u << 12) | (0xccu << 16) | (2u << 24));
+}
+
+/* Gradient rectangles are dithered and rounded like a 3D draw, by
+   TEX_CNTL (0x1800, or its other address 0x1c9c) and SCALE_3D_CNTL. The
+   expected pixels are worked out here from the measured rule: a channel
+   v kept at n bits becomes s = (v * (2^n - 1) + ((v >> 7) + 1) * 2^(n-1)
+   - 1) >> 4 sixteenths of a step (green by its two top bits), and
+   (s + 15 - B) >> 4 is stored, B from the 4x4 table at the pixel's place
+   on the surface. ROUND_EN with dithering off adds half a step to the
+   colors. ARGB4444 is only ever cut, and 8888 is stored as it is. */
+#define GDT_W 64u
+#define GDT_H 24u
+
+struct gdt {
+    uint32_t dt, tex_reg, tex, s3d;
+    int      x, y, w, h;       /* the rect */
+    int      cx0, cy0;         /* scissor's top left corner */
+    int      aux;              /* 1 = a subtractive rect over (20..27, 8..11) */
+    int      bright;           /* 1 = all channels rise from 248 past 255 */
+};
+
+/* Indexed by gdt.bright. */
+static const uint32_t gdt_start[2][3] = { { 0x000a0000, 0x00240000, 0x00ea0000 },
+                                          { 0x00f80000, 0x00f80000, 0x00f80000 } };
+static const uint32_t gdt_sx[2][3]    = { { 0x0000612a, 0x00036765, 0xfffe5376 },
+                                          { 0x00004000, 0x00004000, 0x00004000 } };
+static const uint32_t gdt_sy[2][3]    = { { 0x00021000, 0xffff8000, 0x00004321 }, { 0, 0, 0 } };
+
+static uint32_t
+gdt_want(const struct gdt *g, int x, int y)
+{
+    static const uint8_t bay[4][4] = {
+        { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 }
+    };
+    int c[3], dith, rnd, less = bay[y & 3][(x + 2 * ((y >> 2) & 1)) & 3];
+
+    for (int k = 0; k < 3; k++) {
+        int64_t a = (int64_t) (int32_t) gdt_start[g->bright][k]
+                  + (int64_t) (int32_t) gdt_sx[g->bright][k] * (x - g->x)
+                  + (int64_t) (int32_t) gdt_sy[g->bright][k] * (y - g->y);
+
+        a >>= 16;
+        c[k] = a < 0 ? 0 : a > 255 ? 255 : (int) a;
+    }
+    if (g->dt == 6)
+        return 0xff000000u | ((uint32_t) c[0] << 16) | ((uint32_t) c[1] << 8) | (uint32_t) c[2];
+    if (g->dt == 15)
+        return 0xf000u | ((uint32_t) (c[0] >> 4) << 8) | ((uint32_t) (c[1] >> 4) << 4) | (uint32_t) (c[2] >> 4);
+    dith = (g->tex & 0x100) && !((g->s3d & 0x0a) == 0x0a && (g->tex & 0x200));
+    rnd  = !dith && (g->s3d & 0x10);
+    for (int k = 0; k < 3; k++) {
+        int n = (k == 1 && g->dt == 4) ? 6 : 5;
+
+        if (dith) {
+            int half = (k == 1) ? ((c[k] >> 6) + 1) << (n - 2) : ((c[k] >> 7) + 1) << (n - 1);
+
+            c[k] = (((c[k] * ((1 << n) - 1) + half - 1) >> 4) + 15 - less) >> 4;
+        } else {
+            int v = c[k] + (rnd ? 1 << (7 - n) : 0);
+
+            c[k] = (v > 255 ? 255 : v) >> (8 - n);
+        }
+    }
+    if (g->dt == 4)
+        return ((uint32_t) c[0] << 11) | ((uint32_t) c[1] << 5) | (uint32_t) c[2];
+    return 0x8000u | ((uint32_t) c[0] << 10) | ((uint32_t) c[1] << 5) | (uint32_t) c[2];
+}
+
+static uint32_t
+gdt_px(rage128_t *dev, uint32_t dt, int x, int y)
+{
+    uint32_t i = (uint32_t) y * GDT_W + (uint32_t) x;
+
+    return dt == 6 ? *(uint32_t *) &dev->svga.vram[S906_DPKT + i * 4]
+                   : *(uint16_t *) &dev->svga.vram[S906_DPKT + i * 2];
+}
+
+/* Draw g with the writes of the Windows 2000 display driver and return
+   the number of surface pixels that are wrong, those outside the rect
+   included. */
+static int
+gdt_run(rage128_t *dev, const struct gdt *g)
+{
+    uint32_t fill = g->dt == 6 ? 0xa5a5a5a5u : 0xa5a5u;
+    int      bad  = 0;
+
+    memset(&dev->svga.vram[S906_DPKT], 0xa5, GDT_W * GDT_H * 4);
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_SCALE_3D_CNTL, g->s3d);
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, 0x0acc300au | (15u << 4) | (g->dt << 8));
+    wr(dev, RAGE128_DST_OFFSET, S906_DPKT);
+    wr(dev, RAGE128_DST_PITCH, GDT_W / 8);
+    wr(dev, RAGE128_SC_TOP_LEFT, ((uint32_t) g->cy0 << 16) | (uint32_t) g->cx0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, ((GDT_H - 1) << 16) | (GDT_W - 1));
+    wr(dev, RAGE128_AUX1_SC_LEFT, 20);
+    wr(dev, RAGE128_AUX1_SC_LEFT + 4, 27);
+    wr(dev, RAGE128_AUX1_SC_LEFT + 8, 8);
+    wr(dev, RAGE128_AUX1_SC_LEFT + 12, 11);
+    wr(dev, RAGE128_AUX_SC_CNTL, g->aux ? 3 : 0);
+    wr(dev, g->tex_reg, g->tex);
+    for (uint32_t k = 0; k < 3; k++) {
+        wr(dev, 0x1a40 + k * 12, gdt_sx[g->bright][k]);
+        wr(dev, 0x1a44 + k * 12, gdt_sy[g->bright][k]);
+        wr(dev, 0x1a48 + k * 12, gdt_start[g->bright][k]);
+    }
+    wr(dev, RAGE128_DST_X_Y, ((uint32_t) g->x << 16) | (uint32_t) g->y);
+    wr(dev, RAGE128_DST_HEIGHT_WIDTH, ((uint32_t) g->h << 16) | (uint32_t) g->w);
+    flush_sync(dev);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    for (int y = 0; y < (int) GDT_H; y++)
+        for (int x = 0; x < (int) GDT_W; x++) {
+            int in = x >= g->x && x < g->x + g->w && y >= g->y && y < g->y + g->h
+                && x >= g->cx0 && y >= g->cy0
+                && !(g->aux && x >= 20 && x <= 27 && y >= 8 && y <= 11);
+
+            bad += gdt_px(dev, g->dt, x, y) != (in ? gdt_want(g, x, y) : fill);
+        }
+    return bad;
+}
+
+static void
+vectors_gradient_dither(rage128_t *dev)
+{
+    static const struct {
+        uint32_t    dt;
+        const char *name;
+    } fmt[4] = { { 4, "565" }, { 3, "1555" }, { 15, "4444" }, { 6, "8888" } };
+    static const struct {
+        uint32_t    tex, s3d;
+        const char *name;
+    } how[] = {
+        { 0x000, 0x80, "cut"                                       },
+        { 0x000, 0x90, "ROUND_EN"                                  },
+        { 0x100, 0x82, "table dither"                              },
+        { 0x100, 0x92, "table dither, ROUND_EN ignored"            },
+        { 0x300, 0x8a, "DITHER_INIT with ALPHA_EN, dither is off"  },
+    };
+    uint64_t q0 = 0, q1 = 0, b0 = 0, b1 = 0;
+    int      gpu = dev->gpu && rage128_gpu_2d_verifying(dev);
+    int      nq  = 0;
+    char     what[128];
+
+    flush_sync(dev);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    if (gpu) {
+        harness_gpu_fab_q2d(dev->gpu, 7, &q0, NULL, NULL, NULL);
+        b0 = harness_gpu_q2d_bad(dev->gpu, 7);
+    }
+    for (unsigned f = 0; f < 4; f++) {
+        struct gdt g = { fmt[f].dt, RAGE128_TEX_CNTL, 0, 0, 9, 6, 40, 16, 0, 0, 0, 0 };
+
+        for (unsigned i = 0; i < sizeof(how) / sizeof(how[0]); i++) {
+            g.tex = how[i].tex;
+            g.s3d = how[i].s3d;
+            snprintf(what, sizeof(what), "gradient %s: %s, wrong pixels", fmt[f].name, how[i].name);
+            check32(what, (uint32_t) gdt_run(dev, &g), 0);
+            nq++;
+        }
+        g.tex     = 0x100;
+        g.s3d     = 0x82;
+        g.tex_reg = RAGE128_TEX_CNTL_C;
+        snprintf(what, sizeof(what), "gradient %s: table dither set at 0x1c9c, wrong pixels", fmt[f].name);
+        check32(what, (uint32_t) gdt_run(dev, &g), 0);
+        g.cx0 = 14;
+        g.cy0 = 9;
+        snprintf(what, sizeof(what), "gradient %s: dithered and clipped at (14, 9), wrong pixels", fmt[f].name);
+        check32(what, (uint32_t) gdt_run(dev, &g), 0);
+        g.cx0 = g.cy0 = 0;
+        g.aux         = 1;
+        snprintf(what, sizeof(what), "gradient %s: dithered around an aux scissor, wrong pixels", fmt[f].name);
+        check32(what, (uint32_t) gdt_run(dev, &g), 0);
+        nq += 3;
+    }
+    /* Half a step added to 252..255 must stop at 255, not wrap to black. */
+    for (unsigned f = 0; f < 2; f++) {
+        struct gdt g = { fmt[f].dt, RAGE128_TEX_CNTL, 0, 0x90, 9, 6, 40, 16, 0, 0, 0, 1 };
+
+        snprintf(what, sizeof(what), "gradient %s: ROUND_EN up to 255, wrong pixels", fmt[f].name);
+        check32(what, (uint32_t) gdt_run(dev, &g), 0);
+        nq++;
+    }
+    {
+        /* red 10 plus 0.38 a pixel: 1.2 steps of 5 bits and rising */
+        struct gdt g = { 4, RAGE128_TEX_CNTL, 0x100, 0x82, 0, 0, 8, 1, 0, 0, 0, 0 };
+        uint32_t   v = 0;
+
+        (void) gdt_run(dev, &g);
+        nq++;
+        for (int x = 0; x < 6; x++)
+            v = (v << 4) | (gdt_px(dev, 4, x, 0) >> 11);
+        check32("gradient 565: red of a caption's first six pixels", v, 0x212121);
+    }
+    if (gpu) {
+        harness_gpu_fab_q2d(dev->gpu, 7, &q1, NULL, NULL, NULL);
+        b1 = harness_gpu_q2d_bad(dev->gpu, 7);
+        check32("gradient: GPU: every rectangle queued on table 7", (uint32_t) (q1 - q0), (uint32_t) nq);
+        check32("gradient: GPU: the table-7 oracle finds the queue equal to the walk",
+                (uint32_t) (b1 - b0), 0);
+    }
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_SCALE_3D_CNTL, 0);
+    wr(dev, RAGE128_SC_TOP_LEFT, 0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, 0x00000002u | (15u << 4) | (6u << 8) | (3u << 12) | (0xccu << 16) | (2u << 24));
 }
 
 /* 939: the scaler alpha blend in the shape the Windows 2000 display
@@ -36510,6 +37360,9 @@ run_gpu2d_verify(void)
     vectors_hostdata_paint_1039(dev);
     vectors_hostbrush_1052(dev);
     vectors_line_brush_905(dev);
+    vectors_line_walk_reg(dev);
+    vectors_line_walk_poly(dev);
+    vectors_polyline_phase(dev);
     vectors_brush10_24bpp(dev);
     vectors_set_mode_24bpp(dev);
     vectors_rmw_24bpp_src_stride(dev);
@@ -36520,6 +37373,8 @@ run_gpu2d_verify(void)
     vectors_scale_inc_412(dev);
     vectors_scale_pitch_bit9(dev);
     vectors_reg_scale_906(dev);
+    vectors_yuv_convert(dev);
+    vectors_gradient_dither(dev);
     vectors_stretch_rows_921(dev);
     vectors_stretch_rows_930(dev);
     vectors_scale_alpha_939(dev);
@@ -38360,8 +39215,9 @@ run_texture_alpha(int verbose)
    back. */
 #define DI_PIX(x, y) (*(uint16_t *) &dev->svga.vram[X64L_A + ((y) * 64 + (x)) * 2])
 
+/* tex_reg is the address TEX_CNTL is written at. */
 static void
-di_draw(rage128_t *dev, uint32_t scale, uint32_t tex_cntl)
+di_draw_at(rage128_t *dev, uint32_t scale, uint32_t tex_reg, uint32_t tex_cntl)
 {
     static rage128_raster_state_t rs;
     r3d_vtx_t                     v[3];
@@ -38369,7 +39225,7 @@ di_draw(rage128_t *dev, uint32_t scale, uint32_t tex_cntl)
     for (int i = 0; i < 64 * 4; i++)
         *(uint16_t *) &dev->svga.vram[X64L_A + i * 2] = 0x1234;
     wr(dev, RAGE128_SCALE_3D_CNTL, scale);
-    wr(dev, RAGE128_TEX_CNTL_C, tex_cntl);
+    wr(dev, tex_reg, tex_cntl);
     memset(v, 0, sizeof(v));
     for (int k = 0; k < 3; k++) {
         v[k].z       = 0.25f;
@@ -38382,6 +39238,12 @@ di_draw(rage128_t *dev, uint32_t scale, uint32_t tex_cntl)
     rage128_raster_state_capture(dev, &rs);
     rage128_raster_submit_tri(dev, &rs, &v[0], &v[1], &v[2]);
     flush_sync(dev);
+}
+
+static void
+di_draw(rage128_t *dev, uint32_t scale, uint32_t tex_cntl)
+{
+    di_draw_at(dev, scale, RAGE128_TEX_CNTL_C, tex_cntl);
 }
 
 static void
@@ -38457,6 +39319,42 @@ vectors_dither_init(rage128_t *dev)
         printf("SKIP dither-init GPU: verify backend unavailable\n");
 }
 
+/* TEX_CNTL (0x1800) and TEX_CNTL_C (0x1c9c) are one register: a value
+   written at either address reads back at both and the last write wins.
+   A flat triangle on an RGB565 target then shows that a DITHER_EN bit
+   written at 0x1800 reaches the 3D engine, and a clear at 0x1800 takes
+   it away again. The 2D engine's clear of Z_EN and STENCIL_EN by a
+   DP_GUI_MASTER_CNTL write shows at both addresses too. */
+static void
+vectors_tex_cntl_alias(rage128_t *dev)
+{
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_TEX_CNTL, 0x00000200);
+    check32("tex-cntl: 0x1800 reads back at 0x1c9c", rd(dev, RAGE128_TEX_CNTL_C), 0x00000200);
+    check32("tex-cntl: 0x1800 reads back at 0x1800", rd(dev, RAGE128_TEX_CNTL), 0x00000200);
+    wr(dev, RAGE128_TEX_CNTL_C, 0x00000109);
+    check32("tex-cntl: 0x1c9c reads back at 0x1800", rd(dev, RAGE128_TEX_CNTL), 0x00000109);
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, 0x00f036da);
+    check32("tex-cntl: a GMC write clears Z_EN and STENCIL_EN at 0x1800",
+            rd(dev, RAGE128_TEX_CNTL), 0x00000100);
+
+    x64l_context(dev);
+    wr(dev, 0x16c4, 0x00000004); /* DP_DATATYPE: dst RGB565 */
+    wr(dev, RAGE128_PLANE_3D_MASK_C, 0x0000ffff);
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0x00010000);
+    di_draw_at(dev, 0x02, RAGE128_TEX_CNTL, 0x100);
+    check32("tex-cntl: DITHER_EN at 0x1800 dithers a triangle", DI_PIX(0, 0), 0x8c51);
+    di_draw_at(dev, 0x02, RAGE128_TEX_CNTL_C, 0x100);
+    check32("tex-cntl: control: DITHER_EN at 0x1c9c dithers it too", DI_PIX(0, 0), 0x8c51);
+    di_draw_at(dev, 0x02, RAGE128_TEX_CNTL, 0);
+    check32("tex-cntl: 0 at 0x1800 after it draws undithered", DI_PIX(0, 0), 0x8430);
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_SCALE_3D_CNTL, 0);
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0);
+    wr(dev, RAGE128_PLANE_3D_MASK_C, 0xffffffff);
+    wr(dev, 0x16c4, 0x00000006);
+}
+
 static void
 run_dither_init(int verbose)
 {
@@ -38467,6 +39365,7 @@ run_dither_init(int verbose)
     harness_cfg_memory_mb = 32;
     rage128_t *dev = rage128_init(&ati_rage128_pro_device);
     vectors_dither_init(dev);
+    vectors_tex_cntl_alias(dev);
     close_dev(dev);
     harness_log_quiet = quiet;
 }

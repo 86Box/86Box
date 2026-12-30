@@ -99,6 +99,7 @@ rage128_3d_reg_read(rage128_t *dev, uint32_t off, uint32_t *val)
         case RAGE128_Z_OFFSET_C:           *val = dev->t3d.z_offset; return 1;
         case RAGE128_Z_PITCH_C:            *val = dev->t3d.z_pitch; return 1;
         case RAGE128_Z_STEN_CNTL_C:        *val = dev->t3d.z_sten_cntl; return 1;
+        case RAGE128_TEX_CNTL:
         case RAGE128_TEX_CNTL_C:           *val = dev->t3d.tex_cntl; return 1;
         case RAGE128_MISC_3D_STATE_CNTL:   *val = dev->t3d.misc_3d_state_cntl; return 1;
         case RAGE128_FOG_COLOR_C:          *val = dev->t3d.fog_color; return 1;
@@ -228,6 +229,10 @@ rage128_3d_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
         case RAGE128_Z_OFFSET_C:           MERGE(dev->t3d.z_offset); return 1;
         case RAGE128_Z_PITCH_C:            MERGE(dev->t3d.z_pitch); return 1;
         case RAGE128_Z_STEN_CNTL_C:        MERGE(dev->t3d.z_sten_cntl); return 1;
+        /* TEX_CNTL (0x1800) and TEX_CNTL_C (0x1c9c) are one register at two
+           addresses, so the last write through either wins; the evidence
+           is at the TEX_CNTL define. */
+        case RAGE128_TEX_CNTL:
         case RAGE128_TEX_CNTL_C:           MERGE(dev->t3d.tex_cntl); return 1;
         case RAGE128_MISC_3D_STATE_CNTL:   MERGE(dev->t3d.misc_3d_state_cntl); return 1;
         case RAGE128_FOG_COLOR_C:          MERGE(dev->t3d.fog_color); return 1;
@@ -665,52 +670,102 @@ r3d_dither(uint32_t v, int n, int top, int bay)
     return (s + 15 - (uint32_t) bay) >> 4;
 }
 
-/* Write ARGB8888 to a destination pixel. bay is the Bayer threshold
-   0..15 for this pixel, or < 0 for no dithering, in which case each
-   channel is cut to its top bits. pmask is PLANE_3D_MASK_C, a bit-plane
-   mask in framebuffer format (Mesa r128 r128_state.c r128UpdateMasks packs
-   glColorMask per pixel depth, so all planes on is 0x0000ffff at
-   16 bpp). It is applied to the packed pixel after dithering, never to
-   the ARGB value. */
-static void
-r3d_dst_write(uint8_t *p, uint32_t dt, uint32_t argb, int bay, uint32_t pmask)
+/* 1 = the 3D pipe dithers its color output. TEX_CNTL_C DITHER_EN (bit 8)
+   turns it on; ARGB8888 loses no bits, and ARGB4444 is modeled as never
+   dithered. Under table dither (SCALE_3D_CNTL SCALE_DITHER, bit 1, set),
+   DITHER_INIT (bit 3) turns dithering off for alpha-blended pixels (SDK:
+   Setting 3D Render States, p. 6-53 / PDF 165; CCE 3D supplement,
+   SCALE_3D_CNTL: "in two-dimensional dither, setting this bit indicates
+   that dither should be disabled during alpha blending operations").
+   Blending is a per-draw enable (TEX_CNTL_C ALPHA_EN, bit 9), so the
+   draw's dither flag goes off as a whole. Mesa r128 r128_state.c
+   r128DDInitState selects table dither with this bit set, so every
+   blended Mesa draw at 16 bpp takes this path; the Windows drivers leave
+   the bit clear. */
+static inline int
+r3d_dither_on(uint32_t tex_cntl, uint32_t scale_3d_cntl, uint32_t dt)
+{
+    return ((tex_cntl >> 8) & 1) && (dt == 3 || dt == 4)
+        && !((scale_3d_cntl & 0x0a) == 0x0a && (tex_cntl & R3D_TC_ALPHA_EN));
+}
+
+/* ARGB8888 to a 16-bit destination format (3 = ARGB1555, 4 = RGB565,
+   15 = ARGB4444, never dithered). bay is the Bayer threshold 0..15 for
+   the pixel, or < 0 for no dithering, in which case each channel is cut
+   to its top bits. The 1-bit alpha of ARGB1555 is the top bit, not
+   dithered. */
+static inline uint32_t
+r3d_pack16(uint32_t dt, uint32_t argb, int bay)
 {
     uint32_t a = (argb >> 24) & 0xff;
     uint32_t r = (argb >> 16) & 0xff;
     uint32_t g = (argb >> 8) & 0xff;
     uint32_t b = argb & 0xff;
-    uint32_t raw, m;
 
     switch (dt) {
-        case 3: /* ARGB1555; the 1-bit alpha is the top bit, not dithered */
+        case 3:
             if (bay >= 0)
-                raw = ((a << 8) & 0x8000) | (r3d_dither(r, 5, 1, bay) << 10)
+                return ((a << 8) & 0x8000) | (r3d_dither(r, 5, 1, bay) << 10)
                     | (r3d_dither(g, 5, 2, bay) << 5) | r3d_dither(b, 5, 1, bay);
-            else
-                raw = ((a << 8) & 0x8000)
-                    | ((r << 7) & 0x7c00) | ((g << 2) & 0x03e0) | (b >> 3);
-            goto raw16;
-        case 4: /* RGB565 */
+            return ((a << 8) & 0x8000)
+                | ((r << 7) & 0x7c00) | ((g << 2) & 0x03e0) | (b >> 3);
+        case 4:
             if (bay >= 0)
-                raw = (r3d_dither(r, 5, 1, bay) << 11)
+                return (r3d_dither(r, 5, 1, bay) << 11)
                     | (r3d_dither(g, 6, 2, bay) << 5) | r3d_dither(b, 5, 1, bay);
-            else
-                raw = ((r << 8) & 0xf800) | ((g << 3) & 0x07e0) | (b >> 3);
-            goto raw16;
-        case 15: /* ARGB4444, modeled as never dithered */
-            raw = ((a << 8) & 0xf000) | ((r << 4) & 0x0f00)
+            return ((r << 8) & 0xf800) | ((g << 3) & 0x07e0) | (b >> 3);
+        default:
+            return ((a << 8) & 0xf000) | ((r << 4) & 0x0f00)
                 | (g & 0x00f0) | (b >> 4);
-raw16:
-            m = pmask & 0xffff;
-            if (m != 0xffff)
-                raw = (raw & m) | (*(uint16_t *) p & ~m);
-            *(uint16_t *) p = (uint16_t) raw;
-            break;
-        default: /* 6 = ARGB8888 -- no quantization, nothing to dither */
-            if (pmask != 0xffffffffu)
-                argb = (argb & pmask) | (*(uint32_t *) p & ~pmask);
-            *(uint32_t *) p = argb;
-            break;
+    }
+}
+
+/* The color a gradient rectangle of the 2D engine stores in a 16-bit
+   destination. Its pixels come from the 3D pipe, so TEX_CNTL_C and
+   SCALE_3D_CNTL decide how they are dithered or rounded (modeled for
+   every chip from a measured Rage 128 GL). The device's 3D draws share
+   the dither but do not apply ROUND_EN. x and y are the pixel's place on
+   the destination surface, which picks the Bayer threshold as for a
+   triangle there. With dithering off, SCALE_3D_CNTL ROUND_EN (bit 4)
+   adds half a destination step to red, green and blue before the cut,
+   stopping at 255; alpha and ARGB4444 are not rounded. */
+uint32_t
+rage128_3d_pack_gradient(const rage128_t *dev, uint32_t dt, uint32_t argb, int x, int y)
+{
+    uint32_t s3d = dev->t3d.scale_3d_cntl;
+
+    if (r3d_dither_on(dev->t3d.tex_cntl, s3d, dt))
+        return r3d_pack16(dt, argb, r3d_bayer(x, y));
+    if ((s3d & 0x10) && (dt == 3 || dt == 4)) {
+        uint32_t r = ((argb >> 16) & 0xff) + 4;
+        uint32_t g = ((argb >> 8) & 0xff) + ((dt == 4) ? 2 : 4);
+        uint32_t b = (argb & 0xff) + 4;
+
+        argb = (argb & 0xff000000u) | ((r > 255 ? 255 : r) << 16)
+            | ((g > 255 ? 255 : g) << 8) | (b > 255 ? 255 : b);
+    }
+    return r3d_pack16(dt, argb, -1);
+}
+
+/* Write ARGB8888 to a destination pixel. bay is as for r3d_pack16.
+   pmask is PLANE_3D_MASK_C, a bit-plane mask in framebuffer format
+   (Mesa r128 r128_state.c r128UpdateMasks packs glColorMask per pixel
+   depth, so all planes on is 0x0000ffff at 16 bpp). It is applied to
+   the packed pixel after dithering, never to the ARGB value. */
+static void
+r3d_dst_write(uint8_t *p, uint32_t dt, uint32_t argb, int bay, uint32_t pmask)
+{
+    if (dt == 6) { /* ARGB8888 -- no quantization, nothing to dither */
+        if (pmask != 0xffffffffu)
+            argb = (argb & pmask) | (*(uint32_t *) p & ~pmask);
+        *(uint32_t *) p = argb;
+    } else {
+        uint32_t raw = r3d_pack16(dt, argb, bay);
+        uint32_t m   = pmask & 0xffff;
+
+        if (m != 0xffff)
+            raw = (raw & m) | (*(uint16_t *) p & ~m);
+        *(uint16_t *) p = (uint16_t) raw;
     }
 }
 
@@ -4921,19 +4976,7 @@ r3d_draw_state_derive(rage128_raster_state_t *rs)
        in rage128_3d_reg_write), so a Direct3D clear that narrows
        DP_WRITE_MASK does not mask the triangles drawn after it. */
     ds->wmask = rs->t3d.plane_3d_mask;
-    /* TEX_CNTL_C DITHER_EN (bit 8); ARGB8888 loses no bits, and
-       ARGB4444 is modeled as never dithered. Under table dither
-       (SCALE_3D_CNTL SCALE_DITHER, bit 1, set), DITHER_INIT (bit 3)
-       turns dithering off for alpha-blended pixels (SDK: Setting 3D Render States, p. 6-53 /
-       PDF 165; CCE 3D supplement, SCALE_3D_CNTL: "in two-dimensional
-       dither, setting this bit indicates that dither should be disabled
-       during alpha blending operations"). Blending is a per-draw enable
-       (TEX_CNTL_C ALPHA_EN, bit 9), so the draw's dither flag goes off
-       as a whole. Mesa r128 r128_state.c r128DDInitState selects table
-       dither with this bit set, so every blended Mesa draw at 16 bpp
-       takes this path; the Windows drivers leave the bit clear. */
-    ds->dither = ((tc >> 8) & 1) && (ds->dst_dt == 3 || ds->dst_dt == 4)
-        && !((rs->t3d.scale_3d_cntl & 0x0a) == 0x0a && (tc & R3D_TC_ALPHA_EN));
+    ds->dither = r3d_dither_on(tc, rs->t3d.scale_3d_cntl, ds->dst_dt);
     /* DP_BRUSH_DATATYPE 9, the 32x32 mono pattern "for OPEN GL support"
        (RRG: DP_DATATYPE, p. 3-169 / PDF 187), is the polygon stipple:
        Mesa r128 r128_state.c r128DDEnable selects it for

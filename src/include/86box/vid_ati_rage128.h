@@ -1537,7 +1537,6 @@ typedef struct rage128_t {
     struct {
         uint32_t tex_off[11]; /* 0x1840..0x1868: src1 reference slots 0-10 */
         uint32_t sec_off[11]; /* 0x1880..0x18a8: slot 11, then src2 0-5    */
-        uint32_t tex_cntl;
         uint32_t scale_pitch;     /* 0x199c, bytes >> 3 */
         uint32_t sec_scale_pitch; /* 0x1980, bytes >> 3 */
         uint32_t src1_cntl, src2_cntl, dst_cntl, start_cntl;
@@ -2872,6 +2871,11 @@ extern int  rage128_3d_packet3(rage128_t *dev, uint32_t hdr, const uint32_t *pl,
    indirect-buffer walk and the ring pump's framer all use. */
 extern uint32_t rage128_3d_gen_prim_dwords(uint32_t fmt, uint32_t cntl, uint32_t count);
 extern void rage128_3d_reset(rage128_t *dev);
+/* One gradient-rectangle pixel, ARGB8888 to destination datatype dt (3, 4
+   or 15), dithered or rounded as the 3D state says; x and y are its
+   place on the destination surface. */
+extern uint32_t rage128_3d_pack_gradient(const rage128_t *dev, uint32_t dt, uint32_t argb,
+                                         int x, int y);
 /* Write a staged Z or color buffer (AGP, or tiled) back to card or guest
    memory. Safe to call again. SUBMIT-THREAD ONLY, at the batch barrier. */
 extern void rage128_z_stage_writeback(rage128_t *dev);
