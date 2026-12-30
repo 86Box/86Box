@@ -193,8 +193,6 @@ typedef struct upd7220_t {
      * engine runs, leaving the input FIFO available to the host. */
     uint8_t  work_kind;
     uint8_t  work_dir;
-    uint8_t  work_side;
-    uint8_t  work_pattern_index;
     uint16_t work_data;
     uint32_t work_index;
     uint32_t work_row;
