@@ -761,9 +761,108 @@ external_sync(void)
     CHECK(g.bus_hclock == 14 && g.bus_line == 5);
 }
 
+/* The old BGI driver of the EC 1834 drew single pixels with FIGS without
+ * parameters. After a pattern bar the real machine drew eight dots instead,
+ * to the left and to the right in turn. The bar with an odd number of rows
+ * was measured there too. */
+static void
+area_state(void)
+{
+    const uint8_t pattern[] = { 0xff, 0x88, 0x88, 0x88, 0xff, 0x88, 0x88, 0x88 };
+    const uint8_t solid[]   = { 0xff, 0xff };
+
+    col_graphics();
+    cmd(0x23, NULL, 0);
+    figs(2, 5, 8);
+    cmd(0x4c, NULL, 0);
+    CHECK(g.figs.dir == 2 && g.figs.dc == 5); /* FIGS alone changes nothing */
+
+    for (unsigned rows = 16; rows >= 15; rows--) {
+        cmd(0x78, pattern, sizeof(pattern));
+        figs(0x16, rows - 1, 64);
+        cursor(0x1000, 3);
+        cmd(0x68, NULL, 0);
+        CHECK(g.figs.type == 2 && !g.figs.dc && g.figs.d == 8);
+        cmd(0x78, solid, sizeof(solid));
+
+        for (unsigned i = 0; i < 4; i++) {
+            const int left = (i + rows) % 2 == 0;
+
+            memset(ram, 0, sizeof(ram));
+            cmd(0x4c, NULL, 0);
+            cursor(0x2000, 8);
+            writes = 0;
+            cmd(0x6c, NULL, 0);
+            CHECK(writes == 8);
+            CHECK(ram[0x2000] == (left ? 0x01fe : 0xff00));
+        }
+    }
+
+    /* The first parameter restores a single dot. */
+    const uint8_t dot[] = { 0, 0, 0 };
+    memset(ram, 0, sizeof(ram));
+    cmd(0x4c, dot, sizeof(dot));
+    cursor(0x2000, 8);
+    writes = 0;
+    cmd(0x6c, NULL, 0);
+    CHECK(writes == 1 && ram[0x2000] == 0x0100 && !g.figs.type);
+}
+
+/* FIGS without parameters and FIGD after GCHRD. Measured on a uPD72020
+ * (PC-9821V200): eight dots of a figure stay, one dot after an area of 8x1,
+ * and DIR turns after each rendered row. The uPD7220 of an EC 1834 draws
+ * eight dots there, with the same commands; the uPD7220A is an assumption. */
+static void
+area_state_models(void)
+{
+    const upd7220_model_t models[] = { upd7220, upd7220a, upd72020 };
+    const uint8_t         solid[]  = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+
+    for (unsigned i = 0; i < sizeof(models) / sizeof(models[0]); i++) {
+        const unsigned dots = models[i] == upd72020 ? 1 : 8;
+
+        /* FIGS alone leaves a figure of eight dots as it is. */
+        col_graphics();
+        g.model = models[i];
+        cmd(0x23, NULL, 0);
+        cmd(0x78, solid, sizeof(solid));
+        figs(2, 7, 8);
+        cmd(0x4c, NULL, 0);
+        cursor(0x2000, 8);
+        writes = 0;
+        cmd(0x6c, NULL, 0);
+        CHECK(writes == 8 && ram[0x2000] == 0xff00);
+
+        for (unsigned dir = 2; dir <= 6; dir += 4) {
+            for (unsigned zoom = 1; zoom <= 3; zoom++) {
+                for (unsigned rows = 1; rows <= 3; rows++) {
+                    for (unsigned with_figs = 0; with_figs < 2; with_figs++) {
+                        param(0x46, zoom - 1);
+                        figs(0x10 | dir, rows - 1, 8);
+                        cursor(0x2000, 8);
+                        writes = 0;
+                        cmd(0x68, NULL, 0);
+                        CHECK(writes == 8 * rows * zoom * zoom);
+                        CHECK(g.figs.dir == (((rows * zoom) & 1) ? dir ^ 4 : dir));
+                        CHECK(g.figs.type == (models[i] == upd72020 ? 0 : 2));
+                        param(0x46, 0);
+                        if (with_figs)
+                            cmd(0x4c, NULL, 0);
+                        writes = 0;
+                        cmd(0x6c, NULL, 0);
+                        CHECK(writes == dots);
+                    }
+                }
+            }
+        }
+    }
+}
+
 int
 main(void)
 {
+    area_state();
+    area_state_models();
     model_commands();
     expanded_addresses();
     mixed_character_areas();
