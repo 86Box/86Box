@@ -642,13 +642,16 @@ subpic_blend(rage128_t *dev, int out_x, int out_row, int *y, int *cb, int *cr)
        [2n+1:2n]. This order is the one that decodes a captured subtitle
        correctly; most significant first decodes solid menu rectangles
        the same way but garbles text. RAGE128_SUBPIC_PXD_A points at the
-       display area's first row, y0, not at row 0: the driver's buffer
-       holds exactly the display-area rows and other data follows it, so
-       the row index is taken relative to y0. */
+       display area's first pixel, (x0, y0), not at column 0 of row 0:
+       the driver's buffer holds exactly the display area, the unit in
+       which a DVD subpicture's run-length data is coded, and other data
+       follows it. Both the row and the column are therefore taken
+       relative to the area's corner, and the pixel's place in its byte
+       follows the relative column. */
     uint32_t a = (r[RAGE128_SUBPIC_REG(RAGE128_SUBPIC_PXD_A)]
-                  + (uint32_t) (sv - y0) * pitch + ((uint32_t) su >> 2))
+                  + (uint32_t) (sv - y0) * pitch + ((uint32_t) (su - x0) >> 2))
         & dev->vram_mask;
-    int cl = (dev->svga.vram[a] >> ((su & 3) * 2)) & 3;
+    int cl = (dev->svga.vram[a] >> (((su - x0) & 3) * 2)) & 3;
 
     /* Button highlight: inside the rectangle given by RAGE128_SUBPIC_HL_TOP
        and RAGE128_SUBPIC_HL_BOTTOM, RAGE128_SUBPIC_HL_COLOR_CONTRAST

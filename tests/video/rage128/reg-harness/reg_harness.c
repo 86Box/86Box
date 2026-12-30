@@ -43851,6 +43851,206 @@ run_lfb_marks(void)
 #undef CS_LEN
 #undef CS_A
 
+/* ------------------------------------------------------------------ */
+/* DVD subpicture pictures. The scene is a gray video under a 2 bpp     */
+/* subpicture whose class pattern does not repeat, so a fetch that is   */
+/* off by any number of pixels or rows shows up. Palette entries 0 to 3 */
+/* serve the global color word and 4 to 7 the button highlight's, each  */
+/* an own gray at full contrast.                                        */
+/* ------------------------------------------------------------------ */
+#define SPIC_BUF   0x00600000u
+#define SPIC_PITCH 64u
+
+typedef struct {
+    int      x0, x1, y0, y1;             /* display area, inclusive */
+    uint32_t hacc, hstep, vacc, vstep;   /* 16.16; hstep at ECP_DIV 0 */
+    int      hl;                         /* highlight rectangle expected */
+    int      hx0, hx1, hy0, hy1;
+} spic_t;
+
+static const int spic_grey[8] = { 0x30, 0x48, 0x60, 0x78, 0xa0, 0xb8, 0xd0, 0xe8 };
+
+/* class of buffer column c, buffer row r */
+static int
+spic_class(int c, int r)
+{
+    uint32_t h = ((uint32_t) c + 1u) * 2654435761u ^ ((uint32_t) r + 1u) * 40503u * 65599u;
+
+    h ^= h >> 15;
+    return (int) (h >> 9) & 3;
+}
+
+static bitmap_t *
+spic_open(rage128_t *dev)
+{
+    svga_t *svga = &dev->svga;
+
+    wr(dev, RAGE128_CRTC_H_TOTAL_DISP, (7u << 16) | 20u);
+    wr(dev, RAGE128_CRTC_PITCH, 8);
+    wr(dev, RAGE128_CRTC_GEN_CNTL,
+       (rd(dev, RAGE128_CRTC_GEN_CNTL)
+        & ~((7u << RAGE128_CRTC_PIX_WIDTH_SHIFT) | RAGE128_CRTC_DISP_REQ_EN_B))
+           | (4u << RAGE128_CRTC_PIX_WIDTH_SHIFT)
+           | RAGE128_CRTC_EXT_DISP_EN | RAGE128_CRTC_EN);
+    memset(&svga->vram[0x500000], 0x80, 256 * 16);
+    ov0_src_stored(dev, 0x500000, 256 * 16);
+    wr(dev, RAGE128_OV0_REG_LOAD_CNTL, 0);
+    wr(dev, RAGE128_OV0_AUTO_FLIP_CNTL, 0);
+    wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, 0x00500000);
+    wr(dev, RAGE128_OV0_VID_BUF_PITCH0_VALUE, 256);
+    wr(dev, RAGE128_OV0_Y_X_START, 0);
+    wr(dev, RAGE128_OV0_Y_X_END, (7u << 16) | 63u);
+    wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
+    wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
+    wr(dev, RAGE128_OV0_V_INC, 0x100000);
+    ov0_driver_starts(dev);
+    wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 7u << 16);
+    wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 7u << 16);
+    wr(dev, RAGE128_OV0_P1_X_START_END, 63);
+    wr(dev, RAGE128_OV0_P2_X_START_END, 31);
+    wr(dev, RAGE128_OV0_P3_X_START_END, 31);
+    wr(dev, RAGE128_OV0_COLOUR_CNTL, 0x00101000);
+    wr(dev, RAGE128_OV0_KEY_CNTL, 0x11); /* video everywhere */
+    wr(dev, RAGE128_OV0_SCALE_CNTL,
+       RAGE128_OV0_SCALER_ENABLE
+           | (RAGE128_OV0_SCALER_SOURCE_VYUY422 << RAGE128_OV0_SCALER_FORMAT_SHIFT));
+
+    for (int r = 0; r < 16; r++)
+        for (int c = 0; c < (int) SPIC_PITCH * 4; c++) {
+            uint8_t *b = &svga->vram[SPIC_BUF + (uint32_t) r * SPIC_PITCH + ((uint32_t) c >> 2)];
+
+            *b = (uint8_t) ((*b & ~(3u << ((c & 3) * 2)))
+                            | ((uint32_t) spic_class(c, r) << ((c & 3) * 2)));
+        }
+    for (int c = 0; c < 8; c++) {
+        wr(dev, RAGE128_SUBPIC_PALETTE_INDEX, (uint32_t) c);
+        wr(dev, RAGE128_SUBPIC_PALETTE_DATA, ((uint32_t) spic_grey[c] << 16) | 0x8080);
+    }
+    wr(dev, RAGE128_SUBPIC_COLOR_CONTRAST, 0x3210ffff);
+    wr(dev, RAGE128_SUBPIC_HL_COLOR_CONTRAST, 0x7654ffff);
+    wr(dev, RAGE128_SUBPIC_PXD_A, SPIC_BUF);
+    wr(dev, RAGE128_SUBPIC_PITCH_LENGTH, SPIC_PITCH);
+
+    svga->y_add = svga->x_add = 0;
+    svga->overlay_latch   = svga->overlay;
+    svga->overlay_latch.y = 0;
+    return target_alloc(svga, 2048, 8);
+}
+
+static void
+spic_program(rage128_t *dev, const spic_t *s, int ecp)
+{
+    dev->pll_regs[RAGE128_PLL_VCLK_ECP_CNTL] =
+        (dev->pll_regs[RAGE128_PLL_VCLK_ECP_CNTL] & ~(3u << RAGE128_ECP_DIV_SHIFT))
+        | ((uint32_t) ecp << RAGE128_ECP_DIV_SHIFT);
+    wr(dev, RAGE128_SUBPIC_DAREA_START, ((uint32_t) s->y0 << 16) | (uint32_t) s->x0);
+    wr(dev, RAGE128_SUBPIC_DAREA_END, ((uint32_t) s->y1 << 16) | (uint32_t) s->x1);
+    wr(dev, RAGE128_SUBPIC_H_ACC, s->hacc);
+    wr(dev, RAGE128_SUBPIC_H_STEP, s->hstep << ecp);
+    wr(dev, RAGE128_SUBPIC_V_ACC, s->vacc);
+    wr(dev, RAGE128_SUBPIC_V_STEP, s->vstep);
+    wr(dev, RAGE128_SUBPIC_HL_TOP, ((uint32_t) s->hy0 << 16) | (uint32_t) s->hx0);
+    wr(dev, RAGE128_SUBPIC_HL_BOTTOM, ((uint32_t) s->hy1 << 16) | (uint32_t) s->hx1);
+}
+
+/* Draw the 8 lines and compare each pixel with the formula. shown = 0
+   expects plain video. new_frame = 0 draws within the same scanout
+   frame, so the registers the compositor holds are the earlier ones. */
+static void
+spic_check(rage128_t *dev, bitmap_t *bm, const char *row, const spic_t *s, int ecp, int shown,
+           int new_frame)
+{
+    svga_t *svga = &dev->svga;
+    int     bad = 0, seen = 0, inside = 0;
+
+    if (new_frame)
+        dev->frame_count = (dev->frame_count + 1) & 0x1fffff;
+    for (int n = 0; n < 8; n++) {
+        uint32_t *p = bm->line[n];
+        int       v = (int) ((s->vacc + (uint32_t) n * s->vstep) >> 16);
+
+        memset(p, 0, 64 * sizeof(uint32_t));
+        svga->displine = n;
+        rage128_overlay_draw(svga, n);
+        for (int x = 0; x < 64; x++) {
+            int u = (int) ((s->hacc + (uint32_t) (x >> ecp) * (s->hstep << ecp)) >> 16);
+            int g = 0x80;
+
+            if (shown && u >= s->x0 && u <= s->x1 && v >= s->y0 && v <= s->y1) {
+                int in = s->hl && u >= s->hx0 && u <= s->hx1 && v >= s->hy0 && v <= s->hy1;
+
+                g = spic_grey[spic_class(u - s->x0, v - s->y0) + (in ? 4 : 0)];
+                seen++;
+                inside += in;
+            }
+            if (p[x] != ov0f_grey(g)) {
+                if (!bad)
+                    printf("  %s: line %d x=%d (column %d, row %d) got %08x want %08x\n", row, n,
+                           x, u, v, p[x], ov0f_grey(g));
+                bad++;
+            }
+        }
+    }
+    svga->displine = 0;
+    printf("subpicture rows: %s: %d pixels in the area, %d highlighted, %d wrong\n", row, seen,
+           inside, bad);
+    check_true(row, !bad && (!shown || seen) && (!s->hl || !shown || inside));
+}
+
+static void
+spic_close(rage128_t *dev, bitmap_t *bm)
+{
+    wr(dev, RAGE128_SUBPIC_CNTL, 0);
+    wr(dev, RAGE128_OV0_SCALE_CNTL, 0);
+    target_free(&dev->svga, bm);
+    close_dev(dev);
+}
+
+/* The pixel data starts with the pixel at the display area's corner,
+   (x0, y0): display column u is buffer column u - x0, and the pixel's
+   place in its byte follows the buffer column. The highlight rectangle
+   stays in display coordinates. */
+static void
+run_subpic_x0(void)
+{
+    static const struct {
+        const char *what;
+        spic_t      s;
+    } leg[] = {
+        { "x0 0", { 0, 40, 2, 11, 0, 0x10000, 0x18000, 0x18000, 0, 0, 0, 0, 0 } },
+        { "x0 4", { 4, 44, 2, 11, 0, 0x10000, 0x18000, 0x18000, 0, 0, 0, 0, 0 } },
+        { "x0 5", { 5, 45, 2, 11, 0, 0x10000, 0x18000, 0x18000, 0, 0, 0, 0, 0 } },
+        { "x0 6", { 6, 46, 2, 11, 0, 0x10000, 0x18000, 0x18000, 0, 0, 0, 0, 0 } },
+        { "x0 7", { 7, 47, 2, 11, 0, 0x10000, 0x18000, 0x18000, 0, 0, 0, 0, 0 } },
+        { "x0 8", { 8, 48, 2, 11, 0, 0x10000, 0x18000, 0x18000, 0, 0, 0, 0, 0 } },
+        { "x0 8, y0 0, V_ACC 0", { 8, 48, 0, 7, 0, 0x10000, 0, 0x10000, 0, 0, 0, 0, 0 } },
+        { "x0 134, start column 120", { 134, 559, 184, 393, 0x00780000, 0x10000, 0x00b68000, 0x18000,
+                                        0, 0, 0, 0, 0 } },
+        { "x0 134, step 1.25", { 134, 559, 184, 393, 0x00788000, 0x14000, 0x00b68000, 0x14000,
+                                 0, 0, 0, 0, 0 } },
+        { "x0 133, step 0.75", { 133, 160, 184, 393, 0x00780000, 0x0c000, 0x00b68000, 0x0c000,
+                                 0, 0, 0, 0, 0 } },
+        { "x0 5 with a highlight", { 5, 45, 2, 11, 0, 0x10000, 0x18000, 0x18000, 1, 11, 30, 4, 7 } },
+    };
+
+    for (int gl = 0; gl < 2; gl++) {
+        rage128_t *dev = rage128_init(gl ? &ati_xpert128_pci_device : &ati_rage128_pro_device);
+        bitmap_t  *bm  = spic_open(dev);
+
+        wr(dev, RAGE128_SUBPIC_CNTL, 3);
+        for (size_t l = 0; l < sizeof(leg) / sizeof(leg[0]); l++)
+            for (int ecp = 0; ecp < 2; ecp++) {
+                char row[128];
+
+                snprintf(row, sizeof(row), "subpic x0: %s, %s, ECP_DIV %d", gl ? "GL" : "Pro",
+                         leg[l].what, ecp);
+                spic_program(dev, &leg[l].s, ecp);
+                spic_check(dev, bm, row, &leg[l].s, ecp, 1, 1);
+            }
+        spic_close(dev, bm);
+    }
+}
+
 static const char *const shard_units[] = {
     "gpu-tuple-reload", "inline-pace", "agp-oracle",
     "agp-16mb", "pci-xpert128", "pci-aiw128", "pci-variant", "monid-mask", "amcgpio",
@@ -43863,7 +44063,7 @@ static const char *const shard_units[] = {
     "sec-persp", "sec-only", "dst-1555-4444", "plane-mask-alias", "zoff-tfog",
     "float-color",
     "stipple-fast", "lanegap-expectedfail", "gpu-carry", "gpu-r2d", "tex-keep",
-    "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks",
+    "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks", "subpic-x0",
     "maxx-secondary", "tex-keep-wrap", "tex-cache-wrap"
 };
 static char *selected_units;
@@ -44637,6 +44837,8 @@ main(int argc, char **argv)
         run_tex_cache_wrap();
     if (unit_selected("lfb-marks"))
         run_lfb_marks();
+    if (unit_selected("subpic-x0"))
+        run_subpic_x0();
     if (getenv("R128_LANEGAP"))
         if (unit_selected("lanegap-expectedfail"))
             run_lanegap_expectedfail();
