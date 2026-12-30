@@ -195,12 +195,6 @@ r128_a64_uzp1_4s(r128_a64_emit_t *e, int vd, int vn, int vm)
 }
 
 static void
-r128_a64_uzp2_4s(r128_a64_emit_t *e, int vd, int vn, int vm)
-{
-    r128_a64_e32(e, 0x4E805800 | (vm << 16) | (vn << 5) | vd);
-}
-
-static void
 r128_a64_xtn_4h(r128_a64_emit_t *e, int vd, int vn) /* Vd.4H <- Vn.4S */
 {
     r128_a64_e32(e, 0x0E612800 | (vn << 5) | vd);
@@ -2480,18 +2474,19 @@ r128_a64_soa_fogf(r128_a64_emit_t *e)
     r128_a64_orr_16b(e, 3, 26, 26);
 }
 
-/* Table-fog factor on 4 lanes (untextured, z_en only), the
-   interpreter's blend between adjacent table entries. Per lane,
-   q = (zc * 255) >> 7 (r128_zfx_fogpos); UZP2 takes the entry indices
-   and UZP1 the 32-bit fractions out of the 64-bit lanes.
-   f = (T[i] + (T[i1]-T[i]) * t) / 255.0f with t = float(fr) * 2^-32
-   and i1 = min(i+1, 255). zc is the raw fixed-point zline stored at
-   TFA/TFB by the Z block, clamped to [0, 1.0] in the same form as the
-   Z block's clamp (signed compare-mask AND for <= 0, BSL for > 1.0).
-   Both byte lookups pass their index vectors through TFA/TFB, which are
-   free after the reload. Out: f in v3. Scratch v15/v26/v31, x17/x25;
-   v7 (zi) and v17 are not touched; v18 (1.0 2D splat) is read for the
-   clamp. */
+/* Table-fog factor on 4 lanes (untextured, z_en only), in the
+   interpreter's integer steps. Per lane, pos = zc >> 27 with 0x1000
+   lowered to 0xfff (r128_zfx_fogpos) holds the entry i in [11:4] and
+   the sixteenths fr in [3:0]:
+   f = ((T[i] * 16 + (T[i+1] - T[i]) * fr + 8) >> 4) / 255.0f
+   (r128_fog_level), where T[256] is what the last entry is blended with.
+   One halfword load per lane gets both entries, T[i] in the low byte.
+   URSHR adds the 8 as it shifts. zc is the raw fixed-point zline stored
+   at TFA/TFB by the Z block, clamped to [0, 1.0] in the same form as the
+   Z block's clamp (signed compare-mask AND for <= 0, BSL for > 1.0). The
+   lookup passes its index vector through TFA, which is free after the
+   reload. Out: f in v3. Scratch v15/v26/v31, x17/x25; v7 (zi) and v17
+   are not touched; v18 (1.0 2D splat) is read for the clamp. */
 static void
 r128_a64_soa_tfogf(r128_a64_emit_t *e)
 {
@@ -2505,39 +2500,30 @@ r128_a64_soa_tfogf(r128_a64_emit_t *e)
     r128_a64_and_16b(e, 31, 31, 26);
     r128_a64_cmgt_s2d(e, 26, 31, 18);
     r128_a64_bsl_16b(e, 26, 18, 31); /* zcB                  */
-    r128_a64_shl_2d(e, 31, 15, 8);
-    r128_a64_sub_2d(e, 15, 31, 15); /* zcA * 255            */
-    r128_a64_ushr_2d(e, 15, 15, R128_ZFX_BITS - 32);
-    r128_a64_shl_2d(e, 31, 26, 8);
-    r128_a64_sub_2d(e, 26, 31, 26); /* zcB * 255            */
-    r128_a64_ushr_2d(e, 26, 26, R128_ZFX_BITS - 32); /* q = i<<32 | fr */
-    r128_a64_uzp2_4s(e, 31, 15, 26); /* i  4S                */
-    r128_a64_uzp1_4s(e, 3, 15, 26);  /* fr 4S                */
+    r128_a64_ushr_2d(e, 15, 15, R128_ZFX_BITS - 12);
+    r128_a64_ushr_2d(e, 26, 26, R128_ZFX_BITS - 12);
+    r128_a64_uzp1_4s(e, 3, 15, 26); /* 4S, 0..0x1000        */
+    r128_a64_ushr_4s(e, 15, 3, 12);
+    r128_a64_sub_4s(e, 3, 3, 15);  /* pos                  */
+    r128_a64_ushr_4s(e, 31, 3, 4); /* i                    */
     r128_a64_str_q(e, 31, 31, R128_A64_SP_SOA_TFA);
-    r128_a64_ucvtf_4s(e, 3, 3);
-    r128_a64_mov_w_fbits(e, 17, 1.0f / 4294967296.0f);
-    r128_a64_dup_4s_w(e, 15, 17);
-    r128_a64_fmul_4s(e, 3, 3, 15); /* t                    */
-    r128_a64_movi_4s_imm8(e, 15, 1);
-    r128_a64_add_4s(e, 26, 31, 15);
-    r128_a64_movi_4s_imm8(e, 15, 255);
-    r128_a64_umin_4s(e, 26, 26, 15); /* i1                   */
-    r128_a64_str_q(e, 26, 31, R128_A64_SP_SOA_TFB);
+    r128_a64_movi_4s_imm8(e, 15, 15);
+    r128_a64_and_16b(e, 3, 3, 15); /* fr                   */
     r128_a64_ldr_x(e, 25, 0, (int) offsetof(r128_jit_tri_t, fog_table));
     for (int k = 0; k < 4; k++) {
         r128_a64_ldr_w(e, 17, 31, R128_A64_SP_SOA_TFA + 4 * k);
-        r128_a64_ldrb_reg(e, 17, 25, 17);
-        r128_a64_ins_s_w(e, 15, k, 17); /* T[i]                 */
-        r128_a64_ldr_w(e, 17, 31, R128_A64_SP_SOA_TFB + 4 * k);
-        r128_a64_ldrb_reg(e, 17, 25, 17);
-        r128_a64_ins_s_w(e, 26, k, 17); /* T[i1]                */
+        r128_a64_ldrh_reg(e, 17, 25, 17);
+        r128_a64_ins_s_w(e, 26, k, 17); /* T[i] | T[i+1] << 8   */
     }
+    r128_a64_movi_4s_imm8(e, 15, 255);
+    r128_a64_and_16b(e, 15, 26, 15); /* T[i]                 */
+    r128_a64_ushr_4s(e, 26, 26, 8);  /* T[i+1]               */
     r128_a64_sub_4s(e, 26, 26, 15);
-    r128_a64_scvtf_4s(e, 26, 26);   /* fd                   */
-    r128_a64_ucvtf_4s(e, 15, 15);   /* fa                   */
-    r128_a64_fmul_4s(e, 26, 26, 3); /* fd*t                 */
-    r128_a64_fadd_4s(e, 3, 15, 26); /* fa + fd*t            */
-    r128_a64_fdiv_4s(e, 3, 3, 23);  /* f = .../255.0f       */
+    r128_a64_shl_4s(e, 15, 15, 4);
+    r128_a64_mla_4s(e, 15, 26, 3);   /* + (T[i+1]-T[i]) * fr */
+    r128_a64_urshr_4s(e, 15, 15, 4); /* + 8, >> 4: 0..255    */
+    r128_a64_ucvtf_4s(e, 3, 15);
+    r128_a64_fdiv_4s(e, 3, 3, 23); /* f = factor/255.0f    */
 }
 
 /* Specular add and fog lerp on the float channels in the SRC slots:

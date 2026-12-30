@@ -246,6 +246,13 @@ r128_a64_ushr_4s(r128_a64_emit_t *e, int vd, int vn, int sh)
     r128_a64_e32(e, 0x6F000400 | ((uint32_t) (64 - sh) << 16) | (vn << 5) | vd);
 }
 
+/* URSHR: USHR that adds 1 << (sh - 1) before it shifts. */
+static void
+r128_a64_urshr_4s(r128_a64_emit_t *e, int vd, int vn, int sh)
+{
+    r128_a64_e32(e, 0x6F002400 | ((uint32_t) (64 - sh) << 16) | (vn << 5) | vd);
+}
+
 /* BFI: bits width-1..0 of wn into wd at lsb, the rest of wd kept. */
 static void
 r128_a64_bfi_w(r128_a64_emit_t *e, int rd, int rn, int lsb, int width)

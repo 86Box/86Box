@@ -10523,14 +10523,18 @@ vectors_zfx_helpers(void)
     check32("zfx quant: 0.75 at 16 bits", r128_zfx_quant(3ull << 37, 0xffffu), 0xbfffu);
     check32("zfx quant: 0.75 at 24 bits", r128_zfx_quant(3ull << 37, 0xffffffu), 0xbfffffu);
 
-    /* zc * 255 >> 7: 1.0 gives index 255, fraction 0; 0.5 gives 127.5,
-       index 127 and fraction 2^31; one unit gives 255 >> 7 = 1 and 2^7
-       units give 255 in the low word. */
-    check64("zfx fog: 1.0 is entry 255", r128_zfx_fogpos((uint64_t) one), 255ull << 32);
-    check64("zfx fog: 0.5 is entry 127, fraction 2^31",
-            r128_zfx_fogpos(1ull << 38), (127ull << 32) | 0x80000000ull);
-    check64("zfx fog: one unit is fraction 1", r128_zfx_fogpos(1), 1);
-    check64("zfx fog: 2^7 units is fraction 255", r128_zfx_fogpos(1ull << 7), 255);
+    /* z * 256 with four fraction bits, cut: 0.5 is 128.0 = 0x800, one unit
+       below it is 0x7ff, 255/256 is 0xff0, and 1.0 is the last position. */
+    check32("zfx fog: 0 is position 0", r128_zfx_fogpos(0), 0);
+    check32("zfx fog: 0.5 is entry 128", r128_zfx_fogpos(1ull << 38), 0x800);
+    check32("zfx fog: just below 0.5 is entry 127 and 15/16",
+            r128_zfx_fogpos((1ull << 38) - 1), 0x7ff);
+    check32("zfx fog: 1/4096 is one sixteenth", r128_zfx_fogpos(1ull << 27), 1);
+    check32("zfx fog: just below 1/4096 is cut to 0", r128_zfx_fogpos((1ull << 27) - 1), 0);
+    check32("zfx fog: 255/256 is entry 255", r128_zfx_fogpos(255ull << 31), 0xff0);
+    check32("zfx fog: just below 1.0 is the last position",
+            r128_zfx_fogpos((uint64_t) one - 1), 0xfff);
+    check32("zfx fog: 1.0 is the last position", r128_zfx_fogpos((uint64_t) one), 0xfff);
 }
 
 /* Seeds of rows whose coverage starts and ends inside the triangle's
@@ -41296,16 +41300,349 @@ run_plane_mask_alias(int verbose)
     harness_log_quiet = quiet;
 }
 
+/* The table-fog rule, pixel by pixel, on both chips. White pixels under
+   black fog show the factor itself. A draw runs z over 1/64, so that pixel
+   x sits half a step past position base * 16 + x of the 4096 (z * 256 with
+   four fraction bits), and each pixel must be the blend of its two entries
+   in sixteenths. The last entry has no next one: a Rage 128 GL blends it
+   with entry 254 (measured on a card), and the Pro is modeled with the
+   last entry alone (inferred from a screenshot). The table holds a ramp
+   nine entries long, the shape a Direct3D driver loads for a short fog
+   range, a sawtooth at the start, and 0 and 255 in entries 254 and 255.
+   The last entry is also drawn flat at each of its 16 fractions and at
+   z = 1, with those two values and with 200 and 40, and again after entry
+   254 or entry 255 alone is rewritten. Legs: no depth cell, stencil only,
+   a 16-bit and a 24-bit depth cell, and a texture with no depth cell and
+   with a 24-bit one. Under R128_JIT=verify and R128_GPU=verify every leg
+   must reach the compiled rows and the GPU segments and match the
+   interpreter. */
+static uint8_t
+tfr_entry(int i)
+{
+    if (i >= 254)
+        return i == 255 ? 255 : 0;
+    if (i < 4)
+        return (i & 1) ? 0 : 255;
+    if (i <= 60)
+        return 255;
+    return i >= 68 ? 0 : (uint8_t) (255 - 255 * (i - 60) / 8);
+}
+
+/* The gray pixel at one of the 4096 positions of a table. */
+static uint32_t
+tfr_want(const uint8_t *t, int gl, int pos)
+{
+    int i = pos / 16, f = pos % 16;
+    int n = i < 255 ? i + 1 : gl ? 254 : 255;
+    int c = (t[i] * (16 - f) + t[n] * f + 8) / 16;
+
+    return 0xff000000u | ((uint32_t) c * 0x010101u);
+}
+
+/* Upload count entries from first on, through the index register. */
+static void
+tfr_load(rage128_t *dev, const uint8_t *t, int first, int count)
+{
+    wr(dev, RAGE128_FOG_TABLE_INDEX, (uint32_t) first);
+    for (int e = first; e < first + count; e++)
+        wr(dev, RAGE128_FOG_TABLE_DATA, t[e & 255]);
+}
+
+/* One triangle over the 64x32 target's upper left half, z from zl at
+   x = 0 to zr at x = 64. */
+static void
+tfr_draw(rage128_t *dev, double zl, double zr)
+{
+    static rage128_raster_state_t rs;
+    r3d_vtx_t                     v[3];
+
+    for (int i = 0; i < 64 * 32; i++)
+        *(uint32_t *) &dev->svga.vram[X64L_A + i * 4] = 0x11223344u;
+    memset(v, 0, sizeof(v));
+    for (int k = 0; k < 3; k++) {
+        v[k].z       = (float) zl;
+        v[k].rhw     = 1.0f;
+        v[k].diffuse = 0xffffffffu;
+        v[k].spec    = 0x40000000u; /* a vertex factor the table replaces */
+    }
+    v[1].z = (float) zr;
+    v[1].x = 64.0f;
+    v[2].y = 64.0f;
+    rage128_raster_state_capture(dev, &rs);
+    rage128_raster_submit_tri(dev, &rs, &v[0], &v[1], &v[2]);
+    flush_sync(dev);
+}
+
+/* Pixels that miss the table's factor over the 16 fractions of the last
+   entry, each drawn flat half a step past its position, and at z = 1,
+   which is the last position. */
+static uint32_t
+tfr_last_entry(rage128_t *dev, const uint32_t *px, const uint8_t *t, int gl)
+{
+    uint32_t wrong = 0;
+
+    for (int f = 0; f <= 16; f++) {
+        double   z    = f < 16 ? (4080.5 + f) / 4096.0 : 1.0;
+        uint32_t want = tfr_want(t, gl, f < 16 ? 4080 + f : 4095);
+
+        tfr_draw(dev, z, z);
+        for (int x = 0; x < 62; x++)
+            wrong += (px[x] != want) + (px[64 + x] != want);
+    }
+    return wrong;
+}
+
+/* The draws of a fog table test that was run on a Rage 128 GL: a 64x64
+   square of two triangles whose z rises by 1/4096 of a range from pixel
+   to pixel, down each column and on to the next. The card's pictures of
+   these eight cases equal the expected values of the GL here in every
+   pixel. The chip limits a vertex's z to 0 to 1 and cuts it to 24 bits, so
+   the corners are passed that way, in 1/2^24, and the plane through three
+   of them is worked out in integers. Returns the pixels that miss. */
+static uint32_t
+tfr_card_case(rage128_t *dev, const uint32_t *px, const uint8_t *t, int gl,
+              double lo, double hi, uint32_t spec)
+{
+    static rage128_raster_state_t rs;
+    static const int              cx[4] = { 0, 0, 64, 64 }, cy[4] = { 0, 64, 0, 64 };
+    r3d_vtx_t                     v[4];
+    int64_t                       c[4];
+    uint32_t                      wrong = 0;
+
+    memset(v, 0, sizeof(v));
+    for (int k = 0; k < 4; k++) {
+        double z = lo + (hi - lo) * (((cx[k] - 0.5) + (cy[k] - 0.5) / 64.0 + 1.0 / 128.0) / 64.0);
+        float  q = (float) z;
+
+        c[k] = q <= 0.0f ? 0 : q >= 1.0f ? 0xffffff : (int64_t) (q * 16777216.0f);
+        v[k].x       = (float) cx[k];
+        v[k].y       = (float) cy[k];
+        v[k].z       = (float) c[k] / 16777216.0f;
+        v[k].rhw     = 1.0f;
+        v[k].diffuse = 0xffffffffu;
+        v[k].spec    = spec;
+    }
+    for (int i = 0; i < 64 * 64; i++)
+        *(uint32_t *) &dev->svga.vram[X64L_A + i * 4] = 0x11223344u;
+    rage128_raster_state_capture(dev, &rs);
+    rage128_raster_submit_tri(dev, &rs, &v[0], &v[1], &v[2]);
+    rage128_raster_submit_tri(dev, &rs, &v[2], &v[1], &v[3]);
+    flush_sync(dev);
+    for (int y = 0; y < 64; y++)
+        for (int x = 0; x < 64; x++) {
+            /* 128 times z at the pixel's center, from the corner that
+               the triangle's two axis-parallel edges share */
+            int64_t z = (x + y < 63)
+                ? 128 * c[0] + (c[2] - c[0]) * (2 * x + 1) + (c[1] - c[0]) * (2 * y + 1)
+                : 128 * c[3] - (c[3] - c[1]) * (127 - 2 * x) - (c[3] - c[2]) * (127 - 2 * y);
+
+            wrong += px[y * 64 + x] != tfr_want(t, gl, (int) (z / (128 * 4096)));
+        }
+    return wrong;
+}
+
+static void
+vectors_tfog_rule(rage128_t *dev, int gl)
+{
+    static const struct {
+        const char *name;
+        uint32_t    tex_cntl, zsten;
+    } legs[6] = {
+        { "no depth cell", 0x80, 0x70 },
+        { "stencil only", 0x80 | 0x8, 0x72 | (7u << 12) },
+        { "16-bit depth", 0x80 | 0x3, 0x70 },
+        { "24-bit depth", 0x80 | 0x3, 0x72 },
+        { "textured, no depth cell", 0x80 | 0x10, 0x70 },
+        { "textured, 24-bit depth", 0x80 | 0x13, 0x72 }
+    };
+    /* table 0: entry i is i; 1: 0 and 255 in turn; 2: 0, the last 255 */
+    static const struct {
+        const char *name;
+        double      lo, hi;
+        int         table;
+        uint32_t    tex_cntl, spec;
+    } card[8] = {
+        { "last", 254.0 / 256, 1.0, 2, 0x80, 0xff000000u },
+        { "high", 254.0 / 256, 1.0, 0, 0x80, 0xff000000u },
+        { "low", 0.0, 2.0 / 256, 0, 0x80, 0xff000000u },
+        { "fine", 64.0 / 256, 68.0 / 256, 0, 0x80, 0xff000000u },
+        { "sharp", 64.0 / 256, 68.0 / 256, 1, 0x80, 0xff000000u },
+        { "ramp", 0.0, 1.0, 0, 0x80, 0xff000000u },
+        { "with z", 64.0 / 256, 68.0 / 256, 0, 0x81, 0xff000000u },
+        { "with a vertex factor", 0.0, 1.0, 0, 0x80, 0x40000000u }
+    };
+    static const int bases[4] = { 0, 60, 64, 252 };
+    const char      *chip     = gl ? "GL" : "Pro";
+    uint64_t         jr0, jr1, jt, js, jm0, jm1;
+    uint64_t         gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+    uint32_t        *px;
+    uint32_t         z0;
+    uint8_t          t[256];
+    char             row[128];
+
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    /* The first accelerator register touch attaches the GPU backend,
+       which moves the framebuffer, so the pixel pointer comes after. */
+    x64l_context(dev);
+    px = (uint32_t *) &dev->svga.vram[X64L_A];
+    memset(&dev->svga.vram[X64L_TEX], 0xff, 256 * 256 * 4);
+    wr(dev, RAGE128_FOG_COLOR_C, 0);
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 1u << 14);
+
+    /* A reset leaves every entry alike, the last one's partner included. */
+    wr(dev, RAGE128_TEX_CNTL_C, 0x80);
+    tfr_draw(dev, 0.0, 0.0);
+    z0 = px[5];
+    tfr_draw(dev, 1.0, 1.0);
+    snprintf(row, sizeof(row), "tfog-rule %s: before an upload z = 1 equals z = 0", chip);
+    check32(row, px[5], z0);
+
+    for (int e = 0; e < 256; e++)
+        t[e] = tfr_entry(e);
+    tfr_load(dev, t, 0, 256);
+
+    for (int l = 0; l < 6; l++) {
+        rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+        memset(&dev->svga.vram[X64L_Z], 0, 64 * 32 * 4);
+        wr(dev, RAGE128_TEX_CNTL_C, legs[l].tex_cntl);
+        wr(dev, RAGE128_Z_STEN_CNTL_C, legs[l].zsten);
+        wr(dev, RAGE128_STEN_REF_MASK_C, 0xffff0000u);
+        for (int b = 0; b < 4; b++) {
+            int wrong = 0;
+
+            tfr_draw(dev, bases[b] / 256.0, (bases[b] + 4) / 256.0);
+            for (int x = 0; x < 62; x++)
+                for (int y = 0; y < 2; y++) {
+                    uint32_t want = tfr_want(t, gl, bases[b] * 16 + x);
+
+                    if (px[y * 64 + x] != want) {
+                        if (!wrong)
+                            printf("tfog-rule %s, %s: entry %d + %d/16: got %08x want %08x\n",
+                                   chip, legs[l].name, bases[b] + x / 16, x % 16,
+                                   px[y * 64 + x], want);
+                        wrong++;
+                    }
+                }
+            snprintf(row, sizeof(row), "tfog-rule %s, %s: entries %d to %d, wrong pixels",
+                     chip, legs[l].name, bases[b], bases[b] + 3);
+            check32(row, (uint32_t) wrong, 0);
+        }
+        tfr_draw(dev, 0.0, 0.0);
+        snprintf(row, sizeof(row), "tfog-rule %s, %s: z = 0 is entry 0", chip, legs[l].name);
+        check32(row, px[5], 0xffffffffu);
+        tfr_draw(dev, 255.0 / 256.0, 255.0 / 256.0);
+        snprintf(row, sizeof(row), "tfog-rule %s, %s: z = 255/256 is entry 255", chip, legs[l].name);
+        check32(row, px[5], 0xffffffffu);
+        /* z = 1 is 15/16 into the last entry, so these literals are
+           (255 * 1 + 0 * 15 + 8) >> 4 and (40 * 1 + 200 * 15 + 8) >> 4
+           on the GL and entry 255 on the Pro. */
+        for (int p = 0; p < 2; p++) {
+            const char *what = p ? "40 after 200" : "255 after 0";
+
+            if (p) {
+                t[254] = 200;
+                t[255] = 40;
+                tfr_load(dev, t, 254, 2);
+            }
+            snprintf(row, sizeof(row), "tfog-rule %s, %s: %s, last entry, wrong pixels",
+                     chip, legs[l].name, what);
+            check32(row, tfr_last_entry(dev, px, t, gl), 0);
+            tfr_draw(dev, 1.0, 1.0);
+            snprintf(row, sizeof(row), "tfog-rule %s, %s: %s, z = 1", chip, legs[l].name, what);
+            check32(row, px[5], p ? (gl ? 0xffbebebeu : 0xff282828u)
+                                  : (gl ? 0xff101010u : 0xffffffffu));
+        }
+        t[254] = 100;
+        tfr_load(dev, t, 254, 1);
+        snprintf(row, sizeof(row), "tfog-rule %s, %s: entry 254 rewritten after 255, wrong pixels",
+                 chip, legs[l].name);
+        check32(row, tfr_last_entry(dev, px, t, gl), 0);
+        t[255] = 90;
+        tfr_load(dev, t, 255, 1);
+        snprintf(row, sizeof(row), "tfog-rule %s, %s: entry 255 rewritten alone, wrong pixels",
+                 chip, legs[l].name);
+        check32(row, tfr_last_entry(dev, px, t, gl), 0);
+        t[254] = tfr_entry(254);
+        t[255] = tfr_entry(255);
+        tfr_load(dev, t, 254, 2);
+        rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+        if (rage128_jit_verify_mode(dev)) {
+            snprintf(row, sizeof(row), "tfog-rule %s, %s: compiled rows, none mismatched",
+                     chip, legs[l].name);
+            check_true(row, jr1 > jr0 && jm1 == jm0);
+        }
+    }
+
+    /* Three writes from index 254 on wrap to entry 0, which must not
+       reach the last entry's partner. */
+    wr(dev, RAGE128_TEX_CNTL_C, 0x80);
+    wr(dev, RAGE128_Z_STEN_CNTL_C, 0x70);
+    t[254] = 200;
+    t[255] = 40;
+    t[0]   = 77;
+    tfr_load(dev, t, 254, 3);
+    tfr_draw(dev, 0.0, 0.0);
+    snprintf(row, sizeof(row), "tfog-rule %s: the index wraps to entry 0, wrong pixels", chip);
+    check32(row, (px[5] != 0xff4d4d4du) + tfr_last_entry(dev, px, t, gl), 0);
+
+    wr(dev, 0x16f0, 0x003f003f);
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+    for (int k = 0; k < 8; k++) {
+        for (int e = 0; e < 256; e++)
+            t[e] = (uint8_t) (card[k].table == 0 ? e
+                                  : card[k].table == 1 ? 255 * (e & 1)
+                                                       : (e == 255 ? 255 : 0));
+        tfr_load(dev, t, 0, 256);
+        memset(&dev->svga.vram[X64L_Z], 0, 64 * 64 * 2);
+        wr(dev, RAGE128_TEX_CNTL_C, card[k].tex_cntl);
+        snprintf(row, sizeof(row), "tfog-rule %s: card test %s, wrong pixels of 4096", chip, card[k].name);
+        check32(row, tfr_card_case(dev, px, t, gl, card[k].lo, card[k].hi, card[k].spec), 0);
+    }
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (rage128_jit_verify_mode(dev)) {
+        snprintf(row, sizeof(row), "tfog-rule %s: card tests, compiled rows, none mismatched", chip);
+        check_true(row, jr1 > jr0 && jm1 == jm0);
+    }
+    wr(dev, 0x16f0, 0x001f003f);
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0);
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        printf("tfog-rule %s GPU: segments=%llu mismatched=%llu\n", chip,
+               (unsigned long long) (gs1 - gs0), (unsigned long long) (gb1 - gb0));
+        snprintf(row, sizeof(row), "tfog-rule %s: legs reach GPU segments", chip);
+        check_true(row, gs1 > gs0);
+        snprintf(row, sizeof(row), "tfog-rule %s: GPU matches", chip);
+        check_true(row, gb1 == gb0);
+    }
+}
+
+static void
+run_tfog_rule(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    for (int gl = 0; gl < 2; gl++) {
+        rage128_t *dev = rage128_init(gl ? &ati_xpert128_pci_device : &ati_rage128_pro_device);
+
+        vectors_tfog_rule(dev, gl);
+        close_dev(dev);
+    }
+    harness_log_quiet = quiet;
+}
+
 /* Table fog with the depth test off. MISC_3D_STATE_CNTL_REG FOG_TABLE_EN
    (bit 14) under TEX_CNTL_C FOG_EN (bit 7) takes the fog factor from the
    256-entry table indexed by the pixel's interpolated z (SDK: Setting
    3D Render States, p. 6-51 / PDF 163), and z is interpolated whether or
    not the depth test is on. The table is loaded through FOG_TABLE_INDEX
-   and FOG_TABLE_DATA with entry i = 255 - i. The emulator models entry
-   i as the factor at depth i / 255 and blends adjacent entries by the
-   depth bits below the index (not documented), so at z = 0.25 the index
-   is 63 with fraction 0.75 and the factor (192 - 0.75) / 255 = 0.75. A
-   white triangle under black fog then reads 0.75 * 255 rounded. Legs:
+   and FOG_TABLE_DATA with entry i = 255 - i. The position is z * 256
+   with four fraction bits and the two entries around it are blended in
+   sixteenths (modeled), so at z = 1036/4096 the entry is 64, the fraction
+   12/16 and the factor (191 * 4 + 190 * 12 + 8) >> 4 = 190. A white
+   triangle under black fog then reads that factor. Legs:
    no depth cell at all, a stencil-only cell (STENCIL_EN, bit 3, with a
    24-bit Z and stencil ALWAYS, KEEP), a z ramp across the strip, and an
    ARGB1555 target. Under R128_JIT=verify and R128_GPU=verify every leg
@@ -41337,12 +41674,8 @@ zfog_draw(rage128_t *dev, float zl, float zr)
 static void
 vectors_zoff_tfog(rage128_t *dev)
 {
-    const double z   = 0.25;
-    const double q   = z * 255.0;
-    const int    i   = (int) q;
-    const double fr  = q - i;
-    const double f   = ((255 - i) + ((255 - (i + 1)) - (255 - i)) * fr) / 255.0;
-    const uint32_t c = (uint32_t) (f * 255.0 + 0.5);
+    const double   z    = 1036.0 / 4096.0;
+    const uint32_t c    = 190;
     const uint32_t want = 0xff000000u | (c << 16) | (c << 8) | c;
     uint64_t jr0, jr1, jt, js, jm0, jm1;
     uint64_t gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
@@ -41364,11 +41697,9 @@ vectors_zoff_tfog(rage128_t *dev)
     /* no depth cell */
     wr(dev, RAGE128_TEX_CNTL_C, 0x80);
     zfog_draw(dev, (float) z, (float) z);
-    printf("zoff-tfog no depth cell: (0,0)=%08x (3,0)=%08x want %08x (index %d, fraction %.2f)\n",
-           px[0], px[3], want, i, fr);
+    printf("zoff-tfog no depth cell: (0,0)=%08x (3,0)=%08x want %08x\n", px[0], px[3], want);
     check32("zoff-tfog no depth cell: pixel (0,0)", px[0], want);
     check32("zoff-tfog no depth cell: pixel (3,0)", px[3], want);
-    check_true("zoff-tfog: the factor is a blend of two entries", fr > 0.0 && fr < 1.0);
 
     /* stencil only: 24-bit Z with stencil, Z ALWAYS, stencil ALWAYS, KEEP */
     for (int k = 0; k < 64 * 4; k++)
@@ -44167,7 +44498,8 @@ static const char *const shard_units[] = {
     "float-color",
     "stipple-fast", "lanegap-expectedfail", "gpu-carry", "gpu-r2d", "tex-keep",
     "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks", "subpic-x0", "subpic-hli",
-    "maxx-secondary", "tex-keep-wrap", "tex-cache-wrap"
+    "maxx-secondary", "tex-keep-wrap", "tex-cache-wrap",
+    "tfog-rule"
 };
 static char *selected_units;
 
@@ -44938,6 +45270,8 @@ main(int argc, char **argv)
         run_tex_cache_store();
     if (unit_selected("tex-cache-wrap"))
         run_tex_cache_wrap();
+    if (unit_selected("tfog-rule"))
+        run_tfog_rule(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("lfb-marks"))
         run_lfb_marks();
     if (unit_selected("subpic-x0"))

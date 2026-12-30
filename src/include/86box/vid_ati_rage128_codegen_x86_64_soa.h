@@ -533,24 +533,23 @@ r128_x64_soa_fogf(r128_x64_emit_t *e)
     r128_x64_movaps_rr(e, 14, 0);
 }
 
-/* Table fog factor lanes into xmm14, the interpreter's blend between
-   adjacent table entries. Only untextured states with Z on get here
-   (r128_jit_soa_can). The raw fixed-point zline lanes come from the
-   frame slots R128_X64_SP_SOA_TFA/TFB as two pairs of 64-bit integers
-   and are clamped to [0, 1.0] per lane in general registers, as the
-   interpreter's zc is. q = (zc * 255) >> 7 (r128_zfx_fogpos) holds the
-   entry i in the high dword and the fraction fr in the low dword.
-   With T the fog table, t = (float) fr * 2^-32 and i1 = min(i + 1, 255):
-     f = (T[i] + (T[i1] - T[i]) * t) / 255.0f
-   Lanes: xmm1 (float) fr, then t; xmm14 fd = T[i1] - T[i]; xmm15
-   fa = T[i]. Mirrors r128_a64_soa_tfogf. */
+/* Table fog factor lanes into xmm14, in the interpreter's integer steps.
+   Only untextured states with Z on get here (r128_jit_soa_can). The raw
+   fixed-point zline lanes come from the frame slots
+   R128_X64_SP_SOA_TFA/TFB as two pairs of 64-bit integers and are clamped
+   to [0, 1.0] per lane in general registers, as the interpreter's zc is.
+   pos = zc >> 27 with 0x1000 lowered to 0xfff (r128_zfx_fogpos) holds the
+   entry i in [11:4] and the sixteenths fr in [3:0]. With T the fog table,
+   where T[256] is what the last entry is blended with:
+     f = ((T[i] * 16 + (T[i+1] - T[i]) * fr + 8) >> 4) / 255.0f
+   (r128_fog_level). One word load per lane gets both entries, T[i] in
+   the low byte. Lanes: xmm1 pos, then fr; xmm15 T[i]; xmm14 both
+   entries, then T[i+1], then the sum. PMADDWD multiplies the low words of
+   T[i+1] - T[i] and fr, both of which fit 16 bits; the high word of fr is
+   0. Mirrors r128_a64_soa_tfogf. */
 static void
 r128_x64_soa_tfogf(r128_x64_emit_t *e)
 {
-    float f2m32 = 1.0f / 4294967296.0f;
-    float fm[4] = { f2m32, f2m32, f2m32, f2m32 };
-    int   c2m32 = r128_x64_pool_add(e, fm, 16, 16);
-
     r128_x64_movaps_ld(e, 12, X64_RSP, R128_X64_SP_SOA_TFA);
     r128_x64_movaps_ld(e, 13, X64_RSP, R128_X64_SP_SOA_TFB);
     r128_x64_ld(e, 1, X64_RCX, X64_RBX,
@@ -565,30 +564,29 @@ r128_x64_soa_tfogf(r128_x64_emit_t *e)
             xs = 0;
         }
         r128_x64_zfx_clamp(e, X64_RAX, X64_RDX, xs);
-        r128_x64_mov_r_r(e, 1, X64_RDX, X64_RAX);
-        r128_x64_shift_imm(e, 4, 1, X64_RDX, 8);
-        r128_x64_alu_r_r(e, 0x29, 1, X64_RDX, X64_RAX); /* zc * 255 */
-        r128_x64_shift_imm(e, 5, 1, X64_RDX, R128_ZFX_BITS - 32);
-        r128_x64_mov_r_r(e, 1, X64_RAX, X64_RDX);   /* q       */
-        r128_x64_mov_r_r(e, 0, X64_RDX, X64_RAX);   /* fr      */
-        r128_x64_cvtsi2ss_r64(e, 0, X64_RDX);
-        r128_x64_insertps(e, 1, 0, k, 0);         /* (float) */
-        r128_x64_shift_imm(e, 5, 1, X64_RAX, 32); /* i       */
-        r128_x64_mov_r_r(e, 1, X64_RDX, X64_RAX);
-        r128_x64_alu_r_imm(e, 0, 1, X64_RDX, 1);
-        r128_x64_alu_r_imm(e, 7, 1, X64_RAX, 255);
-        r128_x64_cmov(e, X64_CC_AE, 1, X64_RDX, X64_RAX); /* i1      */
-        r128_x64_ldzx8_sib(e, X64_RAX, X64_RCX, X64_RAX); /* T[i]    */
-        r128_x64_ldzx8_sib(e, X64_RDX, X64_RCX, X64_RDX); /* T[i1]   */
-        r128_x64_alu_r_r(e, 0x29, 0, X64_RDX, X64_RAX);
-        r128_x64_cvtsi2ss_r32(e, 0, X64_RDX);
-        r128_x64_insertps(e, 14, 0, k, 0); /* fd      */
-        r128_x64_cvtsi2ss_r32(e, 0, X64_RAX);
-        r128_x64_insertps(e, 15, 0, k, 0); /* fa      */
+        r128_x64_shift_imm(e, 5, 1, X64_RAX, R128_ZFX_BITS - 12);
+        r128_x64_mov_r_r(e, 0, X64_RDX, X64_RAX);
+        r128_x64_shift_imm(e, 5, 0, X64_RDX, 12);
+        r128_x64_alu_r_r(e, 0x29, 0, X64_RAX, X64_RDX);
+        r128_x64_pinsrd(e, 1, X64_RAX, k);       /* pos     */
+        r128_x64_shift_imm(e, 5, 0, X64_RAX, 4); /* i       */
+        r128_x64_alu_r_r(e, 0x01, 1, X64_RAX, X64_RCX);
+        r128_x64_ldzx16(e, X64_RAX, X64_RAX, 0);
+        r128_x64_pinsrd(e, 14, X64_RAX, k); /* T[i] | T[i+1] << 8 */
     }
-    r128_x64_sse_rip(e, 0, 0x59, 1, c2m32);             /* t       */
-    r128_x64_mulps(e, 14, 1);                           /* fd*t    */
-    r128_x64_addps(e, 14, 15);                          /* +fa     */
+    r128_x64_splat_imm(e, 15, 255, X64_RAX);
+    r128_x64_pand(e, 15, 14);  /* T[i]    */
+    r128_x64_psrld(e, 14, 8);  /* T[i+1]  */
+    r128_x64_splat_imm(e, 0, 15, X64_RAX);
+    r128_x64_pand(e, 1, 0);                /* fr      */
+    r128_x64_psubd(e, 14, 15);
+    r128_x64_sse_rr(e, 0x66, 0xF5, 14, 1); /* pmaddwd */
+    r128_x64_pslld(e, 15, 4);
+    r128_x64_paddd(e, 14, 15);
+    r128_x64_splat_imm(e, 0, 8, X64_RAX);
+    r128_x64_paddd(e, 14, 0);
+    r128_x64_psrld(e, 14, 4);                           /* factor  */
+    r128_x64_cvtdq2ps(e, 14, 14);
     r128_x64_sse_rip(e, 0, 0x5E, 14, R128_X64_CP_255F); /* divps   */
 }
 

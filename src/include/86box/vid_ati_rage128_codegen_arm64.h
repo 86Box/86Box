@@ -242,12 +242,21 @@ r128_a64_strh(r128_a64_emit_t *e, int rt, int rn, int off)
     r128_a64_e32(e, 0x79000000 | ((uint32_t) (off >> 1) << 10) | (rn << 5) | rt);
 }
 
-/* LDRB Wt, [Xn, Xm]: register offset with option LSL and no shift
-   (S = 0); the byte is zero-extended into Wt */
+/* LDRH Wt, [Xn, Xm]: register offset with option LSL and no shift
+   (S = 0), so the address may be odd; the halfword is zero-extended
+   into Wt */
 static void
-r128_a64_ldrb_reg(r128_a64_emit_t *e, int rt, int rn, int rm)
+r128_a64_ldrh_reg(r128_a64_emit_t *e, int rt, int rn, int rm)
 {
-    r128_a64_e32(e, 0x38606800 | (rm << 16) | (rn << 5) | rt);
+    r128_a64_e32(e, 0x78606800 | (rm << 16) | (rn << 5) | rt);
+}
+
+/* LDR Bt, [Xn, #off]: the byte goes to lane 0 of Vt and the rest of Vt
+   is cleared */
+static void
+r128_a64_ldr_b(r128_a64_emit_t *e, int vt, int rn, int off)
+{
+    r128_a64_e32(e, 0x3D400000 | ((uint32_t) off << 10) | (rn << 5) | vt);
 }
 
 static void
@@ -377,6 +386,13 @@ static void
 r128_a64_sub_w_reg(r128_a64_emit_t *e, int rd, int rn, int rm)
 {
     r128_a64_e32(e, 0x4B000000 | (rm << 16) | (rn << 5) | rd);
+}
+
+/* wd = wn - (wm >> sh), logical shift */
+static void
+r128_a64_sub_w_lsr(r128_a64_emit_t *e, int rd, int rn, int rm, int sh)
+{
+    r128_a64_e32(e, 0x4B400000 | (rm << 16) | ((uint32_t) sh << 10) | (rn << 5) | rd);
 }
 
 static void
@@ -738,13 +754,6 @@ r128_a64_zfx_clamp(r128_a64_emit_t *e, int xt)
     r128_a64_mov_x_imm64(e, xt, 1ull << R128_ZFX_BITS);
     r128_a64_cmp_x_reg(e, 16, xt);
     r128_a64_csel_x(e, 16, xt, 16, A64_GT); /* z > 1.0 -> 1.0 */
-}
-
-/* xd = cond ? xn : xm + 1 */
-static void
-r128_a64_csinc_x(r128_a64_emit_t *e, int xd, int xn, int xm, int cond)
-{
-    r128_a64_e32(e, 0x9A800400 | (xm << 16) | (cond << 12) | (xn << 5) | xd);
 }
 
 static void
@@ -1955,42 +1964,37 @@ r128_a64_gen_fog(r128_a64_gen_t *g)
         r128_a64_fcmp_s(&g->e, 27, 26);
         r128_a64_fcsel_s(&g->e, 27, 26, 27, A64_GT); /* f>1 -> 1            */
     } else {
-        /* Table fog, blending between adjacent entries the way the
-           interpreter splits the depth: q = (zc * 255) >> 7
-           (r128_zfx_fogpos) holds the entry index i in its high word
-           and a 32-bit fraction in its low word. Then
-           f = (T[i] + (T[i1] - T[i]) * t) / 255.0f with
-           t = (float) fraction * 2^-32 and i1 = i + 1, or i at 255.
-           zc is recomputed here from zline (d0) with the Z block's
+        /* Table fog, in the interpreter's integer steps. The position
+           pos = zc >> 27, with 0x1000 (zc = 1.0) lowered to 0xfff
+           (r128_zfx_fogpos), holds the entry i in [11:4] and the
+           sixteenths fr in [3:0]. The factor is
+           (T[i] * 16 + (T[i+1] - T[i]) * fr + 8) >> 4, which equals
+           r128_fog_level's sum; T[256] is what the last entry is blended
+           with. zc is recomputed here from zline (d0) with the Z block's
            clamp. This code uses only x16 and x25 as general scratch
-           (w17 holds zi and x26 the Z cell): the fraction moves to s27
-           before x16 takes the index, and x25 steps from &T[i] to
-           &T[i1] with CSINC, which keeps &T[i] when i is 255. f is
-           already within [0,1], so the C's clamp needs no code
-           here. */
+           (w17 holds zi and x26 the Z cell), so x25 becomes &T[i] and
+           both entries are loaded from there into vector registers,
+           where the sum is taken in lane 0 (the loads clear the other
+           lanes). URSHR adds the 8 before it shifts by 4. f is already
+           within [0,1], so the C's clamp needs no code here. */
         r128_a64_zfx_clamp(&g->e, 25);
-        r128_a64_lsl_x(&g->e, 25, 16, 8);
-        r128_a64_sub_x_reg(&g->e, 16, 25, 16); /* zc * 255            */
-        r128_a64_lsr_x(&g->e, 16, 16, R128_ZFX_BITS - 32); /* q = i<<32 | fr */
-        r128_a64_ucvtf_s_w(&g->e, 27, 16); /* float(fr) (low w)   */
-        r128_a64_lsr_x(&g->e, 16, 16, 32); /* i                   */
+        r128_a64_lsr_x(&g->e, 16, 16, R128_ZFX_BITS - 12);
+        r128_a64_sub_w_lsr(&g->e, 16, 16, 16, 12); /* pos             */
+        r128_a64_and_w_bitmask(&g->e, 25, 16, 15);
+        r128_a64_fmov_s_w(&g->e, 29, 25); /* fr                  */
+        r128_a64_lsr_w(&g->e, 16, 16, 4); /* i                   */
         r128_a64_ldr_x(&g->e, 25, 0, (int) offsetof(r128_jit_tri_t, fog_table));
         r128_a64_add_x_reg(&g->e, 25, 25, 16); /* &T[i]               */
-        r128_a64_cmp_w_imm(&g->e, 16, 255);
-        r128_a64_ldrb_reg(&g->e, 16, 25, 31);        /* T[i]                */
-        r128_a64_csinc_x(&g->e, 25, 25, 25, A64_HS); /* &T[i1]              */
-        r128_a64_ldrb_reg(&g->e, 25, 25, 31);        /* T[i1]               */
-        r128_a64_sub_w_reg(&g->e, 25, 25, 16);       /* T[i1]-T[i]          */
-        r128_a64_scvtf_s_w(&g->e, 29, 25);           /* fd                  */
-        r128_a64_ucvtf_s_w(&g->e, 30, 16);           /* fa                  */
-        r128_a64_movz_w(&g->e, 16, 0x2F80, 1);       /* 2^-32f bits         */
-        r128_a64_fmov_s_w(&g->e, 26, 16);
-        r128_a64_fmul_s(&g->e, 27, 27, 26);    /* t                   */
-        r128_a64_fmul_s(&g->e, 29, 29, 27);    /* fd*t                */
-        r128_a64_fadd_s(&g->e, 27, 30, 29);    /* fa + fd*t           */
+        r128_a64_ldr_b(&g->e, 27, 25, 0);   /* T[i]                */
+        r128_a64_ldr_b(&g->e, 30, 25, 1);   /* T[i+1]              */
+        r128_a64_sub_4s(&g->e, 30, 30, 27); /* T[i+1]-T[i]         */
+        r128_a64_shl_4s(&g->e, 27, 27, 4);
+        r128_a64_mla_4s(&g->e, 27, 30, 29);
+        r128_a64_urshr_4s(&g->e, 27, 27, 4); /* factor, 0..255      */
+        r128_a64_ucvtf_4s(&g->e, 27, 27);
         r128_a64_movz_w(&g->e, 16, 0x437F, 1); /* 255.0f bits         */
         r128_a64_fmov_s_w(&g->e, 29, 16);
-        r128_a64_fdiv_s(&g->e, 27, 27, 29);   /* f = .../255.0f      */
+        r128_a64_fdiv_s(&g->e, 27, 27, 29);   /* f = factor/255.0f   */
         r128_a64_fmov_s_imm(&g->e, 26, 0x70); /* 1.0f (shared lerp)  */
     }
     r128_a64_dup_4s_lane0(&g->e, 29, 27); /* f splat             */
