@@ -214,7 +214,7 @@ rb_worker_thread(void *priv)
                correctness, because the walk itself skips rows it does
                not own. A range wider than the real rows only makes the
                skip rarer. */
-            if (c->py1 - c->py0 + 1 < rb->nthreads) {
+            if ((int64_t) c->py1 - c->py0 + 1 < rb->nthreads) {
                 int own = 0;
 
                 for (int32_t y = c->py0; y <= c->py1; y++)
