@@ -892,6 +892,14 @@ mystique_in(uint16_t addr, void *priv)
                 temp = svga->attrregs[svga->attraddr];
             break;
 
+        case 0x3c2:
+            /* INSTS0: the switch sense bit and the two feature inputs always read 1; bit 7 is the
+               vertical retrace interrupt. */
+            temp = 0x70;
+            if ((mystique->status & STATUS_VSYNCPEN) && ((svga->crtc[0x11] & 0x30) == 0x10))
+                temp |= 0x80;
+            break;
+
         case 0x3c5:
             /* A reserved sequencer index reads zeroes. */
             if (svga->seqaddr > 4)
