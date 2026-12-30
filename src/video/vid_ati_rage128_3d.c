@@ -99,6 +99,7 @@ rage128_3d_reg_read(rage128_t *dev, uint32_t off, uint32_t *val)
         case RAGE128_Z_OFFSET_C:           *val = dev->t3d.z_offset; return 1;
         case RAGE128_Z_PITCH_C:            *val = dev->t3d.z_pitch; return 1;
         case RAGE128_Z_STEN_CNTL_C:        *val = dev->t3d.z_sten_cntl; return 1;
+        case RAGE128_TEX_CNTL:
         case RAGE128_TEX_CNTL_C:           *val = dev->t3d.tex_cntl; return 1;
         case RAGE128_MISC_3D_STATE_CNTL:   *val = dev->t3d.misc_3d_state_cntl; return 1;
         case RAGE128_FOG_COLOR_C:          *val = dev->t3d.fog_color; return 1;
@@ -228,6 +229,10 @@ rage128_3d_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
         case RAGE128_Z_OFFSET_C:           MERGE(dev->t3d.z_offset); return 1;
         case RAGE128_Z_PITCH_C:            MERGE(dev->t3d.z_pitch); return 1;
         case RAGE128_Z_STEN_CNTL_C:        MERGE(dev->t3d.z_sten_cntl); return 1;
+        /* TEX_CNTL (0x1800) and TEX_CNTL_C (0x1c9c) are one register at two
+           addresses, so the last write through either wins; the evidence
+           is at the TEX_CNTL define. */
+        case RAGE128_TEX_CNTL:
         case RAGE128_TEX_CNTL_C:           MERGE(dev->t3d.tex_cntl); return 1;
         case RAGE128_MISC_3D_STATE_CNTL:   MERGE(dev->t3d.misc_3d_state_cntl); return 1;
         case RAGE128_FOG_COLOR_C:          MERGE(dev->t3d.fog_color); return 1;

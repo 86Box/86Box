@@ -39009,8 +39009,9 @@ run_texture_alpha(int verbose)
    back. */
 #define DI_PIX(x, y) (*(uint16_t *) &dev->svga.vram[X64L_A + ((y) * 64 + (x)) * 2])
 
+/* tex_reg is the address TEX_CNTL is written at. */
 static void
-di_draw(rage128_t *dev, uint32_t scale, uint32_t tex_cntl)
+di_draw_at(rage128_t *dev, uint32_t scale, uint32_t tex_reg, uint32_t tex_cntl)
 {
     static rage128_raster_state_t rs;
     r3d_vtx_t                     v[3];
@@ -39018,7 +39019,7 @@ di_draw(rage128_t *dev, uint32_t scale, uint32_t tex_cntl)
     for (int i = 0; i < 64 * 4; i++)
         *(uint16_t *) &dev->svga.vram[X64L_A + i * 2] = 0x1234;
     wr(dev, RAGE128_SCALE_3D_CNTL, scale);
-    wr(dev, RAGE128_TEX_CNTL_C, tex_cntl);
+    wr(dev, tex_reg, tex_cntl);
     memset(v, 0, sizeof(v));
     for (int k = 0; k < 3; k++) {
         v[k].z       = 0.25f;
@@ -39031,6 +39032,12 @@ di_draw(rage128_t *dev, uint32_t scale, uint32_t tex_cntl)
     rage128_raster_state_capture(dev, &rs);
     rage128_raster_submit_tri(dev, &rs, &v[0], &v[1], &v[2]);
     flush_sync(dev);
+}
+
+static void
+di_draw(rage128_t *dev, uint32_t scale, uint32_t tex_cntl)
+{
+    di_draw_at(dev, scale, RAGE128_TEX_CNTL_C, tex_cntl);
 }
 
 static void
@@ -39106,6 +39113,42 @@ vectors_dither_init(rage128_t *dev)
         printf("SKIP dither-init GPU: verify backend unavailable\n");
 }
 
+/* TEX_CNTL (0x1800) and TEX_CNTL_C (0x1c9c) are one register: a value
+   written at either address reads back at both and the last write wins.
+   A flat triangle on an RGB565 target then shows that a DITHER_EN bit
+   written at 0x1800 reaches the 3D engine, and a clear at 0x1800 takes
+   it away again. The 2D engine's clear of Z_EN and STENCIL_EN by a
+   DP_GUI_MASTER_CNTL write shows at both addresses too. */
+static void
+vectors_tex_cntl_alias(rage128_t *dev)
+{
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_TEX_CNTL, 0x00000200);
+    check32("tex-cntl: 0x1800 reads back at 0x1c9c", rd(dev, RAGE128_TEX_CNTL_C), 0x00000200);
+    check32("tex-cntl: 0x1800 reads back at 0x1800", rd(dev, RAGE128_TEX_CNTL), 0x00000200);
+    wr(dev, RAGE128_TEX_CNTL_C, 0x00000109);
+    check32("tex-cntl: 0x1c9c reads back at 0x1800", rd(dev, RAGE128_TEX_CNTL), 0x00000109);
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, 0x00f036da);
+    check32("tex-cntl: a GMC write clears Z_EN and STENCIL_EN at 0x1800",
+            rd(dev, RAGE128_TEX_CNTL), 0x00000100);
+
+    x64l_context(dev);
+    wr(dev, 0x16c4, 0x00000004); /* DP_DATATYPE: dst RGB565 */
+    wr(dev, RAGE128_PLANE_3D_MASK_C, 0x0000ffff);
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0x00010000);
+    di_draw_at(dev, 0x02, RAGE128_TEX_CNTL, 0x100);
+    check32("tex-cntl: DITHER_EN at 0x1800 dithers a triangle", DI_PIX(0, 0), 0x8c51);
+    di_draw_at(dev, 0x02, RAGE128_TEX_CNTL_C, 0x100);
+    check32("tex-cntl: control: DITHER_EN at 0x1c9c dithers it too", DI_PIX(0, 0), 0x8c51);
+    di_draw_at(dev, 0x02, RAGE128_TEX_CNTL, 0);
+    check32("tex-cntl: 0 at 0x1800 after it draws undithered", DI_PIX(0, 0), 0x8430);
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_SCALE_3D_CNTL, 0);
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0);
+    wr(dev, RAGE128_PLANE_3D_MASK_C, 0xffffffff);
+    wr(dev, 0x16c4, 0x00000006);
+}
+
 static void
 run_dither_init(int verbose)
 {
@@ -39116,6 +39159,7 @@ run_dither_init(int verbose)
     harness_cfg_memory_mb = 32;
     rage128_t *dev = rage128_init(&ati_rage128_pro_device);
     vectors_dither_init(dev);
+    vectors_tex_cntl_alias(dev);
     close_dev(dev);
     harness_log_quiet = quiet;
 }

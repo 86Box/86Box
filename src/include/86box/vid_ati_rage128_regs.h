@@ -1597,15 +1597,18 @@
 /* The older, non-_C 3D enables and texture offset arrays, counterparts
    of TEX_CNTL_C, PRIM_TEX_0_OFFSET_C and SEC_TEX_0_OFFSET_C. The RRG
    names TEX_CNTL (0x1800) only in its revision history (RRG: Revision
-   History, p. B-7 / PDF 321) and does not name the offset arrays. The
-   motion-compensation driver writes 0x800200 to TEX_CNTL for IDCT
-   blocks, which in the TEX_CNTL_C layout is ALPHA_EN [9] and
-   TEX_CACHE_FLUSH [23] (CCE 3D supplement, TEX_CNTL_C); the device
-   assumes the two registers share that layout, which fits but is not
-   proven. The driver gives each reference surface one offset slot and
-   selects the slots from MC_START_CNTL; its decoder accepts a first
-   slot index up to 11 and a second up to 5 (RE: ATIMCRAA.DLL
-   @b0104370). */
+   History, p. B-7 / PDF 321) and does not name the offset arrays.
+   TEX_CNTL is a second address of TEX_CNTL_C, modeled for every chip
+   from a measured Rage 128 GL. The values written to it fit that
+   layout (CCE 3D supplement, TEX_CNTL_C): 0 "so all texturing functions
+   are disabled" (SDK: Drawing Rectangles, p. 4-12 / PDF 86), DITHER_EN
+   [8] before the gradients of the Windows 2000 display driver, and
+   0x800200, ALPHA_EN [9] and TEX_CACHE_FLUSH [23], for the IDCT blocks
+   of the motion-compensation driver. The motion-compensation model does
+   not read the value. That driver gives each reference surface one
+   offset slot and selects the slots from MC_START_CNTL; its decoder
+   accepts a first slot index up to 11 and a second up to 5 (RE:
+   ATIMCRAA.DLL @b0104370). */
 #define RAGE128_TEX_CNTL             0x1800
 #define RAGE128_PRIM_TEX_OFFSET(n)   (0x1840 + (n) * 4) /* n = 0..10 */
 #define RAGE128_SEC_TEX_OFFSET(n)    (0x1880 + (n) * 4) /* n = 0..10 */

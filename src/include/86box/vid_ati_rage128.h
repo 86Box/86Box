@@ -1537,7 +1537,6 @@ typedef struct rage128_t {
     struct {
         uint32_t tex_off[11]; /* 0x1840..0x1868: src1 reference slots 0-10 */
         uint32_t sec_off[11]; /* 0x1880..0x18a8: slot 11, then src2 0-5    */
-        uint32_t tex_cntl;
         uint32_t scale_pitch;     /* 0x199c, bytes >> 3 */
         uint32_t sec_scale_pitch; /* 0x1980, bytes >> 3 */
         uint32_t src1_cntl, src2_cntl, dst_cntl, start_cntl;
