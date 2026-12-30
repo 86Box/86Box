@@ -80,6 +80,11 @@ void codegen_link_store(codeblock_t *block, int offset, int size);
 #define LOONG64_STACKOFF_INT(reg) (56 + ((reg) - REG_S0) * 8)
 #define LOONG64_STACKOFF_FP(freg) (128 + ((freg) - REG_F24) * 8)
 
+/*Runtime-detected LoongArch64 host extensions (probed via AT_HWCAP in
+  codegen_backend_init()).*/
+extern int loong64_has_lasx;
+extern int loong64_has_lbt_x86;
+
 /*Branch/jump.*/
 
 void host_loong64_B(codeblock_t *block, void *dest);
@@ -102,6 +107,8 @@ uint32_t *host_loong64_BLT_SHORT_(codeblock_t *block, int src_a_reg, int src_b_r
 uint32_t *host_loong64_BGE_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg);
 uint32_t *host_loong64_BLTU_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg);
 uint32_t *host_loong64_BGEU_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg);
+uint32_t *host_loong64_BCEQZ_SHORT_(codeblock_t *block, int cj);
+uint32_t *host_loong64_BCNEZ_SHORT_(codeblock_t *block, int cj);
 void      host_loong64_short_branch_set_offset(uint32_t *opcode, void *dest);
 
 /*Emit 'if (cond) skip next; B <patched>' templates, return pointer to the
@@ -268,6 +275,31 @@ void host_loong64_VLD_IMM(codeblock_t *block, int dst_vreg, int base_reg, int of
 void host_loong64_VST_IMM(codeblock_t *block, int src_vreg, int base_reg, int offset);
 void host_loong64_VLD_REG(codeblock_t *block, int dst_vreg, int base_reg, int offset_reg);
 void host_loong64_VST_REG(codeblock_t *block, int src_vreg, int base_reg, int offset_reg);
+/*LASX 256-bit loads/stores and vector helpers (emit only when loong64_has_lasx).*/
+void host_loong64_XVLD_IMM(codeblock_t *block, int dst_xreg, int base_reg, int offset);
+void host_loong64_XVST_IMM(codeblock_t *block, int src_xreg, int base_reg, int offset);
+void host_loong64_XVLD_REG(codeblock_t *block, int dst_xreg, int base_reg, int offset_reg);
+void host_loong64_XVST_REG(codeblock_t *block, int src_xreg, int base_reg, int offset_reg);
+void host_loong64_XVREPLGR2VR_B(codeblock_t *block, int dst_xreg, int src_greg);
+void host_loong64_XVREPLGR2VR_H(codeblock_t *block, int dst_xreg, int src_greg);
+void host_loong64_XVREPLGR2VR_W(codeblock_t *block, int dst_xreg, int src_greg);
+void host_loong64_XVREPLGR2VR_D(codeblock_t *block, int dst_xreg, int src_greg);
+void host_loong64_XVAND_V(codeblock_t *block, int dst_xreg, int src_a_xreg, int src_b_xreg);
+void host_loong64_XVOR_V(codeblock_t *block, int dst_xreg, int src_a_xreg, int src_b_xreg);
+void host_loong64_XVXOR_V(codeblock_t *block, int dst_xreg, int src_a_xreg, int src_b_xreg);
+void host_loong64_XVPICKEV_D(codeblock_t *block, int dst_xreg, int src_a_xreg, int src_b_xreg);
+void host_loong64_XVPICKOD_D(codeblock_t *block, int dst_xreg, int src_a_xreg, int src_b_xreg);
+void host_loong64_XVPERMI_D(codeblock_t *block, int dst_xreg, int src_xreg, int imm);
+void host_loong64_XVSETEQZ_V(codeblock_t *block, int dst_fcc, int src_xreg);
+void host_loong64_XVSETNEZ_V(codeblock_t *block, int dst_fcc, int src_xreg);
+/*LSX 128-bit logical / deinterleave / zero-test helpers.*/
+void host_loong64_VAND_V(codeblock_t *block, int dst_vreg, int src_a_vreg, int src_b_vreg);
+void host_loong64_VOR_V(codeblock_t *block, int dst_vreg, int src_a_vreg, int src_b_vreg);
+void host_loong64_VXOR_V(codeblock_t *block, int dst_vreg, int src_a_vreg, int src_b_vreg);
+void host_loong64_VPICKEV_D(codeblock_t *block, int dst_vreg, int src_a_vreg, int src_b_vreg);
+void host_loong64_VPICKOD_D(codeblock_t *block, int dst_vreg, int src_a_vreg, int src_b_vreg);
+void host_loong64_VSETEQZ_V(codeblock_t *block, int dst_fcc, int src_vreg);
+void host_loong64_VSETNEZ_V(codeblock_t *block, int dst_fcc, int src_vreg);
 
 /*GPR <-> FPR bit copies, and the FP<->FP register copy.*/
 void host_loong64_MOVGR2FR_W(codeblock_t *block, int dst_freg, int src_greg);
