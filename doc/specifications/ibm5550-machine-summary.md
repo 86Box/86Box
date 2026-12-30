@@ -6,13 +6,13 @@ The IBM 5550 is a personal computer series that IBM marketed in Japan, Korea, Ta
 
 The 86Box currently supports following machines:
 
-* 5551-Axx; released in March 1983
-* 5551-Bxx; released in March 1983
-* 5551-M1x; released in October 1988
-** M12: Two 5" diskette, M18: One 5" diskette and 30 MB hard disk
-* 5535-M18; released in September 1987
+* 5551-Axx; 8086, 5" 720 KB diskette, monochrome with 16x16 font. Released in March 1983.
+* 5551-Bxx; 8086, 5" 720 KB diskette, monochrome with 24x24 font. Released in March 1983.
+* 5551-M1x; 80286, 5" 1.2 MB diskette, monochrome with 24x24 font. Released in October 1988.
+  * M12: Two 5" diskette, M18: One 5" diskette and 30 MB hard disk
+* 5535-M18; 80286, 3.5" 1.44 MB diskette, monochrome with 16x16 font. Released in September 1987.
 
-IBM 5550's architecture looks like the IBM PC-XT's, but there are differences not only in keyboard and display, but also in IRQ, DMA and PIT.
+IBM 5550's architecture looks like the IBM PC-XT's, but there are differences not only in keyboard and display, but also in IRQ and PIT.
 
 The model A and B shares the same IPL ROM. The model C was shipped later, so probably doesn't.
 
@@ -26,9 +26,9 @@ The following is a list of the model 5551-M1x systemboard features:
   * 8254:  three programmable timer/counter
   * 8237A: four-channel DMA controller
   * 8259A: eight-level programmable interrupt controller
-* 32 KB IPL ROM
+* 32 KB 200 ns IPL ROM
 * 512 KB 210 ns font ROM (JIS X 0201, JIS X 0208 Level 1, 2 and IBM character set)
-* 1 MB RAM for main memory
+* 1 MB 80 ns DRAM for main memory
 * 4 KB 45 ns SRAM for code buffer and 256 KB 130ns DRAM for video memory
 * CMOS RAM with battery backup
   * Oki MSM5832: Real-time clock
@@ -94,7 +94,21 @@ The IBM 5550 has four DMA channels.
 | F0000h        | 32 KB window for Font ROM (option for Model A, B)         | 
 | F8000h        | 32 or 16 KB IPL ROM                                       | 
 
-The 384/768 KB bank-switched memory is used for virtual disk driver ($VDISK.SYS), Multi-phrase Kana-Kanji converter ($MKKCVT0.SYS), 3270PC and 5250PC.
+The 384/768 KB bank-switched memory is used for virtual disk driver ($VDISK.SYS), Multi-phrase Kana-Kanji converter ($MKKCVT0.SYS), 3270PC and 5250PC. They were sold as an option adapter for early models. The model 5551-M and P has 384 KB of bank-switched memory on the system board.
+
+For the CJK font ROM, read 'ibm5550-fontcard.md'.
+
+## Memory latency
+
+Score result from the mt55 (https://github.com/akmed772/mt55).
+
+5551-M:
+
+* Seg 0000 - Main memory: 1280
+* Seg A000 - Video memory: 310
+* Seg E000 - Code buffer: 430
+* Seg F000 - Font ROM: 600
+* Seg F800 - IPL ROM: 1030
 
 ## Diskette
 
