@@ -83,6 +83,8 @@ enum ESPASCMode {
 #define ESP_WTEST        0xa
 #define ESP_CFG2         0xb
 #define ESP_CFG3         0xc
+#define CFG3_FASTCLK     0x08
+#define CFG3_FASTSCSI    0x10
 #define ESP_RES3         0xd
 #define ESP_TCHI         0xe
 #define ESP_RES4         0xf
@@ -206,7 +208,7 @@ typedef struct esp_t {
     uint32_t dma_regs[8];
     uint32_t sbac;
 
-    double period;
+    double byte_us; /* Time for each byte of the current command's data, with the drive's delay spread over it */
 
     pc_timer_t timer;
 
@@ -260,7 +262,9 @@ static void esp_dma_enable(esp_t *dev, int level);
 static void esp_do_dma(esp_t *dev);
 static void esp_do_nodma(esp_t *dev);
 static void esp_pci_dma_memory_rw(esp_t *dev, uint8_t *buf, uint32_t len, int dir);
+static double esp_bus_rate(esp_t *dev);
 static void esp_timer_on(esp_t *dev, scsi_device_t *sd, double p);
+static void esp_start_transfer(esp_t *dev);
 static void esp_command_complete(void *priv, uint32_t status);
 static void esp_dma_ti_check(esp_t *dev);
 static void esp_nodma_ti_dataout(esp_t *dev);
@@ -562,6 +566,9 @@ esp_do_command_phase(esp_t *dev)
     if (!cmdlen)
         return;
 
+    /* A hard disk includes the bus time in its delay, so it needs the rate now. */
+    scsi_bus_set_speed(dev->bus, esp_bus_rate(dev));
+
     fifo8_pop_buf(&dev->cmdfifo, buf, cmdlen);
 
     for (int i = 0; i < cmdlen; i++)
@@ -653,13 +660,7 @@ esp_dma_enable(esp_t *dev, int level)
     if (level) {
         esp_log("ESP DMA Enabled\n");
         dev->dma_enabled = 1;
-        timer_stop(&dev->timer);
-        if (((dev->rregs[ESP_CMD] & CMD_CMD) != CMD_TI) && ((dev->rregs[ESP_CMD] & CMD_CMD) != CMD_PAD))
-            timer_on_auto(&dev->timer, 40.0);
-        else {
-            esp_log("Period = %lf\n", dev->period);
-            timer_on_auto(&dev->timer, dev->period);
-        }
+        esp_start_transfer(dev);
     } else {
         esp_log("ESP DMA Disabled\n");
         dev->dma_enabled = 0;
@@ -1289,18 +1290,61 @@ esp_command_complete(void *priv, uint32_t status)
     esp_raise_irq(dev);
 }
 
+/* Bytes per second on the SCSI bus, from the mode the chip is set to. */
+static double
+esp_bus_rate(esp_t *dev)
+{
+    const uint8_t cfg3   = dev->wregs[ESP_CFG3] & (CFG3_FASTSCSI | CFG3_FASTCLK);
+    const uint8_t period = dev->wregs[ESP_WSYNTP] & 0x1f;
+    const int     sync   = !!(dev->wregs[ESP_WSYNO] & 0x0f);
+
+    /* The 53C90A does 5 MB/s both ways (NCR 53C90A/53C90B data sheet, p. 1). */
+    if (dev->mca)
+        return 5000000.0;
+
+    /* Am53C974 Technical Manual, p. 5-19 and 5-25, with the 40 MHz clock Fast SCSI needs. */
+    if (cfg3 == (CFG3_FASTSCSI | CFG3_FASTCLK))
+        return sync ? (40000000.0 / (double) MAX(period, 4)) : 7000000.0;
+
+    if ((cfg3 == CFG3_FASTCLK) && sync)
+        return 40000000.0 / (double) (MAX(period, 7) + 1);
+
+    return 5000000.0;
+}
+
 static void
 esp_timer_on(esp_t *dev, scsi_device_t *sd, double p)
 {
-    if ((dev->wregs[ESP_CFG3] & 0x18) == 0x18) {
-        /* Fast SCSI: 10000000 bytes per second */
-        dev->period = (p > 0.0) ? p : (((double) sd->buffer_length) * 0.1);
-    } else  {
-        /* Normal SCSI: 5000000 bytes per second */
-        dev->period = (p > 0.0) ? p : (((double) sd->buffer_length) * 0.2);
+    if (p <= 0.0)
+        p = ((double) sd->buffer_length) * (1000000.0 / esp_bus_rate(dev));
+
+    dev->byte_us = p / (double) sd->buffer_length;
+
+    timer_on_auto(&dev->timer, p + 40.0);
+}
+
+/* Time the transfer that has just been started. A driver can fetch one command's
+   data in several transfers, so each takes its share of the time. */
+static void
+esp_start_transfer(esp_t *dev)
+{
+    const uint8_t cmd    = dev->rregs[ESP_CMD] & CMD_CMD;
+    const uint8_t phase  = esp_get_phase(dev);
+    double        period = 40.0;
+
+    if (((cmd == CMD_TI) || (cmd == CMD_PAD)) && ((phase == STAT_DI) || (phase == STAT_DO)) &&
+        (dev->xfer_counter > 0)) {
+        uint32_t len = dev->xfer_counter;
+
+        if (dev->dma)
+            len = MIN(len, esp_get_tc(dev));
+
+        period = dev->byte_us * (double) len;
     }
 
-    timer_on_auto(&dev->timer, dev->period + 40.0);
+    esp_log("Period = %lf\n", period);
+    timer_stop(&dev->timer);
+    timer_on_auto(&dev->timer, period);
 }
 
 static void
@@ -1569,6 +1613,11 @@ esp_reg_write(esp_t *dev, uint32_t saddr, uint32_t val)
                     break;
                 case CMD_TI:
                     esp_log("Transfer Information val=%02X\n", val);
+                    /* The DMA engine can be started before or after this command, and the
+                       transfer begins with the later one. An engine with nothing left to
+                       move is waiting to be started again. */
+                    if (!dev->mca && dev->dma && dev->dma_enabled && dev->dma_regs[DMA_WBC])
+                        esp_start_transfer(dev);
                     break;
                 case CMD_ICCS:
                     esp_log("ESP SCSI ICCS\n");
@@ -1595,8 +1644,7 @@ esp_reg_write(esp_t *dev, uint32_t saddr, uint32_t val)
                     break;
                 case CMD_PAD:
                     esp_log("PAD=%02X\n", val);
-                    timer_stop(&dev->timer);
-                    timer_on_auto(&dev->timer, dev->period);
+                    esp_start_transfer(dev);
                     esp_log("ESP Transfer Pad\n");
                     break;
                 case CMD_SATN:
@@ -2527,7 +2575,7 @@ ncr53c9x_mca_init(const device_t *info)
 
     timer_add(&dev->timer, esp_callback, dev, 0);
 
-    scsi_bus_set_speed(dev->bus, 10000000.0);
+    scsi_bus_set_speed(dev->bus, 5000000.0);
 
     return dev;
 }
