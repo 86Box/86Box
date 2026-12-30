@@ -33284,6 +33284,113 @@ vectors_line_walk_reg(rage128_t *dev)
               "VERIFY MISMATCH", 0);
 }
 
+/* A POLYLINE packet over the given points. Each segment is one walk of
+   lw_want without its end point, or with it under DST_LAST_PEL; the
+   pattern runs on from segment to segment, *phase giving the position the
+   first one starts at. */
+static void
+lw_poly(rage128_t *dev, uint32_t *want, const struct lw_set *s,
+        const int (*pt)[2], int npt, int *phase)
+{
+    uint32_t pl[24], n = 0;
+
+    wr(dev, RAGE128_DP_CNTL, 0x00000003u | s->cntl);
+    pl[n++] = lw_gmc(s);
+    pl[n++] = 0x01018000u; /* DST_PITCH_OFFSET */
+    pl[n++] = ((uint32_t) s->sc[1] << 16) | (uint32_t) s->sc[0];
+    pl[n++] = ((uint32_t) s->sc[3] << 16) | (uint32_t) s->sc[2];
+    if (s->brush == 6)
+        pl[n++] = LW_BG;
+    pl[n++] = LW_FG;
+    if (s->brush != 13)
+        pl[n++] = LW_PAT;
+    for (int i = 0; i < npt; i++)
+        pl[n++] = ((uint32_t) pt[i][1] << 16) | (uint32_t) pt[i][0];
+    rage128_2d_packet3(dev, 0x95u << 8, pl, n);
+    for (int i = 0; i + 1 < npt; i++) {
+        int dx = pt[i + 1][0] - pt[i][0], dy = pt[i + 1][1] - pt[i][1];
+        int len = (abs(dx) > abs(dy) ? abs(dx) : abs(dy)) + ((s->cntl & LW_LAST) != 0);
+
+        lw_want(want, s, pt[i][0], pt[i][1], dx, dy, len, *phase);
+        *phase += len;
+    }
+}
+
+static void
+vectors_line_walk_poly(rage128_t *dev)
+{
+    /* slopes of 1/2, where the error term reaches zero, and a repeated
+       point, a segment of no length */
+    static const int ties[6][2] = { { 10, 10 }, { 30, 20 }, { 10, 30 }, { 20, 50 }, { 30, 30 }, { 50, 40 } };
+    static const int rept[5][2] = { { 5, 5 }, { 5, 5 }, { 20, 9 }, { 20, 9 }, { 30, 40 } };
+    static uint32_t  want[LW_DIM * LW_DIM];
+    struct lw_set    s;
+    char             what[128];
+    int              phase;
+
+    flush_sync(dev);
+    harness_log_tail_reset();
+
+    s = lw_lane[0];
+    lw_begin(dev, want);
+    phase = 0;
+    lw_poly(dev, want, &s, ties, 2, &phase);
+    check_true("2d line walk: a polyline from (10,10) to (30,20) steps on the first tie",
+               lw_same(dev, want) && want[11 * LW_DIM + 11] == LW_FG
+                   && want[20 * LW_DIM + 30] == LW_PRE);
+
+    for (int lane = 0; lane < 4; lane++)
+        for (int mode = 0; mode < 4; mode++) {
+            for (int oct = 0; oct < 8; oct++) {
+                int ok = 1;
+
+                s      = lw_lane[lane];
+                s.cntl = ((mode & 1) ? LW_SIGN : 0) | ((mode & 2) ? LW_LAST : 0);
+                for (int i = 0; i < 6; i++) {
+                    int dx, dy, pt[2][2];
+
+                    lw_octant(oct, lw_slope[i], &dx, &dy);
+                    pt[0][0] = lane == 3 ? 32 - dx : 32;
+                    pt[0][1] = lane == 3 ? 32 - dy : 32;
+                    pt[1][0] = pt[0][0] + dx;
+                    pt[1][1] = pt[0][1] + dy;
+                    lw_begin(dev, want);
+                    wr(dev, RAGE128_BRUSH_Y_X, 0);
+                    phase = 0;
+                    lw_poly(dev, want, &s, (const int(*)[2]) pt, 2, &phase);
+                    ok = ok && lw_same(dev, want);
+                }
+                snprintf(what, sizeof(what),
+                         "2d line walk: polyline, %s, BRES_SIGN %d, LAST_PEL %d, %s major, %s, %s",
+                         lw_lane_name[lane], mode & 1, mode >> 1, (oct & 4) ? "Y" : "X",
+                         (oct & 1) ? "left" : "right", (oct & 2) ? "up" : "down");
+                check_true(what, ok);
+            }
+            /* joints: drawn once, or twice under DST_LAST_PEL, which XOR
+               shows as the old pixel */
+            lw_begin(dev, want);
+            wr(dev, RAGE128_BRUSH_Y_X, 0);
+            phase = 0;
+            lw_poly(dev, want, &s, ties, 6, &phase);
+            snprintf(what, sizeof(what),
+                     "2d line walk: polyline of five tie segments, %s, BRES_SIGN %d, LAST_PEL %d",
+                     lw_lane_name[lane], mode & 1, mode >> 1);
+            check_true(what, lw_same(dev, want));
+            lw_begin(dev, want);
+            wr(dev, RAGE128_BRUSH_Y_X, 0);
+            phase = 0;
+            lw_poly(dev, want, &s, rept, 5, &phase);
+            snprintf(what, sizeof(what),
+                     "2d line walk: polyline with repeated points, %s, BRES_SIGN %d, LAST_PEL %d",
+                     lw_lane_name[lane], mode & 1, mode >> 1);
+            check_true(what, lw_same(dev, want));
+        }
+
+    lw_restore(dev);
+    check_log("2d line walk: the 2D oracle saw no queued polyline mismatch",
+              "VERIFY MISMATCH", 0);
+}
+
 /* 906: the register-started scale blit. The register sequence is the
    one the guide's scaled-blit example programs (SDK: Drawing Rectangles,
    pp. 4-12-4-13 / PDF 86-87), with the source format in
@@ -36772,6 +36879,7 @@ run_gpu2d_verify(void)
     vectors_hostbrush_1052(dev);
     vectors_line_brush_905(dev);
     vectors_line_walk_reg(dev);
+    vectors_line_walk_poly(dev);
     vectors_brush10_24bpp(dev);
     vectors_set_mode_24bpp(dev);
     vectors_rmw_24bpp_src_stride(dev);

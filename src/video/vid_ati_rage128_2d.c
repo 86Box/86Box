@@ -2514,64 +2514,6 @@ rage128_2d_lrq_queue(rage128_t *dev, struct r128_lrq *q, uint8_t rop,
     return 1;
 }
 
-/* Queue a line segment: the same Bresenham walk as rage128_2d_line, but
-   each plotted pixel joins a merged 1-row fill whose dword is the brush
-   color put through the ROP (ROP that does not use the destination,
-   write mask fully open, 32 bpp; the caller checked). Advances *phase
-   exactly as the walk would; the caller puts it back before any
-   re-walk. 0 = not queued (a partial queue is harmless: the re-walk
-   stores the same bytes). */
-static int
-rage128_2d_queue_line(rage128_t *dev, int x0, int y0, int x1, int y1,
-                      uint32_t pat32, int pat_en, int pat_la, int *phase,
-                      uint8_t rop)
-{
-    if (rage128_2d_tiled_any(dev))
-        return 0; /* tiled surfaces take the CPU walk */
-    int                aux_on = (dev->aux_sc_cntl & RAGE128_AUX_SC_ENB_MASK) != 0;
-    uint32_t           v_set  = rage128_rop3(rop, dev->dp_brush_frgd_clr, 0, 0);
-    uint32_t           v_clr  = rage128_rop3(rop, dev->dp_brush_bkgd_clr, 0, 0);
-    int                cx0, cy0, cx1, cy1;
-    int                dx       = x1 > x0 ? x1 - x0 : x0 - x1;
-    int                dy       = y1 > y0 ? y1 - y0 : y0 - y1;
-    int                sx       = x0 < x1 ? 1 : -1;
-    int                sy       = y0 < y1 ? 1 : -1;
-    int                err      = dx - dy;
-    int                last_pel = (dev->dp_cntl & RAGE128_DP_CNTL_DST_LAST_PEL) != 0;
-    struct r128_line_q q        = { 0 };
-
-    rage128_2d_clip(dev, &cx0, &cy0, &cx1, &cy1);
-    for (;;) {
-        int set    = 1;
-        int at_end = (x0 == x1 && y0 == y1);
-
-        if (at_end && !last_pel)
-            break; /* DST_LAST_PEL 0: last pixel not drawn */
-        if (pat_en) {
-            set = rage128_2d_pat32_bit(dev, pat32, *phase);
-            (*phase)++;
-        }
-        if ((set || !pat_la)
-            && x0 >= cx0 && x0 <= cx1 && y0 >= cy0 && y0 <= cy1
-            && (!aux_on || rage128_aux_sc_pass_2d(dev->aux_sc_cntl, dev->aux_sc_rect, x0, y0))) {
-            if (!rage128_2d_lineq_px(dev, &q, x0, y0, set ? v_set : v_clr))
-                return 0;
-        }
-        if (at_end)
-            break;
-        int e2 = err * 2;
-        if (e2 > -dy) {
-            err -= dy;
-            x0 += sx;
-        }
-        if (e2 < dx) {
-            err += dx;
-            y0 += sy;
-        }
-    }
-    return rage128_2d_lineq_flush(dev, &q);
-}
-
 /* The line engine's walk: the next pixel, the error term with its two
    addends, the major axis and the step along each axis. */
 struct r128_bres {
@@ -2621,10 +2563,14 @@ rage128_2d_bres_step(struct r128_bres *w)
     }
 }
 
-/* Queue a Bresenham line started by register writes: the same plot pass
-   as rage128_2d_bres_line, on a copy of its walk state (w is passed by
-   value). Same rules as rage128_2d_queue_line (the pattern position
-   advances in *phase; the caller puts it back before any re-walk). */
+/* Queue a line of n pixels: the same plot pass as rage128_2d_bres_line
+   and rage128_2d_line, on a copy of the caller's walk state (w is passed
+   by value), but each plotted pixel joins a merged 1-row fill whose dword
+   is the brush color put through the ROP (ROP that does not use the
+   destination, write mask fully open, 32 bpp; the caller checked).
+   Advances *phase exactly as the walk would; the caller puts it back
+   before any re-walk. 0 = not queued (a partial queue is harmless: the
+   re-walk stores the same bytes). */
 static int
 rage128_2d_queue_bres(rage128_t *dev, struct r128_bres w, int n,
                       uint32_t pat32, int pat_en, int pat_la, int *phase,
@@ -2657,67 +2603,9 @@ rage128_2d_queue_bres(rage128_t *dev, struct r128_bres w, int n,
     return rage128_2d_lineq_flush(dev, &q);
 }
 
-/* Read-modify-write form of rage128_2d_queue_line: same walk,
-   foreground and background runs, any ROP3 and write mask. Same rules
-   as rage128_2d_queue_line (the pattern position advances; the caller
-   puts it back before a re-walk). */
-static int
-rage128_2d_queue_line_rmw(rage128_t *dev, int x0, int y0, int x1, int y1,
-                          uint32_t pat32, int pat_en, int pat_la,
-                          int *phase, uint8_t rop, int bpp)
-{
-    if (rage128_2d_tiled_any(dev))
-        return 0; /* tiled surfaces take the CPU walk */
-    int             aux_on = (dev->aux_sc_cntl & RAGE128_AUX_SC_ENB_MASK) != 0;
-    int             cx0, cy0, cx1, cy1;
-    int             dx       = x1 > x0 ? x1 - x0 : x0 - x1;
-    int             dy       = y1 > y0 ? y1 - y0 : y0 - y1;
-    int             sx       = x0 < x1 ? 1 : -1;
-    int             sy       = y0 < y1 ? 1 : -1;
-    int             err      = dx - dy;
-    int             last_pel = (dev->dp_cntl & RAGE128_DP_CNTL_DST_LAST_PEL) != 0;
-    struct r128_lrq q        = { 0 };
-
-    rage128_2d_clip(dev, &cx0, &cy0, &cx1, &cy1);
-    for (;;) {
-        int set    = 1;
-        int at_end = (x0 == x1 && y0 == y1);
-
-        if (at_end && !last_pel)
-            break; /* DST_LAST_PEL 0: last pixel not drawn */
-        if (pat_en) {
-            set = rage128_2d_pat32_bit(dev, pat32, *phase);
-            (*phase)++;
-        }
-        if ((set || !pat_la)
-            && x0 >= cx0 && x0 <= cx1 && y0 >= cy0 && y0 <= cy1
-            && (!aux_on || rage128_aux_sc_pass_2d(dev->aux_sc_cntl, dev->aux_sc_rect, x0, y0))) {
-            if (!rage128_2d_lrq_px(&q, x0, y0, set ? 0 : 1)) {
-                rage128_gpu_2d_qskip(dev, 8, 8);
-                return 0;
-            }
-        }
-        if (at_end)
-            break;
-        int e2 = err * 2;
-        if (e2 > -dy) {
-            err -= dy;
-            x0 += sx;
-        }
-        if (e2 < dx) {
-            err += dx;
-            y0 += sy;
-        }
-    }
-    if (!rage128_2d_lrq_flush(&q)) {
-        rage128_gpu_2d_qskip(dev, 8, 8);
-        return 0;
-    }
-    return rage128_2d_lrq_queue(dev, &q, rop, bpp);
-}
-
-/* Read-modify-write form of rage128_2d_queue_bres (foreground and
-   background runs, same pattern position rules). */
+/* Read-modify-write form of rage128_2d_queue_bres: same walk, foreground
+   and background runs, any ROP3 and write mask, same pattern position
+   rules. */
 static int
 rage128_2d_queue_bres_rmw(rage128_t *dev, struct r128_bres w, int n,
                           uint32_t pat32, int pat_en, int pat_la,
@@ -2754,8 +2642,13 @@ rage128_2d_queue_bres_rmw(rage128_t *dev, struct r128_bres w, int n,
     return rage128_2d_lrq_queue(dev, &q, rop, bpp);
 }
 
-/* Line segment from two endpoints (Bresenham), with the brush as the
-   ROP3 pattern operand, clipped by the scissor. The last pixel follows
+/* Line segment from two endpoints, with the brush as the ROP3 pattern
+   operand, clipped by the scissor. The walk is the line engine's
+   (rage128_2d_bres_step), set up as in ATI's line sample: ERR = -major,
+   INC = 2 * minor, DEC = -2 * major (SDK: Drawing Lines, p. 4-14 /
+   PDF 88), so the BRES_SIGN bit latched in DP_CNTL picks which way a tie
+   goes, as for a line started by register writes. That the packet leaves
+   BRES_SIGN alone is modeled, not documented. The last pixel follows
    DP_CNTL.DST_LAST_PEL (RRG: DP_CNTL, p. 3-165 / PDF 183). At its
    default of 0 the last pixel is not drawn, so the joint between two
    polyline segments is drawn once (which matters under XOR), and the
@@ -2779,12 +2672,27 @@ rage128_2d_line(rage128_t *dev, int x0, int y0, int x1, int y1,
     int              cca = rage128_2d_ccmp_setup(dev, 0, bpp, bpp, &cc);
     r128_surf_t      sd;
     int              cx0, cy0, cx1, cy1;
-    int              dx  = x1 > x0 ? x1 - x0 : x0 - x1;
-    int              dy  = y1 > y0 ? y1 - y0 : y0 - y1;
-    int              sx  = x0 < x1 ? 1 : -1;
-    int              sy  = y0 < y1 ? 1 : -1;
-    int              err = dx - dy;
-    int              bx1, by0, by1;
+    int              dx     = x1 > x0 ? x1 - x0 : x0 - x1;
+    int              dy     = y1 > y0 ? y1 - y0 : y0 - y1;
+    int              ymajor = dy > dx;
+    int              major  = ymajor ? dy : dx;
+    int              minor  = ymajor ? dx : dy;
+    int              xstep  = x0 < x1 ? 1 : -1;
+    int              ystep  = y0 < y1 ? 1 : -1;
+    /* major pixels reach up to the last pixel without drawing it */
+    int              n      = major + ((dev->dp_cntl & RAGE128_DP_CNTL_DST_LAST_PEL) != 0);
+    struct r128_bres w      = {
+        .x          = x0,
+        .y          = y0,
+        .e          = -major,
+        .inc        = 2 * minor,
+        .dec        = -2 * major,
+        .ymajor     = ymajor,
+        .xstep      = xstep,
+        .ystep      = ystep,
+        .zero_steps = rage128_2d_bres_zero_steps(dev, ymajor, xstep, ystep)
+    };
+    int bx1, by0, by1;
 
     rage128_2d_clip(dev, &cx0, &cy0, &cx1, &cy1);
     /* The window is the segment's bounding box cut by the scissor. If
@@ -2826,10 +2734,10 @@ rage128_2d_line(rage128_t *dev, int x0, int y0, int x1, int y1,
                                   (uint32_t) (by1 - by0 + 1))
             : 0;
         ok = dind
-            ? rage128_2d_queue_line(dev, x0, y0, x1, y1, pat32, pat_en,
-                                    pat_la, phase, rop)
-            : rage128_2d_queue_line_rmw(dev, x0, y0, x1, y1, pat32,
-                                        pat_en, pat_la, phase, rop, bpp);
+            ? rage128_2d_queue_bres(dev, w, n, pat32, pat_en, pat_la,
+                                    phase, rop)
+            : rage128_2d_queue_bres_rmw(dev, w, n, pat32, pat_en, pat_la,
+                                        phase, rop, bpp);
         if (ok) {
             if (dind)
                 rage128_gpu_2d_qdone(dev, 6);
@@ -2850,20 +2758,17 @@ rage128_2d_line(rage128_t *dev, int x0, int y0, int x1, int y1,
         return;
     }
 
-    for (;;) {
-        int set    = 1;
-        int at_end = (x0 == x1 && y0 == y1);
+    for (int i = 0; i < n; i++) {
+        int set = 1;
 
-        if (at_end && !(dev->dp_cntl & RAGE128_DP_CNTL_DST_LAST_PEL))
-            break; /* DST_LAST_PEL 0: last pixel not drawn */
         if (pat_en) {
             set = rage128_2d_pat32_bit(dev, pat32, *phase);
             (*phase)++;
         }
         if ((set || !pat_la)
-            && x0 >= cx0 && x0 <= cx1 && y0 >= cy0 && y0 <= cy1
-            && (!aux_on || rage128_aux_sc_pass_2d(dev->aux_sc_cntl, dev->aux_sc_rect, x0, y0))) {
-            uint32_t a   = dev->dst_offset + ((uint32_t) y0 * rage128_2d_dst_stride(dev, bpp) + x0 * bpp);
+            && w.x >= cx0 && w.x <= cx1 && w.y >= cy0 && w.y <= cy1
+            && (!aux_on || rage128_aux_sc_pass_2d(dev->aux_sc_cntl, dev->aux_sc_rect, w.x, w.y))) {
+            uint32_t a   = dev->dst_offset + ((uint32_t) w.y * rage128_2d_dst_stride(dev, bpp) + w.x * bpp);
             uint32_t pat = set ? dev->dp_brush_frgd_clr : dev->dp_brush_bkgd_clr;
             int      cok = 1;
 
@@ -2884,17 +2789,7 @@ rage128_2d_line(rage128_t *dev, int x0, int y0, int x1, int y1,
             }
             rage128_2d_mark_dirty(dev, &sd, a, bpp);
         }
-        if (at_end)
-            break;
-        int e2 = err * 2;
-        if (e2 > -dy) {
-            err -= dy;
-            x0 += sx;
-        }
-        if (e2 < dx) {
-            err += dx;
-            y0 += sy;
-        }
+        rage128_2d_bres_step(&w);
     }
     r128_surf_commit(dev, &sd);
     rage128_2d_vq_end(dev);
