@@ -2921,6 +2921,23 @@ load_floppy_and_cdrom_drives(void)
             config_log("CD-ROM%d: %s\n", c, cdrom[c].image_path);
 #endif
 
+        if (cdrom_is_nec_changer(&cdrom[c])) {
+            /* Slot zero also accepts the legacy cdrom_NN_image_path key. */
+            for (int slot = 0; slot < NEC_CHANGER_SLOTS; slot++) {
+                sprintf(temp, "cdrom_%02i_changer_slot_%02i", c + 1, slot + 1);
+                p = ini_section_get_string(cat, temp, "");
+                if (p && *p && load_image_file(cdrom[c].changer_images[slot], p, NULL))
+                    fatal("Configuration: changer slot path too long\n");
+            }
+            if (!cdrom[c].changer_images[0][0])
+                snprintf(cdrom[c].changer_images[0], MAX_IMAGE_PATH_LEN,
+                         "%s", cdrom[c].image_path);
+            snprintf(cdrom[c].image_path, sizeof(cdrom[c].image_path),
+                     "%s", cdrom[c].changer_images[0]);
+            cdrom[c].changer_slot = 0;
+            cdrom[c].changer_loaded = 1;
+        }
+
         for (int i = 0; i < MAX_PREV_IMAGES; i++) {
             cdrom[c].image_history[i] = (char *) calloc((MAX_IMAGE_PATH_LEN + 1) << 1, sizeof(char));
             sprintf(temp, "cdrom_%02i_image_history_%02i", c + 1, i + 1);
@@ -6056,10 +6073,22 @@ save_floppy_and_cdrom_drives(void)
             ini_section_set_int(cat, temp, cdrom[c].pd_lun_1f_quirk);
 
         sprintf(temp, "cdrom_%02i_image_path", c + 1);
-        if ((cdrom[c].bus_type == 0) || (strlen(cdrom[c].image_path) == 0))
+        if ((cdrom[c].bus_type == 0) ||
+            (cdrom_is_nec_changer(&cdrom[c]) ? !cdrom[c].changer_images[0][0] :
+             !cdrom[c].image_path[0]))
             ini_section_delete_var(cat, temp);
         else
-            save_image_file(cat, temp, cdrom[c].image_path);
+            save_image_file(cat, temp, cdrom_is_nec_changer(&cdrom[c]) ?
+                            cdrom[c].changer_images[0] : cdrom[c].image_path);
+
+        for (int slot = 0; slot < NEC_CHANGER_SLOTS; slot++) {
+            sprintf(temp, "cdrom_%02i_changer_slot_%02i", c + 1, slot + 1);
+            if (!cdrom_is_nec_changer(&cdrom[c]) ||
+                !cdrom[c].changer_images[slot][0])
+                ini_section_delete_var(cat, temp);
+            else
+                save_image_file(cat, temp, cdrom[c].changer_images[slot]);
+        }
 
         save_playlist(cat, "cdrom", MEDIA_CDROM, c, cdrom[c].bus_type != 0);
 

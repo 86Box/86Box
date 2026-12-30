@@ -114,6 +114,7 @@ uint8_t scsi_cdrom_command_flags[0x100] = {
     [0x5d]          = IMPLEMENTED | CHECK_READY,
     [0xa1]          = IMPLEMENTED | CHECK_READY,
     [0xa5]          = IMPLEMENTED | CHECK_READY,
+    [0xa6]          = IMPLEMENTED | ALLOW_UA | ATAPI_ONLY, /* NEC changer LOAD/UNLOAD */
     [0xa8 ... 0xa9] = IMPLEMENTED | CHECK_READY,
     [0xaa]          = IMPLEMENTED | CHECK_READY,
     [0xad]          = IMPLEMENTED,
@@ -729,8 +730,14 @@ scsi_cdrom_mode_sense(const scsi_cdrom_t *dev, uint8_t *buf, uint32_t pos,
                             buf[pos++] = (scsi_cdrom_mode_sense_read(dev, pgctl, i, 2 + j) & ~0x20) |
                                          (cdrom_is_dvdram(dev->drv->type) ? 0x20 : 0x00);
                         } else if ((i == GPMODE_CAPABILITIES_PAGE) && (j == 4))
+                            /* Loading mechanism type 4: individual-disc changer. */
                             buf[pos++] = (scsi_cdrom_mode_sense_read(dev, pgctl, i, 2 + j) & 0x1f) |
-                                         (cdrom_is_caddy(dev->drv->type) ? 0x00 : 0x20);
+                                         (cdrom_is_nec_changer(dev->drv) ? 0x80 :
+                                          (cdrom_is_caddy(dev->drv->type) ? 0x00 : 0x20));
+                        else if ((i == GPMODE_CAPABILITIES_PAGE) && (j == 5) &&
+                                 cdrom_is_nec_changer(dev->drv))
+                            /* SSS and SDP: software selection, disc-presence sensing. */
+                            buf[pos++] = scsi_cdrom_mode_sense_read(dev, pgctl, i, 2 + j) | 0x0c;
                         else if ((i == GPMODE_CAPABILITIES_PAGE) && (j >= 6) &&
                                    (j <= 7)) {
                             const int max_kbs = scsi_cdrom_kbs(dev, (scsi_cdrom_1x_kbs(dev) == 176) ?
@@ -2133,6 +2140,11 @@ scsi_cdrom_reset(scsi_common_t *sc)
         dev->packet_status      = PHASE_NONE;
         dev->unit_attention     = 0xff;
         dev->cur_lun            = SCSI_LUN_USE_CDB;
+
+        /* A hardware reset selects slot zero on the NEC MultiSpin 4X4. */
+        if (cdrom_is_nec_changer(dev->drv) &&
+            (dev->drv->changer_slot || !dev->drv->changer_loaded))
+            (void) cdrom_changer_select(dev->id, 0);
 
         dev->drv->sector_size   = 2048;
         (void) scsi_cdrom_update_sector_flags(dev);
@@ -4338,19 +4350,65 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                 scsi_cdrom_illegal_mode(dev);
             break;
 
-        case GPCMD_MECHANISM_STATUS:
+        case GPCMD_MECHANISM_STATUS: {
+            const int changer = cdrom_is_nec_changer(dev->drv);
+            const int response_len = changer ? (8 + 4 * NEC_CHANGER_SLOTS) : 8;
             scsi_cdrom_set_phase(dev, SCSI_PHASE_DATA_IN);
-            len = (cdb[7] << 16) | (cdb[8] << 8) | cdb[9];
-
-            scsi_cdrom_buf_alloc(dev, 8);
-
+            /* SFF-8020i allocation length uses bytes 8-9. */
+            len = (cdb[8] << 8) | cdb[9];
+            scsi_cdrom_buf_alloc(dev, response_len);
             scsi_cdrom_set_buf_len(dev, BufLen, &len);
-
-            memset(dev->buffer, 0, 8);
-            dev->buffer[5] = 1;
-
-            scsi_cdrom_data_command_finish(dev, 8, 8, len, 0);
+            memset(dev->buffer, 0, response_len);
+            dev->buffer[5] = changer ? NEC_CHANGER_SLOTS : 1;
+            if (changer) {
+                dev->buffer[0] = dev->drv->changer_slot & 0x1f;
+                dev->buffer[7] = NEC_CHANGER_SLOTS * 4;
+                for (int slot = 0; slot < NEC_CHANGER_SLOTS; slot++) {
+                    dev->buffer[8 + slot * 4] =
+                        (dev->drv->changer_images[slot][0] ? 0x80 : 0x00) |
+                        (dev->drv->changer_changed[slot] ? 0x01 : 0x00);
+                }
+            }
+            scsi_cdrom_data_command_finish(dev, response_len, response_len, len, 0);
             break;
+        }
+
+        case 0xa6: { /* ATAPI LOAD/UNLOAD CD: NEC MultiSpin */
+            if (!cdrom_is_nec_changer(dev->drv)) {
+                scsi_cdrom_illegal_opcode(dev, cdb[0]);
+                break;
+            }
+            if ((cdb[1] & ~0x01) || (cdb[4] & ~0x03)) {
+                scsi_cdrom_invalid_field(dev, cdb[4]);
+                break;
+            }
+            const int action = cdb[4] & 0x03;
+            if (action == 3) {
+                if (cdb[8] >= NEC_CHANGER_SLOTS) {
+                    scsi_cdrom_invalid_field(dev, cdb[8]);
+                    break;
+                }
+                (void) cdrom_changer_select(dev->id, cdb[8]);
+                if (dev->drv->ops == NULL) {
+                    scsi_cdrom_not_ready(dev);
+                    break;
+                }
+            } else if (action == 2) {
+                if (!dev->drv->changer_loaded || (dev->drv->ops == NULL)) {
+                    scsi_cdrom_invalid_field(dev, cdb[8]);
+                    break;
+                }
+                cdrom_changer_unload(dev->id);
+            } else if (action == 1) {
+                scsi_cdrom_invalid_field(dev, cdb[4]);
+                break;
+            } else {
+                cdrom_stop(dev->drv);
+            }
+            scsi_cdrom_set_phase(dev, SCSI_PHASE_STATUS);
+            scsi_cdrom_command_complete(dev);
+            break;
+        }
 
         case GPCMD_READ_TOC_PMA_ATIP:
             scsi_cdrom_set_phase(dev, SCSI_PHASE_DATA_IN);
