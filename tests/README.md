@@ -1,6 +1,6 @@
 86Box tests and benchmarks
 =========================
-Last updated: 2026-12-29 (UTC)
+Last updated: 2026-12-30 (UTC)
 
 ## Overview
 
@@ -12,8 +12,9 @@ require a running guest and the corresponding firmware.
 
 The [development preset](../CMakePresets.json) uses Ninja. Install the
 normal 86Box build dependencies and GoogleTest with its CMake package
-(`GTestConfig.cmake`). The [Linux regression workflow](../.github/workflows/tests.yml)
-lists the packages used in CI.
+(`GTestConfig.cmake`). The [regression workflow](../.github/workflows/tests.yml)
+lists the Linux packages and uses the [MSYS2 setup action](../.github/actions/setup-msys2/action.yml)
+on Windows.
 
 For a quick check of the NEC display controllers, build just two targets.
 
@@ -30,12 +31,17 @@ to list tests, or add `-N` to a filtered command to preview the selection.
 Build the relevant targets first so that CTest can list individual
 GoogleTest cases. An unbuilt executable may appear as `*_NOT_BUILT`.
 
-### Run the Linux regression set
+### Run the Linux and Windows regression sets
 
-With the configuration above, the [CI job](../.github/workflows/tests.yml)
-also builds the CPU timing tests and two Qt tests outside `tests/all`.
-It builds the available Rage 128 harnesses and leaves their longer runs
+With the configuration above, the [CI jobs](../.github/workflows/tests.yml)
+also build the CPU timing tests and two Qt tests outside `tests/all`.
+They build the available Rage 128 harnesses and leave their longer runs
 to developers.
+
+On Windows, use a UCRT64 shell with `mingw-w64-ucrt-x86_64-gtest` and
+`mingw-w64-ucrt-x86_64-python` installed. Add `-DSTATIC_BUILD=OFF` to the
+configure command to use shared Qt 6. Omit `--parallel 4` below to run the
+tests serially as in the Windows job.
 
 ```sh
 cmake --build build --target tests/all src/cpu/tests/all debugger_commands_tests pc98_118_deviceconfig_tests -- -k 0
