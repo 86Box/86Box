@@ -3,6 +3,7 @@
    event (as on a 486) and without, and what it reads, when the
    outputs change and where the interpreter's slices end must be equal. */
 #include "../../src/pit.c"
+#include <86box/mem.h>
 
 #define CHECK(expr) do { \
     if (!(expr)) { \
@@ -12,6 +13,7 @@
 } while (0)
 
 cpu_state_t   cpu_state;
+vga_window_t  vga_window;
 uint64_t      tsc;
 int           cpu_use_dynarec, machine, cpu_16bitbus, is286, is386, is486, is8086, isa_cycles = 4;
 const machine_t machines[1] = { { .name = "Test" } };
