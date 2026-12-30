@@ -232,6 +232,33 @@ rdat_counts(void)
     rdat_count(0xb8, 2);
 }
 
+static void
+rdat_steps(upd7220_model_t model, unsigned dir)
+{
+    upd7220_init(&g, model, NULL, rd, wr);
+    param(0x0f, 0x16);
+    param(0x47, 80);
+    for (unsigned i = 0; i < 33; i++)
+        ram[0x200 + i * (dir == 2 ? 1 : 80)] = 0x8000 + i * 0x101;
+
+    /* CURS sets MASK to 0001h. The COL reads each word 16 times going
+     * right, but advances by one row on every downward step. */
+    cursor(0x200, 0);
+    figs(dir, 33, 0);
+    send(0xa0, NULL, 0);
+    for (unsigned i = 0; i < 33; i++) {
+        unsigned word = dir == 2 ? i / 16 : i;
+        upd7220_advance(&g, 32);
+        CHECK(upd7220_read(&g, 0) & UPD7220_SR_DRDY);
+        CHECK(upd7220_read(&g, 1) == word);
+        upd7220_advance(&g, 32);
+        CHECK(upd7220_read(&g, 0) & UPD7220_SR_DRDY);
+        CHECK(upd7220_read(&g, 1) == 0x80 + word);
+    }
+    upd7220_advance(&g, 32);
+    CHECK(!(upd7220_read(&g, 0) & UPD7220_SR_DRDY));
+}
+
 /* Time for a WDAT fill, starting with a frame. */
 static double
 fill_us_per_word(unsigned words, int flashless)
@@ -747,6 +774,10 @@ main(void)
     cursor_and_mask();
     word_writes();
     rdat_counts();
+    rdat_steps(upd7220, 2);
+    rdat_steps(upd7220, 0);
+    rdat_steps(upd7220a, 2);
+    rdat_steps(upd7220a, 0);
     fill_rate();
     dma_raster_lines();
     dma_rate_and_rectangle();
