@@ -1117,7 +1117,7 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
     switch (last_prefix) {
         case 0x0f:
             timings = mod3 ? opcode_timings_p6_0f_mod3 : opcode_timings_p6_0f;
-            deps    = mod3 ? opcode_deps_0f_mod3 : opcode_deps_0f;
+            deps    = mod3 ? opcode_xdeps_0f_mod3 : opcode_xdeps_0f;
             break;
 
         case 0xd8:

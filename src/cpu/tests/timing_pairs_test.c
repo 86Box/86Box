@@ -464,6 +464,83 @@ check_pentium_writes(void)
     check_priced("two writes to one register", cases, sizeof(cases) / sizeof(cases[0]));
 }
 
+typedef struct {
+    const char *text;
+    insn_t      ins;
+    uint8_t     writes; /* one bit per register, EAX to EDI */
+} writer_t;
+
+/* A load through a register the instruction before it wrote waits one clock.
+   One through any other register does not, and may pair. */
+static void
+check_writers(const char *what, const writer_t *writers, int count)
+{
+    for (int i = 0; i < count; i++) {
+        insn_t ins[2] = { writers[i].ins };
+        int    alone  = pentium_clocks(ins);
+
+        for (int reg = 0; reg < 8; reg++) {
+            int expected = !!(writers[i].writes & (1 << reg));
+
+            ins[1] = load_through(reg);
+            if ((pentium_clocks(ins) - alone == 2) != expected)
+                fail("FAIL pentium: %s ; MOV EAX,[%s] %s\n", writers[i].text, reg32_names[reg],
+                     expected ? "does not wait" : "waits");
+        }
+    }
+
+    printf("Pentium, %s: %i cases\n", what, count * 8);
+}
+
+#define EAX_ (1 << 0)
+#define ECX_ (1 << 1)
+#define EDX_ (1 << 2)
+#define EBX_ (1 << 3)
+#define EBP_ (1 << 5)
+#define ESI_ (1 << 6)
+#define EDI_ (1 << 7)
+
+static void
+check_pentium_targets_0f(void)
+{
+    static const writer_t writers[] = {
+        { "MOVZX EBP,CL",     { 3, { 0x0f, 0xb6, 0xe9 } },       EBP_                      },
+        { "MOVZX EDI,[EBX]",  { 3, { 0x0f, 0xb7, 0x3b } },       EDI_                      },
+        { "MOVSX EDI,CX",     { 3, { 0x0f, 0xbf, 0xf9 } },       EDI_                      },
+        { "BSWAP ESI",        { 2, { 0x0f, 0xce } },             ESI_                      },
+        { "SHLD EBP,ECX,4",   { 4, { 0x0f, 0xa4, 0xcd, 0x04 } }, EBP_                      },
+        { "SHRD EDI,ECX,CL",  { 3, { 0x0f, 0xad, 0xcf } },       EDI_                      },
+        { "MOVD ESI,MM0",     { 3, { 0x0f, 0x7e, 0xc6 } },       ESI_                      },
+        { "MOVD MM0,ESI",     { 3, { 0x0f, 0x6e, 0xc6 } },       0                         },
+        { "IMUL EBP,ECX",     { 3, { 0x0f, 0xaf, 0xe9 } },       EBP_                      },
+        { "SETZ CH",          { 3, { 0x0f, 0x94, 0xc5 } },       ECX_                      },
+        { "BSF EDI,ECX",      { 3, { 0x0f, 0xbc, 0xf9 } },       EDI_                      },
+        { "BT ESI,ECX",       { 3, { 0x0f, 0xa3, 0xce } },       0                         },
+        { "BTS ESI,ECX",      { 3, { 0x0f, 0xab, 0xce } },       ESI_                      },
+        { "CMPXCHG8B [ESI]",  { 3, { 0x0f, 0xc7, 0x0e } },       EAX_ | EDX_               },
+        { "LFS EDI,[EBX]",    { 3, { 0x0f, 0xb4, 0x3b } },       EDI_                      },
+        { "LAR EBP,ECX",      { 3, { 0x0f, 0x02, 0xe9 } },       EBP_                      },
+        { "MOV EDI,CR0",      { 3, { 0x0f, 0x20, 0xc7 } },       EDI_                      },
+        { "MOV CR0,EDI",      { 3, { 0x0f, 0x22, 0xc7 } },       0                         },
+        { "RDTSC",            { 2, { 0x0f, 0x31 } },             EAX_ | EDX_               },
+        { "CPUID",            { 2, { 0x0f, 0xa2 } },             EAX_ | ECX_ | EDX_ | EBX_ }
+    };
+
+    check_writers("registers written, 0F map", writers, sizeof(writers) / sizeof(writers[0]));
+
+    /* PUSH FS, POP FS, PUSH GS and POP GS use the stack: they wait behind SUB
+       ESP,4, not behind SUB EBX,4 */
+    for (int i = 0; i < 4; i++) {
+        static const uint8_t opcodes[4] = { 0xa0, 0xa1, 0xa8, 0xa9 };
+        const insn_t         ins        = { 2, { 0x0f, opcodes[i] } };
+        const insn_t         esp[2]     = { { 3, { 0x83, 0xec, 0x04 } }, ins };
+        const insn_t         ebx[2]     = { { 3, { 0x83, 0xeb, 0x04 } }, ins };
+
+        if (pentium_clocks(esp) != pentium_clocks(ebx) + 1)
+            fail("FAIL pentium: SUB ESP,4 ; 0F %02X does not wait\n", opcodes[i]);
+    }
+}
+
 /* ------------------------------------------------------------------ */
 /* SETcc r8                                                            */
 /* ------------------------------------------------------------------ */
@@ -652,6 +729,7 @@ main(void)
     check_pentium_clocks();
     check_pentium_groups();
     check_pentium_writes();
+    check_pentium_targets_0f();
     check_setcc();
     check_addr16();
     check_sib();
