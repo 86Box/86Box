@@ -6,9 +6,9 @@
  *
  *          This file is part of the 86Box distribution.
  *
- *          Emulation of the CE-Infosys (CEI) 3Plus ISA SCSI adapter, a
- *          16-bit card that also works in an 8-bit slot: a WD33C93A that transfers to and from 64 KB of memory on the
- *          card, which the host reaches through a data port.
+ *          Emulation of the CE-Infosys (CEI) 3Plus 16-bit ISA SCSI
+ *          adapter: a WD33C93A that transfers to and from 64 KB of memory
+ *          on the card, which the host reaches through a data port.
  *
  *          Based on Vortex286's tracing of a real board and its BIOS.
  *
@@ -23,10 +23,8 @@
 #include <86box/86box.h>
 #include <86box/device.h>
 #include <86box/io.h>
-#include <86box/machine.h>
 #include <86box/mem.h>
 #include <86box/pic.h>
-#include <86box/plat_fallthrough.h>
 #include <86box/plat_unused.h>
 #include <86box/rom.h>
 #include <86box/scsi.h>
@@ -61,7 +59,6 @@ typedef struct cei3plus_t {
     uint16_t command;
     uint16_t pointer; /* word address */
     uint8_t  odd;     /* the next byte is the high one of the word */
-    uint8_t  slot16;
     uint8_t  irq;
     uint8_t  irq_switches;
     uint8_t  irq_pending;
@@ -96,8 +93,7 @@ cei3plus_update_irq(cei3plus_t *dev)
 {
     const uint8_t line = dev->irq_pending && (dev->command & CMD_IRQ_ENABLE);
 
-    /* IRQ 10, 11 and 15 are on the connector an 8-bit slot lacks. */
-    if ((line == dev->irq_line) || (!dev->slot16 && (dev->irq > 7)))
+    if (line == dev->irq_line)
         return;
 
     dev->irq_line = line;
@@ -308,16 +304,12 @@ cei3plus_write(uint16_t port, uint8_t val, void *priv)
             dev->pointer = (dev->pointer & 0x00ff) | (val << 8);
             break;
 
-        case 5:
-            if (dev->slot16) {
-                cei3plus_command_write(dev, (dev->command & 0x00ff) | (val << 8));
-                break;
-            }
-            /* An 8-bit slot has no upper data lines, so the low half takes
-               this byte too. The BIOS tells the slot width from it. */
-            fallthrough;
         case 4:
             cei3plus_command_write(dev, (dev->command & 0xff00) | val);
+            break;
+
+        case 5:
+            cei3plus_command_write(dev, (dev->command & 0x00ff) | (val << 8));
             break;
 
         case 6:
@@ -384,7 +376,6 @@ cei3plus_init(UNUSED(const device_t *info))
 
     dev = calloc(1, sizeof(cei3plus_t));
 
-    dev->slot16       = !!machine_has_bus(machine, MACHINE_BUS_ISA16);
     dev->base         = device_get_config_hex16("base");
     dev->irq_switches = device_get_config_int("irq");
     dev->irq          = irqs[dev->irq_switches & 3];
@@ -413,8 +404,8 @@ cei3plus_init(UNUSED(const device_t *info))
     cei3plus_reset(dev);
 
     io_sethandler(dev->base, 0x0008,
-                  cei3plus_read, dev->slot16 ? cei3plus_readw : NULL, NULL,
-                  cei3plus_write, dev->slot16 ? cei3plus_writew : NULL, NULL, dev);
+                  cei3plus_read, cei3plus_readw, NULL,
+                  cei3plus_write, cei3plus_writew, NULL, dev);
 
     return dev;
 }
@@ -508,7 +499,7 @@ static const device_config_t cei3plus_config[] = {
 const device_t scsi_cei3plus_device = {
     .name          = "CE-Infosys 3Plus SCSI",
     .internal_name = "cei3plus",
-    .flags         = DEVICE_ISA,
+    .flags         = DEVICE_ISA16,
     .local         = 0,
     .init          = cei3plus_init,
     .close         = cei3plus_close,
