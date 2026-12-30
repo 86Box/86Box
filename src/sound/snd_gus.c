@@ -173,6 +173,8 @@ typedef struct gus_t {
     int      rcur[32];
     uint16_t freq[32];
     uint16_t rfreq[32];
+    uint8_t  rrate[32]; /* the ramp rate register as written */
+    uint32_t frame;     /* the GF1's frame counter */
     uint8_t  ctrl[32];
     uint8_t  rctrl[32];
     int      curvol[32];
@@ -774,6 +776,7 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     break;
 
                 case 6: /*Ramp frequency*/
+                    gus->rrate[gus->voice] = val;
                     gus->rfreq[gus->voice] = (int) ((double) ((val & 63) * 512) / (double) (1 << (3 * (val >> 6))));
                     break;
 
@@ -938,6 +941,7 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     break;
 
                 case 6: /*Ramp frequency*/
+                    gus->rrate[gus->voice] = val;
                     gus->rfreq[gus->voice] = (int) ((double) ((val & 63) * (1 << 10)) / (double) (1 << (3 * (val >> 6))));
                     break;
                 case 7: /*Ramp start*/
@@ -2544,6 +2548,112 @@ gus_gf1_mix_voice(gus_t *gus, const int d)
     gus->out_r += gus_gf1_scale(s, vol, 15 - pan);
 }
 
+/* One voice of the GF1 for one frame: its address and its volume ramp, stepped
+   the way the chip does it (gf1.v, and a real UltraSound where noted). Returns
+   1 when a wave or ramp IRQ came up.
+
+   The address: a step is taken unless it would pass the end (the start when
+   the voice runs backwards), so a step that lands exactly on it is taken. A
+   voice that would pass it wraps by what the step was too long when it loops,
+   and otherwise stops where it stands. The sum is 29 bits wide, so a step past
+   the top or the bottom of the address range wraps around without ending the
+   voice. The frequency is 15 bits of increment.
+
+   The ramp: the whole increment is added on one frame in 1, 8, 64 or 512 of
+   the chip's frame counter, and which one depends on the voice number. The
+   end is handled as for the address, in the 12 bits of the volume. */
+static int
+gus_gf1_step_voice(gus_t *gus, const int d)
+{
+    int irq = 0;
+
+    if (!(gus->ctrl[d] & 3)) {
+        const uint64_t mask = 0x1fffffff;
+        const uint64_t inc  = gus->freq[d] >> 1;
+        const uint64_t lo   = gus->start[d] & mask;
+        const uint64_t hi   = gus->end[d] & mask;
+        const int      down = !!(gus->ctrl[d] & 0x40);
+        const uint64_t next = down ? ((gus->cur[d] - inc) & mask) : ((gus->cur[d] + inc) & mask);
+        const int      past = down ? (next < lo) : (next > hi);
+
+        if (!past)
+            gus->cur[d] = next;
+        else {
+            const uint64_t over = down ? (lo - next) : (next - hi);
+
+            if (gus->ctrl[d] & 8) {
+                if (gus->ctrl[d] & 0x10)
+                    gus->ctrl[d] ^= 0x40;
+                gus->cur[d] = ((gus->ctrl[d] & 0x40) ? (hi - over) : (lo + over)) & mask;
+            } else if (gus->rctrl[d] & 4)
+                gus->cur[d] = next; /* rollover: the IRQ, and on it goes */
+            else
+                gus->ctrl[d] |= 1;
+
+            if ((gus->ctrl[d] & 0x20) && !gus->waveirqs[d]) {
+                gus->waveirqs[d] = 1;
+                irq              = 1;
+            }
+        }
+    }
+
+    if (!(gus->rctrl[d] & 3) && !((gus->frame ^ ~(uint32_t) d) & ((1u << (3 * (gus->rrate[d] >> 6))) - 1))) {
+        const int inc  = gus->rrate[d] & 63;
+        const int vol  = (gus->rcur[d] >> 10) & 0xfff;
+        const int lo   = (gus->rstart[d] >> 10) & 0xfff;
+        const int hi   = (gus->rend[d] >> 10) & 0xfff;
+        const int down = !!(gus->rctrl[d] & 0x40);
+        const int next = down ? ((vol - inc) & 0xfff) : ((vol + inc) & 0xfff);
+        const int past = down ? (next < lo) : (next > hi);
+
+        if (!past)
+            gus->rcur[d] = next << 10;
+        else {
+            const int over = down ? (lo - next) : (next - hi);
+
+            if (gus->rctrl[d] & 8) {
+                if (gus->rctrl[d] & 0x10)
+                    gus->rctrl[d] ^= 0x40;
+                gus->rcur[d] = (((gus->rctrl[d] & 0x40) ? (hi - over) : (lo + over)) & 0xfff) << 10;
+            } else
+                gus->rctrl[d] |= 1;
+
+            if ((gus->rctrl[d] & 0x20) && !gus->rampirqs[d]) {
+                gus->rampirqs[d] = 1;
+                irq              = 1;
+            }
+        }
+    }
+
+    return irq;
+}
+
+/* One frame of the GF1: the active voices are mixed and stepped, the others
+   are left alone, and the sum is kept in 16 bits. */
+static void
+gus_gf1_frame(gus_t *gus)
+{
+    int irqs = 0;
+
+    for (int d = 0; d < gus->voices; d++) {
+        if (!(gus->ctrl[d] & 3))
+            gus_gf1_mix_voice(gus, d);
+        irqs |= gus_gf1_step_voice(gus, d);
+    }
+
+    if (gus->out_l > 32767)
+        gus->out_l = 32767;
+    else if (gus->out_l < -32768)
+        gus->out_l = -32768;
+    if (gus->out_r > 32767)
+        gus->out_r = 32767;
+    else if (gus->out_r < -32768)
+        gus->out_r = -32768;
+
+    if (irqs)
+        gus_update_int_status(gus);
+}
+
 void
 gus_poll_wave(void *priv)
 {
@@ -2683,15 +2793,21 @@ gus_poll_wave(void *priv)
             gus->lfo_cur_voice++;
     }
 
+    /* the frame counter stands while the reset bit holds the GF1, and the
+       first frame after that is frame 0 */
+    gus->frame = (gus->reset & 1) ? (gus->frame + 1) : UINT32_MAX;
+
     if ((gus->reset & 3) != 3)
         return;
+    if (gus->type != GUS_INTERWAVE) {
+        gus_gf1_frame(gus);
+        return;
+    }
     for (uint8_t d = 0; d < 32; d++) {
         uint8_t mulaw = (gus->type == GUS_INTERWAVE && gus->iw_enhanced && (gus->synth_mode[d] & 0x40)) ? 1 : 0;
         if (!(gus->ctrl[d] & 3) && (gus->type != GUS_INTERWAVE || !gus->iw_enhanced || !(gus->synth_mode[d] & 0x02))) {
             int16_t tempfreq = gus->freq[d];
-            if (gus->type != GUS_INTERWAVE) {
-                gus_gf1_mix_voice(gus, d);
-            } else if (gus->ctrl[d] & 4) {
+            if (gus->ctrl[d] & 4) {
                 addr = gus->cur[d] >> 9;
                 if (gus->type == GUS_INTERWAVE && gus->iw_enhanced)
                     addr = (addr & 0x7fffff) << 1;
@@ -2792,46 +2908,44 @@ gus_poll_wave(void *priv)
                     v = 0x0000;
             }
 
-            if (gus->type == GUS_INTERWAVE) {
-                int temp_rcur = gus->rcur[d];
-                if (gus->type == GUS_INTERWAVE && gus->iw_enhanced && (gus->synth_global & 0x02)) {
-                    if (gus->lfo_vol[d] & 0x80)
-                        temp_rcur += ((gus->lfo_vol[d] & 0x7f) << 12) | (0x07 << 19);
-                    else
-                        temp_rcur += ((gus->lfo_vol[d] & 0x7f) << 12);
-                }
-
-                /* a 16-bit sample is 256 times an 8-bit one */
-                const double gain = (gus->ctrl[d] & 4) ? (24.0 / 256.0) : 24.0;
-
-                if ((temp_rcur >> 14) > 4095)
-                    v = (int16_t) (v * gain * vol16bit[4095]);
+            int temp_rcur = gus->rcur[d];
+            if (gus->type == GUS_INTERWAVE && gus->iw_enhanced && (gus->synth_global & 0x02)) {
+                if (gus->lfo_vol[d] & 0x80)
+                    temp_rcur += ((gus->lfo_vol[d] & 0x7f) << 12) | (0x07 << 19);
                 else
-                    v = (int16_t) (v * gain * vol16bit[(temp_rcur >> 10) & 4095]);
+                    temp_rcur += ((gus->lfo_vol[d] & 0x7f) << 12);
+            }
 
-                if (gus->type == GUS_INTERWAVE && (gus->synth_mode[d] & 0x20)) {
-                    gus->out_l += (v * vol16bit[gus->pan_l[d]]);
-                    gus->out_r += (v * vol16bit[gus->pan_r[d]]);
+            /* a 16-bit sample is 256 times an 8-bit one */
+            const double gain = (gus->ctrl[d] & 4) ? (24.0 / 256.0) : 24.0;
 
-                    /* Auto-increment/decrement if the offset and final offset registers do not match */
-                    if (gus->l_offset[d] > gus->l_offset_final[d]) {
-                        gus->l_offset[d] -= 16;
-                        gus->pan_l[d] = 0xFFF - (gus->l_offset[d] >> 4);
-                    } else if (gus->l_offset[d] < gus->l_offset_final[d]) {
-                        gus->l_offset[d] += 16;
-                        gus->pan_l[d] = 0xFFF - (gus->l_offset[d] >> 4);
-                    }
-                    if (gus->r_offset[d] > gus->r_offset_final[d]) {
-                        gus->r_offset[d] -= 16;
-                        gus->pan_r[d] = 0xFFF - (gus->r_offset[d] >> 4);
-                    } else if (gus->r_offset[d] < gus->r_offset_final[d]) {
-                        gus->r_offset[d] += 16;
-                        gus->pan_r[d] = 0xFFF - (gus->r_offset[d] >> 4);
-                    }
-                } else {
-                    gus->out_l += (v * gus->pan_l[d]) / 7;
-                    gus->out_r += (v * gus->pan_r[d]) / 7;
+            if ((temp_rcur >> 14) > 4095)
+                v = (int16_t) (v * gain * vol16bit[4095]);
+            else
+                v = (int16_t) (v * gain * vol16bit[(temp_rcur >> 10) & 4095]);
+
+            if (gus->type == GUS_INTERWAVE && (gus->synth_mode[d] & 0x20)) {
+                gus->out_l += (v * vol16bit[gus->pan_l[d]]);
+                gus->out_r += (v * vol16bit[gus->pan_r[d]]);
+
+                /* Auto-increment/decrement if the offset and final offset registers do not match */
+                if (gus->l_offset[d] > gus->l_offset_final[d]) {
+                    gus->l_offset[d] -= 16;
+                    gus->pan_l[d] = 0xFFF - (gus->l_offset[d] >> 4);
+                } else if (gus->l_offset[d] < gus->l_offset_final[d]) {
+                    gus->l_offset[d] += 16;
+                    gus->pan_l[d] = 0xFFF - (gus->l_offset[d] >> 4);
                 }
+                if (gus->r_offset[d] > gus->r_offset_final[d]) {
+                    gus->r_offset[d] -= 16;
+                    gus->pan_r[d] = 0xFFF - (gus->r_offset[d] >> 4);
+                } else if (gus->r_offset[d] < gus->r_offset_final[d]) {
+                    gus->r_offset[d] += 16;
+                    gus->pan_r[d] = 0xFFF - (gus->r_offset[d] >> 4);
+                }
+            } else {
+                gus->out_l += (v * gus->pan_l[d]) / 7;
+                gus->out_r += (v * gus->pan_r[d]) / 7;
             }
 
             if (gus->ctrl[d] & 0x40) {
@@ -2914,18 +3028,6 @@ gus_poll_wave(void *priv)
                 }
             }
         }
-    }
-
-    if (gus->type != GUS_INTERWAVE) {
-        /* the GF1 keeps the mix of a frame in 16 bits */
-        if (gus->out_l > 32767)
-            gus->out_l = 32767;
-        else if (gus->out_l < -32768)
-            gus->out_l = -32768;
-        if (gus->out_r > 32767)
-            gus->out_r = 32767;
-        else if (gus->out_r < -32768)
-            gus->out_r = -32768;
     }
 
     if (update_irqs)

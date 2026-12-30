@@ -278,10 +278,44 @@ port_out(const uint16_t port, const uint8_t val)
     gus_write(TEST_BASE + port - 0x200, val, gus);
 }
 
+static uint8_t
+port_in(const uint16_t port)
+{
+    return gus_read(TEST_BASE + port - 0x200, gus);
+}
+
 static void
 voice(const int v)
 {
     port_out(0x302, v);
+}
+
+static uint8_t
+rd8(const uint8_t reg)
+{
+    port_out(0x303, reg | 0x80);
+    return port_in(0x305);
+}
+
+static uint16_t
+rd16(const uint8_t reg)
+{
+    port_out(0x303, reg | 0x80);
+    return port_in(0x304) | (port_in(0x305) << 8);
+}
+
+/* Where the selected voice stands: its address with the 9-bit fraction. */
+static uint32_t
+position(void)
+{
+    return ((uint32_t) (rd16(0x0a) & 0x1fff) << 16) | rd16(0x0b);
+}
+
+/* The selected voice's 12-bit volume. */
+static int
+volume(void)
+{
+    return rd16(0x09) >> 4;
 }
 
 static void
@@ -486,13 +520,14 @@ frames_as_made(void)
 
     for (int i = 0; i < 8; i++)
         level[i] = level_of(0, samples[i], 0x400);
+    /* a loop goes from the sample after its start to its end */
     for (int i = 0; i < 8; i++)
-        poke(ram + i, samples[i]);
+        poke(ram + 1 + i, samples[i]);
 
     voice(0);
     address(0x02, ram, 0);
     address(0x04, ram + 8, 0);
-    address(0x0a, ram, 0);
+    address(0x0a, ram + 1, 0);
     reg16(0x01, 0x400);
     reg16(0x09, 0xfff0);
     reg8(0x0c, 0);
@@ -651,6 +686,220 @@ mixes(void)
     }
 }
 
+/* Where one-shot voices and their ramps come to rest: a step that would
+   pass the end is not taken, one that lands on it is. The values are what a
+   real UltraSound (board 3.7) and gf1.v read back. */
+static void
+rest_positions(void)
+{
+    static const struct {
+        uint8_t  ctrl;
+        uint16_t freq;
+        uint32_t start;
+        uint32_t end;
+        uint16_t end_frac;
+        uint32_t cur;
+        uint16_t cur_frac;
+        uint8_t  rctrl;
+        uint8_t  rate;
+        uint8_t  rstart;
+        uint8_t  rend;
+        uint16_t vol;
+        uint8_t  ctrl_at_rest;
+        uint32_t addr_at_rest;
+        uint16_t frac_at_rest;
+        uint8_t  rctrl_at_rest;
+        uint16_t vol_at_rest;
+    } v[] = {
+        // clang-format off
+        { 0x00, 0x0400, 0x10, 0x30, 0x000, 0x11, 0x000, 0x00, 0x05, 0x20, 0x28, 0x201, 0x01, 0x30, 0x000, 0x01, 0x27e },
+        { 0x00, 0x0200, 0x10, 0x30, 0x000, 0x11, 0x000, 0x00, 0x3f, 0x20, 0x28, 0x201, 0x01, 0x30, 0x000, 0x01, 0x27f },
+        { 0x00, 0x0600, 0x10, 0x30, 0x000, 0x11, 0x000, 0x00, 0x01, 0x20, 0x22, 0x201, 0x01, 0x2f, 0x000, 0x01, 0x220 },
+        { 0x00, 0x07fe, 0x10, 0x30, 0x000, 0x11, 0x080, 0x00, 0x11, 0x20, 0x28, 0x205, 0x01, 0x2f, 0x071, 0x01, 0x27c },
+        { 0x00, 0x1234, 0x10, 0x30, 0x000, 0x11, 0x000, 0x40, 0x05, 0x20, 0x28, 0x27f, 0x01, 0x2c, 0x09c, 0x41, 0x202 },
+        { 0x00, 0x0666, 0x10, 0x30, 0x100, 0x11, 0x003, 0x40, 0x3f, 0x20, 0x28, 0x27f, 0x01, 0x2f, 0x0cc, 0x41, 0x201 },
+        { 0x00, 0x0400, 0x10, 0x30, 0x1fe, 0x12, 0x000, 0x40, 0x11, 0x20, 0x28, 0x27b, 0x01, 0x30, 0x000, 0x41, 0x204 },
+        { 0x00, 0x0802, 0x10, 0x31, 0x000, 0x11, 0x000, 0x00, 0x45, 0x20, 0x22, 0x201, 0x01, 0x2f, 0x00f, 0x01, 0x21f },
+        { 0x40, 0x0400, 0x10, 0x30, 0x000, 0x2f, 0x000, 0x40, 0x45, 0x20, 0x22, 0x21f, 0x41, 0x10, 0x000, 0x41, 0x201 },
+        { 0x40, 0x0600, 0x10, 0x30, 0x000, 0x2f, 0x000, 0x00, 0x10, 0x20, 0x28, 0x200, 0x41, 0x11, 0x000, 0x01, 0x280 },
+        { 0x40, 0x1234, 0x10, 0x30, 0x000, 0x2f, 0x100, 0x40, 0x10, 0x20, 0x28, 0x280, 0x41, 0x14, 0x064, 0x41, 0x200 },
+        { 0x40, 0x0666, 0x11, 0x30, 0x000, 0x2f, 0x1fe, 0x00, 0x07, 0x20, 0x21, 0x20f, 0x41, 0x11, 0x135, 0x01, 0x20f },
+        { 0x04, 0x0600, 0x10, 0x30, 0x000, 0x11, 0x000, 0x40, 0x07, 0x20, 0x21, 0x201, 0x05, 0x2f, 0x000, 0x41, 0x201 },
+        /* at 33 samples a frame the voice still goes forwards */
+        { 0x00, 0x8400, 0x100, 0x8000, 0x000, 0x100, 0x000, 0x00, 0x05, 0x20, 0x28, 0x201, 0x01, 0x7ff9, 0x000, 0x01, 0x27e },
+        // clang-format on
+    };
+    const int count = sizeof(v) / sizeof(v[0]);
+
+    card_reset();
+    for (int i = 0; i < count; i++) {
+        voice(i);
+        address(0x02, v[i].start, 0);
+        address(0x04, v[i].end, v[i].end_frac);
+        address(0x0a, v[i].cur, v[i].cur_frac);
+        reg16(0x01, v[i].freq);
+        reg8(0x07, v[i].rstart);
+        reg8(0x08, v[i].rend);
+        reg16(0x09, v[i].vol << 4);
+        reg8(0x06, v[i].rate);
+    }
+    for (int i = 0; i < count; i++) {
+        voice(i);
+        reg8(0x00, v[i].ctrl);
+        reg8(0x0d, v[i].rctrl);
+    }
+    run_frames(1200);
+    for (int i = 0; i < count; i++) {
+        voice(i);
+        CHECK(rd8(0x00) == v[i].ctrl_at_rest);
+        CHECK(position() == ((v[i].addr_at_rest << 9) | v[i].frac_at_rest));
+        CHECK(rd8(0x0d) == v[i].rctrl_at_rest);
+        CHECK(volume() == v[i].vol_at_rest);
+        if (failures && failures <= 20)
+            fprintf(stderr, "   voice %d rests at %02x %08x %02x %03x\n", i, rd8(0x00), position(), rd8(0x0d), volume());
+    }
+
+    /* A step past the bottom of the address range or of the volume wraps
+       around and ends nothing. */
+    card_reset();
+    voice(0);
+    address(0x04, 0x40, 0);
+    address(0x0a, 0x03, 0);
+    reg16(0x01, 0x400);
+    reg8(0x07, 0x00);
+    reg8(0x08, 0x10);
+    reg16(0x09, 0x013 << 4);
+    reg8(0x06, 5);
+    reg8(0x00, 0x40);
+    reg8(0x0d, 0x40);
+    run_frames(100);
+    CHECK(rd8(0x00) == 0x40);
+    CHECK((position() >> 9) == (0xfffff - 96));
+    CHECK(rd8(0x0d) == 0x40);
+    CHECK(volume() == ((0x013 - 500) & 0xfff));
+    reg8(0x00, 0x03);
+    reg8(0x0d, 0x03);
+}
+
+/* A looping voice is on its end and never on its start (backwards: the other
+   way round); a bidirectional one touches both. */
+static void
+loop_ends(void)
+{
+    static const uint8_t modes[3] = { 0x08, 0x48, 0x18 };
+
+    for (int m = 0; m < 3; m++) {
+        int seen[5] = { 0, 0, 0, 0, 0 };
+        int other   = 0;
+
+        card_reset();
+        voice(0);
+        address(0x02, 0x10, 0);
+        address(0x04, 0x14, 0);
+        address(0x0a, 0x12, 0);
+        reg16(0x01, 0x400);
+        reg8(0x00, modes[m]);
+        for (int f = 0; f < 64; f++) {
+            const uint32_t pos = position();
+
+            run_frames(1);
+            if (((pos >> 9) >= 0x10) && ((pos >> 9) <= 0x14) && !(pos & 0x1ff))
+                seen[(pos >> 9) - 0x10]++;
+            else
+                other++;
+        }
+        CHECK(!other);
+        CHECK(seen[1] && seen[2] && seen[3]);
+        if (m == 0)
+            CHECK(!seen[0] && (seen[4] == 16));
+        else if (m == 1)
+            CHECK((seen[0] == 16) && !seen[4]);
+        else
+            CHECK((seen[0] == 8) && (seen[4] == 8));
+        reg8(0x00, 0x03);
+    }
+}
+
+/* A ramp adds its whole increment on one frame in 8 (rate 1) or 64 (rate 2),
+   and voice n is n frames ahead of voice 0. */
+static void
+ramp_steps(void)
+{
+    static const int other[2] = { 5, 13 };
+
+    for (int rate = 1; rate <= 2; rate++) {
+        const int every   = 1 << (3 * rate);
+        int       last[2] = { 0x100, 0x100 };
+        int       at[2]   = { -1, -1 };
+        int       wrong   = 0;
+
+        card_reset();
+        for (int i = 0; i < 2; i++) {
+            voice(i ? other[rate - 1] : 0);
+            reg8(0x07, 0x10);
+            reg8(0x08, 0xf0);
+            reg16(0x09, 0x100 << 4);
+            reg8(0x06, (rate << 6) | 5);
+            reg8(0x0d, 0x00);
+        }
+        for (int f = 0; f < (4 * every); f++) {
+            run_frames(1);
+            for (int i = 0; i < 2; i++) {
+                int now;
+
+                voice(i ? other[rate - 1] : 0);
+                now = volume();
+                if (now != last[i]) {
+                    if ((now != (last[i] + 5)) || ((at[i] >= 0) && ((f - at[i]) != every)))
+                        wrong++;
+                    at[i] = f;
+                }
+                last[i] = now;
+            }
+        }
+        CHECK(!wrong);
+        CHECK((at[0] >= 0) && (at[1] >= 0));
+        CHECK((((at[0] - at[1]) % every) + every) % every == (other[rate - 1] % every));
+    }
+}
+
+/* A voice beyond the active count does not move and is not heard. */
+static void
+beyond_the_count(void)
+{
+    const int32_t level = level_of(0, 0x40, 0x400);
+    uint32_t      pos;
+    int32_t       l;
+    int32_t       r;
+
+    card_reset();
+    for (int i = 0; i < 16; i++)
+        poke(0x1000 + i, 0x40);
+    voice(20);
+    address(0x02, 0x1002, 0);
+    address(0x04, 0x100a, 0);
+    address(0x0a, 0x1003, 0);
+    reg16(0x01, 0x400);
+    reg16(0x09, 0xfff0);
+    reg8(0x0c, 0);
+    reg8(0x00, 0x08);
+    pos = position();
+    playing(&l, &r);
+    CHECK(l == 0);
+    CHECK(position() == pos);
+
+    voices(21);
+    run_frames(3);
+    CHECK(position() != pos);
+    playing(&l, &r);
+    CHECK((l >= (level - 1)) && (l <= (level + 1)));
+
+    reg16(0x09, 0);
+    reg8(0x00, 0x03);
+    voices(14);
+    run_frames(2 * SOUND_RESAMPLE_TAPS);
+}
+
 int
 main(void)
 {
@@ -668,6 +917,10 @@ main(void)
     wide_as_narrow();
     low_byte_counts();
     more_voices();
+    rest_positions();
+    loop_ends();
+    ramp_steps();
+    beyond_the_count();
     single_voices();
     mixes();
 
