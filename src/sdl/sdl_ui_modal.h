@@ -59,6 +59,14 @@ extern void sdl_modal_loop_pass(void);
 
 #ifdef __cplusplus
 }
+
+#    include <string>
+
+struct OsdExplorerConfig;
+
+/* Let the user pick a file or a folder and wait for it; event thread only,
+ * outside of an ImGui frame. Returns false when nothing was picked. */
+extern bool sdl_ui_modal_pick_path(const OsdExplorerConfig &config, std::string *path);
 #endif
 
 #endif /* SDL_UI_MODAL_H */

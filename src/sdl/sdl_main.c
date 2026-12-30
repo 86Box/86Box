@@ -28,6 +28,7 @@
 #ifdef USE_SDL_IMGUI_UI
 #    include "sdl_hotkey.h"
 #    include "sdl_ui.h"
+#    include "sdl_ui_media.h"
 #    include "sdl_ui_menu.h"
 #    include "sdl_ui_modal.h"
 #endif
@@ -481,6 +482,10 @@ main(int argc, char **argv)
 
     sdl_initho();
 
+#ifdef USE_SDL_IMGUI_UI
+    sdl_ui_media_init();
+#endif
+
     /* Fire up the machine. */
     pc_reset_hard_init();
 
@@ -716,6 +721,7 @@ main(int argc, char **argv)
 check_flags:
         sdl_update_window();
 #ifdef USE_SDL_IMGUI_UI
+        sdl_ui_media_update();
         /* What was picked from a menu can't run in the middle of the frame. */
         sdl_ui_menu_run_command();
         sdl_apply_window_height();
@@ -726,6 +732,10 @@ check_flags:
             flag_osd_open = 0;
         sdl_update_fullscreen();
         if (exit_event) {
+#ifdef USE_SDL_IMGUI_UI
+            /* Quitting from a message box about an image that was just mounted. */
+            sdl_ui_media_update();
+#endif
             do_stop();
             break;
         }

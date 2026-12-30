@@ -49,6 +49,10 @@
 
 #include "sdl_ui.h"
 #include "sdl_ui_modal.h"
+#include "osd_explorer.hpp"
+
+/* A macro of windows.h, which the explorer includes. */
+#undef MessageBox
 
 extern "C" {
 extern SDL_ThreadID eventthread;
@@ -82,6 +86,10 @@ struct Modal {
        answer in result. */
     virtual bool draw() = 0;
 
+    /* Does it have a size of its own that the user can change, and not just
+       that of its contents? */
+    virtual bool resizable() const { return false; }
+
     /* Can the current font show it? */
     virtual bool drawable() const { return true; }
 
@@ -103,6 +111,14 @@ struct MessageBox final : Modal {
 
     int         flags = 0;
     std::string message;
+};
+
+struct PathPicker final : Modal {
+    bool draw() override;
+    bool resizable() const override { return true; }
+
+    OsdExplorer explorer;
+    std::string path;
 };
 
 std::mutex                         modal_mutex;
@@ -367,7 +383,35 @@ MessageBox::draw()
     return done;
 }
 
+bool
+PathPicker::draw()
+{
+    const OsdExplorerResult picked = explorer.DrawContents();
+
+    if (picked.type == OsdExplorerResultType::Accepted) {
+        path   = picked.path;
+        result = 1;
+        return true;
+    }
+
+    return (picked.type == OsdExplorerResultType::Cancelled) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+}
+
 } // namespace
+
+bool
+sdl_ui_modal_pick_path(const OsdExplorerConfig &config, std::string *path)
+{
+    auto picker   = std::make_shared<PathPicker>();
+    picker->title = config.title;
+    picker->explorer.Open(config);
+
+    if (!modal_run(picker) || !picker->result)
+        return false;
+
+    *path = picker->path;
+    return true;
+}
 
 int
 sdl_ui_modal_msgbox(int flags, const char *header, const char *message, int *result)
@@ -562,12 +606,21 @@ sdl_ui_modal_draw(void)
         ImGui::OpenPopup(name.c_str());
 
     const ImVec2 display = ImGui::GetIO().DisplaySize;
-    ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, display.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    const bool   resizable = modal->resizable();
+    ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, display.y * 0.5f), resizable ? ImGuiCond_Appearing : ImGuiCond_Always,
+                            ImVec2(0.5f, 0.5f));
+    if (resizable) {
+        const float em = ImGui::GetFontSize();
+        ImGui::SetNextWindowSize(ImVec2(std::min(em * 44.0f, display.x * 0.95f), std::min(em * 30.0f, display.y * 0.95f)),
+                                 ImGuiCond_Appearing);
+        ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(em * 20.0f, display.x), std::min(em * 14.0f, display.y)), display);
+    }
 
     bool done = false;
     ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ImVec4(0.0f, 0.0f, 0.0f, 0.55f));
     if (ImGui::BeginPopupModal(name.c_str(), nullptr,
-                               ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove
+                               (resizable ? ImGuiWindowFlags_NoCollapse
+                                          : (ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
                                | ImGuiWindowFlags_NoSavedSettings)) {
         done = modal->draw();
         if (done)
