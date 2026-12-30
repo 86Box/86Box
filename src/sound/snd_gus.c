@@ -2483,9 +2483,11 @@ gus_sample16(const uint8_t *mem, const uint32_t addr, const uint32_t mask)
 
 /* What each pan position takes off the GF1's 12-bit volume (256 steps to the
    octave); position 15 leaves volume 0. The values of the chip's ROM, from
-   nukeykt's gf1.v (LPC-GUS), which was traced from a die shot of the GF1. */
+   nukeykt's gf1.v (LPC-GUS), which was traced from a die shot of the GF1.
+   Position 5 is 144 there; a real UltraSound (board 3.7) plays it 160 down,
+   and the other fourteen as listed. */
 static const uint16_t gus_gf1_pan_att[16] = {
-    0, 32, 64, 96, 128, 144, 192, 224, 256, 336, 400, 480, 608, 736, 1024, 4096
+    0, 32, 64, 96, 128, 160, 192, 224, 256, 336, 400, 480, 608, 736, 1024, 4096
 };
 
 static int32_t
