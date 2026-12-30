@@ -2408,6 +2408,7 @@ load_hard_disks(void)
 
             case HDD_BUS_SCSI:
             case HDD_BUS_ATAPI:
+            case HDD_BUS_VIRTIO:
                 max_spt    = 255;
                 max_hpc    = 255;
                 max_tracks = 266305;
@@ -2434,6 +2435,7 @@ load_hard_disks(void)
             case HDD_BUS_ESDI:
             case HDD_BUS_ATAPI:
             case HDD_BUS_SCSI:
+            case HDD_BUS_VIRTIO:
             case HDD_BUS_LPT:
                 sprintf(tmp2, "1997_5400rpm");
                 break;
@@ -2476,6 +2478,17 @@ load_hard_disks(void)
         if (hdd[c].bus_type == HDD_BUS_ESDI)
             hdd[c].esdi_channel = !!ini_section_get_int(cat, temp, c & 1);
         else
+            ini_section_delete_var(cat, temp);
+
+        /* VirtIO */
+        sprintf(temp, "hdd_%02i_virtio_unit", c + 1);
+        if (hdd[c].bus_type == HDD_BUS_VIRTIO) {
+            int unit = ini_section_get_int(cat, temp, c % HDD_VIRTIO_UNITS);
+
+            if (unit >= HDD_VIRTIO_UNITS)
+                unit = HDD_VIRTIO_UNITS - 1;
+            hdd[c].channel = (uint8_t) unit;
+        } else
             ini_section_delete_var(cat, temp);
 
         /* IDE */
@@ -2592,6 +2605,9 @@ load_hard_disks(void)
             ini_section_delete_var(cat, temp);
 
             sprintf(temp, "hdd_%02i_esdi_channel", c + 1);
+            ini_section_delete_var(cat, temp);
+
+            sprintf(temp, "hdd_%02i_virtio_unit", c + 1);
             ini_section_delete_var(cat, temp);
 
             sprintf(temp, "hdd_%02i_ide_channel", c + 1);
@@ -2904,6 +2920,23 @@ load_floppy_and_cdrom_drives(void)
         if (*p != '\0')
             config_log("CD-ROM%d: %s\n", c, cdrom[c].image_path);
 #endif
+
+        if (cdrom_is_nec_changer(&cdrom[c])) {
+            /* Slot zero also accepts the legacy cdrom_NN_image_path key. */
+            for (int slot = 0; slot < NEC_CHANGER_SLOTS; slot++) {
+                sprintf(temp, "cdrom_%02i_changer_slot_%02i", c + 1, slot + 1);
+                p = ini_section_get_string(cat, temp, "");
+                if (p && *p && load_image_file(cdrom[c].changer_images[slot], p, NULL))
+                    fatal("Configuration: changer slot path too long\n");
+            }
+            if (!cdrom[c].changer_images[0][0])
+                snprintf(cdrom[c].changer_images[0], MAX_IMAGE_PATH_LEN,
+                         "%s", cdrom[c].image_path);
+            snprintf(cdrom[c].image_path, sizeof(cdrom[c].image_path),
+                     "%s", cdrom[c].changer_images[0]);
+            cdrom[c].changer_slot = 0;
+            cdrom[c].changer_loaded = 1;
+        }
 
         for (int i = 0; i < MAX_PREV_IMAGES; i++) {
             cdrom[c].image_history[i] = (char *) calloc((MAX_IMAGE_PATH_LEN + 1) << 1, sizeof(char));
@@ -3522,7 +3555,10 @@ load_other_peripherals(void)
 
     bugger_enabled         = !!ini_section_get_int(cat, "bugger_enabled", 0);
     postcard_enabled       = !!ini_section_get_int(cat, "postcard_enabled", 0);
+    virtio_rng_enabled     = !!ini_section_get_int(cat, "virtio_rng_enabled", 0);
+    virtio_balloon_enabled = !!ini_section_get_int(cat, "virtio_balloon_enabled", 0);
     unittester_enabled     = !!ini_section_get_int(cat, "unittester_enabled", 0);
+    courier_isa_enabled    = !!ini_section_get_int(cat, "courier_isa_enabled", 0);
     novell_keycard_enabled = !!ini_section_get_int(cat, "novell_keycard_enabled", 0);
     softpower_enabled      = !!ini_section_get_int(cat, "softpower_enabled", 0);
 
@@ -3532,8 +3568,17 @@ load_other_peripherals(void)
     if (!postcard_enabled)
         ini_section_delete_var(cat, "postcard_enabled");
 
+    if (!virtio_rng_enabled)
+        ini_section_delete_var(cat, "virtio_rng_enabled");
+
+    if (!virtio_balloon_enabled)
+        ini_section_delete_var(cat, "virtio_balloon_enabled");
+
     if (!unittester_enabled)
         ini_section_delete_var(cat, "unittester_enabled");
+
+    if (!courier_isa_enabled)
+        ini_section_delete_var(cat, "courier_isa_enabled");
 
     if (!novell_keycard_enabled)
         ini_section_delete_var(cat, "novell_keycard_enabled");
@@ -4935,31 +4980,8 @@ save_net_conf(ini_section_t cat, const netcard_conf_t *nc, const char *pfx, int 
     snprintf(temp, sizeof(temp), "%snet_type", pfx);
     if ((nc == NULL) || (nc->net_type == def_type))
         ini_section_delete_var(cat, temp);
-    else {
-        switch (nc->net_type) {
-            case NET_TYPE_SLIRP:
-                ini_section_set_string(cat, temp, "slirp");
-                break;
-            case NET_TYPE_PCAP:
-                ini_section_set_string(cat, temp, "pcap");
-                break;
-            case NET_TYPE_VDE:
-                ini_section_set_string(cat, temp, "vde");
-                break;
-            case NET_TYPE_TAP:
-                ini_section_set_string(cat, temp, "tap");
-                break;
-            case NET_TYPE_NLSWITCH:
-                ini_section_set_string(cat, temp, "nlswitch");
-                break;
-            case NET_TYPE_NRSWITCH:
-                ini_section_set_string(cat, temp, "nrswitch");
-                break;
-            default:
-                ini_section_set_string(cat, temp, "none");
-                break;
-        }
-    }
+    else
+        ini_section_set_string(cat, temp, network_type_get_internal_name(nc->net_type));
 
     snprintf(temp, sizeof(temp), "%shost_device", pfx);
     if ((nc != NULL) && (nc->host_dev_name[0] != '\0') && strcmp(nc->host_dev_name, "none"))
@@ -5484,10 +5506,25 @@ save_other_peripherals(void)
     else
         ini_section_set_int(cat, "postcard_enabled", postcard_enabled);
 
+    if (virtio_rng_enabled == 0)
+        ini_section_delete_var(cat, "virtio_rng_enabled");
+    else
+        ini_section_set_int(cat, "virtio_rng_enabled", virtio_rng_enabled);
+
+    if (virtio_balloon_enabled == 0)
+        ini_section_delete_var(cat, "virtio_balloon_enabled");
+    else
+        ini_section_set_int(cat, "virtio_balloon_enabled", virtio_balloon_enabled);
+
     if (unittester_enabled == 0)
         ini_section_delete_var(cat, "unittester_enabled");
     else
         ini_section_set_int(cat, "unittester_enabled", unittester_enabled);
+
+    if (courier_isa_enabled == 0)
+        ini_section_delete_var(cat, "courier_isa_enabled");
+    else
+        ini_section_set_int(cat, "courier_isa_enabled", courier_isa_enabled);
 
     if (novell_keycard_enabled == 0)
         ini_section_delete_var(cat, "novell_keycard_enabled");
@@ -5715,6 +5752,12 @@ save_hard_disks(void)
         else
             ini_section_delete_var(cat, temp);
 
+        sprintf(temp, "hdd_%02i_virtio_unit", c + 1);
+        if (hdd_is_valid(c) && (hdd[c].bus_type == HDD_BUS_VIRTIO))
+            ini_section_set_int(cat, temp, hdd[c].channel);
+        else
+            ini_section_delete_var(cat, temp);
+
         sprintf(temp, "hdd_%02i_ide_channel", c + 1);
         if (!hdd_is_valid(c) || ((hdd[c].bus_type != HDD_BUS_IDE) &&
             (hdd[c].bus_type != HDD_BUS_ATAPI)))
@@ -5791,7 +5834,7 @@ save_hard_disks(void)
             ((hdd[c].bus_type != HDD_BUS_MFM) && (hdd[c].bus_type != HDD_BUS_XTA) &&
              (hdd[c].bus_type != HDD_BUS_ESDI) && (hdd[c].bus_type != HDD_BUS_IDE) &&
              (hdd[c].bus_type != HDD_BUS_SCSI) && (hdd[c].bus_type != HDD_BUS_ATAPI) &&
-             (hdd[c].bus_type != HDD_BUS_LPT)))
+             (hdd[c].bus_type != HDD_BUS_VIRTIO) && (hdd[c].bus_type != HDD_BUS_LPT)))
             ini_section_delete_var(cat, temp);
         else
             ini_section_set_string(cat, temp, hdd_preset_get_internal_name(hdd[c].speed_preset));
@@ -6030,10 +6073,22 @@ save_floppy_and_cdrom_drives(void)
             ini_section_set_int(cat, temp, cdrom[c].pd_lun_1f_quirk);
 
         sprintf(temp, "cdrom_%02i_image_path", c + 1);
-        if ((cdrom[c].bus_type == 0) || (strlen(cdrom[c].image_path) == 0))
+        if ((cdrom[c].bus_type == 0) ||
+            (cdrom_is_nec_changer(&cdrom[c]) ? !cdrom[c].changer_images[0][0] :
+             !cdrom[c].image_path[0]))
             ini_section_delete_var(cat, temp);
         else
-            save_image_file(cat, temp, cdrom[c].image_path);
+            save_image_file(cat, temp, cdrom_is_nec_changer(&cdrom[c]) ?
+                            cdrom[c].changer_images[0] : cdrom[c].image_path);
+
+        for (int slot = 0; slot < NEC_CHANGER_SLOTS; slot++) {
+            sprintf(temp, "cdrom_%02i_changer_slot_%02i", c + 1, slot + 1);
+            if (!cdrom_is_nec_changer(&cdrom[c]) ||
+                !cdrom[c].changer_images[slot][0])
+                ini_section_delete_var(cat, temp);
+            else
+                save_image_file(cat, temp, cdrom[c].changer_images[slot]);
+        }
 
         save_playlist(cat, "cdrom", MEDIA_CDROM, c, cdrom[c].bus_type != 0);
 

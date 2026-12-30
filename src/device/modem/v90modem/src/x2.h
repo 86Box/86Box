@@ -37,6 +37,10 @@ typedef struct { uint16_t words[4]; uint8_t tail; } x2_mp_t;
  */
 int x2_pcm_validate(const x2_pcm_config_t *config);
 unsigned x2_pcm_frame_bits(const x2_pcm_config_t *config);
+/* The server's three-word record: 85 bits, 17 ones to CRC, then zeros to the
+ * end of a mapper frame of B+MD bits. This is the length with the zeros. */
+#define X2_RECORD_BITS 85
+unsigned x2_record_length(const x2_pcm_config_t *config);
 /* Input is already scrambled, LSB-first: MD signs followed by B amplitudes.
  * delayed_monitor is the signed recovered 04d2 value at this frame boundary.
  * The audio dispatcher, not this frame mapper, maintains that monitor.

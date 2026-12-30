@@ -12,6 +12,7 @@ enum net_socket_types {
 
 SOCKET plat_netsocket_create(int type);
 SOCKET plat_netsocket_create_server(int type, unsigned short port);
+SOCKET plat_netsocket_create_local_server(int type, unsigned short port); /* For this computer only. */
 void   plat_netsocket_close(SOCKET socket);
 
 SOCKET plat_netsocket_accept(SOCKET socket);

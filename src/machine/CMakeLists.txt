@@ -68,6 +68,7 @@ add_library(mch OBJECT
     m_at_eisa_pci.c
     m_at_socket7_3v.c
     m_at_socket7.c
+    m_at_thinkpad380d.c
     m_at_sockets7.c
     m_at_socket8.c
     m_at_slot1.c

@@ -59,3 +59,12 @@ if(WIN32)
 endif()
 
 add_test(NAME network_reset COMMAND network_reset_tests)
+add_executable(net_cs8900_tests net_cs8900_test.c)
+
+target_include_directories(net_cs8900_tests PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/include
+    ${PROJECT_SOURCE_DIR}/src/cpu
+    ${PROJECT_BINARY_DIR}/src/include
+)
+
+add_test(NAME net_cs8900 COMMAND net_cs8900_tests)

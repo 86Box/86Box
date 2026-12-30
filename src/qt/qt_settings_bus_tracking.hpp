@@ -43,6 +43,7 @@ public:
     uint8_t next_free_xta_channel();
     uint8_t next_free_ide_channel();
     uint8_t next_free_scsi_id();
+    uint8_t next_free_virtio_unit();
     uint8_t next_free_fdc_unit();
     uint8_t next_free_lpt_port();
 
@@ -71,6 +72,8 @@ private:
     uint64_t esdi_tracking { 0 };
     /* 1 channel, 2 devices per channel, 8 bits per device = 16 bits. */
     uint64_t xta_tracking { 0 };
+    /* Four VirtIO block functions, 8 bits per device. */
+    uint64_t virtio_tracking { 0 };
     /* 16 channels (prepatation for that weird IDE card), 2 devices per channel, 8 bits per device = 256 bits. */
     uint64_t ide_tracking[4] { 0, 0, 0, 0 };
     /* 9 buses (rounded upwards to 16for future-proofing), 16 devices per bus,

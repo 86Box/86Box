@@ -31,7 +31,9 @@
 #    define FLAG_PRECISETIME  2048 /* Needed for Copper demo if on dynarec. */
 #    define FLAG_PANNING_ATI  4096
 #    define FLAG_EXT_AR 8192
-#    define FLAG_NO_SCRBLANK 16384 /* SR01 bit 5 does not reach the display. */
+#    define FLAG_CHAIN2_LATCH 16384 /* Odd/even reads load latches from the decoded address. */
+#    define FLAG_NM_WIDE_READ 32768 /* NM2093 planar read lanes and latch selection. */
+#    define FLAG_NO_SCRBLANK 65536 /* SR01 bit 5 does not reach the display. */
 
 #    define SVGA_SCREEN_OFF(svga) ((svga)->scrblank && !((svga)->adv_flags & FLAG_NO_SCRBLANK))
 struct monitor_t;
@@ -221,6 +223,7 @@ typedef struct svga_t {
     void (*dac_hwcursor_draw)(struct svga_t *svga, int displine);
 
     void (*overlay_draw)(struct svga_t *svga, int displine);
+    int  (*panel_blit)(struct svga_t *svga, int x_start, int y_start, int w, int h);
 
     void (*vblank_start)(struct svga_t *svga);
 
@@ -616,6 +619,7 @@ extern const device_t bt485_ramdac_device;
 extern const device_t att20c505_ramdac_device;
 extern const device_t bt485a_ramdac_device;
 extern const device_t gendac_ramdac_device;
+extern const device_t ibm_rgb526_ramdac_device;
 extern const device_t ibm_rgb525_ramdac_device;
 extern const device_t ibm_rgb528_ramdac_device;
 extern const device_t ch9201_device;

@@ -574,6 +574,12 @@ SPAN_DECLARE(void) v34_v90_retrain_first_b_silence(v34_state_t *s);
     \param s The V.34 context. */
 SPAN_DECLARE(void) v34_start_retrain(v34_state_t *s);
 
+/*! \brief Give a new context the INFO0 that the far modem sent before the
+           context was made, for a v34_start_retrain(), which has no INFO0.
+    \param s The V.34 context.
+    \param bits Bits 12:28 of V.34's Table 14, bit 12 the least significant. */
+SPAN_DECLARE(void) v34_set_far_info0(v34_state_t *s, uint32_t bits);
+
 /*! Mark the retrain just started by v34_start_retrain() as OURS (11.5.1.1 /
     11.5.2.1) rather than a response to the peer's (11.5.1.2 / 11.5.2.2). */
 SPAN_DECLARE(void) v34_retrain_initiated(v34_state_t *s);

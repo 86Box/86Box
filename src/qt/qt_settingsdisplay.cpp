@@ -56,6 +56,7 @@ extern "C" {
 SettingsDisplay::SettingsDisplay(QWidget *parent)
     : QWidget(parent)
     , ui(new Ui::SettingsDisplay)
+    , machineId(machine)
 {
     ui->setupUi(this);
 
@@ -347,6 +348,8 @@ end:
 void
 SettingsDisplay::onCurrentMachineChanged(int machineId)
 {
+    if (this->machineId != machineId && machines[machineId].init == machine_at_tp380d_init)
+        videoCard[0] = VID_INTERNAL;
     this->machineId = machineId;
 
     const QVariant currentCaptureCard = ui->comboBoxCaptureCard->currentData();

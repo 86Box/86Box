@@ -32,6 +32,7 @@
 #include <86box/plat.h>
 #include <86box/scsi.h>
 #include <86box/sound.h>
+#include <86box/scsi_cei3plus.h>
 #include <86box/scsi_device.h>
 #include <86box/cdrom.h>
 #include <86box/rdisk.h>
@@ -47,6 +48,9 @@
 #include <86box/scsi_pcscsi.h>
 #include <86box/scsi_qlogic.h>
 #include <86box/scsi_spock.h>
+#include <86box/scsi_tmc950.h>
+#include <86box/scsi_wdatxt.h>
+#include <86box/virtio.h>
 #include <86box/scsi_pc98.h>
 #include <86box/mem.h>
 #include <86box/usb.h>
@@ -69,11 +73,16 @@ static SCSI_CARD scsi_cards[] = {
     { &device_none,              },
     { &device_internal,          },
     /* ISA */
+    { &scsi_tmc840_device,       },
+    { &scsi_tmc850m_device,      },
+    { &scsi_st01_device,         },
     { &scsi_lcs6821n_device,     },
     { &scsi_rt1000b_device,      },
     { &scsi_t128_device,         },
     { &scsi_t130_device,         },
     { &scsi_t130b_device,        },
+    { &scsi_wdatxt_device,       },
+    { &scsi_cei3plus_device,     },
     /* ISA/Sidecar */
     { &scsi_ls2000_device,       },
     /* ISA16 */
@@ -136,6 +145,7 @@ static SCSI_CARD scsi_cards[] = {
     { &qla1280_device,           },
     { &qla12160a_device,         },
     { &dc390_pci_device,         },
+    { &virtio_scsi_device,       },
     { NULL,                      },
     // clang-format on
 };
@@ -329,7 +339,7 @@ scsi_plan_check(void)
         net[i] = net_cards_conf[i].device_num;
 
     for (int s = 0; s < PCMCIA_SOCKETS; s++)
-        pccard[s] = (pcmcia_controller_type != PCMCIA_CONTROLLER_NONE) ? pcmcia_card_type[s] : 0;
+        pccard[s] = ((pcmcia_controller_type != PCMCIA_CONTROLLER_NONE) && (s < pcmcia_socket_count())) ? pcmcia_card_type[s] : 0;
 
     const int planned = scsi_plan(owners, machine, sound_card_current, net, scsi_card_current, usb_msd_type, pccard);
 
@@ -348,7 +358,7 @@ scsi_bus_get_controller_internal_name(uint8_t bus)
         net[i] = net_cards_conf[i].device_num;
 
     for (int s = 0; s < PCMCIA_SOCKETS; s++)
-        pccard[s] = (pcmcia_controller_type != PCMCIA_CONTROLLER_NONE) ? pcmcia_card_type[s] : 0;
+        pccard[s] = ((pcmcia_controller_type != PCMCIA_CONTROLLER_NONE) && (s < pcmcia_socket_count())) ? pcmcia_card_type[s] : 0;
 
     const int planned = scsi_plan(owners, machine, sound_card_current, net, scsi_card_current, usb_msd_type, pccard);
     if ((bus < planned) && (owners[bus].device != NULL))

@@ -32,6 +32,7 @@ class MainWindow;
 class MachineStatus;
 class MidiLcdWindow;
 class SoftKeyboardWindow;
+class VideoRecordDialog;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -193,6 +194,9 @@ private slots:
     void on_actionShow_non_primary_monitors_triggered();
 
     void on_actionOpen_screenshots_folder_triggered();
+    void on_actionOpen_recordings_folder_triggered();
+    void on_actionRecord_video_triggered();
+    void on_actionStop_video_recording_triggered();
 
     void on_actionOpen_printer_tray_triggered();
 
@@ -217,6 +221,7 @@ private:
     MidiLcdWindow                 *midiLcd      = nullptr;
     SoftKeyboardWindow            *softKeyboard = nullptr;
     class PcCardMenu              *pcCardMenu   = nullptr;
+    VideoRecordDialog             *video_record_dialog = nullptr;
 
     bool hasKanaLock();
     bool confirmHardReset();

@@ -18,6 +18,9 @@
 
 add_library(char OBJECT
     char.c
+    char_courier.c
+    char_courier_board.cpp
+    char_courier_sip.cpp
     char_file.c
     char_fujinet.c
     char_loopback.c
@@ -27,6 +30,9 @@ add_library(char OBJECT
     char_serial.c
     char_stdio.c
 )
+
+add_subdirectory(courier)
+target_link_libraries(86Box courieremulib)
 
 if(AUTOMATION)
     target_sources(char PRIVATE char_automation.c)

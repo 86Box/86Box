@@ -144,8 +144,12 @@ extern void           intel_flash_remap(intel_flash_t *dev, struct _mem_mapping_
 extern void           intel_flash_set_write_protect(intel_flash_t *dev, int protect);
 extern uint32_t       intel_flash_get_size(const intel_flash_t *dev);
 
+/* A paged chip (intel_flash_bxt_paged_device): show the 128k at offset. */
+extern void intel_flash_bios_set_page(void *priv, uint32_t offset);
+
 extern const device_t intel_flash_bxt_ami_device;
 extern const device_t intel_flash_bxt_device;
+extern const device_t intel_flash_bxt_paged_device;
 extern const device_t intel_flash_bxb_device;
 
 extern const device_t micron_flash_t_device;

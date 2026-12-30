@@ -37,8 +37,8 @@ plat_netsocket_create(int type)
     return socket;
 }
 
-SOCKET
-plat_netsocket_create_server(int type, unsigned short port)
+static SOCKET
+create_server(int type, unsigned short port, unsigned long address)
 {
     struct sockaddr_in sock_addr;
     SOCKET             socket = -1;
@@ -54,7 +54,7 @@ plat_netsocket_create_server(int type, unsigned short port)
     memset(&sock_addr, 0, sizeof(struct sockaddr_in));
 
     sock_addr.sin_family      = AF_INET;
-    sock_addr.sin_addr.s_addr = INADDR_ANY;
+    sock_addr.sin_addr.s_addr = htonl(address);
     sock_addr.sin_port        = htons(port);
 
     if (bind(socket, (struct sockaddr *) &sock_addr, sizeof(struct sockaddr_in)) == SOCKET_ERROR) {
@@ -70,6 +70,18 @@ plat_netsocket_create_server(int type, unsigned short port)
     ioctlsocket(socket, FIONBIO, &yes);
 
     return socket;
+}
+
+SOCKET
+plat_netsocket_create_server(int type, unsigned short port)
+{
+    return create_server(type, port, INADDR_ANY);
+}
+
+SOCKET
+plat_netsocket_create_local_server(int type, unsigned short port)
+{
+    return create_server(type, port, 0x7f000001 /* 127.0.0.1 */);
 }
 
 void

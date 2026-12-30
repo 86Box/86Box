@@ -31,6 +31,7 @@
 #include <86box/timer.h>
 #include <86box/nvr.h>
 #include <86box/vid_video_input.h>
+#include <86box/video_record.h>
 #include <86box/plat.h>
 #include <86box/thread.h>
 #include <86box/ui.h>
@@ -509,6 +510,7 @@ void
 runctl_request_stop(void)
 {
     cpu_thread_run = 0;
+    video_record_stop(0);
 
     lock_acquire();
     const int active = (state == RUN_STARTING) || (state == RUN_RUNNING);

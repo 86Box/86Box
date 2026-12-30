@@ -456,6 +456,34 @@ test_accura56k(void)
     CHECK(!strcmp(id, "PCMCIA\\Hayes-Accura_56K_PC_CARD-EBBB"), "Accura 56K: Windows 9x ID %s (MDMHAY2.INF's)", id);
 }
 
+/* The Megahertz modems, of the same shape; the ID of the XJ/CC5560 is that of
+   its MDMX2ELC.INF, and the IBM card's of its MDMIBM02.INF. */
+static void
+test_megahertz(void)
+{
+    static const char *names[] = { "XJ/CC5560", "XJ/CC1560", "56K PC Card Modem" };
+    static const char *ids[]   = { "PCMCIA\\U.S._ROBOTICS-XJ/CC5560-5C1D", "PCMCIA\\U.S._ROBOTICS-XJ/CC1560-",
+                                   "PCMCIA\\IBM-56K_PC_Card_Modem-992E" };
+
+    for (int card = 0; card < 3; card++) {
+        uint8_t    cis[256];
+        cis_info_t ci;
+        char       id[128];
+        uint32_t   cfg = 0;
+        const int  n   = pccard_cis_megahertz(cis, card, &cfg);
+
+        check_card(names[card], cis, n, &ci);
+        CHECK(ci.funcid == CISTPL_FUNCID_SERIAL, "Megahertz: a serial port");
+        CHECK(ci.config_base == 0x200 && cfg == 0x200 && ci.rmask == 0x03, "Megahertz: COR and CCSR at 200h");
+        int modem = 0;
+        for (int i = 0; (i < n) && (cis[i] != CISTPL_END); i += 2 + cis[i + 1])
+            modem |= (cis[i] == CISTPL_FUNCE) && (cis[i + 2] == 0x01);
+        CHECK(modem, "Megahertz: a modem (Windows 95 offers its standard one)");
+        pccard_cis_win9x_id(cis, n, id, sizeof(id));
+        CHECK(!strncmp(id, ids[card], strlen(ids[card])), "%s: Windows 9x ID %s", names[card], id);
+    }
+}
+
 int
 main(void)
 {
@@ -464,6 +492,7 @@ main(void)
     test_3c589d();
     test_apa1460();
     test_accura56k();
+    test_megahertz();
     printf("%d checks, %d failures\n", checks, failures);
     return failures != 0;
 }

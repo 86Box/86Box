@@ -75,6 +75,7 @@ uint8_t        codegen_fpu_tag_valid;
 void          *codegen_gpf_rout;
 void          *codegen_ss_rout;
 int            cpu_block_end;
+unsigned int   cpu_bus_timestamp_users;
 int            max_version_refcount;
 int            codegen_reg_in_place;
 int            mem_a20_reset_line;

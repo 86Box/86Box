@@ -6,6 +6,7 @@
 #include "cpu.h"
 #include <86box/mem.h>
 #include <86box/timer.h>
+#include <86box/video_record.h>
 #include <86box/nv/vid_nv_rivatimer.h>
 
 uint64_t TIMER_USEC;
@@ -284,6 +285,8 @@ timer_set_new_tsc(uint64_t new_tsc)
         update_tsc_write(new_tsc);
     }
 #endif
+
+    video_record_tsc_changed(new_tsc);
 
     if (!timer_head) {
         tsc = new_tsc;

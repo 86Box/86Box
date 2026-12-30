@@ -221,6 +221,12 @@ extern int        acpi_enabled;
    and only the resume well and the devices on standby power still run. */
 extern int        acpi_sleeping;
 
+extern void acpi_sleep_external(int (*poll)(void *priv), void *priv);
+
+/* Nonzero during the device reset that ends such a sleep: a device that
+   stays powered through the suspend keeps its state then. */
+extern int acpi_external_resume;
+
 extern const device_t acpi_ali_device;
 extern const device_t acpi_intel_device;
 extern const device_t acpi_smc_device;

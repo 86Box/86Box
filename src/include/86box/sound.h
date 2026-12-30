@@ -59,6 +59,9 @@ typedef struct _sound_backend_ {
 
 extern const sound_backend_t sound_backend_openal;
 
+/* The index of a resampler in the current OpenAL context, -1 for its default. */
+extern int sound_openal_find_resampler(const char *name);
+
 extern const char *          sound_backend_get_output_devices(void);
 extern const char *          sound_backend_get_input_devices(void);
 extern int                   sound_backend_get_supported_rates(const char *device_name,
@@ -374,6 +377,7 @@ extern const device_t cs4232_onboard_device;
 extern const device_t cs4235_device;
 extern const device_t cs4235_onboard_device;
 extern const device_t cs4236_onboard_device;
+extern const device_t cs4236b_tp380d_device;
 extern const device_t cs4236b_device;
 extern const device_t cs4236b_onboard_device;
 extern const device_t cs4237b_device;
@@ -401,6 +405,9 @@ extern const device_t ess_1869_device;
 extern const device_t ess_1869_onboard_device;
 extern const device_t ess_solo1_device;
 extern const device_t ess_solo1_onboard_device;
+/* ESS Maestro-2E (and the Diamond MX400 built on it) */
+extern const device_t ess_maestro2e_device;
+extern const device_t mx400_device;
 
 /* Yamaha DS-XG */
 extern const device_t ymf724_device;

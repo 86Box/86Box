@@ -51,6 +51,7 @@ typedef struct {
     unsigned peer_info_valid, marker_valid, upstream_ready, s_bar_seen;
     unsigned rejected_frames, accepted_frames;
     uint16_t peer_capabilities;
+    uint8_t peer_not_client;    /* server: the INFO0 has CME or is symmetric, so it gets no x2 */
     /* V.34 11.2.1.2: receive Tone B, reverse A, receive B reversal,
        then reverse A 40 ms later and end it after 10 ms. */
     int16_t probe[160];
@@ -59,6 +60,7 @@ typedef struct {
     unsigned a_reversals, b_reversed, b_crossing_valid;
     double b_reference_re, b_reference_im;
     uint64_t b_crossing_sample, first_a_tx_sample, second_a_tx_sample;
+    unsigned round_trip;   /* samples, from the server's Tone A reversal and the caller's answer to it */
     unsigned a_reversal_retries;   /* V.90 9.2.2.2.2, within Phase 2 */
     x2_info_hypothesis_t info_rx[40];
     int16_t s_window[40];
@@ -73,7 +75,7 @@ typedef struct {
     uint16_t upstream_rate_mask;
     uint16_t downstream_rate_mask;
     unsigned record_position;
-    uint8_t record_bits[96];
+    uint8_t record_bits[X2_RECORD_BITS];
     /* In-data fall forward (V.90 9.6.2.1 shape, x2 server response):
        the Courier sends S for 128T then S-bar/SCR/MP/E; we answer with the
        RECORD_ALIGN sign pattern and the rate record in the current data

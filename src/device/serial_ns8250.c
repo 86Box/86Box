@@ -132,6 +132,12 @@ serial_transmit_period(serial_t *dev)
 void
 serial_do_irq(serial_t *dev, int set)
 {
+    if (dev->irq_callback != NULL) {
+        dev->irq_state = !!set;
+        dev->irq_callback(!!set, dev->irq_priv);
+        return;
+    }
+
     if (dev->irq != 0xff) {
         if (set || (dev->irq_state != !!set))
             picint_common(1 << dev->irq, !!(dev->type >= SERIAL_16450), set, &dev->irq_state);
@@ -1203,40 +1209,45 @@ serial_close(void *priv)
 }
 
 static void
+serial_reset_chip(serial_t *dev)
+{
+    timer_disable(&dev->transmit_timer);
+    timer_disable(&dev->timeout_timer);
+    timer_disable(&dev->receive_timer);
+
+    dev->lsr = dev->thr = dev->mctrl = dev->rcr = 0x00;
+    dev->iir = dev->ier = dev->lcr = dev->msr = 0x00;
+    dev->dat = dev->int_status = dev->scratch = dev->fcr = 0x00;
+    dev->fifo_enabled = dev->bits = 0x000;
+    dev->data_bits = dev->baud_cycles = 0x00;
+    dev->txsr = 0x00;
+    dev->txsr_empty = 0x01;
+    dev->tx_burst = 0x00;
+    dev->tx_held = 0x00;
+    dev->rx_wait = 0x00;
+    dev->thr_empty = 0x0001;
+
+    dev->dlab = dev->out_new = 0x0000;
+
+    if (dev->rcvr_fifo != NULL)
+        fifo_reset(dev->rcvr_fifo);
+
+    serial_reset_port(dev);
+
+    dev->dlab      = 96;
+    dev->fcr       = 0x06;
+
+    serial_transmit_period(dev);
+    serial_update_speed(dev);
+}
+
+static void
 serial_reset(void *priv)
 {
     serial_t *dev = (serial_t *) priv;
 
-    if (serial_has_device(dev) || com_ports[dev->inst].char_port.type) {
-        timer_disable(&dev->transmit_timer);
-        timer_disable(&dev->timeout_timer);
-        timer_disable(&dev->receive_timer);
-
-        dev->lsr = dev->thr = dev->mctrl = dev->rcr = 0x00;
-        dev->iir = dev->ier = dev->lcr = dev->msr = 0x00;
-        dev->dat = dev->int_status = dev->scratch = dev->fcr = 0x00;
-        dev->fifo_enabled = dev->bits = 0x000;
-        dev->data_bits = dev->baud_cycles = 0x00;
-        dev->txsr = 0x00;
-        dev->txsr_empty = 0x01;
-        dev->tx_burst = 0x00;
-        dev->tx_held = 0x00;
-        dev->rx_wait = 0x00;
-        dev->thr_empty = 0x0001;
-
-        dev->dlab = dev->out_new = 0x0000;
-
-        if (dev->rcvr_fifo != NULL)
-            fifo_reset(dev->rcvr_fifo);
-
-        serial_reset_port(dev);
-
-        dev->dlab      = 96;
-        dev->fcr       = 0x06;
-
-        serial_transmit_period(dev);
-        serial_update_speed(dev);
-    }
+    if (serial_has_device(dev) || com_ports[dev->inst].char_port.type)
+        serial_reset_chip(dev);
 }
 
 static void *
@@ -1317,6 +1328,43 @@ serial_init(const device_t *info)
         next_inst++;
 
     return dev;
+}
+
+serial_t *
+serial_card_open(int socket, void (*irq_callback)(int level, void *priv), void *priv)
+{
+    const int orig_inst = next_inst;
+
+    next_inst                    = SERIAL_MAX + socket;
+    com_ports[next_inst].enabled = 1;
+    serial_t *dev = (serial_t *) serial_init(&ns16550_device);
+    next_inst = orig_inst;
+
+    dev->irq_callback = irq_callback;
+    dev->irq_priv     = priv;
+
+    return dev;
+}
+
+void
+serial_card_reset(serial_t *dev)
+{
+    serial_reset_chip(dev);
+}
+
+void
+serial_card_close(serial_t *dev)
+{
+    timer_disable(&dev->transmit_timer);
+    timer_disable(&dev->timeout_timer);
+    timer_disable(&dev->receive_timer);
+    fifo_close(dev->rcvr_fifo);
+    fifo_close(dev->xmit_fifo);
+
+    com_ports[dev->inst].enabled = 0;
+    com_ports[dev->inst].ep      = NULL;
+    com_ports[dev->inst].serial  = NULL;
+    free(dev);
 }
 
 void

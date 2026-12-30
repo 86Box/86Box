@@ -103,6 +103,14 @@ static mutex_t *keyboard_input_lock;
 static void kbd_ledblink_timer_tick(void *priv);
 
 static int recv_key[768]    = { 0 }; /* keyboard input buffer */
+enum { FN_PENDING = 1, FN_USED, FN_SENT };
+typedef struct {
+    uint8_t  win[2];
+    uint16_t swallowed;
+} fn_state_t;
+
+static fn_state_t fn_state[2]; /* Host and on-screen keyboard. */
+
 static int recv_key_ui[768] = { 0 }; /* keyboard input buffer */
 static int soft_key[512]    = { 0 }; /* software keyboard held state */
 static int oldkey[768];
@@ -293,6 +301,7 @@ keyboard_init(void)
     kbd_in_reset = 0;
 
     memset(recv_key, 0x00, sizeof(recv_key));
+    memset(fn_state, 0, sizeof(fn_state));
     memset(recv_key_ui, 0x00, sizeof(recv_key));
     memset(soft_key, 0x00, sizeof(soft_key));
     memset(oldkey, 0x00, sizeof(recv_key));
@@ -591,6 +600,75 @@ keyboard_update_shift_bit(uint16_t idx, int active)
         shift &= ~bit;
 }
 
+/* The machine receives 0 for Win, 1-12 for an Fn combination and -1 for
+   an ordinary key. It can consume a Win press to wake from suspend.
+   A laptop can use either Win key as Fn. Defer its make until we know
+   whether the guest should see a Win shortcut, a tap, or neither. */
+int (*keyboard_fn_handler)(int key) = NULL;
+
+static void
+keyboard_send_win(uint16_t scan, int soft)
+{
+    int *keys = soft ? soft_key : recv_key;
+
+    keys[scan] = 1;
+    keyboard_update_shift_bit(scan, 1);
+    if (soft)
+        key_process_soft(scan, 1);
+    else
+        key_process(scan, 1);
+}
+
+static int
+keyboard_fn_filter(int down, uint16_t scan, int soft)
+{
+    fn_state_t *state = &fn_state[soft];
+    int        *keys  = soft ? soft_key : recv_key;
+
+    if (scan == 0x15b || scan == 0x15c) {
+        uint8_t *win = &state->win[scan - 0x15b];
+
+        if (down) {
+            if (!*win)
+                *win = keyboard_fn_handler(0) ? FN_USED : FN_PENDING;
+            return 1;
+        }
+        if (*win == FN_PENDING)
+            keyboard_send_win(scan, soft);
+        *win = 0;
+        return !keys[scan];
+    }
+
+    const int fkey = (scan >= 0x3b && scan <= 0x44) ? scan - 0x3a :
+                     (scan == 0x57 || scan == 0x58) ? scan - 0x4c : 0;
+    if (fkey && (state->swallowed & (1u << fkey))) {
+        if (!down)
+            state->swallowed &= ~(1u << fkey);
+        return 1;
+    }
+    if (!down || keys[scan])
+        return 0;
+
+    if (fkey && (state->win[0] || state->win[1])) {
+        for (int i = 0; i < 2; i++)
+            if (state->win[i] == FN_PENDING)
+                state->win[i] = FN_USED;
+        state->swallowed |= 1u << fkey;
+        keyboard_fn_handler(fkey);
+        return 1;
+    }
+
+    if (!state->win[0] && !state->win[1])
+        return keyboard_fn_handler(-1);
+    for (int i = 0; i < 2; i++) {
+        if (state->win[i] == FN_PENDING) {
+            state->win[i] = FN_SENT;
+            keyboard_send_win(0x15b + i, soft);
+        }
+    }
+    return 0;
+}
+
 static void
 keyboard_input_common(int down, uint16_t scan, int force)
 {
@@ -612,6 +690,12 @@ keyboard_input_common(int down, uint16_t scan, int force)
                            that already sends us preprocessed scan codes, which
                            means we then use the scan code as is, and need to
                            make sure we do not accidentally strip that upper byte */
+
+    const int deliver = force || override_capture || mouse_capture || !kbd_req_capture || (video_fullscreen && !fullscreen_ui_visible);
+
+    recv_key_ui[scan & 0x1ff] = down;
+    if (keyboard_fn_handler && (!deliver || keyboard_fn_filter(down, scan & 0x1ff, 0)))
+        return;
 
     if (recv_key[scan & 0x1ff] ^ down) {
         if (down) {
@@ -690,9 +774,7 @@ keyboard_input_common(int down, uint16_t scan, int force)
     }
 
     /* kbc_at_log("Received scan code: %03X (%s)\n", scan & 0x1ff, down ? "down" : "up"); */
-    recv_key_ui[scan & 0x1ff] = down;
-
-    if (force || override_capture || mouse_capture || !kbd_req_capture || (video_fullscreen && !fullscreen_ui_visible)) {
+    if (deliver) {
         const uint16_t idx        = scan & 0x1ff;
         const int      was_active = recv_key[idx] || soft_key[idx];
         recv_key[idx]             = down;
@@ -722,6 +804,7 @@ keyboard_input_automation(int down, uint16_t scan)
 void
 keyboard_all_up(void)
 {
+    memset(&fn_state[0], 0, sizeof(fn_state[0]));
     for (unsigned short i = 0; i < 0x200; i++) {
         if (recv_key_ui[i])
             recv_key_ui[i] = 0;
@@ -758,6 +841,8 @@ keyboard_soft_raw(uint16_t idx, int down, int allow_lock_toggle)
 {
     idx  &= 0x1ff;
     down  = !!down;
+    if (keyboard_fn_handler && keyboard_fn_filter(down, idx, 1))
+        return;
     if (soft_key[idx] == down)
         return;
 
@@ -838,6 +923,7 @@ keyboard_soft_key(uint16_t scan, int down)
 void
 keyboard_soft_release_all(void)
 {
+    memset(&fn_state[1], 0, sizeof(fn_state[1]));
     soft_prtsc_mode = 0;
     soft_pause_mode = 0;
     for (uint16_t i = 0; i < 0x200; i++) {

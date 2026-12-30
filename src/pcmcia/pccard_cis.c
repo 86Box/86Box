@@ -487,34 +487,69 @@ pccard_cis_apa1460(uint8_t *buf)
     return c.len;
 }
 
-/* Hayes Accura 56K PC Card (pccard_accura56k.c): a data/fax modem, one
-   function -- a 16550 behind the standard configuration registers.  No dump
-   of the real card's CIS was found; this is the shape the modem cards of its
-   day share (pcmcia-cs's serial_cs binds any of them by FUNCID serial): the
-   COR and CCSR at 200h; eight ports at COM1-COM4's addresses on ten address
-   lines, configuration indexes 1 to 4, then anywhere on three lines, index 5;
-   8-bit, any of the usual IRQs.  Windows 98's MDMHAY2.INF knows it as
-   PCMCIA\Hayes-Accura_56K_PC_CARD-EBBB. */
-int
-pccard_cis_accura56k(uint8_t *buf, uint32_t *cfg_base)
+/* A data/fax modem of one function, a 16550 behind the standard configuration
+   registers, in the shape the modem cards of its day share (pcmcia-cs's
+   serial_cs binds any of them by FUNCID serial): the COR and CCSR at 200h;
+   eight ports at COM1-COM4's addresses on ten address lines, configuration
+   indexes 1 to 4, then anywhere on three lines, index 5; 8-bit, any of the
+   usual IRQs. crc is that of its Windows 9x ID, or -1 if that is not known. */
+static int
+cis_modem(uint8_t *buf, const char *maker, const char *name, int crc, uint32_t *cfg_base)
 {
-    static const char   *vers[]      = { "Hayes", "Accura 56K PC CARD" };
-    static const uint8_t fn_serial[] = { CISTPL_FUNCID_SERIAL, 0x00 };
-    static const uint16_t com[4]     = { 0x03f8, 0x02f8, 0x03e8, 0x02e8 };
-    pccard_cis_t         c;
+    const char           *vers[]      = { maker, name };
+    static const uint8_t  fn_serial[] = { CISTPL_FUNCID_SERIAL, 0x00 };
+    static const uint8_t  uart[]      = { 0x00, 0x02, 0x0f, 0x7f }; /* 16550; every parity, length and stop */
+    /* A modem with RTS/CTS and XON/XOFF, its buffers not stated. It is by this
+       that Windows 95 offers its "Standard PCMCIA Card Modem" (PCCARD.VXD). */
+    static const uint8_t  modem[]     = { 0x01, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+    static const uint16_t com[4]      = { 0x03f8, 0x02f8, 0x03e8, 0x02e8 };
+    pccard_cis_t          c;
 
     pccard_cis_init(&c, buf, 256);
     pccard_cis_tuple(&c, CISTPL_DEVICE, no_device, 3);
     pccard_cis_vers1(&c, vers, 2);
     pccard_cis_tuple(&c, CISTPL_FUNCID, fn_serial, 2);
+    pccard_cis_tuple(&c, CISTPL_FUNCE, uart, sizeof(uart));
+    pccard_cis_tuple(&c, CISTPL_FUNCE, modem, sizeof(modem));
     pccard_cis_config(&c, 0x0200, 0x03, 0x05);                  /* COR, CCSR */
     for (int i = 0; i < 4; i++)
         pccard_cis_cftable_io(&c, (uint8_t) ((i ? 0x00 : 0x40) | (i + 1)), com[i], 8, 10, 0, 0xdeb8);
     pccard_cis_cftable_io(&c, 0x05, 0x0000, 8, 3, 0, 0xdeb8);
     pccard_cis_tuple(&c, CISTPL_NO_LINK, NULL, 0);
     pccard_cis_end(&c);
-    pccard_cis_match_id(&c, 0xebbb);
+    if (crc >= 0)
+        pccard_cis_match_id(&c, (uint16_t) crc);
     if (cfg_base)
         *cfg_base = 0x0200;
     return c.len;
+}
+
+/* Hayes Accura 56K PC Card (pccard_accura56k.c).  No dump of the real card's
+   CIS was found.  Windows 98's MDMHAY2.INF knows it as
+   PCMCIA\Hayes-Accura_56K_PC_CARD-EBBB. */
+int
+pccard_cis_accura56k(uint8_t *buf, uint32_t *cfg_base)
+{
+    return cis_modem(buf, "Hayes", "Accura 56K PC CARD", 0xebbb, cfg_base);
+}
+
+/* Megahertz XJ/CC5560 and XJ/CC1560 (pccard_megahertz.c).  No dump of a real
+   card's CIS was found.  The INF of the XJ/CC5560's updates knows it as
+   PCMCIA\U.S._ROBOTICS-XJ/CC5560-5C1D; no INF with the other was found, whose
+   name is that of its ATI3.  IBM's 56K PC Card Modem is the XJ/CC5560 again, and
+   PCMCIA\IBM-56K_PC_Card_Modem-992E to its MDMIBM02.INF. */
+int
+pccard_cis_megahertz(uint8_t *buf, int card, uint32_t *cfg_base)
+{
+    static const struct {
+        const char *maker;
+        const char *name;
+        int         crc;
+    } cards[] = {
+        { "U.S. ROBOTICS", "XJ/CC5560",         0x5c1d },
+        { "U.S. ROBOTICS", "XJ/CC1560",         -1     },
+        { "IBM",           "56K PC Card Modem", 0x992e }
+    };
+
+    return cis_modem(buf, cards[card].maker, cards[card].name, cards[card].crc, cfg_base);
 }

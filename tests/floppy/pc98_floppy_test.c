@@ -151,7 +151,7 @@ softresetx86(void)
 void (*hlt_hook)(void *priv) = NULL;
 void  *hlt_hook_priv         = NULL;
 
-ser_port_t com_ports[SERIAL_MAX];
+ser_port_t com_ports[SERIAL_PORTS];
 
 void
 serial_setup(UNUSED(serial_t *dev), UNUSED(uint16_t addr), UNUSED(uint8_t irq))

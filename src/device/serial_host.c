@@ -34,7 +34,7 @@
 #include <86box/char.h>
 #include <86box/serial.h>
 
-ser_port_t com_ports[SERIAL_MAX] = { 0 };
+ser_port_t com_ports[SERIAL_PORTS] = { 0 };
 /* A device can claim a COM port before the chip is plugged into it; park its
    callbacks here until the chip shows up. Only COM ports need this: a board
    that carries its own chip already holds the endpoint. */

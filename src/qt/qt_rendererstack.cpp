@@ -78,6 +78,7 @@ extern "C" {
 #include <86box/path.h>
 #include <86box/plat.h>
 #include <86box/video.h>
+#include <86box/video_record.h>
 #include <86box/mouse.h>
 }
 
@@ -768,6 +769,7 @@ RendererStack::blit(int x, int y, int w, int h)
         QMetaObject::invokeMethod(this, [copy] { util::copyImageToClipboard(copy); }, Qt::QueuedConnection);
         --m_monitor->mon_screenshots_raw_clipboard;
     }
+    rendererWindow->setFrameStamp(currentBuf, video_record_frame_stamp(m_monitor));
     video_blit_complete_monitor(m_monitor);
     emit blitToRenderer(currentBuf, sx, sy, sw, sh);
     currentBuf = (currentBuf + 1) % imagebufs.size();
