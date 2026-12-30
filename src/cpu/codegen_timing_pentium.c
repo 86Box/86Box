@@ -1210,7 +1210,7 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
 
                 default:
                     timings = mod3 ? opcode_timings_p6_mod3 : opcode_timings_p6;
-                    deps    = mod3 ? opcode_deps_mod3 : opcode_deps;
+                    deps    = mod3 ? opcode_xdeps_mod3 : opcode_xdeps;
                     break;
             }
     }

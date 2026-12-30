@@ -603,6 +603,33 @@ check_accumulator(void)
     check_entries("MUL, DIV and SALC", entries, sizeof(entries) / sizeof(entries[0]));
 }
 
+/* The registers a string instruction works with, XLAT and POPA. */
+static void
+check_strings(void)
+{
+#define XDEPS { opcode_xdeps, opcode_xdeps_mod3 }
+    static const entry_t entries[] = {
+        { "INSB",  XDEPS, 0x6c, 0, 1, EDX_ | EDI_, EDI_        },
+        { "INSD",  XDEPS, 0x6d, 0, 0, EDX_ | EDI_, EDI_        },
+        { "OUTSB", XDEPS, 0x6e, 0, 1, EDX_ | ESI_, ESI_        },
+        { "OUTSD", XDEPS, 0x6f, 0, 0, EDX_ | ESI_, ESI_        },
+        { "MOVSB", XDEPS, 0xa4, 0, 1, ESI_ | EDI_, ESI_ | EDI_ },
+        { "MOVSD", XDEPS, 0xa5, 0, 0, ESI_ | EDI_, ESI_ | EDI_ },
+        { "CMPSB", XDEPS, 0xa6, 0, 1, ESI_ | EDI_, ESI_ | EDI_ },
+        { "CMPSD", XDEPS, 0xa7, 0, 0, ESI_ | EDI_, ESI_ | EDI_ },
+        { "STOSB", XDEPS, 0xaa, 0, 1, EAX_ | EDI_, EDI_        },
+        { "STOSD", XDEPS, 0xab, 0, 0, EAX_ | EDI_, EDI_        },
+        { "LODSB", XDEPS, 0xac, 0, 1, ESI_,        EAX_ | ESI_ },
+        { "LODSD", XDEPS, 0xad, 0, 0, ESI_,        EAX_ | ESI_ },
+        { "SCASB", XDEPS, 0xae, 0, 1, EAX_ | EDI_, EDI_        },
+        { "SCASD", XDEPS, 0xaf, 0, 0, EAX_ | EDI_, EDI_        },
+        { "XLAT",  XDEPS, 0xd7, 0, 0, EAX_ | EBX_, EAX_        },
+        { "POPA",  XDEPS, 0x61, 0, 0, 0,           0xff        }
+    };
+
+    check_entries("strings, XLAT and POPA", entries, sizeof(entries) / sizeof(entries[0]));
+}
+
 /* LES and MOV from and to a segment register have even opcodes, but full
    registers. A byte MUL or DIV writes only AX. */
 static void
@@ -614,11 +641,25 @@ check_targets(void)
         { "MOV EBP,DS",    { 2, { 0x8c, 0xdd } }, EBP_ },
         { "MUL CL",        { 2, { 0xf6, 0xe1 } }, EAX_ },
         { "IDIV CL",       { 2, { 0xf6, 0xf9 } }, EAX_ },
-        { "SALC",          { 1, { 0xd6 } },       EAX_ }
+        { "SALC",          { 1, { 0xd6 } },       EAX_ },
+        { "XLAT",          { 1, { 0xd7 } },       EAX_ },
+        { "INSB",          { 1, { 0x6c } },       EDI_ },
+        { "OUTSB",         { 1, { 0x6e } },       ESI_ },
+        { "MOVSD",         { 1, { 0xa5 } },       ESI_ | EDI_ },
+        { "CMPSD",         { 1, { 0xa7 } },       ESI_ | EDI_ },
+        { "STOSD",         { 1, { 0xab } },       EDI_ },
+        { "LODSD",         { 1, { 0xad } },       EAX_ | ESI_ },
+        { "SCASD",         { 1, { 0xaf } },       EDI_ }
     };
     int cases = 0;
 
+    const insn_t popa_load[2] = { { 1, { 0x61 } }, load_through(0) };
+
     check_writers("registers written", writers, sizeof(writers) / sizeof(writers[0]));
+
+    /* POPA is 5 clocks. */
+    if (pentium_clocks(popa_load) != 7)
+        fail("FAIL pentium: POPA ; MOV EAX,[EAX] does not wait\n");
 
     /* The other models read the same entries, or the K5's. */
     for (int reg = 0; reg < 8; reg++) {
@@ -831,6 +872,7 @@ main(void)
     check_pentium_targets_0f();
     check_targets();
     check_accumulator();
+    check_strings();
     check_setcc();
     check_addr16();
     check_sib();
