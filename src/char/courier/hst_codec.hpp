@@ -73,10 +73,31 @@ class VariableDsp {
     std::array<uint16_t,0x2000> shared{};
     bool echo_started=false;
     double echo_now=0;
-    void run_echo() {
-        if(!c.xf && !echo_started) { echo.reset();echo_started=true; }
-        if(!c.xf || !echo_started) { echo_now=std::max(echo_now,now);return; }
-        while(echo_now<now) { const auto before=echo.cycles;echo.step();echo_now+=double(echo.cycles-before); }
+    // While it only waits for the first one to set a bit it is left behind, until that holds it,
+    // as it must to write there, or a sample comes.
+    bool echo_waits=false;
+    void step_echo(double until) {
+        while(echo_now<until) { const auto before=echo.cycles;echo.step();echo_now+=double(echo.cycles-before); }
+    }
+    void wake_echo(double until) {
+        if(!echo_waits)return;
+        echo_waits=false;
+        if(until<=echo_now)return;
+        const auto times=uint64_t((until-echo_now)/Core::WAIT_CYCLES);
+        echo.wait(times);echo_now+=double(times*Core::WAIT_CYCLES);
+        step_echo(until);
+    }
+    // The first one has gone from `before` to now.
+    void run_echo(double before) {
+        if(!c.xf || !echo_started) {
+            wake_echo(before);
+            if(!echo_started && !c.xf) { echo.reset();echo_started=true; }
+            echo_now=std::max(echo_now,now);
+            return;
+        }
+        if(echo_waits)return;
+        step_echo(now);
+        echo_waits=echo.waits();
     }
     const Trace* far=nullptr;
     size_t line_hint=0;
@@ -101,6 +122,28 @@ class VariableDsp {
     double last_write_time=0,last_301_time=0;
     struct Instruction { uint16_t pc,op,dp,tos,ar; int32_t acc; } recent[32]{};
     unsigned recent_n=0;
+    // What the log has of the DSP's indirect branches, and of the words that they go by.
+    void before_step() {
+        if(c.pc==0xf96b && !c.read(uint16_t((c.dp<<7)+14))) {
+            auto base=uint16_t(c.dp<<7);
+            std::fprintf(log,"%.6f DSP indirect branch F96B DP=%04x target=%04x words:",now/clock,c.dp,c.read(base+14));
+            for(unsigned j=0;j<32;++j)std::fprintf(log," %04x",c.read(base+j));
+            std::fputc('\n',log);
+        }
+        if(now>60e6)recent[recent_n++%32]={c.pc,c.fetch(c.pc),c.dp,c.stack[0],c.ar[c.arp],c.acc};
+    }
+    void after_step(uint16_t ip) {
+        const auto v301=c.data[0x301];
+        if(v301!=last_301){last_301=v301;last_301_writer=ip;last_301_time=now;}
+        const auto target=c.data[0x30e];
+        if(target==last_target)return;
+        if(!target&&now>60e6&&ip==0xecfc){
+            std::fprintf(log,"%.6f word 030e cleared by %04x (was %04x from %04x at %.6f)\n",now/clock,ip,last_target,last_writer,last_write_time/clock);
+            std::fprintf(log,"  0301=%04x last changed by %04x at %.6f\n",last_301,last_301_writer,last_301_time/clock);
+            for(unsigned n=recent_n>32?recent_n-32:0;n<recent_n;++n){const auto& h=recent[n%32];std::fprintf(log,"  %04x op %04x dp %04x ar %04x acc %08x tos %04x\n",h.pc,h.op,h.dp,h.ar,unsigned(h.acc),h.tos);}
+        }
+        last_target=target;last_writer=ip;last_write_time=now;
+    }
     static int signed6(unsigned v) { v&=63; return v&32?int(v)-64:int(v); }
     bool sync() const { return control&32; }
     double tx_period() const { return divisor*ta*tb; }
@@ -130,6 +173,7 @@ class VariableDsp {
         if(tone) s+=2400*(std::sin(2*pi*350*now/clock)+std::sin(2*pi*440*now/clock));
         c.data[Core::DRR]=uint16_t(int(std::lround(std::clamp(s,-32768.,32767.))))&0xfffc;
         c.request(Core::RINT);
+        wake_echo(now);
         echo.data[Core::DRR]=c.data[Core::DRR];
         echo.request(Core::RINT);
     }
@@ -166,7 +210,7 @@ public:
     bool line_due() const { return line_at<=now; }
     // The board's reset line, which stops the DSP and gives the codec its first rates.
     void reset() {
-        c.reset();echo_started=false;cmd.clear();rep.clear();in_=left=out_=sent=0;
+        c.reset();echo_started=echo_waits=false;cmd.clear();rep.clear();in_=left=out_=sent=0;
         ta=ra=15;tb=rb=28;tp=rp=0;control=0;second=false;failed=false;given=sent_word=false;
     }
     void highpass(double hz){hp=hz;}
@@ -199,27 +243,12 @@ public:
             while(now<stop && !c.faults) {
                 if(wants_word())return;
                 const uint64_t before=c.cycles;
-                if(c.pc==0xf96b && !c.read(uint16_t((c.dp<<7)+14)) && log) {
-                    auto base=uint16_t(c.dp<<7);
-                    std::fprintf(log,"%.6f DSP indirect branch F96B DP=%04x target=%04x words:",now/clock,c.dp,c.read(base+14));
-                    for(unsigned j=0;j<32;++j)std::fprintf(log," %04x",c.read(base+j));
-                    std::fputc('\n',log);
-                }
-                const auto ip=c.pc;
-                if(now>60e6)recent[recent_n++%32]={ip,c.fetch(ip),c.dp,c.stack[0],c.ar[c.arp],c.acc};
+                const uint16_t ip=c.pc;
+                if(log)before_step();
+                const double from=now;
                 c.step(); now+=double(c.cycles-before);
-                run_echo();
-                const auto v301=c.data[0x301];
-                if(v301!=last_301){last_301=v301;last_301_writer=ip;last_301_time=now;}
-                const auto target=c.data[0x30e];
-                if(target!=last_target){
-                    if(!target&&log&&now>60e6&&ip==0xecfc){
-                        std::fprintf(log,"%.6f word 030e cleared by %04x (was %04x from %04x at %.6f)\n",now/clock,ip,last_target,last_writer,last_write_time/clock);
-                        std::fprintf(log,"  0301=%04x last changed by %04x at %.6f\n",last_301,last_301_writer,last_301_time/clock);
-                        for(unsigned n=recent_n>32?recent_n-32:0;n<recent_n;++n){const auto& h=recent[n%32];std::fprintf(log,"  %04x op %04x dp %04x ar %04x acc %08x tos %04x\n",h.pc,h.op,h.dp,h.ar,unsigned(h.acc),h.tos);}
-                    }
-                    last_target=target;last_writer=ip;last_write_time=now;
-                }
+                run_echo(from);
+                if(log)after_step(ip);
                 if(c.pc==0 && now>50e6) {
                     ++restarts;
                     if(log)std::fprintf(log,"%.6f DSP restarted at PC 0000\n",now/clock);
@@ -272,7 +301,11 @@ public:
     uint64_t faults() const{return c.faults+echo.faults+unsigned(failed);}
     uint16_t program_counter() const{return c.pc;}
     uint64_t cycles() const{return c.cycles;}
-    std::pair<double,double> rates() const {return {clock/tx_period(),clock/(sync()?tx_period():rx_period())};}
+    // None, 0, for a divisor of nothing, which only a damaged ROM sets.
+    std::pair<double,double> rates() const {
+        const auto rate=[](double period){return period>0?clock/period:0;};
+        return {rate(tx_period()),rate(sync()?tx_period():rx_period())};
+    }
     std::vector<int16_t> waveform() const {
         size_t p=0; const size_t n=size_t(now/(clock/output_rate));
         std::vector<int16_t> result;result.reserve(n);

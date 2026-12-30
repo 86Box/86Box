@@ -105,7 +105,8 @@ public:
         int16_t none;
         core_.take_monitor(&none, 0);
         next_line_ = cycles_per_line_ / 2;
-        select(0);
+        page_ = 0;
+        show();
         // Page 0's first instructions clear 0000-7fff, so they run up here.
         core_.set_pc(0x8000);
     }
@@ -236,20 +237,27 @@ private:
     }
 
     void select(unsigned page) {
+        const unsigned was = page_;
         page_ = page % unsigned(flash.size() / (PAGE * 2));
-        show();
+        if (page_ != was) show();
     }
-    // What the flash gives at 8000-ffff: the page or its identity.
+    // What the flash gives at 8000-ffff: the page or its identity. The firmware changes
+    // pages thousands of times a second, so each is kept as the core takes it.
     void show() {
-        std::vector<uint16_t> words(PAGE);
         const uint32_t base = uint32_t(page_ * PAGE);
-        const bool array = chip_.array();
-        for (uint32_t i = 0; i < PAGE; ++i) {
-            const uint32_t a = base + i;
-            words[i] = array ? uint16_t(flash[a * 2] | flash[a * 2 + 1] << 8) : chip_.read(a);
+        shown_ = chip_.array();
+        if (!shown_) {
+            std::vector<uint16_t> words(PAGE);
+            for (uint32_t i = 0; i < PAGE; ++i) words[i] = chip_.read(base + i);
+            core_.load_program(words.data(), PAGE, 0x8000);
+            return;
         }
-        core_.load_program(words.data(), PAGE, 0x8000);
-        shown_ = array;
+        if (!(ready_pages_ >> page_ & 1)) {
+            pages_.resize(flash.size() / 2);
+            for (uint32_t a = base; a < base + PAGE; ++a) pages_[a] = uint16_t(flash[a * 2] | flash[a * 2 + 1] << 8);
+            ready_pages_ |= 1u << page_;
+        }
+        core_.load_program(&pages_[base], PAGE, 0x8000);
     }
     void program(uint16_t address, uint16_t v) {
         const uint32_t word = uint32_t(page_ * PAGE + address - 0x8000);
@@ -257,8 +265,11 @@ private:
         chip_.write(word, v);
         const bool changed = chip_.changes != before;
         if (changed && (word * 2 < card.settings || word * 2 >= card.settings + SETTINGS_SIZE)) ++firmware_changes;
+        if (changed) ready_pages_ = 0; // an erasure can be of them all
         if (changed || chip_.array() != shown_) show();
     }
+    std::vector<uint16_t> pages_;
+    unsigned ready_pages_ = 0; // a bit for each page
     bool shown_ = false;
 
     uint64_t character() const {
