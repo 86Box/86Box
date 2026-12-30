@@ -461,7 +461,7 @@ typedef struct mystique_t {
 
     uint8_t pci_slot, irq_state, pad, pad0;
 
-    uint8_t pci_regs[256], crtcext_regs[6],
+    uint8_t pci_regs[256], crtcext_regs[8],
         xreg_regs[256], dmamap[16];
 
     int vram_size, crtcext_idx, xreg_idx, xzoomctrl;
@@ -704,6 +704,14 @@ static void     mystique_iload_write_l(uint32_t addr, uint32_t val, void *priv);
 static uint32_t blit_idump_read(mystique_t *mystique);
 static void     blit_iload_write(mystique_t *mystique, uint32_t data, int size);
 
+/* Number of CRTCEXT registers: 00h to 05h, and 06h on the G100. The rest of the index range
+   (up to 07h) is reserved. */
+static int
+mystique_crtcext_count(const mystique_t *mystique)
+{
+    return (mystique->type == MGA_G100) ? 7 : 6;
+}
+
 void
 mystique_out(uint16_t addr, uint8_t val, void *priv)
 {
@@ -765,12 +773,15 @@ mystique_out(uint16_t addr, uint8_t val, void *priv)
             break;
 
         case 0x3de:
-            mystique->crtcext_idx = val;
+            /* The index has three bits (crtcextx<2:0> in the books of all four chips): index 09h
+               is CRTCEXT1 and the index reads back as 01h. */
+            mystique->crtcext_idx = val & 7;
             break;
         case 0x3df:
             if (mystique->crtcext_idx == 1)
                 svga->dpms = !!(val & 0x30);
-            if (mystique->crtcext_idx >= sizeof(mystique->crtcext_regs))
+            /* Writing to a reserved index has no effect. */
+            if (mystique->crtcext_idx >= mystique_crtcext_count(mystique))
                 break;
             old = mystique->crtcext_regs[mystique->crtcext_idx];
             mystique->crtcext_regs[mystique->crtcext_idx] = val;
@@ -884,8 +895,11 @@ mystique_in(uint16_t addr, void *priv)
             break;
 
         case 0x3df:
-            if (mystique->crtcext_idx < 6)
+            /* A reserved index reads zeroes. */
+            if (mystique->crtcext_idx < mystique_crtcext_count(mystique))
                 temp = mystique->crtcext_regs[mystique->crtcext_idx];
+            else
+                temp = 0x00;
             break;
 
         default:
@@ -7322,6 +7336,10 @@ mystique_init(const device_t *info)
         if (mystique->type == MGA_G100)
             mystique->svga.decode_mask = 0xffffff;
     }
+
+    /* CRTCEXT6 (priority request control) of the G100: the book's reset value. */
+    if (mystique->type == MGA_G100)
+        mystique->crtcext_regs[6] = 0x70;
 
     mystique->svga.read   = mystique_readb;
     mystique->svga.readw  = mystique_readw;
