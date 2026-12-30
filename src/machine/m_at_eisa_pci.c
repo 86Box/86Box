@@ -271,7 +271,7 @@ machine_at_d823_init(const machine_t *model)
     device_add(&pceb_device);
     device_add(&esc_device);
     device_add_params(&fdc37c6xx_device, (void *) FDC37C665);
-    device_add(machine_get_ide_device(machine));
+    device_add_inst(machine_get_hdc_device(machine), 1);
 
     /* What the firmware writes into the ESC's identifier registers anyway,
        so that anything reading the slots before it has run sees the board. */

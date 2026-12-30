@@ -43,16 +43,18 @@
 #define MIND_VRAM_SIZE   0x00008000
 /* The active picture is 640 by 400, the largest mode the GCP offers (Table
    4-1 of the Software Developer's Guide). The board puts that picture inside
-   a 15 px border on each axis (655x415 window) and SET SCREEN POSITION slides
-   it in one-pixel steps from the border's upper-left origin; the 4-bit X/Y
-   values 0-15 therefore map directly to 0-15 px. enable_overscan decides
-   whether the border is shown. */
-#define MIND_XSIZE        640
-#define MIND_YSIZE        400
-#define MIND_OVERSCAN_X   15
-#define MIND_OVERSCAN_Y   15
-#define MIND_WINDOW_XSIZE (MIND_XSIZE + MIND_OVERSCAN_X)
-#define MIND_WINDOW_YSIZE (MIND_YSIZE + MIND_OVERSCAN_Y)
+   a border on each axis (16 steps of 5 px, 80 px total -> 720x480 window)
+   and SET SCREEN POSITION slides it from the border's upper-left origin in
+   5 px steps; the 4-bit X/Y values 0-15 map to 0-75 px, leaving the last
+   step (5 px) on the right and bottom unreachable. enable_overscan
+   decides whether the border is shown. */
+#define MIND_XSIZE         640
+#define MIND_YSIZE         400
+#define MIND_OVERSCAN_STEP 5
+#define MIND_OVERSCAN_X    (16 * MIND_OVERSCAN_STEP)
+#define MIND_OVERSCAN_Y    (16 * MIND_OVERSCAN_STEP)
+#define MIND_WINDOW_XSIZE  (MIND_XSIZE + MIND_OVERSCAN_X)
+#define MIND_WINDOW_YSIZE  (MIND_YSIZE + MIND_OVERSCAN_Y)
 
 /* NTSC-M composite path. Like the CGA composite model, each scan line
    is filtered on its own: the 14.318181 MHz pixel clock is four times the
@@ -77,11 +79,11 @@
    composite capture and is unverified on other palettes. */
 #define MIND_TV_CHROMA_GAIN  102
 
-/* BIOS data area display flags: 40:0015 bit 14 selects TV instead of an RGB
-   monitor, and bit 15 disables colour for a black-and-white television. */
-#define MIND_BDA_DISPLAY_FLAGS 0x0415
-#define MIND_BDA_DISPLAY_TV    (1 << 14)
-#define MIND_BDA_DISPLAY_BW    (1 << 15)
+/* The TV/RGB display encoding is fixed by the emulator's configuration rather
+   than by the guest's setup screen or BIOS SET DISPLAY DEVICE call, like CGA's
+   Display type option. Black-and-white TV remains driven by U17 P2.4. */
+#define MIND_DISPLAY_COMPOSITE 0
+#define MIND_DISPLAY_RGB       1
 
 /* The Software Developer's Guide (Display Interrupt Control and VBLANK
    Operations) puts the frame at 16.7 ms with a VBLANK of about 4 ms, so
@@ -119,7 +121,7 @@ typedef struct {
     int         tv_s[16][4]; /* composite sample per palette index and phase */
     int         overscan;   /* last enable_overscan state used for geometry */
     int         tv_mode;    /* the display device: 1 = television, 0 = RGB monitor */
-    int         bw_mode;    /* 0 = colour television, 1 = black-and-white television (luma only) */
+    int         bw_mode;    /* 0 = colour, 1 = black-and-white television (U17 P2.4) */
 
     int         tv_line_s[MIND_TV_LINE_S_LEN];
     int         tv_line_i[MIND_TV_LINE_IQ_LEN];
@@ -665,20 +667,14 @@ mind_palette_update_entry(mindset_vid_t *vid, int idx)
                         ((uint32_t) g << 8) | b;
 }
 
-/* The system controller saw the configuration's display device. */
+/* U17 P2.4 drives the board's black-and-white flip-flop. */
 void
-mindset_video_set_display_device(int tv)
+mindset_video_set_bw(int bw)
 {
     if (mindset_vid == NULL)
         return;
 
-    tv = !!tv;
-    if (mindset_vid->tv_mode == tv)
-        return;
-
-    mindset_vid->tv_mode = tv;
-    for (int i = 0; i < 16; i++)
-        mind_palette_update_entry(mindset_vid, i);
+    mindset_vid->bw_mode = !!bw;
 }
 
 static void
@@ -851,22 +847,20 @@ mindset_video_set_irq(void (*cb)(void *priv, int line, int level), void *priv)
 }
 
 static int
-mind_overscan_shift(int nibble, int overscan)
+mind_overscan_shift(int nibble)
 {
     if (nibble < 0)
         nibble = 0;
     if (nibble > 15)
         nibble = 15;
-    if (overscan <= 0)
-        return 0;
-    return (nibble * overscan) / 15;
+    return nibble * MIND_OVERSCAN_STEP;
 }
 
 static void
 mind_screenpos_offsets(uint16_t screenpos, int *ox, int *oy)
 {
-    *ox = mind_overscan_shift((int) ((screenpos >> 8) & 15), MIND_OVERSCAN_X);
-    *oy = mind_overscan_shift((int) ((screenpos >> 12) & 15), MIND_OVERSCAN_Y);
+    *ox = mind_overscan_shift((int) ((screenpos >> 8) & 15));
+    *oy = mind_overscan_shift((int) ((screenpos >> 12) & 15));
 }
 
 /* 17-tap Blackman-windowed sinc low-pass filters, coefficients scaled to
@@ -1256,28 +1250,6 @@ output:
 }
 
 static void
-mind_update_bda_mode(mindset_vid_t *vid)
-{
-    uint16_t flags;
-    int      tv;
-    int      bw;
-
-    if (vid->dispctrl == 0x0000)
-        return;
-
-    flags = mem_readw_phys(MIND_BDA_DISPLAY_FLAGS);
-    tv    = (flags & MIND_BDA_DISPLAY_TV) != 0;
-    bw    = tv && ((flags & MIND_BDA_DISPLAY_BW) != 0);
-
-    if (vid->tv_mode != tv) {
-        vid->tv_mode = tv;
-        for (int i = 0; i < 16; i++)
-            mind_palette_update_entry(vid, i);
-    }
-    vid->bw_mode = bw;
-}
-
-static void
 mind_poll(void *priv)
 {
     mindset_vid_t *vid   = (mindset_vid_t *) priv;
@@ -1285,7 +1257,6 @@ mind_poll(void *priv)
     int            y_add = enable_overscan ? MIND_OVERSCAN_Y : 0;
     int            ox, oy;
 
-    mind_update_bda_mode(vid);
     timer_advance_u64(&vid->timer, (uint64_t) (TIMER_USEC * MIND_FRAME_US));
 
     if (video_force_resize_get_monitor(vid->monitor) ||
@@ -1340,7 +1311,8 @@ mind_poll(void *priv)
 static void *
 mind_vid_init(UNUSED(const device_t *info))
 {
-    mindset_vid_t *vid = (mindset_vid_t *) calloc(1, sizeof(mindset_vid_t));
+    int            display_type = device_get_config_int("display_type");
+    mindset_vid_t *vid          = (mindset_vid_t *) calloc(1, sizeof(mindset_vid_t));
 
     if (vid == NULL)
         return NULL;
@@ -1359,10 +1331,10 @@ mind_vid_init(UNUSED(const device_t *info))
         return NULL;
     }
 
-    mindset_vid = vid;
-    vid->tv_mode  = 1;
-    vid->bw_mode  = 0;
+    mindset_vid   = vid;
     vid->scanline = 199; /* the display interrupt starts on the last line */
+    vid->tv_mode  = (display_type != MIND_DISPLAY_RGB);
+    vid->bw_mode  = 0;
 
     /* Until the guest uploads a palette the display shows the mono ramp the
        board powers up with; the BIOS only sends colours once it believes the
@@ -1427,6 +1399,27 @@ mind_vid_speed_changed(UNUSED(void *priv))
     /* The display runs from its own crystal; the CPU speed is irrelevant. */
 }
 
+static const device_config_t mind_vid_config[] = {
+  // clang-format off
+    {
+        .name           = "display_type",
+        .description    = "Display type",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = MIND_DISPLAY_COMPOSITE,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Composite (TV)", .value = MIND_DISPLAY_COMPOSITE },
+            { .description = "RGB (Monitor)",  .value = MIND_DISPLAY_RGB       },
+            { .description = ""                                                }
+        },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+  // clang-format on
+};
+
 const device_t mindset_video_device = {
     .name          = "Mindset Personal Computer Display",
     .internal_name = "mindset_video",
@@ -1438,5 +1431,5 @@ const device_t mindset_video_device = {
     .available     = NULL,
     .speed_changed = mind_vid_speed_changed,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = mind_vid_config
 };

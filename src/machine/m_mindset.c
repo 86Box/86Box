@@ -190,9 +190,9 @@ mind_sys_module_window(int on)
 }
 
 static void
-mind_sys_display_device(int tv)
+mind_sys_display_bw(int bw)
 {
-    mindset_video_set_display_device(tv);
+    mindset_video_set_bw(bw);
 }
 
 static void
@@ -217,7 +217,7 @@ static const kbc_mindset_hooks_t mind_sys_hooks = {
     .fdc_ack          = mind_sys_fdc_ack,
     .gcp_irq          = mind_sys_gcp_irq,
     .irq_out          = mind_sys_irq_out,
-    .display_device   = mind_sys_display_device,
+    .display_bw       = mind_sys_display_bw,
     .module_window_id = mind_sys_module_window,
     .front_leds       = mind_sys_front_leds,
     .beeper           = mind_sys_beeper
@@ -498,9 +498,8 @@ mind_roms_present(void)
     return ok;
 }
 
-/* The hard disk module and its BIOS cartridge are plugged in together, when
-   there is a disk for them: without one the cartridge holds up the boot
-   waiting for the drive. */
+/* The hard disk module is present whenever a SASI disk is attached;
+   its BIOS cartridge is loaded through the cartridge slots. */
 static void
 mind_add_hard_disk(void)
 {
@@ -511,10 +510,7 @@ mind_add_hard_disk(void)
         if (hdd[i].bus_type != HDD_BUS_SASI)
             continue;
 
-        if (mindset_sasi_available())
-            device_add(&mindset_sasi_device);
-        else
-            ui_msgbox(MBX_ERROR, "The Mindset hard disk cartridge ROMs are missing from roms/hdd/mindset, so the SASI disks are not connected.");
+        device_add_inst(&mindset_sasi_device, 1);
         return;
     }
 }
@@ -621,4 +617,10 @@ machine_mindset_init(const machine_t *model)
           mem_size, MIND_BIOS_ADDR, (mind_pcb != NULL) ? "up" : "missing");
 
     return ret;
+}
+
+int
+machine_is_mindset(int m)
+{
+    return machines[m].init == machine_mindset_init;
 }

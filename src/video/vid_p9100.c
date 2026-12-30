@@ -1709,7 +1709,7 @@ p9100_cmd_next_pixels(p9100_t *p9100, uint32_t val)
     p9100->x[0] = p9100->x[2];
     p9100->x[1] = p9100->x[2];
     p9100->y[1] = p9100->y[2];
-    p9100->x[2] += (int32_t) val;
+    p9100->x[2] += val;
 }
 
 static void
@@ -1724,14 +1724,14 @@ p9100_coord_write(p9100_t *p9100, int idx, int yx, uint32_t val, int32_t ox, int
 {
     switch (yx) {
         case 1:
-            p9100->x[idx] = (int32_t) val + ox;
+            p9100->x[idx] = (int32_t) (val + (uint32_t) ox);
             break;
         case 2:
-            p9100->y[idx] = (int32_t) val + oy;
+            p9100->y[idx] = (int32_t) (val + (uint32_t) oy);
             break;
         case 3:
-            p9100->x[idx] = (int16_t) (val >> 16) + ox;
-            p9100->y[idx] = (int16_t) (val & 0xffff) + oy;
+            p9100->x[idx] = (int32_t) ((int16_t) (val >> 16) + (uint32_t) ox);
+            p9100->y[idx] = (int32_t) ((int16_t) (val & 0xffff) + (uint32_t) oy);
             break;
         default:
             break;

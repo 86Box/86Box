@@ -5508,7 +5508,7 @@ public:
 	}
 };
 
-#include "snd_imfc_rom.c"
+#include "snd_imfc_hle_rom.c"
 
 static void
 imfc_write(uint16_t port, uint8_t val, void *priv);
@@ -13690,25 +13690,27 @@ imfc_input_remain(void *priv)
     return (256 - midiin_used);
 }
 
-void*
-imfc_card_init(const device_t *info)
+static void *
+imfc_hle_init(const device_t *info)
 {
+    memset(midiin_queue, 0x00, sizeof(midiin_queue));
+    midiin_r     = 0;
+    midiin_w     = 0;
+    midiin_used  = 0;
+    midiin_sysex = 0;
+
     imfc = std::make_unique<MusicFeatureCard>(device_get_config_hex16("base"), device_get_config_int("irq"));
     imfc_src = sound_source_add_stream(I_WT, imfc_get_buffer, imfc.get());
     if (device_get_config_int("receive_input"))
         midi_in_handler(1, imfc_input_msg, imfc_input_sysex, imfc_input_remain, imfc.get());
 
-    memset(midiin_queue, 0x00, sizeof(midiin_queue));
-    midiin_r = 0;
-    midiin_w = 0;
-    midiin_used = 0;
-
     return imfc.get();
 }
 
-void
-imfc_card_close(void *priv)
+static void
+imfc_hle_close(void *priv)
 {
+    midi_in_handler(0, imfc_input_msg, imfc_input_sysex, imfc_input_remain, priv);
     sound_source_remove(imfc_src);
     imfc_src = nullptr;
     imfc.reset(nullptr);
@@ -13764,13 +13766,13 @@ static const device_config_t imfc_config[] = {
 	{ .name = "", .description = "", .type = CONFIG_END }
 };
 
-const device_t imfc_device = {
-    .name          = "IBM Music Feature Card",
-    .internal_name = "imfc",
+const device_t imfc_hle_device = {
+    .name          = "IBM Music Feature Card (HLE)",
+    .internal_name = "imfc_hle",
     .flags         = DEVICE_ISA,
     .local         = 0,
-    .init          = imfc_card_init,
-    .close         = imfc_card_close,
+    .init          = imfc_hle_init,
+    .close         = imfc_hle_close,
     .reset         = NULL,
     .available     = NULL,
     .speed_changed = NULL,

@@ -79,6 +79,7 @@ int codegen_addr_bound(ir_data_t *ir, int addr_reg, uint32_t *bound, int *is_con
 
 int call_far_rm(codeblock_t *block, ir_data_t *ir, int is32, int sel_reg, uint16_t sel, uint32_t ret_pc);
 void *call_far_func(codeblock_t *block, int is32);
+void  jmp_far(ir_data_t *ir, int sel_reg, uint16_t sel, uint32_t old_pc);
 
 /*A wide0 DS or SS (CPU_STATUS_NOTWIDE0DS), now and in every run of the block*/
 static inline int
@@ -127,7 +128,7 @@ CHECK_SEG_LIMITS(UNUSED(codeblock_t *block), ir_data_t *ir, x86seg *seg, int add
     }
 #endif
 
-#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
+#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64 || defined __loongarch_lp64
     uop_CMP_JNWITHIN(ir, addr_reg, ireg_seg_limit_low(seg), ireg_seg_limit_high(seg), end_offset, rout);
 #else
     /*Only the arm64 and x86-64 backends implement UOP_CMP_JNWITHIN*/

@@ -199,7 +199,8 @@ typedef struct upd7220_t {
     uint32_t work_index;
     uint32_t work_row;
     int32_t  work_error;
-    int32_t  work_arc_d;
+    uint16_t work_arc_d1;
+    uint16_t work_arc_d2;
 } upd7220_t;
 
 void upd7220_init(upd7220_t *gdc, upd7220_model_t model, void *opaque,

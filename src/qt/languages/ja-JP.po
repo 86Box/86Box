@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-27 10:02+0000\n"
-"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
+"PO-Revision-Date: 2026-12-29 07:15+0000\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Japanese <https://weblate.86box.net/projects/86box/86box/ja/>"
 "\n"
 "Language: ja-JP\n"
@@ -554,7 +554,7 @@ msgid "CPU type:"
 msgstr "CPUタイプ:"
 
 msgid "Frequency:"
-msgstr "頻度:"
+msgstr "クロック周波数:"
 
 msgid "Underclocked"
 msgstr "アンダークロック"
@@ -2039,7 +2039,7 @@ msgstr[0] "%n 実行中"
 
 msgid "%n paused"
 msgid_plural "%n paused"
-msgstr[0] "%n 停止した"
+msgstr[0] "一時停止中 %n 台"
 
 msgid "%n waiting"
 msgid_plural "%n waiting"
@@ -2592,7 +2592,7 @@ msgid "2% below perfect RPM"
 msgstr "2%低いRPM"
 
 msgid "Creating image…"
-msgstr "画像を作成中…"
+msgstr "ディスクイメージを作成中…"
 
 msgid "(System Default)"
 msgstr "(システム既定値)"
@@ -3276,7 +3276,7 @@ msgid "IBM Cassette Basic"
 msgstr "IBM カセット BASIC"
 
 msgid "Translate 26 -> 17"
-msgstr "26→17を翻訳"
+msgstr "トラックあたりのセクター数を26から17に変換する"
 
 msgid "Language"
 msgstr "言語"
@@ -3345,7 +3345,7 @@ msgid "Chorus"
 msgstr "コーラス"
 
 msgid "Chorus Voices"
-msgstr "コーラスの声"
+msgstr "コーラスのボイス数"
 
 msgid "Chorus Level"
 msgstr "コーラスレベル"
@@ -3387,7 +3387,7 @@ msgid "Reversed stereo"
 msgstr "逆ステレオ"
 
 msgid "Nice ramp"
-msgstr "ナイススロープ"
+msgstr "音量変化を滑らかにする"
 
 msgid "Hz"
 msgstr "ヘルツ"
@@ -3543,7 +3543,7 @@ msgid "High DMA"
 msgstr "ハイDMA"
 
 msgid "Control PC speaker"
-msgstr "コントロールPCスピーカー"
+msgstr "PCスピーカーを制御する"
 
 msgid "Control MIDI volume"
 msgstr "MIDI音量を制御する"
@@ -3783,7 +3783,7 @@ msgid "Board number (jumper E9-E12)"
 msgstr "ボード番号 (ジャンパー E9-E12)"
 
 msgid "Address for > 2 MB"
-msgstr "2MB以上のアドレス"
+msgstr "2MBを超える分のI/Oアドレス"
 
 msgid "Frame Address"
 msgstr "フレームアドレス"
@@ -4549,10 +4549,10 @@ msgid "Hue"
 msgstr "色相"
 
 msgid "Saturation"
-msgstr "飽和"
+msgstr "彩度"
 
 msgid "Contrast"
-msgstr "対比"
+msgstr "コントラスト"
 
 msgid "Brightness"
 msgstr "明るさ"
@@ -4609,7 +4609,7 @@ msgid "Windows Classic"
 msgstr "Windowsクラシック"
 
 msgid "Force interpretation"
-msgstr "解釈を強制する"
+msgstr "インタープリターでの実行を強制する"
 
 msgid "Allow recompilation"
 msgstr "再コンパイルを許可する"
@@ -4657,7 +4657,7 @@ msgid "slowest, best quality"
 msgstr "最遅・最高品質"
 
 msgid "Unable to open image or folder \"%s\"."
-msgstr "画像またはフォルダ「%s」を開けません。"
+msgstr "ディスクイメージまたはフォルダー「%s」を開けません。"
 
 msgid "Unable to open cue sheet \"%s\"."
 msgstr "キューシート「%s」を開けません。"
@@ -4723,13 +4723,13 @@ msgid "Letter"
 msgstr "Letter"
 
 msgid "Legal (sideways)"
-msgstr "Legal (横書き)"
+msgstr "Legal (横向き)"
 
 msgid "B4 (sideways)"
-msgstr "B4 (横書き)"
+msgstr "B4 (横向き)"
 
 msgid "A4 (sideways)"
-msgstr "A4 (横書き)"
+msgstr "A4 (横向き)"
 
 msgid "Continuous, 10 x 11 inches"
 msgstr "連続紙、10 x 11インチ"
@@ -4738,13 +4738,13 @@ msgid "Continuous, 15 x 11 inches"
 msgstr "連続紙、15 x 11インチ"
 
 msgid "Quality"
-msgstr "品質"
+msgstr "印字品質"
 
 msgid "Draft"
-msgstr "草案"
+msgstr "ドラフト印字"
 
 msgid "(Near) Letter"
-msgstr "(ほぼ) 手紙"
+msgstr "高品位印字（LQ／NLQ）"
 
 msgid "Draft font"
 msgstr "草案フォント"
@@ -5849,7 +5849,7 @@ msgid "Force interpreter"
 msgstr "インタープリターを強制"
 
 msgid "Direct block chaining"
-msgstr "ダイレクトブロックチェーン"
+msgstr "コードブロックを直接連結する"
 
 msgid "Compile self-loops"
 msgstr "自己ループをコンパイル"
@@ -7065,3 +7065,24 @@ msgstr "SCSIアドレス"
 
 msgid "SCSI IRQ"
 msgstr "SCSI IRQ"
+
+msgid "Drive type"
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
+msgstr ""

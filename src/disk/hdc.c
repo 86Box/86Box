@@ -21,13 +21,13 @@
 #include <wchar.h>
 #define HAVE_STDARG_H
 #include <86box/86box.h>
-#include <86box/machine.h>
 #include <86box/timer.h>
 #include <86box/device.h>
+#include <86box/machine.h>
+#include <86box/lpt.h>
+#include <86box/hdd.h>
 #include <86box/hdc.h>
 #include <86box/hdc_ide.h>
-#include <86box/hdd.h>
-#include <86box/lpt.h>
 #include <86box/pc98_sasi.h>
 #include <86box/virtio.h>
 
@@ -186,6 +186,13 @@ hdc_get_from_internal_name(const char *s)
 const device_t *
 hdc_get_device(int hdc)
 {
+    if (hdc == HDC_INTERNAL) {
+        const device_t *dev = machine_get_hdc_device(machine);
+
+        if (dev != NULL)
+            return dev;
+    }
+
     return (controllers[hdc].device);
 }
 

@@ -97,7 +97,7 @@ partial_figs(unsigned same_p1, unsigned fields)
     cmd(&f.g, 0x4c, p, fields ? 3 : 1);
     CHECK(f.g.figs.dc == (fields ? 6 : 0));
     CHECK(f.g.figs.d == 8 && f.g.figs.d2 == 8);
-    CHECK(f.g.figs.d1 == 0x3fff && f.g.figs.dm == 0xffff);
+    CHECK(f.g.figs.d1 == 0x3fff && f.g.figs.dm == 0x3fff);
     CHECK(f.g.figs.gd == 0 && f.g.pattern == 0xa55a);
     cmd(&f.g, 0x6c, NULL, 0);
     CHECK(f.writes == (fields ? 7 : 1));
@@ -607,6 +607,62 @@ nec_vector_wrap(void)
 }
 
 static void
+nec_arc_steps(void)
+{
+    /* CURD masks measured on a uPD72020 with DIR=0 and DM=0. */
+    static const struct {
+        uint16_t dc, d, d2, d1, mask;
+    } cases[] = {
+        {  3, 15,     30, 0x3fff, 0x0002 }, /* 14, 11, 6, -1: first diagonal */
+        {  8, 15,     30, 0x3fff, 0x0008 },
+        {  8, 15,     30, 0x3ffb, 0x0010 },
+        { 10, 15,     18, 0x3fff, 0x0040 },
+        {  1, 0x3fff,  4, 0x3fff, 0x0004 },
+        {  1, 0x3fff,  5, 0x3fff, 0x0002 }, /* Second sum is zero. */
+        {  1, 0x1fff,  0,      1, 0x0002 }, /* Wrap to -8192 and back. */
+        {  1, 0x1fff,  0,      2, 0x0004 }
+    };
+    const uint8_t cursor[] = { 0, 0x50, 0 };
+
+    upd7220_init(&f.g, upd72020, &f, rd, wr);
+    f.g.mode  = 2;
+    f.g.pitch = 40;
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        cmd(&f.g, 0x49, cursor, sizeof(cursor));
+        figs(&f.g, 4, 0, cases[i].dc, cases[i].d, cases[i].d2, cases[i].d1, 0);
+        cmd(&f.g, 0x6c, NULL, 0);
+        CHECK(f.g.ead == 0x5000u + 40u * (cases[i].dc + 1u));
+        CHECK(f.g.mask == cases[i].mask);
+    }
+}
+
+static void
+nec_arc_default_dm(void)
+{
+    /* With DM omitted, only the last dot of a full-length arc is drawn. */
+    const uint8_t cursor[]  = { 0, 0x50, 0 };
+    uint8_t       partial[] = { 0x20, 0xfe, 0x3f, 15, 0, 30, 0, 0xff, 0x3f };
+
+    upd7220_init(&f.g, upd72020, &f, rd, wr);
+    f.g.mode  = 2;
+    f.g.pitch = 2;
+    f.writes  = 0;
+    cmd(&f.g, 0x49, cursor, sizeof(cursor));
+    cmd(&f.g, 0x4c, partial, sizeof(partial));
+    cmd(&f.g, 0x6c, NULL, 0);
+    CHECK(f.writes == 0 && f.g.ead == 0xd1e5 && f.g.mask == 0x0004);
+
+    partial[1]    = 0xff; /* DC = 0x3fff. */
+    f.g.pattern   = 0xffff;
+    f.ram[0xd1e5] = 0;
+    cmd(&f.g, 0x49, cursor, sizeof(cursor));
+    cmd(&f.g, 0x4c, partial, sizeof(partial));
+    cmd(&f.g, 0x6c, NULL, 0);
+    CHECK(f.writes == 1 && f.ram[0xd1e5] == 0x0004);
+    CHECK(f.g.ead == 0xd1e7 && f.g.mask == 0x0004);
+}
+
+static void
 long_parameter_stream(void)
 {
     init_gdc();
@@ -899,10 +955,11 @@ rendering_characterization(void)
      * Hashes include the whole VRAM, final EAD/mask/direction and write count.
      * The GCHRD snapshot was retaken once its rows were aligned and drawn
      * from RA15; graphics_character_geometry checks that picture directly.
-     * nec_figure_patterns verifies the rectangle's continuous pattern phase. */
+     * nec_figure_patterns verifies the rectangle's continuous pattern phase.
+     * The arc snapshot uses the D1 and D2 updates checked by nec_arc_steps. */
     const uint64_t expected[] = {
         UINT64_C(0xdb749d3f831dc543), UINT64_C(0x5ed936d4dfdfeee9),
-        UINT64_C(0xddd9ca32d6efb672), UINT64_C(0xa0f8a6e7832fc33d),
+        UINT64_C(0x87895f1202e6d158), UINT64_C(0xa0f8a6e7832fc33d),
         UINT64_C(0xd1c9e4aabd76b0ad)
     };
     const unsigned types[] = { 0, 1, 4, 8, 2 };
@@ -1527,6 +1584,8 @@ main(void)
     nec_figure_patterns();
     nec_unsigned_vector_d1();
     nec_vector_wrap();
+    nec_arc_steps();
+    nec_arc_default_dm();
     long_parameter_stream();
     rectangle_character_and_empty_work();
     rendering_characterization();

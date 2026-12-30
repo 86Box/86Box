@@ -1110,6 +1110,8 @@
 #define RAGE128_DP_CNTL_DST_Y_TILE (1 << 4) /* rectangular tiling in Y; the device moves
                                                DST_Y on by the drawn height */
 #define RAGE128_DP_CNTL_DST_LAST_PEL (1 << 5) /* 1 = draw the last pixel of a line */
+#define RAGE128_DP_CNTL_BRES_SIGN  (1 << 8) /* 0 = a zero Bresenham error counts as positive;
+                                               1 = only in two of the line directions */
 #define RAGE128_DP_CNTL_POLY_LINE  (1 << 15) /* 1 = not the last line of a polyline */
 #define RAGE128_DP_DATATYPE        0x16c4
 #define RAGE128_DP_MIX             0x16c8
@@ -1471,8 +1473,8 @@
 #define RAGE128_MISC_3D_STATE_CNTL   0x1ca0 /* alpha reference, blend factors, fog table
                                                select (RRG: MISC_3D_STATE_CNTL_REG,
                                                p. 3-256 / PDF 274) */
-#define RAGE128_TEX_CLR_CMP_CLR_C    0x1ca4
-#define RAGE128_TEX_CLR_CMP_MSK_C    0x1ca8
+#define RAGE128_TEX_CLR_CMP_CLR_C    0x1ca4 /* the same registers as 0x1a24 and */
+#define RAGE128_TEX_CLR_CMP_MSK_C    0x1ca8 /* 0x1a28 (modeled) */
 #define RAGE128_FOG_COLOR_C          0x1cac /* blue [7:0], green [15:8], red [23:16] */
 #define RAGE128_PRIM_TEX_CNTL_C      0x1cb0
 #define RAGE128_PRIM_TEX_COMBINE_CNTL_C 0x1cb4
@@ -1500,7 +1502,8 @@
    driver writes the starting entry to the index register's [7:0], with
    bit 12 set (0x1000 for entry 0), then streams 256 entries of
    0x00RRGGBB to the data register, which advances the entry after each
-   write. */
+   write. Bits [13:12] of the index register pick how an entry is cut to
+   the 16 bits the palette holds (r3d_palette_store). */
 #define RAGE128_TEX_PALETTE_INDEX    0x1968
 #define RAGE128_TEX_PALETTE_DATA     0x196c
 
@@ -1594,15 +1597,18 @@
 /* The older, non-_C 3D enables and texture offset arrays, counterparts
    of TEX_CNTL_C, PRIM_TEX_0_OFFSET_C and SEC_TEX_0_OFFSET_C. The RRG
    names TEX_CNTL (0x1800) only in its revision history (RRG: Revision
-   History, p. B-7 / PDF 321) and does not name the offset arrays. The
-   motion-compensation driver writes 0x800200 to TEX_CNTL for IDCT
-   blocks, which in the TEX_CNTL_C layout is ALPHA_EN [9] and
-   TEX_CACHE_FLUSH [23] (CCE 3D supplement, TEX_CNTL_C); the device
-   assumes the two registers share that layout, which fits but is not
-   proven. The driver gives each reference surface one offset slot and
-   selects the slots from MC_START_CNTL; its decoder accepts a first
-   slot index up to 11 and a second up to 5 (RE: ATIMCRAA.DLL
-   @b0104370). */
+   History, p. B-7 / PDF 321) and does not name the offset arrays.
+   TEX_CNTL is a second address of TEX_CNTL_C, modeled for every chip
+   from a measured Rage 128 GL. The values written to it fit that
+   layout (CCE 3D supplement, TEX_CNTL_C): 0 "so all texturing functions
+   are disabled" (SDK: Drawing Rectangles, p. 4-12 / PDF 86), DITHER_EN
+   [8] before the gradients of the Windows 2000 display driver, and
+   0x800200, ALPHA_EN [9] and TEX_CACHE_FLUSH [23], for the IDCT blocks
+   of the motion-compensation driver. The motion-compensation model does
+   not read the value. That driver gives each reference surface one
+   offset slot and selects the slots from MC_START_CNTL; its decoder
+   accepts a first slot index up to 11 and a second up to 5 (RE:
+   ATIMCRAA.DLL @b0104370). */
 #define RAGE128_TEX_CNTL             0x1800
 #define RAGE128_PRIM_TEX_OFFSET(n)   (0x1840 + (n) * 4) /* n = 0..10 */
 #define RAGE128_SEC_TEX_OFFSET(n)    (0x1880 + (n) * 4) /* n = 0..10 */

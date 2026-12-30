@@ -258,6 +258,14 @@ opPOPA_l(UNUSED(uint32_t fetchdat))
         eax = readmeml(ss, ((SP + 28) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
+        /* The 386 takes the upper half of ESP from the image it skips, as
+           recorded on an 80386EX (SingleStepTests/80386, 66 61) */
+        if ((cpu_s->cpu_type == CPU_386SX) || (cpu_s->cpu_type == CPU_386DX)) {
+            uint16_t esp_high = readmemw(ss, ((SP + 14) & 0xFFFF));
+            if (cpu_state.abrt)
+                return 1;
+            ESP = ((uint32_t) esp_high << 16) | SP;
+        }
         SP += 32;
     }
     EDI = edi;

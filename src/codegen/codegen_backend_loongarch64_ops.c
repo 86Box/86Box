@@ -55,8 +55,13 @@
 #    define OPCODE_BLTU              0x68000000
 #    define OPCODE_BGEU              0x6c000000
 #    define OPCODE_B                 0x50000000
+/*Unpatched standalone B_ sentinel: marks a patchable unconditional branch so
+  host_loong64_branch_set_offset() never inspects opcode[-1].*/
+#    define OPCODE_B_UNCOND_SENTINEL (OPCODE_B | 1u)
 #    define OPCODE_BL                0x54000000
 #    define OPCODE_JIRL              0x4c000000
+#    define OPCODE_BCEQZ             0x48000000
+#    define OPCODE_BCNEZ             0x48000100
 
 /*3-register ALU.*/
 #    define OPCODE_ADD_W             0x00100000
@@ -65,6 +70,8 @@
 #    define OPCODE_SUB_D             0x00118000
 #    define OPCODE_SLT               0x00120000
 #    define OPCODE_SLTU              0x00128000
+#    define OPCODE_MASKEQZ           0x00130000
+#    define OPCODE_MASKNEZ           0x00138000
 #    define OPCODE_NOR               0x00140000
 #    define OPCODE_AND               0x00148000
 #    define OPCODE_OR                0x00150000
@@ -77,9 +84,17 @@
 #    define OPCODE_SRA_D             0x00198000
 #    define OPCODE_ROTR_W            0x001b0000
 #    define OPCODE_ROTR_D            0x001b8000
+#    define OPCODE_MUL_W             0x001c0000
+#    define OPCODE_MULH_W            0x001c8000
+#    define OPCODE_MULH_WU           0x001d0000
+#    define OPCODE_MULW_D_W          0x001f0000
+#    define OPCODE_DIV_WU            0x00210000
 #    define OPCODE_ALSL_D            0x002c0000
 
 /*Register formats with only two operands.*/
+#    define OPCODE_CLZ_W             0x00001400
+#    define OPCODE_CTZ_W             0x00001c00
+#    define OPCODE_REVB_2W           0x00003800
 #    define OPCODE_EXT_W_H           0x00005800
 #    define OPCODE_EXT_W_B           0x00005c00
 #    define OPCODE_BSTRINS_W         0x00600000
@@ -98,6 +113,8 @@
 #    define OPCODE_XORI              0x03c00000
 #    define OPCODE_LU12I_W           0x14000000
 #    define OPCODE_LU32I_D           0x16000000
+#    define OPCODE_PCADDI            0x18000000
+#    define OPCODE_PCALAU12I         0x1a000000
 
 #    define OPCODE_SLLI_W            0x00408000
 #    define OPCODE_SLLI_D            0x00410000
@@ -136,11 +153,19 @@
 #    define OPCODE_LDX_HU            0x38240000
 #    define OPCODE_LDX_WU            0x38280000
 
-/*FP loads/stores and GPR<->FPR moves (fld/fst use si12 only).*/
+/*FP and LSX loads/stores, plus GPR<->FPR moves.*/
 #    define OPCODE_FLD_S             0x2b000000
 #    define OPCODE_FLD_D             0x2b800000
 #    define OPCODE_FST_S             0x2b400000
 #    define OPCODE_FST_D             0x2bc00000
+#    define OPCODE_FLDX_S            0x38300000
+#    define OPCODE_FLDX_D            0x38340000
+#    define OPCODE_FSTX_S            0x38380000
+#    define OPCODE_FSTX_D            0x383c0000
+#    define OPCODE_VLD               0x2c000000
+#    define OPCODE_VST               0x2c400000
+#    define OPCODE_VLDX              0x38400000
+#    define OPCODE_VSTX              0x38440000
 #    define OPCODE_MOVGR2FR_W        0x0114a400
 #    define OPCODE_MOVGR2FR_D        0x0114a800
 #    define OPCODE_MOVFR2GR_S        0x0114b400
@@ -151,14 +176,20 @@
   insns.decode; field layout is fd=[4:0], fj=[9:5], fk=[14:10] like the
   GPR 3R forms. FCMP takes fcond at [18:15] and the FCC destination at
   [2:0] (mask 0xffff8018).*/
+#    define OPCODE_FADD_S            0x01008000
 #    define OPCODE_FADD_D            0x01010000
 #    define OPCODE_FSUB_D            0x01030000
 #    define OPCODE_FMUL_D            0x01050000
 #    define OPCODE_FDIV_D            0x01070000
+#    define OPCODE_FNMSUB_D          0x08e00000
+#    define OPCODE_FSEL              0x0d000000
 #    define OPCODE_FABS_D            0x01140800
 #    define OPCODE_FNEG_D            0x01141800
+#    define OPCODE_FCLASS_D          0x01143800
 #    define OPCODE_FSQRT_D           0x01144800
 #    define OPCODE_FMOV_D            0x01149800
+#    define OPCODE_MOVGR2FCSR        0x0114c000
+#    define OPCODE_MOVFCSR2GR        0x0114c800
 #    define OPCODE_FCVT_S_D          0x01191800
 #    define OPCODE_FCVT_D_S          0x01192400
 #    define OPCODE_FTINTRM_W_D       0x011a0800
@@ -181,8 +212,10 @@
 #    define OPCODE_NOP               0x03400000
 
 /*Branch offsets are byte deltas; SK16 fields hold delta>>2 in bits
-  [25:10], B/BL split delta>>2 across [25:10] and [9:0].*/
+  [25:10], BCEQZ/BCNEZ split 21-bit delta>>2 across [25:10] and [4:0],
+  B/BL split 26-bit delta>>2 across [25:10] and [9:0].*/
 #    define BR16(x)                  ((((x) >> 2) & 0xffff) << 10)
+#    define BR21(x)                  (((((x) >> 2) & 0xffff) << 10) | (((x) >> 18) & 0x1f))
 #    define BR26(x)                  (((((x) >> 2) & 0xffff) << 10) | (((x) >> 18) & 0x3ff))
 
 /*Invert a DJSk16 condition: BEQ<->BNE, BLT<->BGE, BLTU<->BGEU all differ
@@ -203,7 +236,18 @@ can_branch_sk16(const uint8_t *src_insn_addr, const void *dst)
 
     if (offset & 3)
         return 0;
-    return offset >= -(1 << 15) && offset <= ((1 << 15) - 4);
+    return offset >= -(1 << 17) && offset <= ((1 << 17) - 4);
+}
+
+/*SK21 FCC conditional branch range (bceqz/bcnez): +-4 MiB, 4-aligned.*/
+static inline int
+can_branch_sk21(const uint8_t *src_insn_addr, const void *dst)
+{
+    intptr_t offset = (intptr_t) dst - (intptr_t) src_insn_addr;
+
+    if (offset & 3)
+        return 0;
+    return offset >= -(1 << 22) && offset <= ((1 << 22) - 4);
 }
 
 static void codegen_allocate_new_block(codeblock_t *block);
@@ -285,6 +329,27 @@ host_loong64_LU52I_D(codeblock_t *block, int dst_reg, int src_reg, uint32_t imm_
 {
     codegen_addlong(block, OPCODE_LU52I_D | Rd(dst_reg) | Rj(src_reg) | IMM12(imm_data));
 }
+void
+host_loong64_PCALAU12I(codeblock_t *block, int dst_reg, int32_t imm_data)
+{
+    codegen_addlong(block, OPCODE_PCALAU12I | Rd(dst_reg) | IMM20(imm_data));
+}
+uint32_t *
+host_loong64_PCADDI_(codeblock_t *block, int dst_reg)
+{
+    codegen_alloc(block, 4);
+    codegen_addlong(block, OPCODE_PCADDI | Rd(dst_reg));
+    return (uint32_t *) &block_write_data[block_pos - 4];
+}
+void
+host_loong64_pcaddi_set_offset(uint32_t *opcode, void *dest)
+{
+    intptr_t offset = (intptr_t) dest - (intptr_t) opcode;
+
+    if ((offset & 3) || (offset < -(1 << 21)) || (offset >= (1 << 21)))
+        fatal("host_loong64_pcaddi_set_offset - offset out of range %" PRIdPTR "\n", offset);
+    *opcode = (*opcode & 0xfe00001fu) | IMM20(offset >> 2);
+}
 
 /*Moves / field ops.*/
 
@@ -329,6 +394,21 @@ void
 host_loong64_SEXT_H(codeblock_t *block, int dst_reg, int src_reg)
 {
     codegen_addlong(block, OPCODE_EXT_W_H | Rd(dst_reg) | Rj(src_reg));
+}
+void
+host_loong64_CLZ_W(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_addlong(block, OPCODE_CLZ_W | Rd(dst_reg) | Rj(src_reg));
+}
+void
+host_loong64_CTZ_W(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_addlong(block, OPCODE_CTZ_W | Rd(dst_reg) | Rj(src_reg));
+}
+void
+host_loong64_REVB_2W(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_addlong(block, OPCODE_REVB_2W | Rd(dst_reg) | Rj(src_reg));
 }
 
 /*Integer ALU.*/
@@ -396,6 +476,41 @@ void
 host_loong64_SLTUI(codeblock_t *block, int dst_reg, int src_reg, int32_t imm_data)
 {
     codegen_addlong(block, OPCODE_SLTUI | Rd(dst_reg) | Rj(src_reg) | IMM12(imm_data));
+}
+void
+host_loong64_MASKEQZ(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_MASKEQZ | Rd(dst_reg) | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_MASKNEZ(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_MASKNEZ | Rd(dst_reg) | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_MUL_W(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_MUL_W | Rd(dst_reg) | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_MULH_W(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_MULH_W | Rd(dst_reg) | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_MULH_WU(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_MULH_WU | Rd(dst_reg) | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_MULW_D_W(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_MULW_D_W | Rd(dst_reg) | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_DIV_WU(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_DIV_WU | Rd(dst_reg) | Rj(src_a_reg) | Rk(src_b_reg));
 }
 
 void
@@ -589,7 +704,8 @@ host_loong64_ROTR_D_IMM(codeblock_t *block, int dst_reg, int src_reg, int shift)
 /*Loads / stores.*/
 
 /*Selects si12, ldptr/stptr (4-aligned +-32 KiB) or mov_imm+add+ldx/stx.
-  op_ldptr is 0 for the access sizes ldptr does not cover (b/h).*/
+  op_ldptr is 0 for the access sizes ldptr does not cover (b/h, and unsigned
+  32-bit loads since ldptr.w sign-extends).*/
 static void
 emit_ld_gpr(codeblock_t *block, int op_si12, int op_ldptr, int op_ldx, int dst_reg, int base_reg, int64_t offset)
 {
@@ -641,7 +757,8 @@ host_loong64_LDRSH_IMM(codeblock_t *block, int dst_reg, int base_reg, int offset
 void
 host_loong64_LDR_W_IMM(codeblock_t *block, int dst_reg, int base_reg, int offset)
 {
-    emit_ld_gpr(block, OPCODE_LD_WU, OPCODE_LDPTR_W, OPCODE_LDX_WU, dst_reg, base_reg, offset);
+    /*ldptr.w sign-extends to 64 bits; do not use it for zero-extending loads.*/
+    emit_ld_gpr(block, OPCODE_LD_WU, 0, OPCODE_LDX_WU, dst_reg, base_reg, offset);
 }
 void
 host_loong64_LDRSW_IMM(codeblock_t *block, int dst_reg, int base_reg, int offset)
@@ -678,21 +795,29 @@ host_loong64_LDRX_REG(codeblock_t *block, int dst_reg, int base_reg, int offset_
 void
 host_loong64_STRB_IMM(codeblock_t *block, int src_reg, int base_reg, int offset)
 {
+    if (base_reg == REG_CPUSTATE)
+        codegen_link_store(block, offset, 1);
     emit_st_gpr(block, OPCODE_ST_B, 0, OPCODE_STX_B, src_reg, base_reg, offset);
 }
 void
 host_loong64_STRH_IMM(codeblock_t *block, int src_reg, int base_reg, int offset)
 {
+    if (base_reg == REG_CPUSTATE)
+        codegen_link_store(block, offset, 2);
     emit_st_gpr(block, OPCODE_ST_H, 0, OPCODE_STX_H, src_reg, base_reg, offset);
 }
 void
 host_loong64_STR_W_IMM(codeblock_t *block, int src_reg, int base_reg, int offset)
 {
+    if (base_reg == REG_CPUSTATE)
+        codegen_link_store(block, offset, 4);
     emit_st_gpr(block, OPCODE_ST_W, OPCODE_STPTR_W, OPCODE_STX_W, src_reg, base_reg, offset);
 }
 void
 host_loong64_STRX_IMM(codeblock_t *block, int src_reg, int base_reg, int offset)
 {
+    if (base_reg == REG_CPUSTATE)
+        codegen_link_store(block, offset, 8);
     emit_st_gpr(block, OPCODE_ST_D, OPCODE_STPTR_D, OPCODE_STX_D, src_reg, base_reg, offset);
 }
 
@@ -717,39 +842,86 @@ host_loong64_STRX_REG(codeblock_t *block, int src_reg, int base_reg, int offset_
     codegen_addlong(block, OPCODE_STX_D | Rd(src_reg) | Rj(base_reg) | Rk(offset_reg));
 }
 
-/*FP loads/stores have no ldptr or indexed forms - si12 directly, or
-  materialise the address into REG_TEMP2 and use offset 0.*/
+/*FP/LSX immediate loads and stores: si12 directly, or materialise the
+  offset into REG_TEMP2 and use the indexed fldx/fstx/vldx/vstx form.*/
 static void
-emit_fp_ldst(codeblock_t *block, int op, int freg, int base_reg, int64_t offset)
+emit_fp_ldst(codeblock_t *block, int op_si12, int op_idx, int freg, int base_reg, int64_t offset)
 {
     if (IN_RANGE_SI12(offset)) {
-        codegen_addlong(block, op | Rd(freg) | Rj(base_reg) | IMM12(offset));
+        codegen_addlong(block, op_si12 | Rd(freg) | Rj(base_reg) | IMM12(offset));
     } else {
         host_loong64_mov_imm(block, REG_TEMP2, (uint64_t) offset);
-        codegen_addlong(block, OPCODE_ADD_D | Rd(REG_TEMP2) | Rj(REG_TEMP2) | Rk(base_reg));
-        codegen_addlong(block, op | Rd(freg) | Rj(REG_TEMP2) | IMM12(0));
+        codegen_addlong(block, op_idx | Rd(freg) | Rj(base_reg) | Rk(REG_TEMP2));
     }
 }
 
 void
 host_loong64_FLD_S_IMM(codeblock_t *block, int dst_freg, int base_reg, int offset)
 {
-    emit_fp_ldst(block, OPCODE_FLD_S, dst_freg, base_reg, offset);
+    emit_fp_ldst(block, OPCODE_FLD_S, OPCODE_FLDX_S, dst_freg, base_reg, offset);
 }
 void
 host_loong64_FLD_D_IMM(codeblock_t *block, int dst_freg, int base_reg, int offset)
 {
-    emit_fp_ldst(block, OPCODE_FLD_D, dst_freg, base_reg, offset);
+    emit_fp_ldst(block, OPCODE_FLD_D, OPCODE_FLDX_D, dst_freg, base_reg, offset);
 }
 void
 host_loong64_FST_S_IMM(codeblock_t *block, int src_freg, int base_reg, int offset)
 {
-    emit_fp_ldst(block, OPCODE_FST_S, src_freg, base_reg, offset);
+    if (base_reg == REG_CPUSTATE)
+        codegen_link_store(block, offset, 4);
+    emit_fp_ldst(block, OPCODE_FST_S, OPCODE_FSTX_S, src_freg, base_reg, offset);
 }
 void
 host_loong64_FST_D_IMM(codeblock_t *block, int src_freg, int base_reg, int offset)
 {
-    emit_fp_ldst(block, OPCODE_FST_D, src_freg, base_reg, offset);
+    if (base_reg == REG_CPUSTATE)
+        codegen_link_store(block, offset, 8);
+    emit_fp_ldst(block, OPCODE_FST_D, OPCODE_FSTX_D, src_freg, base_reg, offset);
+}
+
+void
+host_loong64_FLD_S_REG(codeblock_t *block, int dst_freg, int base_reg, int offset_reg)
+{
+    codegen_addlong(block, OPCODE_FLDX_S | Rd(dst_freg) | Rj(base_reg) | Rk(offset_reg));
+}
+void
+host_loong64_FLD_D_REG(codeblock_t *block, int dst_freg, int base_reg, int offset_reg)
+{
+    codegen_addlong(block, OPCODE_FLDX_D | Rd(dst_freg) | Rj(base_reg) | Rk(offset_reg));
+}
+void
+host_loong64_FST_S_REG(codeblock_t *block, int src_freg, int base_reg, int offset_reg)
+{
+    codegen_addlong(block, OPCODE_FSTX_S | Rd(src_freg) | Rj(base_reg) | Rk(offset_reg));
+}
+void
+host_loong64_FST_D_REG(codeblock_t *block, int src_freg, int base_reg, int offset_reg)
+{
+    codegen_addlong(block, OPCODE_FSTX_D | Rd(src_freg) | Rj(base_reg) | Rk(offset_reg));
+}
+
+void
+host_loong64_VLD_IMM(codeblock_t *block, int dst_vreg, int base_reg, int offset)
+{
+    emit_fp_ldst(block, OPCODE_VLD, OPCODE_VLDX, dst_vreg, base_reg, offset);
+}
+void
+host_loong64_VST_IMM(codeblock_t *block, int src_vreg, int base_reg, int offset)
+{
+    if (base_reg == REG_CPUSTATE)
+        codegen_link_store(block, offset, 16);
+    emit_fp_ldst(block, OPCODE_VST, OPCODE_VSTX, src_vreg, base_reg, offset);
+}
+void
+host_loong64_VLD_REG(codeblock_t *block, int dst_vreg, int base_reg, int offset_reg)
+{
+    codegen_addlong(block, OPCODE_VLDX | Rd(dst_vreg) | Rj(base_reg) | Rk(offset_reg));
+}
+void
+host_loong64_VST_REG(codeblock_t *block, int src_vreg, int base_reg, int offset_reg)
+{
+    codegen_addlong(block, OPCODE_VSTX | Rd(src_vreg) | Rj(base_reg) | Rk(offset_reg));
 }
 
 void
@@ -819,8 +991,13 @@ host_loong64_LSX_4R(codeblock_t *block, uint32_t opcode, int vd, int vj, int vk,
     block_pos += 4;
 }
 
-/*Scalar FP arithmetic, D-form (true 3-operand: dst may differ from both
-  sources, no staging register needed).*/
+/*Scalar FP arithmetic, S/D-form (true 3-operand: dst may differ from both
+  sources, no staging register needed) and 4-operand fused/select forms.*/
+void
+host_loong64_FADD_S(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg)
+{
+    codegen_addlong(block, OPCODE_FADD_S | Rd(dst_freg) | Rj(src_a_freg) | Rk(src_b_freg));
+}
 void
 host_loong64_FADD_D(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg)
 {
@@ -841,6 +1018,19 @@ host_loong64_FDIV_D(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_
 {
     codegen_addlong(block, OPCODE_FDIV_D | Rd(dst_freg) | Rj(src_a_freg) | Rk(src_b_freg));
 }
+void
+host_loong64_FNMSUB_D(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg, int src_c_freg)
+{
+    /*fd = -(fj * fk - fa) = fa - fj * fk (single rounding).*/
+    codegen_addlong(block, OPCODE_FNMSUB_D | Rd(dst_freg) | Rj(src_a_freg) | Rk(src_b_freg) | (((uint32_t) src_c_freg & 0x1f) << 15));
+}
+void
+host_loong64_FSEL(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg, int ca)
+{
+    if (ca < 0 || ca > 7)
+        fatal("host_loong64_FSEL - bad FCC %i\n", ca);
+    codegen_addlong(block, OPCODE_FSEL | Rd(dst_freg) | Rj(src_a_freg) | Rk(src_b_freg) | ((uint32_t) ca << 15));
+}
 
 /*2R unary FP ops (fd, fj).*/
 void
@@ -852,6 +1042,11 @@ void
 host_loong64_FNEG_D(codeblock_t *block, int dst_freg, int src_freg)
 {
     codegen_addlong(block, OPCODE_FNEG_D | Rd(dst_freg) | Rj(src_freg));
+}
+void
+host_loong64_FCLASS_D(codeblock_t *block, int dst_freg, int src_freg)
+{
+    codegen_addlong(block, OPCODE_FCLASS_D | Rd(dst_freg) | Rj(src_freg));
 }
 void
 host_loong64_FSQRT_D(codeblock_t *block, int dst_freg, int src_freg)
@@ -955,6 +1150,20 @@ host_loong64_MOVCF2GR(codeblock_t *block, int dst_greg, int cj)
 {
     codegen_addlong(block, OPCODE_MOVCF2GR | Rd(dst_greg) | Rj(cj));
 }
+void
+host_loong64_MOVGR2FCSR(codeblock_t *block, int fcsr, int src_greg)
+{
+    if (fcsr < 0 || fcsr > 3)
+        fatal("host_loong64_MOVGR2FCSR - bad FCSR %i\n", fcsr);
+    codegen_addlong(block, OPCODE_MOVGR2FCSR | Rd(fcsr) | Rj(src_greg));
+}
+void
+host_loong64_MOVFCSR2GR(codeblock_t *block, int dst_greg, int fcsr)
+{
+    if (fcsr < 0 || fcsr > 3)
+        fatal("host_loong64_MOVFCSR2GR - bad FCSR %i\n", fcsr);
+    codegen_addlong(block, OPCODE_MOVFCSR2GR | Rd(dst_greg) | Rj(fcsr));
+}
 
 /*Branches / jumps.*/
 
@@ -975,6 +1184,73 @@ host_loong64_B(codeblock_t *block, void *dest)
     if (!codegen_allocator_can_branch_imm26(src, dest))
         fatal("host_loong64_B - offset out of range\n");
     codegen_addlong(block, OPCODE_B | br26_packed((intptr_t) dest - (intptr_t) src));
+}
+
+void
+host_loong64_BL(codeblock_t *block, void *dest)
+{
+    uint8_t *src;
+
+    codegen_alloc(block, 4);
+    src = &block_write_data[block_pos];
+    if (!codegen_allocator_can_branch_imm26(src, dest))
+        fatal("host_loong64_BL - offset out of range\n");
+    codegen_addlong(block, OPCODE_BL | br26_packed((intptr_t) dest - (intptr_t) src));
+}
+
+void
+host_loong64_JR(codeblock_t *block, int reg)
+{
+    codegen_addlong(block, OPCODE_JIRL | Rd(REG_ZERO) | Rj(reg) | IMM12(0));
+}
+
+static uint32_t *
+short_branch_emit(codeblock_t *block, uint32_t opc, int src_a_reg, int src_b_reg)
+{
+    codegen_alloc(block, 4);
+    codegen_addlong(block, opc | Rj(src_a_reg) | Rd(src_b_reg));
+    return (uint32_t *) &block_write_data[block_pos - 4];
+}
+
+uint32_t *
+host_loong64_BEQ_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    return short_branch_emit(block, OPCODE_BEQ, src_a_reg, src_b_reg);
+}
+uint32_t *
+host_loong64_BNE_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    return short_branch_emit(block, OPCODE_BNE, src_a_reg, src_b_reg);
+}
+uint32_t *
+host_loong64_BLT_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    return short_branch_emit(block, OPCODE_BLT, src_a_reg, src_b_reg);
+}
+uint32_t *
+host_loong64_BGE_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    return short_branch_emit(block, OPCODE_BGE, src_a_reg, src_b_reg);
+}
+uint32_t *
+host_loong64_BLTU_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    return short_branch_emit(block, OPCODE_BLTU, src_a_reg, src_b_reg);
+}
+uint32_t *
+host_loong64_BGEU_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    return short_branch_emit(block, OPCODE_BGEU, src_a_reg, src_b_reg);
+}
+
+void
+host_loong64_short_branch_set_offset(uint32_t *opcode, void *dest)
+{
+    intptr_t offset = (intptr_t) dest - (intptr_t) opcode;
+
+    if (!can_branch_sk16((uint8_t *) opcode, dest))
+        fatal("host_loong64_short_branch_set_offset - offset out of range %" PRIdPTR "\n", offset);
+    *opcode = (*opcode & 0xfc0003ffu) | BR16((int) offset);
 }
 
 static void
@@ -1028,13 +1304,13 @@ host_loong64_BNE_(codeblock_t *block, int src_a_reg, int src_b_reg)
     return branch_template(block, OPCODE_BNE, src_a_reg, src_b_reg);
 }
 
-/*Patchable unconditional B (no inverse-cond template - branch_set_offset
-  just writes the B/br26 pair).*/
+/*Patchable unconditional B (no inverse-cond template - sentinel bit tells
+  branch_set_offset not to touch opcode[-1]).*/
 uint32_t *
 host_loong64_B_(codeblock_t *block)
 {
     codegen_alloc(block, 4);
-    codegen_addlong(block, OPCODE_B);
+    codegen_addlong(block, OPCODE_B_UNCOND_SENTINEL);
     return (uint32_t *) &block_write_data[block_pos - 4];
 }
 uint32_t *
@@ -1058,42 +1334,85 @@ host_loong64_BGEU_(codeblock_t *block, int src_a_reg, int src_b_reg)
     return branch_template(block, OPCODE_BGEU, src_a_reg, src_b_reg);
 }
 
+static uint32_t *
+branch_template_fcc(codeblock_t *block, uint32_t opc, int cj)
+{
+    if (cj < 0 || cj > 7)
+        fatal("branch_template_fcc - bad FCC %i\n", cj);
+    codegen_alloc(block, 12);
+    codegen_addlong(block, (opc ^ 0x00000100u) | Rj(cj) | BR21(8));
+    codegen_addlong(block, OPCODE_B);
+    return (uint32_t *) &block_write_data[block_pos - 4];
+}
+
+uint32_t *
+host_loong64_BCEQZ_(codeblock_t *block, int cj)
+{
+    return branch_template_fcc(block, OPCODE_BCEQZ, cj);
+}
+uint32_t *
+host_loong64_BCNEZ_(codeblock_t *block, int cj)
+{
+    return branch_template_fcc(block, OPCODE_BCNEZ, cj);
+}
+
 void
 host_loong64_branch_set_offset(uint32_t *opcode, void *dest)
 {
-    uint32_t *cond_opcode = opcode - 1;
-    uint32_t  cond_insn   = *cond_opcode;
-    intptr_t  offset26    = (intptr_t) dest - (intptr_t) opcode;
+    uint32_t insn     = *opcode;
+    intptr_t offset26 = (intptr_t) dest - (intptr_t) opcode;
 
-    /*Collapse the 'inverse-cond +8; B' template into a direct SK16 branch
-      when possible (mirrors the arm64 backend).*/
-    switch (cond_insn & 0xfc000000u) {
-        case OPCODE_BEQ:
-        case OPCODE_BNE:
-        case OPCODE_BLT:
-        case OPCODE_BGE:
-        case OPCODE_BLTU:
-        case OPCODE_BGEU:
-            if (((cond_insn >> 10) & 0xffffu) == 2) {
-                uint8_t *cond_src = (uint8_t *) cond_opcode;
+    if (insn == OPCODE_B) {
+        uint32_t *cond_opcode = opcode - 1;
+        uint32_t  cond_insn   = *cond_opcode;
 
-                if (can_branch_sk16(cond_src, dest)) {
-                    int offset16 = (int) ((intptr_t) dest - (intptr_t) cond_opcode);
+        /*Collapse the 'inverse-cond +8; B' template into a direct SK16/SK21
+          branch when possible (mirrors the arm64 backend).*/
+        switch (cond_insn & 0xfc000000u) {
+            case OPCODE_BEQ:
+            case OPCODE_BNE:
+            case OPCODE_BLT:
+            case OPCODE_BGE:
+            case OPCODE_BLTU:
+            case OPCODE_BGEU:
+                if (((cond_insn >> 10) & 0xffffu) == 2) {
+                    uint8_t *cond_src = (uint8_t *) cond_opcode;
 
-                    /*Clear the template's stale SK16 field (BR16(8)) before
-                      OR-ing in the real offset - OR-ing over it leaves the
-                      old bits set and makes the collapsed branch overshoot
-                      its target by up to 8 bytes.*/
-                    *cond_opcode = ((cond_insn ^ 0x04000000u) & 0xfc0003ffu) | BR16(offset16);
-                    *opcode      = OPCODE_NOP;
-                    return;
+                    if (can_branch_sk16(cond_src, dest)) {
+                        int offset16 = (int) ((intptr_t) dest - (intptr_t) cond_opcode);
+
+                        /*Clear the template's stale SK16 field (BR16(8)) before
+                          OR-ing in the real offset - OR-ing over it leaves the
+                          old bits set and makes the collapsed branch overshoot
+                          its target by up to 8 bytes.*/
+                        *cond_opcode = ((cond_insn ^ 0x04000000u) & 0xfc0003ffu) | BR16(offset16);
+                        *opcode      = OPCODE_NOP;
+                        return;
+                    }
                 }
-            }
-            break;
-        default:
-            break;
+                break;
+            case OPCODE_BCEQZ:
+                if (!(cond_insn & 0x00000200u) && (((cond_insn >> 10) & 0xffffu) == 2) && !(cond_insn & 0x1fu)) {
+                    uint8_t *cond_src = (uint8_t *) cond_opcode;
+
+                    if (can_branch_sk21(cond_src, dest)) {
+                        intptr_t offset21 = (intptr_t) dest - (intptr_t) cond_opcode;
+
+                        *cond_opcode = ((cond_insn ^ 0x00000100u) & 0xfc0003e0u) | BR21(offset21);
+                        *opcode      = OPCODE_NOP;
+                        return;
+                    }
+                }
+                break;
+            default:
+                break;
+        }
+    } else if (insn != OPCODE_B_UNCOND_SENTINEL) {
+        fatal("host_loong64_branch_set_offset - unexpected opcode %08x\n", insn);
     }
 
+    if (!codegen_allocator_can_branch_imm26((uint8_t *) opcode, dest))
+        fatal("host_loong64_branch_set_offset - offset out of range\n");
     *opcode = OPCODE_B | br26_packed(offset26);
 }
 
@@ -1103,6 +1422,10 @@ host_loong64_jump(codeblock_t *block, uintptr_t dst_addr)
     uint8_t *src;
     void    *dst_ptr = (void *) dst_addr;
 
+#    ifdef CODEGEN_BACKEND_HAS_LINK_SHORT
+    if (!codegen_allocator_contains_host_ptr(dst_ptr))
+        codegen_link_call(block, dst_ptr, 0);
+#    endif
     codegen_alloc(block, 4);
     src = &block_write_data[block_pos];
     if (codegen_allocator_contains_host_ptr(dst_ptr) && codegen_allocator_can_branch_imm26(src, dst_ptr)) {
@@ -1119,6 +1442,9 @@ host_loong64_call(codeblock_t *block, void *dst_addr)
 {
     uint8_t *src;
 
+#    ifdef CODEGEN_BACKEND_HAS_LINK_SHORT
+    codegen_link_call(block, dst_addr, codegen_allocator_contains_host_ptr(dst_addr));
+#    endif
     codegen_alloc(block, 4);
     src = &block_write_data[block_pos];
     if (codegen_allocator_contains_host_ptr(dst_addr) && codegen_allocator_can_branch_imm26(src, dst_addr)) {
@@ -1164,7 +1490,8 @@ codegen_direct_read_32(codeblock_t *block, int host_reg, void *p)
 void
 codegen_direct_read_64(codeblock_t *block, int host_reg, void *p)
 {
-    host_loong64_FLD_D_IMM(block, host_reg, REG_CPUSTATE, (uintptr_t) p - (uintptr_t) &cpu_state);
+    emit_fp_ldst(block, OPCODE_FLD_D, OPCODE_FLDX_D, host_reg, REG_CPUSTATE,
+                 (intptr_t) ((uintptr_t) p - (uintptr_t) &cpu_state));
 }
 void
 codegen_direct_read_pointer(codeblock_t *block, int host_reg, void *p)
@@ -1174,7 +1501,8 @@ codegen_direct_read_pointer(codeblock_t *block, int host_reg, void *p)
 void
 codegen_direct_read_double(codeblock_t *block, int host_reg, void *p)
 {
-    host_loong64_FLD_D_IMM(block, host_reg, REG_CPUSTATE, (uintptr_t) p - (uintptr_t) &cpu_state);
+    emit_fp_ldst(block, OPCODE_FLD_D, OPCODE_FLDX_D, host_reg, REG_CPUSTATE,
+                 (intptr_t) ((uintptr_t) p - (uintptr_t) &cpu_state));
 }
 void
 codegen_direct_read_st_8(codeblock_t *block, int host_reg, void *base, int reg_idx)
@@ -1192,7 +1520,7 @@ codegen_direct_read_st_64(codeblock_t *block, int host_reg, void *base, int reg_
     host_loong64_ADD_W_IMM(block, REG_TEMP, REG_TEMP, reg_idx);
     host_loong64_ADDX_IMM(block, REG_TEMP2, REG_CPUSTATE, (uintptr_t) base - (uintptr_t) &cpu_state);
     host_loong64_ANDI(block, REG_TEMP, REG_TEMP, 7);
-    host_loong64_ADDX_REG(block, REG_TEMP2, REG_TEMP2, REG_TEMP);
+    host_loong64_ALSL_D(block, REG_TEMP2, REG_TEMP, REG_TEMP2, 3);
     host_loong64_FLD_D_IMM(block, host_reg, REG_TEMP2, 0);
 }
 void
@@ -1202,7 +1530,7 @@ codegen_direct_read_st_double(codeblock_t *block, int host_reg, void *base, int 
     host_loong64_ADD_W_IMM(block, REG_TEMP, REG_TEMP, reg_idx);
     host_loong64_ADDX_IMM(block, REG_TEMP2, REG_CPUSTATE, (uintptr_t) base - (uintptr_t) &cpu_state);
     host_loong64_ANDI(block, REG_TEMP, REG_TEMP, 7);
-    host_loong64_ADDX_REG(block, REG_TEMP2, REG_TEMP2, REG_TEMP);
+    host_loong64_ALSL_D(block, REG_TEMP2, REG_TEMP, REG_TEMP2, 3);
     host_loong64_FLD_D_IMM(block, host_reg, REG_TEMP2, 0);
 }
 
@@ -1252,7 +1580,7 @@ codegen_direct_write_32(codeblock_t *block, void *p, int host_reg)
 void
 codegen_direct_write_64(codeblock_t *block, void *p, int host_reg)
 {
-    host_loong64_FST_D_IMM(block, host_reg, REG_CPUSTATE, (uintptr_t) p - (uintptr_t) &cpu_state);
+    host_loong64_FST_D_IMM(block, host_reg, REG_CPUSTATE, (int) ((uintptr_t) p - (uintptr_t) &cpu_state));
 }
 void
 codegen_direct_write_pointer(codeblock_t *block, void *p, int host_reg)
@@ -1267,7 +1595,7 @@ codegen_direct_write_ptr(codeblock_t *block, void *p, int host_reg)
 void
 codegen_direct_write_double(codeblock_t *block, void *p, int host_reg)
 {
-    host_loong64_FST_D_IMM(block, host_reg, REG_CPUSTATE, (uintptr_t) p - (uintptr_t) &cpu_state);
+    host_loong64_FST_D_IMM(block, host_reg, REG_CPUSTATE, (int) ((uintptr_t) p - (uintptr_t) &cpu_state));
 }
 void
 codegen_direct_write_st_8(codeblock_t *block, void *base, int reg_idx, int host_reg)
@@ -1285,7 +1613,7 @@ codegen_direct_write_st_64(codeblock_t *block, void *base, int reg_idx, int host
     host_loong64_ADD_W_IMM(block, REG_TEMP, REG_TEMP, reg_idx);
     host_loong64_ADDX_IMM(block, REG_TEMP2, REG_CPUSTATE, (uintptr_t) base - (uintptr_t) &cpu_state);
     host_loong64_ANDI(block, REG_TEMP, REG_TEMP, 7);
-    host_loong64_ADDX_REG(block, REG_TEMP2, REG_TEMP2, REG_TEMP);
+    host_loong64_ALSL_D(block, REG_TEMP2, REG_TEMP, REG_TEMP2, 3);
     host_loong64_FST_D_IMM(block, host_reg, REG_TEMP2, 0);
 }
 void
@@ -1295,7 +1623,7 @@ codegen_direct_write_st_double(codeblock_t *block, void *base, int reg_idx, int 
     host_loong64_ADD_W_IMM(block, REG_TEMP, REG_TEMP, reg_idx);
     host_loong64_ADDX_IMM(block, REG_TEMP2, REG_CPUSTATE, (uintptr_t) base - (uintptr_t) &cpu_state);
     host_loong64_ANDI(block, REG_TEMP, REG_TEMP, 7);
-    host_loong64_ADDX_REG(block, REG_TEMP2, REG_TEMP2, REG_TEMP);
+    host_loong64_ALSL_D(block, REG_TEMP2, REG_TEMP, REG_TEMP2, 3);
     host_loong64_FST_D_IMM(block, host_reg, REG_TEMP2, 0);
 }
 
@@ -1325,27 +1653,28 @@ codegen_direct_write_double_stack(codeblock_t *block, int stack_offset, int host
 void
 codegen_direct_write_8_imm(codeblock_t *block, void *p, uint8_t imm_data)
 {
-    /*Used by MOV_IMM-style uops to skip temp register materialization in the IR layer.*/
-    host_loong64_mov_imm(block, REG_TEMP2, imm_data);
-    host_loong64_STRB_IMM(block, REG_TEMP2, REG_CPUSTATE, (uintptr_t) p - (uintptr_t) &cpu_state);
+    /*Used by MOV_IMM-style uops to skip temp register materialization in the IR layer.
+      Use REG_TEMP because emit_st_gpr() clobbers REG_TEMP2 on far offsets.*/
+    host_loong64_mov_imm(block, REG_TEMP, imm_data);
+    host_loong64_STRB_IMM(block, REG_TEMP, REG_CPUSTATE, (uintptr_t) p - (uintptr_t) &cpu_state);
 }
 void
 codegen_direct_write_16_imm(codeblock_t *block, void *p, uint16_t imm_data)
 {
-    host_loong64_mov_imm(block, REG_TEMP2, imm_data);
-    host_loong64_STRH_IMM(block, REG_TEMP2, REG_CPUSTATE, (uintptr_t) p - (uintptr_t) &cpu_state);
+    host_loong64_mov_imm(block, REG_TEMP, imm_data);
+    host_loong64_STRH_IMM(block, REG_TEMP, REG_CPUSTATE, (uintptr_t) p - (uintptr_t) &cpu_state);
 }
 void
 codegen_direct_write_32_imm(codeblock_t *block, void *p, uint32_t imm_data)
 {
-    host_loong64_mov_imm_w(block, REG_TEMP2, imm_data);
-    host_loong64_STR_W_IMM(block, REG_TEMP2, REG_CPUSTATE, (uintptr_t) p - (uintptr_t) &cpu_state);
+    host_loong64_mov_imm_w(block, REG_TEMP, imm_data);
+    host_loong64_STR_W_IMM(block, REG_TEMP, REG_CPUSTATE, (uintptr_t) p - (uintptr_t) &cpu_state);
 }
 void
 codegen_direct_write_32_imm_stack(codeblock_t *block, int stack_offset, uint32_t imm_data)
 {
-    host_loong64_mov_imm_w(block, REG_TEMP2, imm_data);
-    host_loong64_STR_W_IMM(block, REG_TEMP2, REG_R3, stack_offset);
+    host_loong64_mov_imm_w(block, REG_TEMP, imm_data);
+    host_loong64_STR_W_IMM(block, REG_TEMP, REG_R3, stack_offset);
 }
 
 /*Branch patch-up used by codegen_ir_compile().*/

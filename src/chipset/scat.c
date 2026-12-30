@@ -16,6 +16,7 @@
  *          Copyright 2017-2019 GreatPsycho.
  *          Copyright 2017-2019 Fred N. van Kempen.
  */
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1014,6 +1015,24 @@ memmap_state_update(scat_t *dev)
     flushmmucache_nopc();
 }
 
+/* The 82C235 divides the ISA bus clock from PROCCLK, which is twice the CPU's
+   clock. The 82C836 divides it from CXIN, so it doesn't slow down with the CPU. */
+static void
+scat_update_isa_clock(const scat_t *dev)
+{
+    const uint8_t sel = (dev->regs[SCAT_CLOCK_CONTROL] >> 2) & 3;
+    double        clock;
+
+    if (dev->type == 32)
+        clock = (cpu_get_normal_clock() * 2.0) / (4 + MIN(sel, 2));
+    else
+        clock = (sel & 1) ? cpu_busspeed : (cpu_busspeed / 2.0);
+
+    /* ISA devices are timed in whole CPU clocks. */
+    isa_cycles = MAX(1, (int) round(cpu_s->rspeed / clock));
+    cpu_set_isa_speed((int) round(clock));
+}
+
 static void
 scat_out(uint16_t port, uint8_t val, void *priv)
 {
@@ -1021,6 +1040,7 @@ scat_out(uint16_t port, uint8_t val, void *priv)
     uint8_t  reg_valid     = 0;
     uint8_t  shadow_update = 0;
     uint8_t  map_update    = 0;
+    uint8_t  isa_update    = 0;
     uint8_t  indx;
     uint32_t base_addr;
     uint32_t virt_addr;
@@ -1033,9 +1053,13 @@ scat_out(uint16_t port, uint8_t val, void *priv)
         case 0x23:
             switch (dev->indx) {
                 case SCAT_DMA_WAIT_STATE_CONTROL:
-                case SCAT_CLOCK_CONTROL:
                 case SCAT_PERIPHERAL_CONTROL:
                     reg_valid = 1;
+                    break;
+
+                case SCAT_CLOCK_CONTROL:
+                    isa_update = 1;
+                    reg_valid  = 1;
                     break;
 
                 case SCAT_EMS_CONTROL:
@@ -1057,8 +1081,9 @@ scat_out(uint16_t port, uint8_t val, void *priv)
                               (bits 3-2: off, 2, 4, 8) are used for this version.
                               Other bits should be implemented later. */
                     val &= (dev->regs[SCAT_VERSION] & 0xf0) == 0 ? 0x4c : 0x6c;
-                    cpu_set_clock_divider(1 << ((val & 0x0c) >> 2));
-                    reg_valid = 1;
+                    cpu_set_input_clock(cpu_get_normal_clock() / (1 << ((val & 0x0c) >> 2)));
+                    isa_update = 1;
+                    reg_valid  = 1;
                     break;
 
                 case SCAT_DRAM_CONFIGURATION:
@@ -1120,6 +1145,9 @@ scat_out(uint16_t port, uint8_t val, void *priv)
 
             if (reg_valid)
                 dev->regs[dev->indx] = val;
+
+            if (isa_update)
+                scat_update_isa_clock(dev);
 
             if (shadow_update)
                 shadow_state_update(dev);
@@ -1447,6 +1475,8 @@ scat_init(const device_t *info)
     dev->regs[SCAT_SHADOW_RAM_ENABLE_3]    = 0;
     dev->regs[SCAT_EXTENDED_BOUNDARY]      = 0;
     dev->regs[SCAT_EMS_CONTROL]            = 0;
+
+    scat_update_isa_clock(dev);
 
     /* Disable all system mappings, we will override them. */
     mem_mapping_disable(&ram_low_mapping);

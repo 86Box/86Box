@@ -273,7 +273,9 @@ pc98_92_dma_write(void *priv, uint8_t val)
     pc98_92_t *dev = (pc98_92_t *) priv;
 
     if (dev->transfer_mode == PC98_92_TRANSFER_CPU) {
-        if (!dev->fifo_started)
+        /* The WD33C93B keeps the byte and retries while the FIFO is full.
+           Only host writes overwrite the head slot. */
+        if (!dev->fifo_started || (dev->fifo_count >= PC98_92_FIFO_SIZE))
             return -1;
         return pc98_92_fifo_push(dev, val);
     }

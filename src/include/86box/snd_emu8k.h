@@ -1,13 +1,14 @@
 #ifndef SOUND_EMU8K_H
 #define SOUND_EMU8K_H
 
+#include <86box/snd_emu8k_fx.h>
+
 /* All these defines are in samples, not in bytes. */
 #define EMU8K_MEM_ADDRESS_MASK  0xFFFFFF
 #define EMU8K_VOICE_COUNT       32
 #define EMU8K_RAM_MEM_START     0x200000
 #define EMU8K_FM_MEM_ADDRESS    0xFFFFE0
 #define EMU8K_RAM_POINTERS_MASK 0x3F
-#define EMU8K_LFOCHORUS_SIZE    0x4000
 /*
  * Everything in this file assumes little endian
  */
@@ -99,71 +100,6 @@ typedef struct emu8k_envelope_t {
     int32_t ramp_amount_db_oct;
     int32_t ramp_frac; /* AWE32Emu: local addition, not upstream */
 } emu8k_envelope_t;
-
-typedef struct emu8k_chorus_eng_t {
-    int32_t              write;
-    int32_t              feedback;
-    int32_t              delay_samples_central;
-    double               lfodepth_multip;
-    double               delay_offset_samples_right;
-    emu8k_mem_internal_t lfo_inc;
-    emu8k_mem_internal_t lfo_pos;
-
-    int32_t chorus_left_buffer[EMU8K_LFOCHORUS_SIZE];
-    int32_t chorus_right_buffer[EMU8K_LFOCHORUS_SIZE];
-
-} emu8k_chorus_eng_t;
-
-/*  32 * 242. 32 comes from the "right" room resso case.*/
-#define MAX_REFL_SIZE 7744
-
-/* Reverb parameters description, extracted from AST sources.
- Mix level
- Decay
- Link return amp
- Link type         Switches between normal or panned
- Room reso (   ms) L&R (Ref 6 +1)
- Ref 1 x2 (11 ms)R
- Ref 2 x4 (22 ms)R
- Ref 3 x8 (44 ms)L
- Ref 4 x13(71 ms)R
- Ref 5 x19(105ms)L
- Ref 6 x  (   ms)R  (multiplier changes with room reso)
- Ref 1-6 filter    L&R
- Ref 1-6 amp       L&R
- Ref 1 feedback    L&R
- Ref 2 feedback    L&R
- Ref 3 feedback    L&R
- Ref 4 feedback    L&R
- Ref 5 feedback    L&R
- Ref 6 feedback    L&R
-*/
-typedef struct emu8k_reverb_combfilter_t {
-    int     read_pos;
-    int32_t reflection[MAX_REFL_SIZE];
-    float   output_gain;
-    float   feedback;
-    float   damp1;
-    float   damp2;
-    int     bufsize;
-    int32_t filterstore;
-} emu8k_reverb_combfilter_t;
-
-typedef struct emu8k_reverb_eng_t {
-
-    int16_t out_mix;
-    int16_t link_return_amp; /* tail part output gain ? */
-    int8_t  link_return_type;
-
-    uint8_t refl_in_amp;
-
-    emu8k_reverb_combfilter_t reflections[6];
-    emu8k_reverb_combfilter_t allpass[8];
-    emu8k_reverb_combfilter_t tailL;
-    emu8k_reverb_combfilter_t tailR;
-
-    emu8k_reverb_combfilter_t damper;
-} emu8k_reverb_eng_t;
 
 typedef struct emu8k_slide_t {
     int32_t last;
@@ -378,10 +314,6 @@ typedef struct emu8k_t {
     uint16_t hwcf2;
     uint16_t hwcf3;
     uint8_t  hwcf3_written;
-    uint32_t hwcf4;
-    uint32_t hwcf5;
-    uint32_t hwcf6;
-    uint32_t hwcf7;
 
     uint16_t init1[32];
     uint16_t init2[32];
@@ -401,45 +333,6 @@ typedef struct emu8k_t {
     uint16_t wc;
 
     uint16_t id;
-
-    /* AWE32Emu: local addition, not upstream. Equalizer (bass and treble
-     * shelves decoded from INIT3/INIT4). */
-    int    eq_bass;
-    int    eq_treble;
-    double eq_coef[2][5];  /* [0 bass, 1 treble] b0 b1 b2 a1 a2 */
-    double eq_z[2][2][2];  /* [shelf][channel][z1, z2] */
-
-    /* AWE32Emu: local addition, not upstream. Reverb fitted to the card
-     * (comb/allpass network per preset, see emu8k_rv_* in snd_emu8k.c). */
-    float rv_comb[2][8][1664];
-    int   rv_comb_len[2][8];
-    int   rv_comb_pos[2][8];
-    float rv_comb_store[2][8];
-    float rv_ap[2][4][600];
-    int   rv_ap_len[2][4];
-    int   rv_ap_pos[2][4];
-    float rv_pre[13231];
-    int   rv_pre_len;
-    int   rv_pre_pos;
-    int   rv_preset;
-    float rv_feedback;
-    float rv_damp;
-    float rv_in_gain;
-    float rv_out_gain;
-    /* Echo train of the delay presets 6/7 (0 = comb network). */
-    int   rv_echo_mode;           /* 1 delay (both channels), 2 panning delay */
-    float rv_echo_x[16384];       /* input history */
-    float rv_echo_z[16384];       /* echoes after the first one */
-    int   rv_echo_pos;
-    int   rv_echo_per;            /* echo period, samples */
-    int   rv_echo_d[2];           /* first echo, samples (L, R) */
-    float rv_echo_fb;             /* gain per period */
-    float rv_echo_c[2];           /* gain of the first echo */
-    float rv_echo_g[2];
-    /* Early reflections of the room presets 0-5 (tapped delay line). */
-    float rv_er[2400];
-    int   rv_er_pos;
-    float rv_er_gain;
 
     /* AWE32Emu: local addition, not upstream. Layered state dump
      * (EMU8K_STATE_DUMP=file, EMU8K_STATE_STEP=frames): the same lines from
@@ -463,10 +356,16 @@ typedef struct emu8k_t {
     int16_t out_l;
     int16_t out_r;
 
-    emu8k_chorus_eng_t chorus_engine;
-    int32_t            chorus_in_buffer[WTBUFLEN];
-    emu8k_reverb_eng_t reverb_engine;
-    int32_t            reverb_in_buffer[WTBUFLEN];
+    emu8k_fx_t fx;
+    int32_t    fx_bus[WTBUFLEN][4];
+    int32_t    fx_prev_bus[4];
+    uint16_t   fx_reg_write_lo;
+    uint16_t   fx_reg_read_hi;
+    uint8_t    fx_reg_read_idx;
+    uint8_t    fx_init_written;
+
+    int32_t chorus_in_buffer[WTBUFLEN];
+    int32_t reverb_in_buffer[WTBUFLEN];
 
     int     pos;
     int32_t buffer[WTBUFLEN * 2];

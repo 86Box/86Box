@@ -231,11 +231,6 @@ static int32_t lfotable[65536];
 /* Table to transform the speed parameter to emu8k_mem_internal_t range. */
 static int64_t lfofreqtospeed[256];
 
-/* LFO used for the chorus. a sine wave.(signed 16bits with 32768 max int. >> 15 to move back to +/-1 range). */
-static double chortable[65536];
-
-static const int REV_BUFSIZE_STEP = 242;
-
 /* These lines come from the awe32faq, describing the NRPN control for the initial filter
  * where it describes a linear increment filter instead of an octave-incremented one.
  * NRPN LSB 21 (Initial Filter Cutoff)
@@ -461,336 +456,6 @@ emu8k_cham_q_db(int q, double fc)
     if (t > 1.0)
         t = 1.0;
     return (1.0 - t) * q * EMU8K_CHAM_DB_PER_Q + t * emu8k_cham_top_db[q];
-}
-
-/* Equalizer (block 35): RBJ shelves with slope 0.5 fitted to all 24 positions. */
-typedef struct emu8k_eq_shelf_t {
-    double gain_db, f0;
-} emu8k_eq_shelf_t;
-
-static const emu8k_eq_shelf_t emu8k_eq_treble[12] = {
-    { -11.9, 1811 }, { -8.5, 1542 }, { -5.9, 1313 }, { -4.1, 1211 },
-    {  -1.2, 1031 }, {  0.0, 1000 }, {  1.9, 1261 }, {  3.5, 1671 },
-    {  5.97, 2231 }, { 7.90, 2457 }, { 9.69, 2188 }, { 11.16, 2231 }
-};
-static const emu8k_eq_shelf_t emu8k_eq_bass[12] = {
-    { -11.9, 224 }, { -8.4, 273 }, { -5.9, 321 }, { -4.0, 362 },
-    {  -1.1, 426 }, {  0.0, 100 }, {  2.0, 500 }, {  3.5, 564 },
-    {   6.0, 636 }, {  8.0, 718 }, {  9.6, 778 }, { 12.0, 914 }
-};
-/* What the drivers write into the EQ slots (alsa_emu8000_init.c bass_parm,
- * treble_parm): bass -> INIT4 0x01, 0x11; treble -> INIT3 0x11, 0x13, 0x1B,
- * INIT4 0x07, 0x0B, 0x0D, 0x17, 0x19. */
-static const uint16_t emu8k_eq_bass_parm[12][2] = {
-    { 0xD26A, 0xD36A }, { 0xD25B, 0xD35B }, { 0xD24C, 0xD34C }, { 0xD23D, 0xD33D },
-    { 0xD21F, 0xD31F }, { 0xC208, 0xC308 }, { 0xC219, 0xC319 }, { 0xC22A, 0xC32A },
-    { 0xC24C, 0xC34C }, { 0xC26E, 0xC36E }, { 0xC248, 0xC384 }, { 0xC26A, 0xC36A }
-};
-static const uint16_t emu8k_eq_treble_parm[12][8] = {
-    { 0x821E, 0xC26A, 0x031E, 0xC36A, 0x021E, 0xD208, 0x831E, 0xD308 },
-    { 0x821E, 0xC25B, 0x031E, 0xC35B, 0x021E, 0xD208, 0x831E, 0xD308 },
-    { 0x821E, 0xC24C, 0x031E, 0xC34C, 0x021E, 0xD208, 0x831E, 0xD308 },
-    { 0x821E, 0xC23D, 0x031E, 0xC33D, 0x021E, 0xD208, 0x831E, 0xD308 },
-    { 0x821E, 0xC21F, 0x031E, 0xC31F, 0x021E, 0xD208, 0x831E, 0xD308 },
-    { 0x821E, 0xD208, 0x031E, 0xD308, 0x021E, 0xD208, 0x831E, 0xD308 },
-    { 0x821E, 0xD208, 0x031E, 0xD308, 0x021D, 0xD219, 0x831D, 0xD319 },
-    { 0x821E, 0xD208, 0x031E, 0xD308, 0x021C, 0xD22A, 0x831C, 0xD32A },
-    { 0x821E, 0xD208, 0x031E, 0xD308, 0x021A, 0xD24C, 0x831A, 0xD34C },
-    { 0x821E, 0xD208, 0x031E, 0xD308, 0x0219, 0xD26E, 0x8319, 0xD36E },
-    { 0x821D, 0xD219, 0x031D, 0xD319, 0x0219, 0xD26E, 0x8319, 0xD36E },
-    { 0x821C, 0xD22A, 0x031C, 0xD32A, 0x0219, 0xD26E, 0x8319, 0xD36E }
-};
-
-/* The DOS game driver writes the low byte with its nibbles swapped (C208 ->
- * C280); on the card that sounds the same (block 35). */
-static int
-emu8k_eq_word_match(uint16_t reg, uint16_t table)
-{
-    const uint16_t swapped = (uint16_t) ((reg & 0xFF00) | ((reg & 0x0F) << 4) | ((reg & 0xF0) >> 4));
-    return reg == table || swapped == table;
-}
-
-static void
-emu8k_eq_design(double *q, const emu8k_eq_shelf_t *s, int high)
-{
-    const double A     = pow(10.0, s->gain_db / 40.0);
-    const double w0    = 2.0 * M_PI * s->f0 / 44100.0;
-    const double cw    = cos(w0);
-    const double alpha = sin(w0) / 2.0 * sqrt((A + 1.0 / A) * (1.0 / 0.5 - 1.0) + 2.0);
-    const double sq    = 2.0 * sqrt(A) * alpha;
-    double       b0, b1, b2, a0, a1, a2;
-    if (high) {
-        b0 = A * ((A + 1) + (A - 1) * cw + sq);
-        b1 = -2 * A * ((A - 1) + (A + 1) * cw);
-        b2 = A * ((A + 1) + (A - 1) * cw - sq);
-        a0 = (A + 1) - (A - 1) * cw + sq;
-        a1 = 2 * ((A - 1) - (A + 1) * cw);
-        a2 = (A + 1) - (A - 1) * cw - sq;
-    } else {
-        b0 = A * ((A + 1) - (A - 1) * cw + sq);
-        b1 = 2 * A * ((A - 1) - (A + 1) * cw);
-        b2 = A * ((A + 1) - (A - 1) * cw - sq);
-        a0 = (A + 1) + (A - 1) * cw + sq;
-        a1 = -2 * ((A - 1) + (A + 1) * cw);
-        a2 = (A + 1) + (A - 1) * cw - sq;
-    }
-    q[0] = b0 / a0;
-    q[1] = b1 / a0;
-    q[2] = b2 / a0;
-    q[3] = a1 / a0;
-    q[4] = a2 / a0;
-}
-
-/* Reverb (blocks 22): the chip has no preset register; the drivers write the
- * 28 reverb words of alsa_emu8000_init.c reverb_parm (same data as
- * SBAWE32.DRV ds:0x1A12) into these INIT slots. The preset is recognised from
- * them (at least 24 of 28 words) and drives a comb/allpass network whose room
- * size, damping, pre-delay and output gain were fitted per preset to the card
- * (internal capture, tails 0.15-0.6 s within 1.4 dB, 0.6-1.5 s within 0.7 dB). */
-#define REVERB_FITTED
-static const uint8_t emu8k_rv_slots[28][2] = {
-    { 1, 0x03 }, { 1, 0x05 }, { 4, 0x1F }, { 1, 0x07 }, { 2, 0x14 }, { 2, 0x16 }, { 1, 0x0F },
-    { 1, 0x17 }, { 1, 0x1F }, { 2, 0x07 }, { 2, 0x0F }, { 2, 0x17 }, { 2, 0x1D }, { 2, 0x1F },
-    { 3, 0x01 }, { 3, 0x03 }, { 1, 0x09 }, { 1, 0x0B }, { 1, 0x11 }, { 1, 0x13 }, { 1, 0x19 },
-    { 1, 0x1B }, { 2, 0x01 }, { 2, 0x03 }, { 2, 0x09 }, { 2, 0x0B }, { 2, 0x11 }, { 2, 0x13 }
-};
-static const uint16_t emu8k_rv_parm[8][28] = {
-    { 0xB488, 0xA450, 0x9550, 0x84B5, 0x383A, 0x3EB5, 0x72F4, 0x72A4, 0x7254, 0x7204, 0x7204, 0x7204, 0x4416, 0x4516,
-      0xA490, 0xA590, 0x842A, 0x852A, 0x842A, 0x852A, 0x8429, 0x8529, 0x8429, 0x8529, 0x8428, 0x8528, 0x8428, 0x8528 },
-    { 0xB488, 0xA458, 0x9558, 0x84B5, 0x383A, 0x3EB5, 0x7284, 0x7254, 0x7224, 0x7224, 0x7254, 0x7284, 0x4448, 0x4548,
-      0xA440, 0xA540, 0x842A, 0x852A, 0x842A, 0x852A, 0x8429, 0x8529, 0x8429, 0x8529, 0x8428, 0x8528, 0x8428, 0x8528 },
-    { 0xB488, 0xA460, 0x9560, 0x84B5, 0x383A, 0x3EB5, 0x7284, 0x7254, 0x7224, 0x7224, 0x7254, 0x7284, 0x4416, 0x4516,
-      0xA490, 0xA590, 0x842C, 0x852C, 0x842C, 0x852C, 0x842B, 0x852B, 0x842B, 0x852B, 0x842A, 0x852A, 0x842A, 0x852A },
-    { 0xB488, 0xA470, 0x9570, 0x84B5, 0x383A, 0x3EB5, 0x7284, 0x7254, 0x7224, 0x7224, 0x7254, 0x7284, 0x4448, 0x4548,
-      0xA440, 0xA540, 0x842B, 0x852B, 0x842B, 0x852B, 0x842A, 0x852A, 0x842A, 0x852A, 0x8429, 0x8529, 0x8429, 0x8529 },
-    { 0xB488, 0xA470, 0x9570, 0x84B5, 0x383A, 0x3EB5, 0x7254, 0x7234, 0x7224, 0x7254, 0x7264, 0x7294, 0x44C3, 0x45C3,
-      0xA404, 0xA504, 0x842A, 0x852A, 0x842A, 0x852A, 0x8429, 0x8529, 0x8429, 0x8529, 0x8428, 0x8528, 0x8428, 0x8528 },
-    { 0xB4FF, 0xA470, 0x9570, 0x84B5, 0x383A, 0x3EB5, 0x7234, 0x7234, 0x7234, 0x7234, 0x7234, 0x7234, 0x4448, 0x4548,
-      0xA440, 0xA540, 0x842A, 0x852A, 0x842A, 0x852A, 0x8429, 0x8529, 0x8429, 0x8529, 0x8428, 0x8528, 0x8428, 0x8528 },
-    { 0xB4FF, 0xA470, 0x9500, 0x84B5, 0x333A, 0x39B5, 0x7204, 0x7204, 0x7204, 0x7204, 0x7204, 0x72F4, 0x4400, 0x4500,
-      0xA4FF, 0xA5FF, 0x8420, 0x8520, 0x8420, 0x8520, 0x8420, 0x8520, 0x8420, 0x8520, 0x8420, 0x8520, 0x8420, 0x8520 },
-    { 0xB4FF, 0xA490, 0x9590, 0x8474, 0x333A, 0x39B5, 0x7204, 0x7204, 0x7204, 0x7204, 0x7204, 0x72F4, 0x4400, 0x4500,
-      0xA4FF, 0xA5FF, 0x8420, 0x8520, 0x8420, 0x8520, 0x8420, 0x8520, 0x8420, 0x8520, 0x8420, 0x8520, 0x8420, 0x8520 }
-};
-/* size, damp, pre-delay ms, output gain per preset (room 1-3, hall 1-2,
- * plate, delay, panning delay). */
-/* AWE32Emu: presets 0-5 fitted 2026-09-26 on the card's LINE OUT (AWETST27
- * block 22, tick with send 255; the right output carries the reverb return
- * alone): size, output gain and early reflections against the windows 0-25,
- * 25-60, 60-150, 150-300, 300-600, 600-1200 ms after the tick, all within
- * ~1 dB (25-60 ms of presets 4/5 -2.5/-3.3 dB). The internal capture used
- * before reads these presets 2-4 dB too high (the +6.5 dB of its right
- * channel holds only for the echo presets 6/7), and preset 0 decays far
- * slower than it looked there. Preset 1's line tick is spoilt by a foreign
- * sound; its target is the internal capture minus the mean internal-line
- * difference of the other presets.
- * Damping 2026-09-27 from the line out of AWETST28 block 45 (noise burst,
- * send 255): the card's reverb is flat from 200 Hz to 4 kHz for all presets
- * and loses only the top in the loop (-2.3 dB at 8 kHz / -5.7 at 12.8 kHz in
- * 550-900 ms, -7 / -18 dB in 900-1700 ms); a one-pole of 0.03-0.10 matches
- * that within 0.8-1.5 dB (the damping of 0.6 guessed before was 17-20 dB
- * too dark at 4-8 kHz). Size, gain and early reflections refitted on the
- * ticks afterwards: windows within 0.3-1.3 dB, the tail keeps a +-1.5 dB
- * curvature (the card decays faster at first, slower later). */
-static const float emu8k_rv_room[8][4] = {
-    { 0.613f, 0.045f, 0.0f, 0.347f }, { 0.583f, 0.08f, 0.0f, 0.587f }, { 0.647f, 0.03f, 0.0f, 0.620f },
-    { 0.692f, 0.09f, 0.0f, 0.849f }, { 0.672f, 0.06f, 0.0f, 0.988f }, { 0.694f, 0.10f, 0.0f, 0.912f },
-    { 0.0f, 0.0f, 200.0f, 0.38f }, { 0.7f, 0.0f, 150.0f, 0.54f }
-};
-
-/* AWE32Emu: presets 6 (Delay) and 7 (Panning Delay) are no rooms but echo
- * trains. Card, block 22 tick with send 255, envelope cross-correlated with
- * the dry tick: echoes every 117 ms from ~115 ms on, no pre-delay (6: 113
- * 231 348 464 581 ms in both channels, -7.3 dB per echo; 7: L 113, R 231,
- * L 351, R 468, L 587, R 704, L 823 ms, -4.9 dB per echo, alternating). The right channel of that capture is
- * 6-7 dB lower for both presets alike, so it is taken as the capture path
- * and both channels get the same gain here. */
-#define EMU8K_RV_ECHO_PRE_MS  0.0f
-/* AWE32Emu: echo presets 6 (Delay) and 7 (Panning Delay), AWETST25 block
- * 22. Preset 6: echoes in both channels every 116.75 ms, R first at 111.25 ms,
- * L 3.5 ms later. Preset 7: L at 115.5 ms, R 115.5 ms later, period 236 ms.
- * Levels (line out, AWETST27 block 22): the first echo +5.4 dB against the
- * dry tick in both presets, then the geometric series; all echoes within
- * 0.5 dB. (The internal capture had shown a weaker first echo - it
- * compresses loud signals.) */
-typedef struct {
-    int   per;
-    int   d[2];
-    float fb;
-    float c[2];
-    float g[2];
-} emu8k_rv_echo_parm_t;
-static const emu8k_rv_echo_parm_t emu8k_rv_echo_parm[2] = {
-    { 5149, { 5060, 4906 }, 0.432f, { 1.0f, 1.0f }, { 0.945f, 0.945f } },
-    { 10408, { 5094, 10187 }, 0.313f, { 1.0f, 1.0f }, { 0.915f, 0.496f } }
-};
-
-/* AWE32Emu: early reflections of the room presets 0-5, from the card's
- * response to a 10 ms noise click (AWETST28 block 45, line out, the right
- * output carrying the reverb alone): the power envelope in 2 ms bins minus
- * the comb part, deconvolved by the click (non-negative least squares). The
- * card answers at once (1 ms) and then in bursts about 8-9 ms apart - 1,
- * 5-7, 15, 23-25, 33-35, 43 ms - fading into the combs; the same shape for
- * all six presets, only the strength differs. The right channel takes the
- * measured times, the left ones 0.3-1 ms later. Weights = square roots of
- * the power fractions; the preset gains set the click envelope at 2-18 ms
- * (card vs render, 2 ms bins 0-40 ms: mean difference 3.2 dB; the earlier
- * 11 taps at 4-51 ms, fitted on a 30 ms tick, put the energy at 25-50 ms).
- * The card's click response is spectrally flat in every window, so the
- * tick (a single 735 Hz tone) sees the reflections interfere: its 0-25 ms
- * window is 3-4 dB below what the broadband power gives, and fitting the
- * taps on it had skewed them. The late part (combs) stays fitted on the
- * tick, where the dense tail averages the interference out. */
-static const int   emu8k_rv_er_tap[2][17] = {
-    { 57, 250, 327, 432, 596, 702, 778, 1030, 1135, 1388, 1493, 1570, 1646, 1927, 2003, 2197, 2273 },
-    { 44, 220, 309, 397, 573, 662, 750, 1014, 1102, 1367, 1455, 1544, 1632, 1896, 1984, 2161, 2249 }
-};
-static const float emu8k_rv_er_w[17] = { 0.4528f, 0.3256f, 0.3362f, 0.1924f, 0.1673f, 0.4171f, 0.1225f, 0.2145f, 0.3240f, 0.1304f, 0.1673f, 0.1871f, 0.1265f, 0.1897f, 0.1049f, 0.0949f, 0.0837f };
-static const float emu8k_rv_er_gain[8] = { 0.639f, 0.417f, 0.409f, 0.408f, 0.324f, 0.435f, 0.0f, 0.0f };
-
-static void
-emu8k_rv_set_preset(emu8k_t *emu8k, int preset)
-{
-    const float *r       = emu8k_rv_room[preset];
-    emu8k->rv_preset     = preset;
-    emu8k->rv_er_gain    = emu8k_rv_er_gain[preset];
-    emu8k->rv_echo_mode  = (preset == 6) ? 1 : (preset == 7) ? 2 : 0;
-    if (emu8k->rv_echo_mode) {
-        const emu8k_rv_echo_parm_t *e = &emu8k_rv_echo_parm[preset - 6];
-        emu8k->rv_echo_per  = e->per;
-        emu8k->rv_echo_fb   = e->fb;
-        for (int ch = 0; ch < 2; ch++) {
-            emu8k->rv_echo_d[ch] = e->d[ch];
-            emu8k->rv_echo_c[ch] = e->c[ch];
-            emu8k->rv_echo_g[ch] = e->g[ch];
-        }
-        emu8k->rv_echo_pos = 0;
-        memset(emu8k->rv_echo_x, 0, sizeof(emu8k->rv_echo_x));
-        memset(emu8k->rv_echo_z, 0, sizeof(emu8k->rv_echo_z));
-    }
-    emu8k->rv_feedback   = 0.7f + r[0] * 0.28f;
-    emu8k->rv_damp       = r[1];
-    emu8k->rv_in_gain    = 1.0f - emu8k->rv_feedback; /* comb bank DC gain back to 1 */
-    emu8k->rv_out_gain   = r[3];
-    const int len        = (int) ((emu8k->rv_echo_mode ? EMU8K_RV_ECHO_PRE_MS : r[2]) * 44100.0f / 1000.0f);
-    if (len != emu8k->rv_pre_len) {
-        emu8k->rv_pre_len = len;
-        emu8k->rv_pre_pos = 0;
-        memset(emu8k->rv_pre, 0, sizeof(emu8k->rv_pre));
-    }
-}
-
-static void
-emu8k_rv_init(emu8k_t *emu8k)
-{
-    static const int comb[8]    = { 1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617 };
-    static const int allpass[4] = { 556, 441, 341, 225 };
-    for (int ch = 0; ch < 2; ch++) {
-        const int spread = ch ? 23 : 0;
-        for (int i = 0; i < 8; i++)
-            emu8k->rv_comb_len[ch][i] = comb[i] + spread;
-        for (int i = 0; i < 4; i++)
-            emu8k->rv_ap_len[ch][i] = allpass[i] + spread;
-    }
-    emu8k->rv_pre_len = -1;
-    emu8k_rv_set_preset(emu8k, 4); /* hall 2, the driver default */
-}
-
-static void
-emu8k_rv_decode(emu8k_t *emu8k)
-{
-    int best = -1, best_hits = 0;
-    for (int p = 0; p < 8; p++) {
-        int hits = 0;
-        for (int i = 0; i < 28; i++) {
-            const int slot = emu8k_rv_slots[i][1];
-            uint16_t  v;
-            switch (emu8k_rv_slots[i][0]) {
-                case 1: v = emu8k->init1[slot]; break;
-                case 2: v = emu8k->init2[slot]; break;
-                case 3: v = emu8k->init3[slot]; break;
-                default: v = emu8k->init4[slot]; break;
-            }
-            hits += (v == emu8k_rv_parm[p][i]);
-        }
-        if (hits > best_hits) {
-            best_hits = hits;
-            best      = p;
-        }
-    }
-    if (best_hits >= 24 && best != emu8k->rv_preset)
-        emu8k_rv_set_preset(emu8k, best);
-}
-
-static void
-emu8k_work_reverb_fitted(emu8k_t *emu8k, int32_t *inbuf, int32_t *outbuf, int count)
-{
-    emu8k_rv_decode(emu8k);
-    for (int n = 0; n < count; n++) {
-        float in = (float) inbuf[n] / 32768.0f;
-        if (emu8k->rv_pre_len > 0) {
-            const float delayed               = emu8k->rv_pre[emu8k->rv_pre_pos];
-            emu8k->rv_pre[emu8k->rv_pre_pos] = in;
-            if (++emu8k->rv_pre_pos >= emu8k->rv_pre_len)
-                emu8k->rv_pre_pos = 0;
-            in = delayed;
-        }
-        if (emu8k->rv_echo_mode) {
-            /* x = input history, z(t) = fb * (x(t - per) + z(t - per)) = all
-             * echoes after the first; channel output c*x(t - d) + z(t - d).
-             * Panning delay: R is the odd echoes of the L train. */
-            const int pos = emu8k->rv_echo_pos;
-            const int old = (pos - emu8k->rv_echo_per) & 16383;
-            emu8k->rv_echo_z[pos] = emu8k->rv_echo_fb * (emu8k->rv_echo_x[old] + emu8k->rv_echo_z[old]);
-            emu8k->rv_echo_x[pos] = in;
-            for (int ch = 0; ch < 2; ch++) {
-                const int   p = (pos - emu8k->rv_echo_d[ch]) & 16383;
-                const float v = emu8k->rv_echo_c[ch] * emu8k->rv_echo_x[p] + emu8k->rv_echo_z[p];
-                outbuf[2 * n + ch] += (int32_t) (v * emu8k->rv_echo_g[ch] * 32768.0f);
-            }
-            emu8k->rv_echo_pos = (pos + 1) & 16383;
-            continue;
-        }
-        const float scaled = in * emu8k->rv_in_gain;
-        float       er[2]  = { 0.0f, 0.0f };
-        if (emu8k->rv_er_gain > 0.0f) {
-            emu8k->rv_er[emu8k->rv_er_pos] = in;
-            for (int ch = 0; ch < 2; ch++) {
-                float sum = 0.0f;
-                for (int t = 0; t < 17; t++) {
-                    int p = emu8k->rv_er_pos - emu8k_rv_er_tap[ch][t];
-                    if (p < 0)
-                        p += 2400;
-                    sum += emu8k->rv_er[p] * emu8k_rv_er_w[t];
-                }
-                er[ch] = sum * emu8k->rv_er_gain;
-            }
-            if (++emu8k->rv_er_pos >= 2400)
-                emu8k->rv_er_pos = 0;
-        }
-        for (int ch = 0; ch < 2; ch++) {
-            float acc = 0.0f;
-            for (int i = 0; i < 8; i++) {
-                float      *line = emu8k->rv_comb[ch][i];
-                const int   pos  = emu8k->rv_comb_pos[ch][i];
-                const float out  = line[pos];
-                emu8k->rv_comb_store[ch][i] = out * (1.0f - emu8k->rv_damp) + emu8k->rv_comb_store[ch][i] * emu8k->rv_damp;
-                line[pos] = scaled + emu8k->rv_comb_store[ch][i] * emu8k->rv_feedback;
-                emu8k->rv_comb_pos[ch][i] = (pos + 1) % emu8k->rv_comb_len[ch][i];
-                acc += out;
-            }
-            acc *= 0.125f;
-            for (int i = 0; i < 4; i++) {
-                float      *line = emu8k->rv_ap[ch][i];
-                const int   pos  = emu8k->rv_ap_pos[ch][i];
-                const float buf  = line[pos];
-                line[pos]        = acc + buf * 0.5f;
-                emu8k->rv_ap_pos[ch][i] = (pos + 1) % emu8k->rv_ap_len[ch][i];
-                acc              = buf - acc;
-            }
-            outbuf[2 * n + ch] += (int32_t) ((acc * emu8k->rv_out_gain + er[ch]) * 32768.0f);
-        }
-    }
 }
 
 #define READ16_SWITCH(addr, var)          \
@@ -1179,6 +844,20 @@ EMU8K_WRITE(emu8k_t *emu8k, uint32_t addr, uint16_t val)
     emu8k->ram[addr - EMU8K_RAM_MEM_START] = val;
 }
 
+static uint32_t
+emu8k_fx_read_reg(emu8k_t *emu8k, int reg)
+{
+    emu8k_worker_t *wk = (emu8k_worker_t *) emu8k->wk;
+
+    emu8k_run(emu8k);
+    if (wk != NULL) {
+        snd_worker_sync(wk->worker, emu8k->pos);
+        return (uint32_t) wk->render.fx.regs[reg] & 0xFFFFFFu;
+    }
+
+    return (uint32_t) emu8k->fx.regs[reg] & 0xFFFFFFu;
+}
+
 static uint16_t /* AWE32Emu: renamed, wrapper below adds the trace */
 emu8k_inw_untraced(uint16_t addr, void *priv)
 {
@@ -1332,21 +1011,13 @@ emu8k_inw_untraced(uint16_t addr, void *priv)
                     return ret;
 
                 case 1:
+                    if (emu8k->cur_voice < EMU8K_FX_REGS) {
+                        const uint32_t v      = emu8k_fx_read_reg(emu8k, emu8k->cur_voice);
+                        emu8k->fx_reg_read_hi = (uint16_t) ((v >> 16) & 0xFFu);
+                        emu8k->fx_reg_read_idx = (uint8_t) emu8k->cur_voice;
+                        return (uint16_t) (v & 0xFFFFu);
+                    }
                     switch (emu8k->cur_voice) {
-                        case 9:
-                            READ16(addr, emu8k->hwcf4);
-                            return ret;
-                        case 10:
-                            READ16(addr, emu8k->hwcf5);
-                            return ret;
-                        /* Actually, these two might be command words rather than registers, or some LFO position/buffer reset.*/
-                        case 13:
-                            READ16(addr, emu8k->hwcf6);
-                            return ret;
-                        case 14:
-                            READ16(addr, emu8k->hwcf7);
-                            return ret;
-
                         case 20:
                             READ16(addr, emu8k->smalr);
                             return ret;
@@ -1412,21 +1083,14 @@ emu8k_inw_untraced(uint16_t addr, void *priv)
                     return ret;
 
                 case 1:
+                    if (emu8k->cur_voice < EMU8K_FX_REGS) {
+                        if (emu8k->fx_reg_read_idx == emu8k->cur_voice) {
+                            emu8k->fx_reg_read_idx = 0xFF;
+                            return emu8k->fx_reg_read_hi;
+                        }
+                        return (uint16_t) ((emu8k_fx_read_reg(emu8k, emu8k->cur_voice) >> 16) & 0xFFu);
+                    }
                     switch (emu8k->cur_voice) {
-                        case 9:
-                            READ16(addr, emu8k->hwcf4);
-                            return ret;
-                        case 10:
-                            READ16(addr, emu8k->hwcf5);
-                            return ret;
-                        /* Actually, these two might be command words rather than registers, or some LFO position/buffer reset. */
-                        case 13:
-                            READ16(addr, emu8k->hwcf6);
-                            return ret;
-                        case 14:
-                            READ16(addr, emu8k->hwcf7);
-                            return ret;
-
                         /* Simulating empty/full bits by unsetting it once read. */
                         case 20:
                             READ16(addr, emu8k->smalr | emu8k->dmareadbit);
@@ -1456,6 +1120,7 @@ emu8k_inw_untraced(uint16_t addr, void *priv)
                          it is used by programs to wait. Not critical, but should help reduce
                          the amount of calls and wait time */
                         case 27: /*Sample Counter ( 44Khz clock) */
+                            emu8k_run(emu8k);
                             return emu8k->wc;
 
                         default:
@@ -1647,21 +1312,11 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
                     return;
 
                 case 1:
+                    if (emu8k->cur_voice < EMU8K_FX_REGS) {
+                        emu8k->fx_reg_write_lo = val;
+                        return;
+                    }
                     switch (emu8k->cur_voice) {
-                        case 9:
-                            WRITE16(addr, emu8k->hwcf4, val);
-                            return;
-                        case 10:
-                            WRITE16(addr, emu8k->hwcf5, val);
-                            return;
-                        /* Actually, these two might be command words rather than registers, or some LFO position/buffer reset. */
-                        case 13:
-                            WRITE16(addr, emu8k->hwcf6, val);
-                            return;
-                        case 14:
-                            WRITE16(addr, emu8k->hwcf7, val);
-                            return;
-
                         case 20:
                             WRITE16(addr, emu8k->smalr, val);
                             return;
@@ -1698,88 +1353,14 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
 
                 case 2:
                     emu8k->init1[emu8k->cur_voice] = val;
-                    /* Skip if in first/second initialization step */
-                    if (emu8k->init1[0] != 0x03FF) {
-                        switch (emu8k->cur_voice) {
-                            case 0x3:
-                                emu8k->reverb_engine.out_mix = val & 0xFF;
-                                break;
-                            case 0x5:
-                                {
-                                    for (uint8_t c = 0; c < 8; c++) {
-                                        emu8k->reverb_engine.allpass[c].feedback = (val & 0xFF) / ((float) 0xFF);
-                                    }
-                                }
-                                break;
-                            case 0x7:
-                                emu8k->reverb_engine.link_return_type = (val == 0x8474) ? 1 : 0;
-                                break;
-                            case 0xF:
-                                emu8k->reverb_engine.reflections[0].output_gain = ((val & 0xF0) >> 4) / 15.0;
-                                break;
-                            case 0x17:
-                                emu8k->reverb_engine.reflections[1].output_gain = ((val & 0xF0) >> 4) / 15.0;
-                                break;
-                            case 0x1F:
-                                emu8k->reverb_engine.reflections[2].output_gain = ((val & 0xF0) >> 4) / 15.0;
-                                break;
-                            case 0x9:
-                                emu8k->reverb_engine.reflections[0].feedback = (val & 0xF) / 15.0;
-                                break;
-                            case 0xB:
-#if 0
-                                emu8k->reverb_engine.reflections[0].feedback_r =  (val&0xF)/15.0;
-#endif
-                                break;
-                            case 0x11:
-                                emu8k->reverb_engine.reflections[1].feedback = (val & 0xF) / 15.0;
-                                break;
-                            case 0x13:
-#if 0
-                                emu8k->reverb_engine.reflections[1].feedback_r =  (val&0xF)/15.0;
-#endif
-                                break;
-                            case 0x19:
-                                emu8k->reverb_engine.reflections[2].feedback = (val & 0xF) / 15.0;
-                                break;
-                            case 0x1B:
-#if 0
-                                emu8k->reverb_engine.reflections[2].feedback_r =  (val&0xF)/15.0;
-#endif
-                                break;
-
-                            default:
-                                break;
-                        }
-                    }
+                    emu8k_fx_set_word(&emu8k->fx, 0u, emu8k->cur_voice, val);
+                    emu8k->fx_init_written = 1;
                     return;
 
                 case 3:
                     emu8k->init3[emu8k->cur_voice] = val;
-                    /* Skip if in first/second initialization step */
-                    if (emu8k->init1[0] != 0x03FF) {
-                        switch (emu8k->cur_voice) {
-                            case 9:
-                                emu8k->chorus_engine.feedback = (val & 0xFF);
-                                break;
-                            case 12:
-                                /* Limiting this to a sane value given our buffer. */
-                                emu8k->chorus_engine.delay_samples_central = (val & 0x1FFF);
-                                break;
-
-                            case 1:
-                                emu8k->reverb_engine.refl_in_amp = val & 0xFF;
-                                break;
-                            case 3:
-#if 0
-                                emu8k->reverb_engine.refl_in_amp_r = val&0xFF;
-#endif
-                                break;
-
-                            default:
-                                break;
-                        }
-                    }
+                    emu8k_fx_set_word(&emu8k->fx, 2u, emu8k->cur_voice, val);
+                    emu8k->fx_init_written = 1;
                     return;
 
                 case 4:
@@ -1802,6 +1383,11 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
                                 /* This is a hack for some programs like Doom or cubic player 1.7 that don't initialize
                                    the hwcfg and init registers (doom does not init the card at all. only tests the cfg registers) */
                                 emu8k->hwcf3 = 0x04;
+                                if (!emu8k->fx_init_written) {
+                                    emu8k_fx_load_default_program(&emu8k->fx, emu8k->init1, emu8k->init2,
+                                                                  emu8k->init3, emu8k->init4);
+                                    emu8k->fx_init_written = 1;
+                                }
                             }
 
                             /* AWE32Emu: a new note starts with a clean filter */
@@ -1901,39 +1487,13 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
                     return;
 
                 case 1:
+                    if (emu8k->cur_voice < EMU8K_FX_REGS) {
+                        const uint32_t val24 = ((uint32_t) (val & 0xFFu) << 16) |
+                                               (uint32_t) emu8k->fx_reg_write_lo;
+                        emu8k_fx_host_write_reg(&emu8k->fx, (unsigned) emu8k->cur_voice, val24);
+                        return;
+                    }
                     switch (emu8k->cur_voice) {
-                        case 9:
-                            WRITE16(addr, emu8k->hwcf4, val);
-                            /* Skip if in first/second initialization step */
-                            if (emu8k->init1[0] != 0x03FF) {
-                                /*(1/256th of a 44Khz sample) */
-                                /* clip the value to a reasonable value given our buffer */
-                                int32_t tmp                                     = emu8k->hwcf4 & 0x1FFFFF;
-                                emu8k->chorus_engine.delay_offset_samples_right = ((double) tmp) / 256.0;
-                            }
-                            return;
-                        case 10:
-                            WRITE16(addr, emu8k->hwcf5, val);
-                            /* Skip if in first/second initialization step */
-                            if (emu8k->init1[0] != 0x03FF) {
-                                /* AWE32Emu: LFO rate = HWCF5 * 44100 / 2^24 Hz, i.e. the
-                                 * 2^24 phase accumulator advances by HWCF5 per sample.
-                                 * Measured on the card's chorus return (AWETST25 block 23,
-                                 * instantaneous frequency of the sustained tone): HWCF5
-                                 * 0x17C -> 1.00 Hz, 0x83 -> 0.35 Hz. Upstream read it as
-                                 * milliHz (0.38 Hz). The table here is 65536 positions, so
-                                 * HWCF5/256 positions per sample = HWCF5 << 24 in 32.32. */
-                                emu8k->chorus_engine.lfo_inc.addr = (uint64_t) emu8k->hwcf5 << 24;
-                            }
-                            return;
-                        /* Actually, these two might be command words rather than registers, or some LFO position/buffer reset.*/
-                        case 13:
-                            WRITE16(addr, emu8k->hwcf6, val);
-                            return;
-                        case 14:
-                            WRITE16(addr, emu8k->hwcf7, val);
-                            return;
-
                         case 20: /*Top 8 bits are for Empty (MT) bit or non-addressable.*/
                             WRITE16(addr, emu8k->smalr, val & 0xFF);
                             emu8k->dmareadbit = 0x8000;
@@ -1962,102 +1522,14 @@ emu8k_outw(uint16_t addr, uint16_t val, void *priv)
 
                 case 2:
                     emu8k->init2[emu8k->cur_voice] = val;
-                    /* Skip if in first/second initialization step */
-                    if (emu8k->init1[0] != 0x03FF) {
-                        switch (emu8k->cur_voice) {
-                            case 0x14:
-                                {
-                                    int multip                                  = ((val & 0xF00) >> 8) + 18;
-                                    emu8k->reverb_engine.reflections[5].bufsize = multip * REV_BUFSIZE_STEP;
-                                    emu8k->reverb_engine.tailL.bufsize          = (multip + 1) * REV_BUFSIZE_STEP;
-                                    if (emu8k->reverb_engine.link_return_type == 0) {
-                                        emu8k->reverb_engine.tailR.bufsize = (multip + 1) * REV_BUFSIZE_STEP;
-                                    }
-                                }
-                                break;
-                            case 0x16:
-                                if (emu8k->reverb_engine.link_return_type == 1) {
-                                    int multip                         = ((val & 0xF00) >> 8) + 18;
-                                    emu8k->reverb_engine.tailR.bufsize = (multip + 1) * REV_BUFSIZE_STEP;
-                                }
-                                break;
-                            case 0x7:
-                                emu8k->reverb_engine.reflections[3].output_gain = ((val & 0xF0) >> 4) / 15.0;
-                                break;
-                            case 0xf:
-                                emu8k->reverb_engine.reflections[4].output_gain = ((val & 0xF0) >> 4) / 15.0;
-                                break;
-                            case 0x17:
-                                emu8k->reverb_engine.reflections[5].output_gain = ((val & 0xF0) >> 4) / 15.0;
-                                break;
-                            case 0x1d:
-                                {
-                                    for (uint8_t c = 0; c < 6; c++) {
-                                        emu8k->reverb_engine.reflections[c].damp1       = (val & 0xFF) / 255.0;
-                                        emu8k->reverb_engine.reflections[c].damp2       = (0xFF - (val & 0xFF)) / 255.0;
-                                        emu8k->reverb_engine.reflections[c].filterstore = 0;
-                                    }
-                                    emu8k->reverb_engine.damper.damp1       = (val & 0xFF) / 255.0;
-                                    emu8k->reverb_engine.damper.damp2       = (0xFF - (val & 0xFF)) / 255.0;
-                                    emu8k->reverb_engine.damper.filterstore = 0;
-                                }
-                                break;
-                            case 0x1f: /* filter r */
-                                break;
-                            case 0x1:
-                                emu8k->reverb_engine.reflections[3].feedback = (val & 0xF) / 15.0;
-                                break;
-                            case 0x3:
-#if 0
-                                emu8k->reverb_engine.reflections[3].feedback_r =  (val&0xF)/15.0;
-#endif
-                                break;
-                            case 0x9:
-                                emu8k->reverb_engine.reflections[4].feedback = (val & 0xF) / 15.0;
-                                break;
-                            case 0xb:
-#if 0
-                                emu8k->reverb_engine.reflections[4].feedback_r =  (val&0xF)/15.0;
-#endif
-                                break;
-                            case 0x11:
-                                emu8k->reverb_engine.reflections[5].feedback = (val & 0xF) / 15.0;
-                                break;
-                            case 0x13:
-#if 0
-                                emu8k->reverb_engine.reflections[5].feedback_r =  (val&0xF)/15.0;
-#endif
-                                break;
-
-                            default:
-                                break;
-                        }
-                    }
+                    emu8k_fx_set_word(&emu8k->fx, 1u, emu8k->cur_voice, val);
+                    emu8k->fx_init_written = 1;
                     return;
 
                 case 3:
                     emu8k->init4[emu8k->cur_voice] = val;
-                    /* Skip if in first/second initialization step */
-                    if (emu8k->init1[0] != 0x03FF) {
-                        switch (emu8k->cur_voice) {
-                            case 0x3:
-                                {
-                                    /* AWE32Emu: the delay swings +-(low byte) samples, independent
-                                     * of the centre delay (card: depth 0x2C/0x6E/0x84 -> 44/110/132
-                                     * samples; presets 1 and 3 have different centre delays and the
-                                     * same swing). Upstream used depth * delay / 256. */
-                                    emu8k->chorus_engine.lfodepth_multip = val & 0xFF;
-                                }
-                                break;
-
-                            case 0x1F:
-                                emu8k->reverb_engine.link_return_amp = val & 0xFF;
-                                break;
-
-                            default:
-                                break;
-                        }
-                    }
+                    emu8k_fx_set_word(&emu8k->fx, 3u, emu8k->cur_voice, val);
+                    emu8k->fx_init_written = 1;
                     return;
 
                 case 4:
@@ -2229,233 +1701,6 @@ emu8k_outb(uint16_t addr, uint8_t val, void *priv)
         emu8k_outw(addr & ~1, val << 8, priv);
     else
         emu8k_outw(addr, val, priv);
-}
-
-/* AWE32Emu: chorus structure measured on the card (AWETST25 block 23, short
- * delay presets 6/7 separate the echoes in time):
- * - one delay line; the right tap reads HWCF4/256 samples EARLIER than the
- *   left one (right echoes at 24 + n*64 ms for delay 64 ms, HWCF4 40 ms),
- *   and the feedback is taken from the left tap only (both channels repeat
- *   every 64 ms);
- * - the loop is linear: on the line out (AWETST28 block 43) the return
- *   grows exactly with the send (32 -> 255: 18.1 dB, 18.0 expected), the
- *   echoes of feedback 0xC0 fall by the same 2.5 dB per pass at send 64 and
- *   255, and held tones of presets 1 and 4 give the same return and the same
- *   3rd harmonic at atten 12, 24 and 36. The saturation used before
- *   (C = 13400, then 36000) came from recordings clipped by the recorder
- *   (AWETST26 block 40) or compressed by the internal capture. */
-
-static inline int32_t
-emu8k_chorus_tap(const int32_t *line, int write, double delay)
-{
-    double readdouble    = (double) write - delay;
-    int    read          = (int32_t) floor(readdouble);
-    int    fraction_part = (readdouble - (double) read) * 65536.0;
-    int    next_value;
-    read %= EMU8K_LFOCHORUS_SIZE;
-    if (read < 0)
-        read += EMU8K_LFOCHORUS_SIZE;
-    next_value = (read + 1) % EMU8K_LFOCHORUS_SIZE;
-    return line[read] + (((line[next_value] - line[read]) * fraction_part) >> 16);
-}
-
-void
-emu8k_work_chorus(int32_t *inbuf, int32_t *outbuf, emu8k_chorus_eng_t *engine, int count)
-{
-    for (int pos = 0; pos < count; pos++) {
-        /* AWE32Emu: triangle LFO - the card's chorus return has a square-wave
-         * frequency deviation (+-6.8 Hz at depth 110, 1 Hz), so the delay moves
-         * linearly between the extremes. */
-        const double phase = ((engine->lfo_pos.int_address & 0xFFFF) + engine->lfo_pos.fract_address / 65536.0) / 65536.0;
-        const double tri   = (phase < 0.5) ? (4.0 * phase - 1.0) : (3.0 - 4.0 * phase);
-        double offset_lfo = tri * (double) engine->lfodepth_multip;
-        double delay_l    = (double) engine->delay_samples_central + offset_lfo;
-        double delay_r    = delay_l - engine->delay_offset_samples_right;
-
-        int32_t dat_l = emu8k_chorus_tap(engine->chorus_left_buffer, engine->write, delay_l);
-        int32_t dat_r = emu8k_chorus_tap(engine->chorus_left_buffer, engine->write, delay_r);
-
-        engine->chorus_left_buffer[engine->write] = *inbuf + ((dat_l * engine->feedback) >> 8);
-
-        ++engine->write;
-        engine->write %= EMU8K_LFOCHORUS_SIZE;
-        engine->lfo_pos.addr += engine->lfo_inc.addr;
-        engine->lfo_pos.int_address &= 0xFFFF;
-
-        (*outbuf++) += dat_l;
-        (*outbuf++) += dat_r;
-        inbuf++;
-    }
-}
-
-int32_t
-emu8k_reverb_comb_work(emu8k_reverb_combfilter_t *comb, int32_t in)
-{
-
-    int32_t bufin;
-    /* get echo */
-    int32_t output = comb->reflection[comb->read_pos];
-    /* apply lowpass */
-    comb->filterstore = (output * comb->damp2) + (comb->filterstore * comb->damp1);
-    /* appply feedback */
-    bufin = in - (comb->filterstore * comb->feedback);
-    /* store new value in delayed buffer */
-    comb->reflection[comb->read_pos] = bufin;
-
-    if (++comb->read_pos >= comb->bufsize)
-        comb->read_pos = 0;
-
-    return output * comb->output_gain;
-}
-
-int32_t
-emu8k_reverb_diffuser_work(emu8k_reverb_combfilter_t *comb, int32_t in)
-{
-
-    int32_t bufout = comb->reflection[comb->read_pos];
-    /*diffuse*/
-    int32_t bufin  = -in + (bufout * comb->feedback);
-    int32_t output = bufout - (bufin * comb->feedback);
-    /* store new value in delayed buffer */
-    comb->reflection[comb->read_pos] = bufin;
-
-    if (++comb->read_pos >= comb->bufsize)
-        comb->read_pos = 0;
-
-    return output;
-}
-
-int32_t
-emu8k_reverb_tail_work(emu8k_reverb_combfilter_t *comb, emu8k_reverb_combfilter_t *allpasses, int32_t in)
-{
-    int32_t output = comb->reflection[comb->read_pos];
-    /* store new value in delayed buffer */
-    comb->reflection[comb->read_pos] = in;
-
-#if 0
-    output = emu8k_reverb_allpass_work(&allpasses[0],output);
-#endif
-    output = emu8k_reverb_diffuser_work(&allpasses[1], output);
-    output = emu8k_reverb_diffuser_work(&allpasses[2], output);
-#if 0
-    output = emu8k_reverb_allpass_work(&allpasses[3],output);
-#endif
-
-    if (++comb->read_pos >= comb->bufsize)
-        comb->read_pos = 0;
-
-    return output;
-}
-int32_t
-emu8k_reverb_damper_work(emu8k_reverb_combfilter_t *comb, int32_t in)
-{
-    /* apply lowpass */
-    comb->filterstore = (in * comb->damp2) + (comb->filterstore * comb->damp1);
-    return comb->filterstore;
-}
-
-/* TODO: This is not a correct emulation, just a workalike implementation. */
-void
-emu8k_work_reverb(int32_t *inbuf, int32_t *outbuf, emu8k_reverb_eng_t *engine, int count)
-{
-    int pos;
-    if (engine->link_return_type) {
-        for (pos = 0; pos < count; pos++) {
-            int32_t dat1;
-            int32_t dat2;
-            int32_t in;
-            int32_t in2;
-            in   = emu8k_reverb_damper_work(&engine->damper, inbuf[pos]);
-            in2  = (in * engine->refl_in_amp) >> 8;
-            dat2 = emu8k_reverb_comb_work(&engine->reflections[0], in2);
-            dat2 += emu8k_reverb_comb_work(&engine->reflections[1], in2);
-            dat1 = emu8k_reverb_comb_work(&engine->reflections[2], in2);
-            dat2 += emu8k_reverb_comb_work(&engine->reflections[3], in2);
-            dat1 += emu8k_reverb_comb_work(&engine->reflections[4], in2);
-            dat2 += emu8k_reverb_comb_work(&engine->reflections[5], in2);
-
-            dat1 += (emu8k_reverb_tail_work(&engine->tailL, &engine->allpass[0], in + dat1) * engine->link_return_amp) >> 8;
-            dat2 += (emu8k_reverb_tail_work(&engine->tailR, &engine->allpass[4], in + dat2) * engine->link_return_amp) >> 8;
-
-            (*outbuf++) += (dat1 * engine->out_mix) >> 8;
-            (*outbuf++) += (dat2 * engine->out_mix) >> 8;
-        }
-    } else {
-        for (pos = 0; pos < count; pos++) {
-            int32_t dat1;
-            int32_t dat2;
-            int32_t in;
-            int32_t in2;
-            in   = emu8k_reverb_damper_work(&engine->damper, inbuf[pos]);
-            in2  = (in * engine->refl_in_amp) >> 8;
-            dat1 = emu8k_reverb_comb_work(&engine->reflections[0], in2);
-            dat1 += emu8k_reverb_comb_work(&engine->reflections[1], in2);
-            dat1 += emu8k_reverb_comb_work(&engine->reflections[2], in2);
-            dat1 += emu8k_reverb_comb_work(&engine->reflections[3], in2);
-            dat1 += emu8k_reverb_comb_work(&engine->reflections[4], in2);
-            dat1 += emu8k_reverb_comb_work(&engine->reflections[5], in2);
-            dat2 = dat1;
-
-            dat1 += (emu8k_reverb_tail_work(&engine->tailL, &engine->allpass[0], in + dat1) * engine->link_return_amp) >> 8;
-            dat2 += (emu8k_reverb_tail_work(&engine->tailR, &engine->allpass[4], in + dat2) * engine->link_return_amp) >> 8;
-
-            (*outbuf++) += (dat1 * engine->out_mix) >> 8;
-            (*outbuf++) += (dat2 * engine->out_mix) >> 8;
-        }
-    }
-}
-/* AWE32Emu: the equalizer of the chip output, measured on the card (block 35).
- * Upstream only has a TODO here. The positions are decoded from the INIT3 /
- * INIT4 slots on every call; a slot set that matches no table row keeps the
- * previous position (bass 5 / treble 9 before any write, the hardware default
- * the SDK writes as well). */
-void
-emu8k_work_eq(emu8k_t *emu8k, int32_t *inoutbuf, int count)
-{
-    const uint16_t v[10] = {
-        emu8k->init4[0x01], emu8k->init4[0x11],
-        emu8k->init3[0x11], emu8k->init3[0x13], emu8k->init3[0x1B],
-        emu8k->init4[0x07], emu8k->init4[0x0B], emu8k->init4[0x0D], emu8k->init4[0x17], emu8k->init4[0x19]
-    };
-    int bass   = (emu8k->eq_bass < 0) ? 5 : emu8k->eq_bass;
-    int treble = (emu8k->eq_treble < 0) ? 9 : emu8k->eq_treble;
-    for (int i = 0; i < 12; i++) {
-        if (emu8k_eq_word_match(v[0], emu8k_eq_bass_parm[i][0]) && emu8k_eq_word_match(v[1], emu8k_eq_bass_parm[i][1])) {
-            bass = i;
-            break;
-        }
-    }
-    for (int i = 0; i < 12; i++) {
-        int ok = 1;
-        for (int k = 0; k < 8 && ok; k++)
-            ok = emu8k_eq_word_match(v[2 + k], emu8k_eq_treble_parm[i][k]);
-        if (ok) {
-            treble = i;
-            break;
-        }
-    }
-    if (bass != emu8k->eq_bass || treble != emu8k->eq_treble) {
-        /* The filter state is kept, so a change does not click. */
-        emu8k->eq_bass   = bass;
-        emu8k->eq_treble = treble;
-        emu8k_eq_design(emu8k->eq_coef[0], &emu8k_eq_bass[bass], 0);
-        emu8k_eq_design(emu8k->eq_coef[1], &emu8k_eq_treble[treble], 1);
-    }
-
-    for (int n = 0; n < count; n++) {
-        for (int ch = 0; ch < 2; ch++) {
-            double x = (double) *inoutbuf;
-            for (int s = 0; s < 2; s++) {
-                const double *q = emu8k->eq_coef[s];
-                double       *z = emu8k->eq_z[s][ch];
-                const double  y = q[0] * x + z[0];
-                z[0]            = q[1] * x - q[3] * y + z[1];
-                z[1]            = q[2] * x - q[4] * y;
-                x               = y;
-            }
-            *inoutbuf++ = (int32_t) lrint(x);
-        }
-    }
 }
 
 /* AWE32Emu: the current volume follows the target as a one-pole slide, 1/64
@@ -2960,10 +2205,18 @@ emu8k_update_chunk(emu8k_t *emu8k, const int target)
 
     const int      num_samples = target - emu8k->pos;
     const int      render      = (emu8k->wk == NULL); /* The worker's copy renders. */
-    int32_t       *buf;
     emu8k_voice_t *emu_voice;
     int            pos;
     int            num_active = 0;
+
+    if (render) {
+        for (pos = emu8k->pos; pos < target; pos++) {
+            emu8k->fx_bus[pos][0] = emu8k_fx_clamp24(emu8k->reverb_in_buffer[pos] << 6);
+            emu8k->fx_bus[pos][1] = emu8k_fx_clamp24(emu8k->chorus_in_buffer[pos] << 6);
+            emu8k->fx_bus[pos][2] = 0;
+            emu8k->fx_bus[pos][3] = 0;
+        }
+    }
 
     /* Voices section  */
     for (uint8_t c = 0; c < EMU8K_VOICE_COUNT; c++) {
@@ -2975,11 +2228,24 @@ emu8k_update_chunk(emu8k_t *emu8k, const int target)
             num_active++;
 
         for (pos = emu8k->pos; pos < target; pos++) {
-            if (render && emu_voice->cvcf_curr_volume) {
+            if (render && emu_voice->cvcf_curr_volume && !CCCA_DMA_ACTIVE(emu_voice->ccca)) {
                 int32_t dat = emu8k_voice_sample(emu_voice, emu8k_ram_sample, emu8k, WT_FREQ);
-                if ((emu8k->hwcf3 & 0x04) && !CCCA_DMA_ACTIVE(emu_voice->ccca))
-                    emu8k_voice_mix(emu_voice, dat, &emu8k->buffer[pos * 2],
-                                    &emu8k->reverb_in_buffer[pos], &emu8k->chorus_in_buffer[pos]);
+                if (emu_voice->overshoot_samples >= 0) { /* AWE32Emu: see emu8k_overshoot */
+                    dat = (int32_t) (((int64_t) dat * emu8k_overshoot_q12(emu_voice->overshoot_samples)) >> 12);
+                    if (++emu_voice->overshoot_samples >= 8 * EMU8K_OVERSHOOT_STEP)
+                        emu_voice->overshoot_samples = -1;
+                }
+                const uint8_t gain[4] = {
+                    emu_voice->ptrx_revb_send,
+                    emu_voice->csl_chor_send,
+                    emu_voice->psst_pan,
+                    (emu8k->hwcf3 & 0x02) ? emu_voice->ptrx_pan_aux : (uint8_t) (255u - emu_voice->psst_pan)
+                };
+                /* Pass the filtered 16-bit voice sample left-shifted by 1 (17-bit B)
+                 * so full-scale voices at CV = 0xFFFF reach the documented 20-bit clamp
+                 * ([-524288, +524287]) and pass through the default guide program
+                 * (32FF / 0265) at full 16-bit DAC scale. */
+                emu8k_fx_mix_voice(emu8k->fx_bus[pos], dat << 1, emu_voice->cvcf_curr_volume, gain);
             }
 
             /* The ISA envelope engine publishes one volume target per sample,
@@ -3036,30 +2302,18 @@ emu8k_update_chunk(emu8k_t *emu8k, const int target)
 #endif
     }
 
-    /* AWE32Emu: the effects always run, like on the chip. Upstream runs them
-     * only when a voice was active in this call; the result then depends on
-     * how the emulator splits the audio into update calls (the VM does it
-     * at every port write), and the chorus LFO and delay lines of the VM and
-     * of a replay of the same trace drift apart (AWETST25 blocks 23, 26, 27). */
+    /* Run the 64-slot effects processor every sample, even when muted.
+     * Delay each frame's bus input by one sample so slot 62 always receives
+     * the true next frame's reverb send across chunk/worker boundaries. */
     (void) num_active;
     if (render) {
-        buf = &emu8k->buffer[emu8k->pos * 2];
-#ifdef REVERB_FITTED
-        emu8k_work_reverb_fitted(emu8k, &emu8k->reverb_in_buffer[emu8k->pos], buf, num_samples); /* AWE32Emu */
-#else
-        emu8k_work_reverb(&emu8k->reverb_in_buffer[emu8k->pos], buf, &emu8k->reverb_engine, num_samples);
-#endif
-        emu8k_work_chorus(&emu8k->chorus_in_buffer[emu8k->pos], buf, &emu8k->chorus_engine, num_samples);
-        emu8k_work_eq(emu8k, buf, num_samples);
-        /* AWE32Emu: output level -1.1 dB (57737/65536). Card line out,
-         * AWETST28 block 43, 1..8 voices of one sine in phase: the sum clips
-         * at +8.6 / +9.3 / +9.8 / +10.0 dB over one voice for 3 / 4 / 6 / 8
-         * voices, the same with the wavetable mixer 12 dB lower (so it is the
-         * chip, not the analog stage); the 16 bit clip gave +7.8 / +8.3 /
-         * +8.7 / +8.9. One voice sits 1.1 dB lower under the clip on the
-         * card. */
-        for (int i = 0; i < 2 * num_samples; i++)
-            buf[i] = (int32_t) (((int64_t) buf[i] * 57737) >> 16);
+        const int unmuted = (emu8k->hwcf3 & 0x04) || (emu8k->pci_voices != 0);
+        emu8k_fx_process_block(&emu8k->fx,
+                               (const int32_t (*)[4]) &emu8k->fx_bus[emu8k->pos],
+                               emu8k->fx_prev_bus,
+                               &emu8k->buffer[emu8k->pos * 2],
+                               num_samples,
+                               unmuted);
     }
 
     /* Update EMU clock. */
@@ -3110,11 +2364,13 @@ emu8k_state_dump_write(emu8k_t *emu8k)
         return;
     const uint64_t fr   = emu8k->state_frame;
     const int      last = (emu8k->pos > 0) ? emu8k->pos - 1 : 0;
-    fprintf(f, "S %" PRIu64 " out %d %d | cho %d %u | rev %d %d %d | eq %d %d\n", fr,
+    fprintf(f, "S %" PRIu64 " out %d %d | fx n=%04X r9=%06X ra=%06X rb=%06X rf=%06X\n", fr,
             emu8k->buffer[last * 2], emu8k->buffer[last * 2 + 1],
-            emu8k->chorus_engine.write, emu8k->chorus_engine.lfo_pos.int_address,
-            emu8k->rv_preset, emu8k->rv_pre_pos, emu8k->rv_comb_pos[0][0],
-            emu8k->eq_bass, emu8k->eq_treble);
+            emu8k->fx.delay_ptr,
+            (uint32_t) emu8k->fx.regs[9] & 0xFFFFFFu,
+            (uint32_t) emu8k->fx.regs[10] & 0xFFFFFFu,
+            (uint32_t) emu8k->fx.regs[11] & 0xFFFFFFu,
+            (uint32_t) emu8k->fx.regs[15] & 0xFFFFFFu);
     for (int c = 0; c < 32; c++) {
         const emu8k_voice_t *v = &emu8k->voice[c];
         if (!v->env_engine_on && !v->cvcf_curr_volume && !v->vtft_vol_target)
@@ -3439,9 +2695,12 @@ emu8k_init(emu8k_t *emu8k, uint16_t emu_addr, int onboard_ram)
         const double db_per_s = 100.0 / (47.513 / div);
         env_decay_to_dbs_or_oct[c] = (int32_t) (db_per_s / 44100.0 * ((double) (1 << 21) / 96.0) * 65536.0 + 0.5);
     }
-    emu8k->eq_bass   = -1; /* AWE32Emu: equalizer not designed yet */
-    emu8k->eq_treble = -1;
-    emu8k_rv_init(emu8k); /* AWE32Emu: fitted reverb */
+    emu8k_fx_reset(&emu8k->fx);
+    memset(emu8k->fx_prev_bus, 0, sizeof(emu8k->fx_prev_bus));
+    emu8k->fx_reg_write_lo = 0;
+    emu8k->fx_reg_read_hi  = 0;
+    emu8k->fx_reg_read_idx = 0xFF;
+    emu8k->fx_init_written = 0;
     emu8k_state_dump_open(emu8k); /* AWE32Emu: layered state dump */
 
     /* The LFOs use a triangular waveform starting at zero and going 1/-1/1/-1.
@@ -3458,10 +2717,6 @@ emu8k_init(emu8k_t *emu8k, uint16_t emu_addr, int onboard_ram)
     for (c = 0; c < 256; c++) {
         lfofreqtospeed[c] = (uint64_t) (out * 65536.0 / 44100.0 * 65536.0 * 65536.0);
         out += 0.042;
-    }
-
-    for (c = 0; c < 65536; c++) {
-        chortable[c] = sin(c * M_PI / 32768.0);
     }
 
     /* Filter coefficients tables. Note: Values are multiplied by *16777216 to left shift 24 bits. (i.e. 8.24 fixed point) */
@@ -3505,22 +2760,6 @@ emu8k_init(emu8k_t *emu8k, uint16_t emu_addr, int onboard_ram)
             // out = 100.0 + (c+1.0)*31.25; //31.25Hz steps */
         }
     }
-    /* NOTE! read_pos and buffer content is implicitly initialized to zero by the sb_t structure memset on sb_awe32_init() */
-    emu8k->reverb_engine.reflections[0].bufsize = 2 * REV_BUFSIZE_STEP;
-    emu8k->reverb_engine.reflections[1].bufsize = 4 * REV_BUFSIZE_STEP;
-    emu8k->reverb_engine.reflections[2].bufsize = 8 * REV_BUFSIZE_STEP;
-    emu8k->reverb_engine.reflections[3].bufsize = 13 * REV_BUFSIZE_STEP;
-    emu8k->reverb_engine.reflections[4].bufsize = 19 * REV_BUFSIZE_STEP;
-    emu8k->reverb_engine.reflections[5].bufsize = 26 * REV_BUFSIZE_STEP;
-
-    /*This is a bit random.*/
-    for (c = 0; c < 4; c++) {
-        emu8k->reverb_engine.allpass[3 - c].feedback = 0.5;
-        emu8k->reverb_engine.allpass[3 - c].bufsize  = (4 * c) * REV_BUFSIZE_STEP + 55;
-        emu8k->reverb_engine.allpass[7 - c].feedback = 0.5;
-        emu8k->reverb_engine.allpass[7 - c].bufsize  = (4 * c) * REV_BUFSIZE_STEP + 55;
-    }
-
     /* Cubic Resampling  ( 4point cubic spline) */
     double const resdouble = 1.0 / (double) CUBIC_RESOLUTION;
     for (c = 0; c < CUBIC_RESOLUTION; c++) {

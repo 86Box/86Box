@@ -329,6 +329,69 @@ build_store_data(codeblock_t *block, int size)
     host_x86_RET(block);
 }
 
+/*An aligned byte, word or dword store to the VGA window while vga_window
+  holds it: what the card's handler does, without a call. Anything else takes
+  the jump returned, to the C path, with EDI and ECX unchanged.
+  In - EDI = address, ECX = data
+  Corrupts RSI, R8-R11, and RCX and RDI once the data is stored*/
+static uint32_t *
+build_store_vga(codeblock_t *block, int size)
+{
+    uint32_t *to_c;
+    uint32_t *apart = NULL;
+
+    /*RSI = place in vram, R10 = spread*/
+    host_x86_MOV64_REG_IMM(block, REG_R9, (uint64_t) (uintptr_t) &vga_window);
+    host_x86_MOV32_REG_REG(block, REG_ESI, REG_EDI);
+    host_x86_SUB32_REG_IMM(block, REG_ESI, 0xa0000);
+    host_x86_MOV32_REG_BASE_OFFSET(block, REG_R8, REG_R9, offsetof(vga_window_t, len));
+    host_x86_CMP32_REG_REG(block, REG_ESI, REG_R8);
+    to_c = host_x86_JNB_long(block);
+    host_x86_MOV32_REG_BASE_OFFSET(block, REG_R10, REG_R9, offsetof(vga_window_t, spread));
+    host_x86_MOV32_REG_REG(block, REG_R8, REG_ESI);
+    host_x86_AND32_REG_REG(block, REG_R8, REG_R10);
+    host_x86_ADD32_REG_REG(block, REG_ESI, REG_R8);
+    host_x86_ADD32_REG_REG(block, REG_R8, REG_R8);
+    host_x86_ADD32_REG_REG(block, REG_ESI, REG_R8);
+
+    host_x86_MOV32_REG_BASE_OFFSET(block, REG_R8, REG_R9, offsetof(vga_window_t, charge) + ((size >> 1) * sizeof(int32_t)));
+    host_x86_SUB32_ABS_REG(block, &cpu_state._cycles, REG_R8);
+    host_x86_MOV8_ABS_IMM(block, &high_page, 0);
+
+    host_x86_MOV64_REG_BASE_OFFSET(block, REG_R11, REG_R9, offsetof(vga_window_t, changed));
+    host_x86_MOV32_REG_BASE_OFFSET(block, REG_R8, REG_R9, offsetof(vga_window_t, frames));
+    host_x86_MOV32_REG_REG(block, REG_EDI, REG_ESI);
+    host_x86_SHR32_IMM(block, REG_EDI, 12);
+    host_x86_MOV8_BASE_INDEX_REG(block, REG_R11, REG_RDI, REG_R8);
+
+    host_x86_MOV64_REG_BASE_OFFSET(block, REG_R9, REG_R9, offsetof(vga_window_t, vram));
+    if (size != 1) {
+        host_x86_TEST32_REG_IMM(block, REG_R10, 1);
+        apart = host_x86_JNZ_long(block);
+    }
+    if (size == 1)
+        host_x86_MOV8_BASE_INDEX_REG(block, REG_R9, REG_RSI, REG_ECX);
+    else if (size == 2)
+        host_x86_MOV16_BASE_INDEX_REG(block, REG_R9, REG_RSI, REG_ECX);
+    else
+        host_x86_MOV32_BASE_INDEX_REG(block, REG_R9, REG_RSI, REG_ECX);
+    host_x86_XOR32_REG_REG(block, REG_ESI, REG_ESI);
+    host_x86_RET(block);
+
+    if (apart) {
+        jump_long_here(apart);
+        for (int c = 0; c < size; c++) {
+            host_x86_MOV8_BASE_INDEX_REG(block, REG_R9, REG_RSI, REG_ECX);
+            host_x86_SHR32_IMM(block, REG_ECX, 8);
+            host_x86_ADD32_REG_IMM(block, REG_ESI, 4);
+        }
+        host_x86_XOR32_REG_REG(block, REG_ESI, REG_ESI);
+        host_x86_RET(block);
+    }
+
+    return to_c;
+}
+
 /*An aligned byte, word or dword store to a RAM page whose writes are tracked
   (page_lookup): what writemem*l() and mem_write_ram*_page() do, without the
   two calls. The store never reaches the next 64-byte chunk, so only one dirty
@@ -720,6 +783,9 @@ build_store_routine(codeblock_t *block, int size, int is_float)
         *branch_offset = (uint8_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) branch_offset) - 1;
         nr_to_c = build_store_tracked(block, size, to_c);
 
+        /*No page_lookup entry*/
+        jump_long_here(to_c[0]);
+        to_c[0] = build_store_vga(block, size);
         for (int c = 0; c < nr_to_c; c++)
             jump_long_here(to_c[c]);
     } else
@@ -1639,15 +1705,31 @@ _Static_assert((offsetof(x86seg, ar_high) == (offsetof(x86seg, access) + 1)) && 
 #        define LOAD_SEG_ARG1 REG_RSI
 #    endif
 
+/*cpu_cur_status, at [R9], = R10W; the short way of the links holds only
+  while it stays the same. Uses R11*/
+static void
+load_seg_set_status(codeblock_t *block)
+{
+    int32_t *same;
+
+    rx_rm(block, 1, 0, 0x3b, REG_R10, REG_R9, 0);
+    same = rx_jcc(block, RX_CC_Z);
+    rx_rm(block, 1, 0, 0x89, REG_R10, REG_R9, 0);
+    rx_rr(block, 0, 0, 0x31, REG_R11, REG_R11);
+    rx_rm(block, 0, 0, 0x89, REG_R11, REG_RBP, rx_state(&cpu_state.link_short));
+    rx_patch(same, rx_here());
+}
+
 /*loadseg_pm_fast() for one of DS, ES, FS, GS and SS, selector (zero-extended)
   in the first argument register, result in EAX: the load its
   seg_load_cache entry recorded is repeated when every input of it is the
   same (abort, PE, VM, the selector and CPL in the tag, the table's base and
   limit, a read lookup for the descriptor's page and the eight bytes read
   through it), which leaves what that call would; a null selector in DS, ES,
-  FS or GS is loaded as loadseg() loads it; any other load goes to
-  loadseg_pm_fast() with the caller's frame. Uses RAX, R8-R11 and the
-  second argument register, keeps the first to the end*/
+  FS or GS, and any selector in them in real and V86 mode, is loaded as
+  loadseg() loads it; any other load goes to loadseg_pm_fast() with the
+  caller's frame. Uses RAX, R8-R11 and the second argument register, keeps
+  the first to the end*/
 static void
 build_load_seg_routine(codeblock_t *block, x86seg *seg)
 {
@@ -1656,16 +1738,18 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
     int32_t             *miss[LOAD_SEG_MAX_MISS];
     int                  nr_miss  = 0;
     int32_t             *null_sel = NULL;
+    int32_t             *v86;
+    int32_t             *real;
 
     rx_rm(block, 0, 0, 0x0fb6, REG_RAX, REG_RBP, rx_state(&cpu_state.abrt));
     rx_rr(block, 0, 0, 0x85, REG_RAX, REG_RAX);
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
-    rx_rm(block, 0, 0, 0x0fb7, REG_RAX, REG_RBP, rx_state(&cpu_state.CR0.w));
-    rx_test_ri(block, REG_RAX, 1);
-    miss[nr_miss++] = rx_jcc(block, RX_CC_Z);
     rx_rm(block, 0, 0, 0x0fb7, REG_RAX, REG_RBP, rx_state(&cpu_state.eflags));
     rx_test_ri(block, REG_RAX, VM_FLAG);
-    miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
+    v86 = rx_jcc(block, RX_CC_NZ);
+    rx_rm(block, 0, 0, 0x0fb7, REG_RAX, REG_RBP, rx_state(&cpu_state.CR0.w));
+    rx_test_ri(block, REG_RAX, 1);
+    real = rx_jcc(block, RX_CC_Z);
     if (seg != &cpu_state.seg_ss) {
         rx_test_ri(block, LOAD_SEG_ARG0, 0xfffc);
         null_sel = rx_jcc(block, RX_CC_Z);
@@ -1779,7 +1863,7 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
             rx_alu_ri(block, 0, 4, REG_R11, CPU_STATUS_NOT64K);
     }
     rx_rr(block, 0, 0, 0x09, REG_R11, REG_R10); /*OR R10D, R11D*/
-    rx_rm(block, 1, 0, 0x89, REG_R10, REG_R9, 0);
+    load_seg_set_status(block);
 
     rx_rr(block, 0, 0, 0x31, REG_R11, REG_R11);
     rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &cpl_override);
@@ -1821,7 +1905,72 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
             rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &cpu_cur_status);
             rx_rm(block, 0, 0, 0x0fb7, REG_R10, REG_R9, 0);
             rx_alu_ri(block, 0, 1, REG_R10, (seg == &cpu_state.seg_ds) ? (CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDE0DS) : CPU_STATUS_NOTFLATES);
-            rx_rm(block, 1, 0, 0x89, REG_R10, REG_R9, 0);
+            load_seg_set_status(block);
+        }
+        rx_bytes(block, &ret, 1);
+    }
+
+    if (seg == &cpu_state.seg_ss) {
+        miss[nr_miss++] = v86;
+        miss[nr_miss++] = real;
+    } else {
+        /*loadseg() in real and V86 mode. V86 mode sets the limits to
+          0-0FFFFh, which they nearly always are already, and real mode
+          keeps them: 0-0FFFFh or 0-FFFFFFFFh here, any other goes to C*/
+        const int32_t  high = seg_disp + (int32_t) offsetof(x86seg, limit_high);
+        const uint32_t bits = (seg == &cpu_state.seg_ds) ? (CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDE0DS) : CPU_STATUS_NOTFLATES; /*of cpu_cur_status*/
+        int32_t       *limit_64k;
+        int32_t       *base_not_0;
+
+        rx_patch(v86, rx_here());
+        rx_mov_ri(block, REG_RAX, 0xffff);
+        rx_rm(block, 0, 0, 0x3b, REG_RAX, REG_RBP, high);
+        miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
+        rx_rm(block, 0, 0, 0x3b, REG_RAX, REG_RBP, seg_disp + (int32_t) offsetof(x86seg, limit));
+        miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
+
+        rx_patch(real, rx_here());
+        rx_rm(block, 0, 0, 0x8b, REG_RAX, REG_RBP, seg_disp + (int32_t) offsetof(x86seg, limit_low));
+        rx_rr(block, 0, 0, 0x85, REG_RAX, REG_RAX);
+        miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
+        rx_mov_ri(block, REG_R10, bits);
+        rx_rm(block, 0, 0, 0x8b, REG_RAX, REG_RBP, high);
+        rx_alu_ri(block, 0, 7, REG_RAX, 0xffff);
+        limit_64k = rx_jcc(block, RX_CC_Z);
+        rx_alu_ri(block, 0, 7, REG_RAX, 0xffffffff);
+        miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
+        rx_mov_ri(block, REG_R10, bits & ~CPU_STATUS_NOTWIDEDS);
+        rx_rr(block, 0, 0, 0x85, LOAD_SEG_ARG0, LOAD_SEG_ARG0);
+        base_not_0 = rx_jcc(block, RX_CC_NZ);
+        rx_rr(block, 0, 0, 0x31, REG_R10, REG_R10);
+        rx_patch(limit_64k, rx_here());
+        rx_patch(base_not_0, rx_here());
+
+        rx_rr(block, 0, 0, 0x89, LOAD_SEG_ARG0, REG_RAX);
+        rx_shift_ri(block, 4, REG_RAX, 4);
+        rx_rm(block, 0, 0, 0x89, REG_RAX, REG_RBP, seg_disp + (int32_t) offsetof(x86seg, base));
+        rx_shift_ri(block, 4, REG_RAX, 12);
+        rx_alu_ri(block, 0, 1, REG_RAX, 0x10e2);
+        rx_rm(block, 0, 0, 0x89, REG_RAX, REG_RBP, seg_disp + (int32_t) offsetof(x86seg, access)); /*ar_high and seg*/
+        rx_rr(block, 0, 0, 0x31, REG_RAX, REG_RAX);
+        rx_mov_ri(block, REG_R11, 1);
+        rx_rm(block, 0, 0, 0x89, REG_R11, REG_RBP, seg_disp + (int32_t) offsetof(x86seg, checked));
+        rx_rm(block, 0, 0, 0x89, REG_RAX, REG_RBP, seg_disp + (int32_t) offsetof(x86seg, null_sel));
+        if (seg == &cpu_state.seg_ds) {
+            rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_flat_ds);
+            rx_rm(block, 0, 0, 0x89, REG_RAX, REG_R9, 0);
+            rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_wide_ds);
+            rx_rm(block, 0, 0, 0x89, REG_RAX, REG_R9, 0);
+        } else if (seg == &cpu_state.seg_es) {
+            rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_flat_es);
+            rx_rm(block, 0, 0, 0x89, REG_RAX, REG_R9, 0);
+        }
+        if ((seg == &cpu_state.seg_ds) || (seg == &cpu_state.seg_es)) {
+            rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &cpu_cur_status);
+            rx_rm(block, 0, 0, 0x0fb7, REG_R11, REG_R9, 0);
+            rx_alu_ri(block, 0, 4, REG_R11, 0xffff & ~bits);
+            rx_rr(block, 0, 0, 0x09, REG_R11, REG_R10);
+            load_seg_set_status(block);
         }
         rx_bytes(block, &ret, 1);
     }
@@ -2839,7 +2988,8 @@ link_short_clear(codeblock_t *block)
 }
 
 /*The shared routines that change nothing the short way leaves out, but
-  through C, which they clear cpu_state.link_short before*/
+  through C, which they clear cpu_state.link_short before, or, like the
+  segment loads, clear it themselves when they change cpu_cur_status*/
 static int
 link_short_routine(const void *dest)
 {
@@ -2863,6 +3013,10 @@ link_short_routine(const void *dest)
         if (dest == codegen_rep_rout[c / 6][(c / 2) % 3][c & 1])
             return 1;
     }
+    for (int c = 0; c < 5; c++) {
+        if (dest == codegen_load_seg_rout[c])
+            return 1;
+    }
     return 0;
 }
 
@@ -2875,12 +3029,13 @@ codegen_link_call(codeblock_t *block, const void *dest, int is_local)
         link_short_clear(block);
 }
 
-/*A store of size bytes to p, in cpu_state or not, is about to be emitted*/
+/*A store of size bytes to p, in cpu_state or not, is about to be emitted. CS's
+  fields are stored by load_cs_rm(), which does what is left to do for them*/
 void
 codegen_link_store(codeblock_t *block, const void *p, int size)
 {
 #        define LINK_IN(first, last) (((uintptr_t) p + size > (uintptr_t) &cpu_state.first) && ((uintptr_t) p < (uintptr_t) (&cpu_state.last + 1)))
-    if (LINK_IN(seg_cs, seg_gs) || LINK_IN(npxc, npxc) || LINK_IN(eflags, eflags) || LINK_IN(CR0, CR0) || LINK_IN(abrt, _smi_line))
+    if (LINK_IN(seg_ds, seg_gs) || LINK_IN(npxc, npxc) || LINK_IN(eflags, eflags) || LINK_IN(CR0, CR0) || LINK_IN(abrt, _smi_line))
         link_short_clear(block);
 #        undef LINK_IN
 }
@@ -3006,7 +3161,7 @@ codegen_backend_init(void)
         x86seg *load_seg[5] = { &cpu_state.seg_ds, &cpu_state.seg_es, &cpu_state.seg_fs, &cpu_state.seg_gs, &cpu_state.seg_ss };
 
         for (int c = 0; c < 5; c++) {
-            codegen_load_seg_rout[c] = routine_start(block, 0x200);
+            codegen_load_seg_rout[c] = routine_start(block, 0x320);
             build_load_seg_routine(block, load_seg[c]);
         }
     }

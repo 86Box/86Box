@@ -560,7 +560,7 @@ codegen_flags_known_use(ir_data_t *ir, int cf_kept)
 static int
 flags_read_begin(int src_a, int src_b)
 {
-#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
+#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64 || defined __loongarch_lp64
     if (flags_read_nr == FLAGS_READ_MAX)
         return 0;
     if (((src_a != IREG_INVALID) && !codegen_reg_read_has_room(src_a)) || ((src_b != IREG_INVALID) && !codegen_reg_read_has_room(src_b)))
@@ -827,7 +827,7 @@ flags_op_set_from(ir_data_t *ir, int start, int incdec_too)
 int
 codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
 {
-#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
+#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64 || defined __loongarch_lp64
     int      start = ir->wr_pos;
     int      op    = codegen_flags_changed ? cpu_state.flags_op : FLAGS_UNKNOWN;
     int      is_add;

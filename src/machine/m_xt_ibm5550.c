@@ -124,6 +124,8 @@
 #define EPOCH_FONTCARD_AUX_PATH_3477 "roms/machines/ibm3477/65X5821.BIN"
 #define EPOCH_FONTCARD_ROM_SIZE_3477 (2 * EPOCH_FONTCARD_ROM_SIZE)
 
+#define EPOCH_FONTCARD_DELAY 4
+
 #define LC_INDEX                0x3D0
 #define LC_DATA                 0x3D1
 #define LC_HORIZONTAL_TOTAL     0x00 /* -1 */
@@ -689,9 +691,13 @@ epoch_in(uint16_t addr, void *priv)
         //     break;
         case LS_MONSENSE:
             /* 3DAh bit 7 reads clear only while the video output is enabled
-               (mode register bit 3 clear) and the display is in its active
-               period; bit 6 is the vertical blanking flag (clear while
-               blanking). The 5535-M's IPL relies on both: it polls bit 7
+               (mode register bit 3 clear) and the cursor is on. It probably
+               probes the CUDISP pin of HD46505 video controller. But,
+               on the real 5551-M, it's not affected by the cursor configuration,
+               and toggles every 16 frames while the video output is enabled.
+
+               Bit 6 is the vertical blanking flag (clear while blanking).
+               The 5535-M's IPL relies on both: it polls bit 7
                while the output is off, writes mode 0 (F8436), polls again
                and requires it clear with AH non-zero, then runs two bit 6
                handshakes (F8456/F8464). The 3477-S checks that the video
@@ -703,10 +709,12 @@ epoch_in(uint16_t addr, void *priv)
                 epoch->cgastat ^= 0x08;
             }
             temp = 0xff;
-            if (!(epoch->crtmode & 0x08) && (epoch->cgastat & 8))
-                temp &= 0x7f;      /* display active */
-            if (!(epoch->cgastat & 8))
-                temp &= ~0x40;     /* vertical blanking */
+            if (!(epoch->crtmode & 0x08) && (epoch->blink & 0x10)) /* toggle every 16 frames */
+                temp &= 0x7f;
+            if (epoch_is_3477 || epoch_is_5535) {
+                if (!(epoch->cgastat & 8))
+                    temp &= ~0x40;     /* vertical blanking */
+            }
             if (epoch_is_3477) {
                 if (epoch->cgastat & 0x10)
                     temp &= ~0x10;
@@ -2380,7 +2388,7 @@ kbd_epoch_softreset(void *priv)
 }
 /*
 I/O 61h W:
-xxxx xxx1: ? (used by kbd interrupt in DOS)
+xxxx xxx1: Generate one-shot 580 us negative pulse to make a click sound
 xxxx xx1x: Beep
 xxxx x1xx: Hold clock line low (used to reset kbd)
 xxxx 1xxx: Enable kbd?
@@ -2471,8 +2479,8 @@ kbd_write(uint16_t port, uint8_t val, void *priv)
 I/O 60h R Data    (Mirror: 64h, also 60-67h mirrored in 68-6Fh, 70-77h, 78-7Fh)
 I/O 61h R Control (Mirror: 65h)
 xxxx xx1x: Beep input
-xxxx x1xx: KB -CLK?
-xxxx 1xxx: KB -DATA?
+xxxx x1xx: KB -CLK
+xxxx 1xxx: KB -DATA
 I/O 66h R Key Lock
 */
 static uint8_t
@@ -3022,10 +3030,10 @@ static uint8_t
 epoch_fontcard_readb(uint32_t addr, void *priv)
 {
     epoch_t *epoch = (epoch_t *) priv;
-
     if (epoch->fontcard_win == NULL)
         return 0xff;
     addr &= EPOCH_FONTCARD_WIN_SIZE - 1;
+    cycles -= EPOCH_FONTCARD_DELAY;
     return epoch->fontcard_win[addr];
 }
 
@@ -3036,6 +3044,7 @@ epoch_fontcard_readw(uint32_t addr, void *priv)
     if (epoch->fontcard_win == NULL)
         return 0xffff;
     addr &= EPOCH_FONTCARD_WIN_SIZE - 1;
+    cycles -= EPOCH_FONTCARD_DELAY;
     return (uint16_t) (epoch->fontcard_win[addr]
         | (epoch->fontcard_win[(addr + 1) & (EPOCH_FONTCARD_WIN_SIZE - 1)] << 8));
 }
@@ -3048,6 +3057,7 @@ epoch_fontcard_writeb(uint32_t addr, uint8_t val, void *priv)
     if (epoch->fontcard_win == NULL)
         return;
     addr &= EPOCH_FONTCARD_WIN_SIZE - 1;
+    cycles -= EPOCH_FONTCARD_DELAY;
     if (epoch_is_3477) {
         /* The 3477 boot clears F000h through the card window even though the
            card is ROM here; the clearing must not destroy the font. A write
@@ -3084,6 +3094,7 @@ epoch_fontcard_writew(uint32_t addr, uint16_t val, void *priv)
     if (epoch->fontcard_win == NULL)
         return;
     addr &= EPOCH_FONTCARD_WIN_SIZE - 1;
+    cycles -= EPOCH_FONTCARD_DELAY;
     if (epoch_is_3477) {
         epoch->plane_font = 0;
         return;

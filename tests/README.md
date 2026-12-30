@@ -1,6 +1,6 @@
 86Box tests and benchmarks
 =========================
-Last updated: 2026-12-29
+Last updated: 2026-12-30 (UTC)
 
 ## Overview
 
@@ -12,8 +12,9 @@ require a running guest and the corresponding firmware.
 
 The [development preset](../CMakePresets.json) uses Ninja. Install the
 normal 86Box build dependencies and GoogleTest with its CMake package
-(`GTestConfig.cmake`). The [Linux regression workflow](../.github/workflows/tests.yml)
-lists the packages used in CI.
+(`GTestConfig.cmake`). The [regression workflow](../.github/workflows/tests.yml)
+lists the Linux packages and uses the [MSYS2 setup action](../.github/actions/setup-msys2/action.yml)
+on Windows.
 
 For a quick check of the NEC display controllers, build just two targets.
 
@@ -30,12 +31,17 @@ to list tests, or add `-N` to a filtered command to preview the selection.
 Build the relevant targets first so that CTest can list individual
 GoogleTest cases. An unbuilt executable may appear as `*_NOT_BUILT`.
 
-### Run the Linux regression set
+### Run the Linux and Windows regression sets
 
-With the configuration above, the [CI job](../.github/workflows/tests.yml)
-also builds the CPU timing tests and two Qt tests outside `tests/all`.
-It builds the available Rage 128 harnesses and leaves their longer runs
+With the configuration above, the [CI jobs](../.github/workflows/tests.yml)
+also build the CPU timing tests and two Qt tests outside `tests/all`.
+They build the available Rage 128 harnesses and leave their longer runs
 to developers.
+
+On Windows, use a UCRT64 shell with `mingw-w64-ucrt-x86_64-gtest` and
+`mingw-w64-ucrt-x86_64-python` installed. Add `-DSTATIC_BUILD=OFF` to the
+configure command to use shared Qt 6. Omit `--parallel 4` below to run the
+tests serially as in the Windows job.
 
 ```sh
 cmake --build build --target tests/all src/cpu/tests/all debugger_commands_tests pc98_118_deviceconfig_tests -- -k 0
@@ -91,7 +97,10 @@ CMake registers `pc98_bios_patch_sasi_rom` only when
 extended addressing, external sync and dual-port VRAM timing. Its fill
 and DMA rate checks use measurements from the EC 1834 COL. The separate
 `pc98_graphics` test checks both GDCs for each PC-98 model, along with
-the character generator, EGC and PEGC.
+the character generator, EGC and PEGC. It compares vector and arc cursor
+masks with uPD72020 measurements, covering 14-bit wraparound and the order
+of the D1 and D2 updates. It also checks that an arc with DM omitted
+writes only its last dot when DC is `0x3fff`.
 
 To build the [PC-98 graphics tests](video/pc98/CMakeLists.txt) on their
 own without Qt or GoogleTest, use a separate build directory.
@@ -152,7 +161,9 @@ Build `isamem_ec1834_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir 
 | [Removable disks and MO](disk/removable/CMakeLists.txt) | `removable_disk_tests` | `removable_disk` |
 | [PCE, SCP and KryoFlux images](floppy/pce/CMakeLists.txt) | `pce_floppy_tests` | `pce_floppy` |
 | [ImageDisk](floppy/imd/CMakeLists.txt) | `fdd_imd_tests` | `fdd_imd` |
+| [Floppy tape](floppy/tape/CMakeLists.txt) | `fdd_tape_tests` | `fdd_tape` |
 | [NSC floppy controller](floppy/nsc/CMakeLists.txt) | `nsc_fdc_tests` | `nsc_fdc` |
+| [SCSI tape](scsi/tape/CMakeLists.txt), not on Windows | `scsi_tape_tests` | `scsi_tape` |
 | [Adaptec AIC-6360](../doc/hardware/aic6360.md) | `aic6360_tests` | `Aic6360.` |
 
 ### QCOW2 disk images
@@ -406,7 +417,7 @@ cannot host a chained controller.
 
 ### Cartridges
 
-The cartridge tests compile `src/device/cartridge.c` as C and exercise raw and headered image loading, replacement/ejection, overlap and address bounds, and hard-reset reloads. They use real temporary image files with a small external-memory mapping adapter; they do not emulate CPU execution, RAM/BIOS arbitration, or the real memory mapping cache.
+The cartridge tests compile `src/device/cart_media.c` and `src/device/cart_pcjr.c` as C and exercise raw and headered image loading, replacement/ejection, overlap and address bounds, and hard-reset reloads. They use real temporary image files with a small external-memory mapping adapter; they do not emulate CPU execution, RAM/BIOS arbitration, or the real memory mapping cache.
 
 Build the `cartridge_tests` target with `BUILD_TESTING=ON`, then run:
 
@@ -457,12 +468,13 @@ does not boot a machine.
 ## Networking and modems
 
 The [network tests](network/CMakeLists.txt) cover the Intel 8255x and
-3Com 3C501 and 3C503 adapters. Their CTest names are `net_i8255x`,
-`net_3c501` and `net_3c503`.
+3Com 3C501 and 3C503 adapters, and the number each card is attached under
+after a hard reset. Their CTest names are `net_i8255x`, `net_3c501`,
+`net_3c503` and `network_reset`.
 
 ```sh
 cmake --build build --target tests/network/all
-ctest --test-dir build -R '^net_(i8255x|3c501|3c503)$' --output-on-failure --no-tests=error
+ctest --test-dir build -R '^(net_(i8255x|3c501|3c503)|network_reset)$' --output-on-failure --no-tests=error
 ```
 
 The [modem tests](device/modem/CMakeLists.txt) include the serial modem,

@@ -1787,14 +1787,11 @@ svga_render_target(const svga_t *svga)
     return &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
 }
 
-/* Whether the line has to be drawn, going by the page of its address and the
-   pages after it; marks it as drawn if so. */
+/* Whether the line has to be drawn; marks it as drawn if so. */
 static inline bool
-svga_render_line_changed(svga_t *svga, uint32_t changed_addr, int pages)
+svga_render_line_changed(svga_t *svga, uint32_t changed_addr, int bytes_per_pixel)
 {
-    const uint8_t *changed = &svga->changedvram[changed_addr >> 12];
-
-    if (!(changed[0] || changed[1] || ((pages > 2) && changed[2]) || svga->fullchange))
+    if (!svga_line_changed(svga, changed_addr, bytes_per_pixel))
         return false;
 
     if (svga->firstline_draw == 2000)
@@ -1968,7 +1965,7 @@ svga_render_24bit(svga_t *svga, const bool doubled)
 
     const bool old_addr = svga->force_old_addr;
 
-    if (!svga_render_line_changed(svga, old_addr ? svga->memaddr : svga->remap_func(svga, svga->memaddr), 2))
+    if (!svga_render_line_changed(svga, old_addr ? svga->memaddr : svga->remap_func(svga, svga->memaddr), 3))
         return;
 
     const uint8_t  *vram    = svga->vram;
@@ -2069,7 +2066,7 @@ svga_render_32bit(svga_t *svga, const int order, const bool doubled)
 
     const bool old_addr = (order == ORDER_XRGB) && svga->force_old_addr;
 
-    if (!svga_render_line_changed(svga, old_addr ? svga->memaddr : svga->remap_func(svga, svga->memaddr), (old_addr && !doubled) ? 3 : 2))
+    if (!svga_render_line_changed(svga, old_addr ? svga->memaddr : svga->remap_func(svga, svga->memaddr), 4))
         return;
 
     const uint8_t  *vram    = svga->vram;

@@ -35,6 +35,7 @@ static unsigned failures;
     } while (0)
 
 uint64_t tsc;
+vga_window_t vga_window;
 int      other_ide_present;
 int      sound_pos_global;
 double   low_fir_ad1848_coef[SB16_NCoef];

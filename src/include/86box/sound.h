@@ -457,6 +457,7 @@ extern const device_t ibm_speech_device;
 
 /* IBM Music Feature Card */
 extern const device_t imfc_device;
+extern const device_t imfc_hle_device;
 
 /* IBM PS/1 Audio Card */
 extern const device_t ps1snd_device;

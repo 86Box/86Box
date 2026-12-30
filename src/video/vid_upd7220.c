@@ -270,7 +270,7 @@ figs_defaults(upd7220_t *g)
     g->figs.d    = 8;
     g->figs.d1   = 0x3fff;
     g->figs.d2   = 8;
-    g->figs.dm   = 0xffff;
+    g->figs.dm   = 0x3fff;
 }
 
 static void
@@ -401,10 +401,8 @@ pattern_at(const upd7220_t *g, unsigned cycle)
 }
 
 static void
-next_pixel(upd7220_t *g, unsigned direction)
+step_dot(upd7220_t *g, unsigned direction, uint16_t p)
 {
-    /* GD also selects the graphics drawing pitch in bitmap display mode. */
-    uint16_t p = effective_pitch(g, true);
     switch (direction & 7) {
         case 0:
             g->ead += p;
@@ -448,6 +446,13 @@ next_pixel(upd7220_t *g, unsigned direction)
             break;
     }
     g->ead &= address_mask(g);
+}
+
+static void
+next_pixel(upd7220_t *g, unsigned direction)
+{
+    /* GD also selects the graphics drawing pitch in bitmap display mode. */
+    step_dot(g, direction, effective_pitch(g, true));
 }
 
 static void
@@ -775,11 +780,18 @@ figure_step(upd7220_t *g)
                 unsigned oct = g->work_dir;
                 if (i >= g->figs.dm)
                     draw_dot(g, i);
-                g->figs.dir = (uint8_t) ((g->work_error < 0)
-                                             ? ((oct & 1) ? ((oct + 1) & 7) : oct)
-                                             : ((oct & 1) ? oct : ((oct + 1) & 7)));
-                g->work_error += (g->work_error < 0) ? (int32_t) (2 * (i + 1))
-                                                     : 2 * ((int32_t) i - --g->work_arc_d + 1);
+
+                /* The sign of D + D1 selects this step, even when DM
+                 * suppresses the write. Only diagonal steps consume D2. */
+                g->work_error  = sext14((uint16_t) (g->work_error + g->work_arc_d1));
+                g->work_arc_d1 = (g->work_arc_d1 - 2) & 0x3fff;
+                const bool diagonal = g->work_error < 0;
+                if (diagonal) {
+                    g->work_error  = sext14((uint16_t) (g->work_error + g->work_arc_d2));
+                    g->work_arc_d2 = (g->work_arc_d2 - 2) & 0x3fff;
+                }
+                /* Odd octants start with the diagonal direction. */
+                g->figs.dir = (uint8_t) ((oct & 1) == diagonal ? oct : ((oct + 1) & 7));
                 next_pixel(g, g->figs.dir);
                 break;
             }
@@ -820,8 +832,9 @@ start_figure(upd7220_t *g, unsigned kind)
     g->work_index = g->work_row = g->work_side = 0;
     g->work_pattern_index                      = 0;
     g->work_dir                                = g->figs.dir & 7;
-    g->work_error                              = g->figs.type == 4 ? -(int32_t) g->figs.d : sext14(g->figs.d);
-    g->work_arc_d                              = (int32_t) g->figs.d + 1;
+    g->work_error                              = sext14(g->figs.d);
+    g->work_arc_d1                             = g->figs.d1;
+    g->work_arc_d2                             = g->figs.d2;
     if (kind == WORK_FIGD && g->figs.type == 8) {
         while (g->work_side < 4 && !(g->work_side & 1 ? g->figs.d2 : g->figs.d)) {
             g->work_side++;
@@ -848,6 +861,17 @@ queue_word_for_read(upd7220_t *g, uint16_t value, unsigned type)
 }
 
 static void
+next_rdat_address(upd7220_t *g)
+{
+    /* On the EC 1834 COL, graphics word reads advance the dot mask.
+     * Keep the transfer pitch even when GD halves the drawing pitch. */
+    if (g->model != upd72020 && g->transfer_type == 0 && (g->mode & 0x22) == 0x02)
+        step_dot(g, g->figs.dir, effective_pitch(g, false));
+    else
+        next_word(g, g->figs.dir);
+}
+
+static void
 rdat_fill(upd7220_t *g)
 {
     unsigned type = g->transfer_type;
@@ -855,7 +879,7 @@ rdat_fill(upd7220_t *g)
         queue_word_for_read(g, read_vram_type(g, type), type);
         g->transfer_words_left--;
         if (g->transfer_words_left)
-            next_word(g, g->figs.dir);
+            next_rdat_address(g);
     }
     fifo_status(g);
 }
@@ -863,9 +887,10 @@ rdat_fill(upd7220_t *g)
 static void
 start_read_transfer(upd7220_t *g)
 {
+    /* RDAT takes DC words or bytes. WDAT writes its first value DC + 1 times. */
     g->transfer_type       = (uint8_t) ((g->cr >> 3) & 3);
     g->bitmap_mod          = (uint8_t) (g->cr & 3);
-    g->transfer_words_left = (uint32_t) g->figs.dc + 1;
+    g->transfer_words_left = g->figs.dc;
     fifo_direction(g, FIFO_READ);
 }
 

@@ -53,9 +53,9 @@ typedef struct codegen_link_slot_t {
     uintptr_t    xlat_val;    /*readlookup2[virt >> 12], never (int)-1*/
     uint8_t    **mem_exec;    /*&_mem_exec[phys >> MEM_GRANULARITY_BITS]*/
     uint32_t    *hash;        /*&codeblock_hash[BLOCK_HASH(phys, status)]*/
-#if defined(__aarch64__) || defined(_M_ARM64)
-    /*Fits 16 bits there (BLOCK_SIZE 0x10000); the arm64 routine loads it with
-      the three fields after it as one word*/
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(__loongarch_lp64)
+    /*Fits 16 bits there (BLOCK_SIZE 0x10000); the arm64/loongarch64 routines
+      load it with the three fields after it as one word*/
     uint16_t     block_nr;    /*get_block_nr(block)*/
 #else
     uint32_t     block_nr;    /*get_block_nr(block)*/
@@ -63,7 +63,7 @@ typedef struct codegen_link_slot_t {
     uint8_t      top_mask;    /*7 if the block has a static TOP, otherwise 0*/
     uint8_t      top;         /*block->TOP if top_mask is 7, otherwise 0*/
     uint8_t      two_page;    /*1 if block->page_mask2 is set*/
-#if defined(CODEGEN_BACKEND_HAS_LINK_SETS) && (defined(__aarch64__) || defined(_M_ARM64))
+#if defined(CODEGEN_BACKEND_HAS_LINK_SETS) && (defined(__aarch64__) || defined(_M_ARM64) || defined(__loongarch_lp64))
     /*In the padding of the word block_nr starts, which the routine's hit
       path tests only below bit 33. Every slot record of a set holds the
       set's number, so a record keeps it right wherever it is copied. There
@@ -139,6 +139,9 @@ extern codegen_link_slot_t codegen_link_targets[CODEGEN_LINK_TARGETS];
 #if defined(__aarch64__) || defined(_M_ARM64)
 /*Ten register pair stores*/
 #    define CODEGEN_LINK_ENTRY_OFFSET 40
+#elif defined(__loongarch_lp64)
+/*Frame setup, $ra, REG_CPUSTATE, nine $s0-$s8 and eight $fs0-$fs7 stores*/
+#    define CODEGEN_LINK_ENTRY_OFFSET 80
 #elif defined(_WIN64)
 /*Eight pushes, the frame and the XMM6/XMM7 saves*/
 #    define CODEGEN_LINK_ENTRY_OFFSET 28

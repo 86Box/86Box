@@ -220,6 +220,7 @@ static const SOUND_CARD sound_cards[] = {
     { &ess_488_device               },
     { &ess_1488_device              },
     { &imfc_device                  },
+    { &imfc_hle_device              },
     { &ibm_speech_device            },
     { &ssi2001_device               },
     { &thunderboard_device          },

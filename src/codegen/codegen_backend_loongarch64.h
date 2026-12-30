@@ -3,22 +3,72 @@
 
 #include "codegen_backend_loongarch64_defs.h"
 
-/* Same as the original PCem v15 value. Kept lower than arm64's 0x8000 /
-   x86-64's 0x10000 until the block footprint has been measured on real
-   Loongson hardware (see codegen_backend_arm64.h for the reasoning). */
-#define BLOCK_SIZE  0x4000
-#define BLOCK_MASK  0x3fff
+/* Match arm64's 0x10000 block table (16-bit block_nr in codegen_link_slot_t)
+   and mix high bits into the hash index. */
+#define BLOCK_SIZE  0x10000
+#define BLOCK_MASK  0xffff
 #define BLOCK_START 0
 
 #define HASH_SIZE   0x20000
 #define HASH_MASK   0x1ffff
 
-#define HASH(l)     ((l) &0x1ffff)
+#define HASH(l)     (((l) ^ ((l) >> 17)) & 0x1ffff)
 
 #define BLOCK_MAX   0x3c0
 
 /* Let generic uop emitters use backend-specific immediate store helpers. */
 #define CODEGEN_BACKEND_HAS_MOV_IMM
+/* Integer UOPs: BSWAP, BSF/BSR, IMUL/IMUL_HI/MUL_HI/IMUL_OV, CMP_SET/TEST_SET,
+   and MEM_LOAD_REG_EA. */
+#define CODEGEN_BACKEND_HAS_INT_UOPS
+/* Stack/segment carry limit uops: CMN_IMM_JC and CMP_JNWITHIN_TOP. */
+#define CODEGEN_BACKEND_HAS_STACK_LIMIT_UOPS
+/* FCOM_SIGNED_ZERO, FCOM_CHKCOP, and FADD_RC_S x87 accuracy uops. */
+#define CODEGEN_BACKEND_HAS_FCOM_SIGNED_ZERO
+#define CODEGEN_BACKEND_HAS_FCOM_CHKCOP
+#define CODEGEN_BACKEND_HAS_FADD_RC_S
+/* LOAD_PTR_IDX, STORE_PTR_IDX, STORE_PTR_REG, and SWAP_PTR_IDX16: softfloat
+   x87 and MMX-on-softfloat uops. */
+#define CODEGEN_BACKEND_HAS_PTR_IDX
+#define CODEGEN_BACKEND_HAS_SWAP16
+/* Cycle-charged exits (uop->imm_data2 via codegen_exit_dest). */
+#define CODEGEN_BACKEND_HAS_EXIT_CYCLES
+/* Protected-mode RETF and CALL far fast-path routines (cs_load_cache). */
+#define CODEGEN_BACKEND_HAS_FAR_ROUT
+/* Real/V86-mode compiled CALL far and RETF CS loads. */
+#define CODEGEN_BACKEND_HAS_CALL_FAR_RM
+/* Lazy writeback on faulting exits (codegen_uop_is_lazy,
+   codegen_lazy_stubs_emit). */
+#define CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
+/* Late base-0 segment limit checks on memory slow paths (uop->late_limits). */
+#define CODEGEN_BACKEND_HAS_LATE_LIMITS
+void  codegen_lazy_stubs_emit(codeblock_t *block);
+/* Cold slow paths for inline memory accesses, emitted after the block's last
+   exit and before lazy stubs. */
+void  codegen_mem_cold_reset(void);
+void  codegen_mem_cold_emit(codeblock_t *block);
+/* Memory routine entry past its table lookup, or (no_entry) where a store
+   routine handles an aligned address with no writelookup2 entry. */
+void *codegen_mem_routine_entry(void *routine, int no_entry);
+/* Cold-region branches (CMP_IMM_JZ_DEST_COLD, TEST_IMM_JZ_DEST_COLD,
+   FCMP_JWITHIN_DEST_COLD). */
+#define CODEGEN_BACKEND_HAS_COLD_REGION
+
+/* Block linking, link sets, entry byte-checks, and short link checks
+   (disabled under USE_GDBSTUB, which adds per-block work in the C loop). */
+#if !defined(USE_GDBSTUB)
+#    define CODEGEN_BACKEND_HAS_BLOCK_LINK
+#    define CODEGEN_BACKEND_HAS_LINK_SETS
+#    define CODEGEN_BACKEND_HAS_ENTRY_CHECK
+#    define CODEGEN_BACKEND_HAS_LINK_SHORT
+void codegen_link_exit(codeblock_t *block);
+extern int codegen_block_link;
+void codegen_link_call(codeblock_t *block, const void *dest, int is_local);
+void codegen_link_store(codeblock_t *block, int offset, int size);
+#else
+#    define codegen_link_call(block, dest, is_local) ((void) 0)
+#    define codegen_link_store(block, offset, size)  ((void) 0)
+#endif
 
 /* Host frame used by the block prologue/epilogue.
    16 bytes at the bottom hold $ra and REG_CPUSTATE, SP+16..SP+56 is left
@@ -33,6 +83,8 @@
 /*Branch/jump.*/
 
 void host_loong64_B(codeblock_t *block, void *dest);
+void host_loong64_BL(codeblock_t *block, void *dest);
+void host_loong64_JR(codeblock_t *block, int reg);
 void host_loong64_jump(codeblock_t *block, uintptr_t dst_addr);
 void host_loong64_call(codeblock_t *block, void *dst_addr);
 
@@ -41,6 +93,16 @@ void host_loong64_call(codeblock_t *block, void *dst_addr);
   +-128 KiB SK16 range.*/
 void host_loong64_branch_reg_eq(codeblock_t *block, int src_a_reg, int src_b_reg, void *dest);
 void host_loong64_branch_reg_ne(codeblock_t *block, int src_a_reg, int src_b_reg, void *dest);
+
+/*Single-instruction patchable SK16 branches for intra-routine control flow
+  (targets guaranteed within +-128 KiB).*/
+uint32_t *host_loong64_BEQ_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg);
+uint32_t *host_loong64_BNE_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg);
+uint32_t *host_loong64_BLT_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg);
+uint32_t *host_loong64_BGE_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg);
+uint32_t *host_loong64_BLTU_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg);
+uint32_t *host_loong64_BGEU_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg);
+void      host_loong64_short_branch_set_offset(uint32_t *opcode, void *dest);
 
 /*Emit 'if (cond) skip next; B <patched>' templates, return pointer to the
   B for later patching by host_loong64_branch_set_offset() (arm64 B??_
@@ -51,6 +113,8 @@ uint32_t *host_loong64_BLT_(codeblock_t *block, int src_a_reg, int src_b_reg);
 uint32_t *host_loong64_BGE_(codeblock_t *block, int src_a_reg, int src_b_reg);
 uint32_t *host_loong64_BLTU_(codeblock_t *block, int src_a_reg, int src_b_reg);
 uint32_t *host_loong64_BGEU_(codeblock_t *block, int src_a_reg, int src_b_reg);
+uint32_t *host_loong64_BCEQZ_(codeblock_t *block, int cj);
+uint32_t *host_loong64_BCNEZ_(codeblock_t *block, int cj);
 
 /*Patchable unconditional B (no inverse-cond template).*/
 uint32_t *host_loong64_B_(codeblock_t *block);
@@ -76,6 +140,10 @@ void host_loong64_UBFX_D(codeblock_t *block, int dst_reg, int src_reg, int lsb, 
 /*Sign-extend the low byte / halfword to 64 bits (ext.w.b / ext.w.h).*/
 void host_loong64_SEXT_B(codeblock_t *block, int dst_reg, int src_reg);
 void host_loong64_SEXT_H(codeblock_t *block, int dst_reg, int src_reg);
+/*2-register bit/byte ops (clz.w / ctz.w / revb.2w).*/
+void host_loong64_CLZ_W(codeblock_t *block, int dst_reg, int src_reg);
+void host_loong64_CTZ_W(codeblock_t *block, int dst_reg, int src_reg);
+void host_loong64_REVB_2W(codeblock_t *block, int dst_reg, int src_reg);
 
 /*Immediates.*/
 
@@ -95,6 +163,9 @@ void host_loong64_ADDI_D(codeblock_t *block, int dst_reg, int src_reg, int32_t i
 void host_loong64_LU12I_W(codeblock_t *block, int dst_reg, uint32_t imm_data);
 void host_loong64_LU32I_D(codeblock_t *block, int dst_reg, uint32_t imm_data);
 void host_loong64_LU52I_D(codeblock_t *block, int dst_reg, int src_reg, uint32_t imm_data);
+void      host_loong64_PCALAU12I(codeblock_t *block, int dst_reg, int32_t imm_data);
+uint32_t *host_loong64_PCADDI_(codeblock_t *block, int dst_reg);
+void      host_loong64_pcaddi_set_offset(uint32_t *opcode, void *dest);
 
 /*Integer ALU.*/
 
@@ -108,7 +179,7 @@ void host_loong64_ADDX_REG(codeblock_t *block, int dst_reg, int src_a_reg, int s
 void host_loong64_SUBX_REG(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
 void host_loong64_ADDX_IMM(codeblock_t *block, int dst_reg, int src_reg, uint64_t imm_data);
 void host_loong64_SUBX_IMM(codeblock_t *block, int dst_reg, int src_reg, uint64_t imm_data);
-/*dst = a + (b << shift), shift in 1..4 (alsl.d; shift 0 degenerates to add.d).*/
+/*dst = (a << shift) + b, shift in 1..4 (alsl.d; shift 0 degenerates to add.d).*/
 void host_loong64_ALSL_D(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg, int shift);
 /*64-bit logic ops (and/or/xor have no 32-bit form on LA64).*/
 void host_loong64_AND_REG(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
@@ -145,6 +216,16 @@ void host_loong64_SLT(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_
 void host_loong64_SLTU(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
 void host_loong64_SLTI(codeblock_t *block, int dst_reg, int src_reg, int32_t imm_data);
 void host_loong64_SLTUI(codeblock_t *block, int dst_reg, int src_reg, int32_t imm_data);
+/*Conditional zeroing (maskeqz: rk==0 ? 0 : rj; masknez: rk!=0 ? 0 : rj).*/
+void host_loong64_MASKEQZ(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
+void host_loong64_MASKNEZ(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
+/*32-bit multiplies (low word, signed/unsigned high word, full signed 64-bit)
+  and unsigned 32-bit divide.*/
+void host_loong64_MUL_W(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
+void host_loong64_MULH_W(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
+void host_loong64_MULH_WU(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
+void host_loong64_MULW_D_W(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
+void host_loong64_DIV_WU(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
 
 /*Loads / stores. GPR destinations. Offsets are byte displacements from the
   base register; si12, ldptr and mov_imm+ldx fallbacks are selected
@@ -173,12 +254,20 @@ void host_loong64_STRH_REG(codeblock_t *block, int src_reg, int base_reg, int of
 void host_loong64_STR_REG(codeblock_t *block, int src_reg, int base_reg, int offset_reg);
 void host_loong64_STRX_REG(codeblock_t *block, int src_reg, int base_reg, int offset_reg);
 
-/*FP loads/stores (si12 only - no indexed FP forms; callers needing a
-  computed address add it into a scratch GPR first).*/
+/*FP / LSX 128-bit loads and stores (immediate si12 with fallback, plus
+  indexed fldx/fstx/vldx/vstx forms).*/
 void host_loong64_FLD_S_IMM(codeblock_t *block, int dst_freg, int base_reg, int offset);
 void host_loong64_FLD_D_IMM(codeblock_t *block, int dst_freg, int base_reg, int offset);
 void host_loong64_FST_S_IMM(codeblock_t *block, int src_freg, int base_reg, int offset);
 void host_loong64_FST_D_IMM(codeblock_t *block, int src_freg, int base_reg, int offset);
+void host_loong64_FLD_S_REG(codeblock_t *block, int dst_freg, int base_reg, int offset_reg);
+void host_loong64_FLD_D_REG(codeblock_t *block, int dst_freg, int base_reg, int offset_reg);
+void host_loong64_FST_S_REG(codeblock_t *block, int src_freg, int base_reg, int offset_reg);
+void host_loong64_FST_D_REG(codeblock_t *block, int src_freg, int base_reg, int offset_reg);
+void host_loong64_VLD_IMM(codeblock_t *block, int dst_vreg, int base_reg, int offset);
+void host_loong64_VST_IMM(codeblock_t *block, int src_vreg, int base_reg, int offset);
+void host_loong64_VLD_REG(codeblock_t *block, int dst_vreg, int base_reg, int offset_reg);
+void host_loong64_VST_REG(codeblock_t *block, int src_vreg, int base_reg, int offset_reg);
 
 /*GPR <-> FPR bit copies, and the FP<->FP register copy.*/
 void host_loong64_MOVGR2FR_W(codeblock_t *block, int dst_freg, int src_greg);
@@ -199,15 +288,19 @@ void host_loong64_LSX_2R(codeblock_t *block, uint32_t opcode, int vd, int vj);
 /*Four-vector-operand forms: selector register at [19:15] (vbitsel.v).*/
 void host_loong64_LSX_4R(codeblock_t *block, uint32_t opcode, int vd, int vj, int vk, int va);
 
-/*Scalar FP arithmetic (D-form, true 3-operand).*/
+/*Scalar FP arithmetic (S/D-form, true 3-operand, and fused 4-operand).*/
+void host_loong64_FADD_S(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg);
 void host_loong64_FADD_D(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg);
 void host_loong64_FSUB_D(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg);
 void host_loong64_FMUL_D(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg);
 void host_loong64_FDIV_D(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg);
+void host_loong64_FNMSUB_D(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg, int src_c_freg);
+void host_loong64_FSEL(codeblock_t *block, int dst_freg, int src_a_freg, int src_b_freg, int ca);
 
 /*2R unary FP ops (fd, fj).*/
 void host_loong64_FABS_D(codeblock_t *block, int dst_freg, int src_freg);
 void host_loong64_FNEG_D(codeblock_t *block, int dst_freg, int src_freg);
+void host_loong64_FCLASS_D(codeblock_t *block, int dst_freg, int src_freg);
 void host_loong64_FSQRT_D(codeblock_t *block, int dst_freg, int src_freg);
 void host_loong64_FMOV_D(codeblock_t *block, int dst_freg, int src_freg);
 void host_loong64_FCVT_S_D(codeblock_t *block, int dst_freg, int src_freg);
@@ -230,9 +323,11 @@ void host_loong64_FFINT_D_W(codeblock_t *block, int dst_freg, int src_freg);
 void host_loong64_FFINT_D_L(codeblock_t *block, int dst_freg, int src_freg);
 
 /*Quiet compare cond(fj, fk) -> FCC dst_fcc (cond: 2=clt, 4=ceq, 8=cun),
-  and FCC -> GPR bit move (rd = zero-extended 0/1).*/
+  and FCC/FCSR <-> GPR moves.*/
 void host_loong64_FCMP_D(codeblock_t *block, int dst_fcc, int src_a_freg, int src_b_freg, int cond);
 void host_loong64_MOVCF2GR(codeblock_t *block, int dst_greg, int cj);
+void host_loong64_MOVGR2FCSR(codeblock_t *block, int fcsr, int src_greg);
+void host_loong64_MOVFCSR2GR(codeblock_t *block, int dst_greg, int fcsr);
 
 /*Block allocation chaining (mirrors the arm64 backend).*/
 void codegen_alloc(codeblock_t *block, int size);

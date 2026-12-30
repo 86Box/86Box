@@ -1956,6 +1956,8 @@ pc_reset_hard_init(void)
 
     lpt_ports_reset();
 
+    network_pre_reset();
+
     /* Initialize the actual machine and its basic modules. */
     machine_init();
 

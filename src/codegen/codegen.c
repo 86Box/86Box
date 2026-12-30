@@ -1038,7 +1038,7 @@ codegen_fpu_guard_int_range(ir_data_t *ir, uint32_t fetchdat, uint32_t op_32, ui
     int jump_uop;
 
     codegen_accumulate_flush(ir);
-#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
+#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64 || defined __loongarch_lp64
     uop_MOV_REG_PTR(ir, IREG_temp1_D, (void *) &bounds[0]);
     uop_MOV_REG_PTR(ir, IREG_temp2_D, (void *) &bounds[1]);
 #    ifdef CODEGEN_BACKEND_HAS_COLD_REGION
@@ -1293,7 +1293,7 @@ codegen_fetch_reach(const codeblock_t *block, uint32_t addr, int len, uint32_t *
   Other SMIs come from I/O, which the I/O handlers return for, or from
   memory-mapped stores (IOAPIC, LAPIC, OHCI on some chipsets), which
   compiled code takes at the block end, as before.*/
-#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
+#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64 || defined __loongarch_lp64
 #    define codegen_smi_exits() is_gxm
 #else
 #    define codegen_smi_exits() 0

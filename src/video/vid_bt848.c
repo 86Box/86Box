@@ -22,9 +22,9 @@
  *          field's colour format (RGB32/24/16/15, YUY2, BtYUV, Y8, RGB8,
  *          planar 4:2:2 / 4:1:1, raw 8x), byte/word swapped, and put into
  *          the FIFO as lines bounded by the FIFO status codes (FM1/FM3 at
- *          the start, SOL..EOL per line, VRO/VRE at the end) -- a whole
- *          field at a time, at the end of its active video; FIELD changes
- *          a vertical blanking interval later. VBI line capture
+ *          the start, SOL..EOL per line) -- a whole field at a time, at
+ *          the end of its active video; VRO/VRE follow a vertical
+ *          blanking interval later, as FIELD changes. VBI line capture
  *          gives blank raw lines. Temporal decimation drops fields or
  *          frames.
  *
@@ -215,6 +215,7 @@ typedef struct bt_risc_t {
     int line_open;  /* a line taken by SOL, not yet ended by EOL */
     int line_short; /* the line ran out: instructions skipped up to its EOL */
     int abort_sync; /* the field ended early: instructions skipped up to a SYNC */
+    int field_open; /* a field is in the FIFO, without its VRO/VRE yet */
 
     bt_tok_t q[BT_QUEUE];
     int      qhead;
@@ -354,6 +355,7 @@ bt_q_flush(bt_risc_t *r)
         bt_q_pop(r);
     r->line_open  = 0;
     r->line_short = 0;
+    r->field_open = 0;
 }
 
 static void
@@ -1260,7 +1262,7 @@ bt_capture_field(bt848_t *dev, int odd)
             dev->trouble_fields--;
     }
 
-    bt_q_mark(r, odd ? ST_VRO : ST_VRE);
+    r->field_open = 1;
     bt_risc_feed(r);
 }
 
@@ -1274,7 +1276,11 @@ bt_vblank_period(const bt848_t *dev)
 
 /* Two phases a field: at the end of its active video the field goes into the
    FIFO and to the program (FIELD still says this field, as the ISR reading
-   it then would see); a blanking interval later the next field begins. */
+   it then would see); a blanking interval later the next field begins, and
+   VRO/VRE go into the FIFO with FIELD's edge (Table 9). Until then the
+   program waits at its SYNC: Linux's bttv takes the interrupt at the end of
+   a frame and links the next buffer in that time, and drops the frame if the
+   program is already in a buffer again. */
 static void
 bt_field_timer(void *priv)
 {
@@ -1299,6 +1305,11 @@ bt_field_timer(void *priv)
     dev->blanking = 0;
     timer_on_auto(&dev->field_timer, bt_field_period(dev) - bt_vblank_period(dev));
     dev->field = !dev->field;
+    if (dev->video.field_open) {
+        dev->video.field_open = 0;
+        bt_q_mark(&dev->video, odd ? ST_VRO : ST_VRE);
+        bt_risc_feed(&dev->video);
+    }
     if (R8(0x0dc) & 0x0f)
         R8(0x0e8)++;
     dev->video.int_stat |= INT_VSYNC | INT_HSYNC;

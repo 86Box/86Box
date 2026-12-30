@@ -9,6 +9,7 @@ on:
       - 3rdparty/**
       - CMakeLists.txt
       - CMakePresets.json
+      - .github/actions/setup-msys2/**
       - .github/workflows/tests.yml
   push:
     branches: [master]
@@ -77,6 +78,48 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ctest-logs
+          path: |
+            build/Testing/Temporary/LastTest.log
+            build/Testing/Temporary/LastTestsFailed.log
+          retention-days: 7
+
+  windows:
+    name: Windows x86_64 (UCRT64, Qt 6)
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare MSYS2 environment
+        uses: ./.github/actions/setup-msys2
+        with:
+          msystem: UCRT64
+
+      - name: Install test dependencies
+        run: pacman -S --needed --noconfirm "${MINGW_PACKAGE_PREFIX}-gtest" "${MINGW_PACKAGE_PREFIX}-python"
+
+      - name: Configure tests
+        run: cmake --preset development -B build -DUSE_QT6=ON -DSTATIC_BUILD=OFF -DBUILD_TESTING=ON -DTIMING_TESTS=ON
+
+      - name: Build tests
+        run: cmake --build build --target tests/all src/cpu/tests/all debugger_commands_tests pc98_118_deviceconfig_tests -- -k 0
+
+      - name: Run tests
+        id: ctest
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build --output-on-failure --no-tests=error -E '^Rage128\.'
+
+      - name: Upload failed test logs
+        if: failure() && steps.ctest.outcome == 'failure'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ctest-logs-windows
           path: |
             build/Testing/Temporary/LastTest.log
             build/Testing/Temporary/LastTestsFailed.log

@@ -260,7 +260,8 @@ pic_slave_on(pic_t *dev, int channel)
 {
     pic_log("pic_slave_on(%i): %i, %02X, %02X\n", channel, pic_cascade_mode(dev), dev->icw4 & 0x0c, dev->icw3 & (1 << channel));
 
-    return pic_cascade_mode(dev) && (dev->is_master || ((dev->icw4 & 0x0c) == 0x0c)) && (dev->icw3 & (1 << channel));
+    return (channel >= 0) && (channel < 8) && (dev->slaves[channel] != NULL) &&
+           pic_cascade_mode(dev) && (dev->is_master || ((dev->icw4 & 0x0c) == 0x0c)) && (dev->icw3 & (1 << channel));
 }
 
 static __inline int
@@ -1540,8 +1541,8 @@ picinterrupt(void)
                 /* Error correction mechanism: Do a supurious IRQ 15 (spurious IRQ 7 on PIC 2). */
                 pic.slaves[pic.interrupt]->int_pending = 1;
                 pic.slaves[pic.interrupt]->interrupt = 0x07;
-            } else
-                pic.interrupt |= 0x40; /* Mark slave pending. */
+            }
+            pic.interrupt |= 0x40; /* Mark slave pending. */
         }
     } else {
         /* pic.int_pending was somehow cleared despite the fact we made it here,

@@ -330,7 +330,7 @@ typedef struct {
     uint32_t handover_walk;
     uint32_t handover_walk_part;
 
-#    if defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64)
+#    if defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64) || defined(__loongarch_lp64)
     /* For the block link routines (codegen_link.h). link_short is 0 once C
        may have run since they last made every check, else the state they
        found, and link_floor then is how many cycles must be left for no
@@ -900,13 +900,14 @@ extern void x87_dumpregs(void);
 extern void x87_reset(void);
 #endif
 
-extern int  cpu_effective;
 extern int  cpu_alt_reset;
-extern void cpu_dynamic_switch(int new_cpu);
 
-extern void cpu_reset_clock(void);
-extern void cpu_set_turbo(int turbo);
-extern void cpu_set_clock_divider(int divider);
+/* The clock of the IBM PC and XT, and of the turbo boards' slow mode, in Hz. */
+#define CPU_CLOCK_XT 4772728
+
+extern void   cpu_reset_clock(void);
+extern double cpu_get_normal_clock(void);
+extern void   cpu_set_input_clock(double clock);
 
 extern int  cpu_turbo_button_available(void);
 extern int  cpu_turbo_button_get(void);

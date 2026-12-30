@@ -72,21 +72,6 @@ machine_pc9821ap2_init(const machine_t *m)
     return 0;
 }
 int
-machine_pc9821an_init(const machine_t *m)
-{
-    (void) m;
-    return 0;
-}
-uint32_t
-machine_pc98_cpu_board_speed(int m, const char *family, uint32_t rspeed, double multi)
-{
-    (void) m;
-    (void) family;
-    (void) rspeed;
-    (void) multi;
-    return 0;
-}
-int
 machine_xt_ec1834_init(const machine_t *m)
 {
     (void) m;
@@ -118,9 +103,11 @@ machine_at_vect486n_init(const machine_t *m)
     return 0;
 }
 #include "pc98_config.inc"
+#include "pc98_board.inc"
 #include "pc98_profiles.inc"
 static ini_t test_ini;
 int          machine;
+int          cpu;
 ini_t
 config_get_ini(void)
 {
@@ -283,7 +270,7 @@ test_da_cpus(void)
                         continue;
                     count++;
                     const uint32_t hz = mhz * (doubled ? 2000000u : 1000000u);
-                    CHECK(cpu_board_speed(da, f, &f->cpus[c]) == hz);
+                    CHECK(cpu_board_speed(da, &f->cpus[c]) == hz);
                     if (doubled || !strcmp(f->internal_name, "i386dx"))
                         CHECK(f->cpus[c].rspeed == hz);
                 }
@@ -297,7 +284,7 @@ test_da_cpus(void)
     const int saved_machine = machine;
     machine = da;
     cpu_f = cpu_get_family("i386dx");
-    cpu_effective = 0;
+    cpu = 0;
     config_set_int(pc9801da_device.name, "cpu_clock", 8);
     cpu_cache_ext_enabled = cpu_cache_int_enabled = 1;
     cpu_update_waitstates();
@@ -349,7 +336,7 @@ test_xe10_profile(void)
     CHECK(!strcmp(machines[2].internal_name, "pc9821xe10"));
     CHECK(machines[2].init == machine_pc9821xe10_init);
     CHECK(machines[2].vid_device == &pc9821xe10_video_device);
-    CHECK(machines[2].ide_device == &ide_pc9801bx4_device);
+    CHECK(machines[2].hdc_device == &ide_pc9801bx4_device);
     CHECK(machines[2].device == &pc9821xe10_device);
     CHECK(!(machines[2].flags & MACHINE_PCI_INTERNAL));
     for (const cpu_family_t *f = cpu_families; f->package; f++) {
@@ -407,7 +394,7 @@ test_ap2_profile(void)
     CHECK(ap2->fdc_device == &fdc_pc98_device);
     CHECK(ap2->flags & MACHINE_VIDEO_FIXED);
     CHECK(ap2->bus_flags == MACHINE_PC98);
-    CHECK(ap2->ide_device == &ide_pc9821ap2_device);
+    CHECK(ap2->hdc_device == &ide_pc9821ap2_device);
     CHECK(ap2->flags & MACHINE_IDE);
     CHECK((ap2->flags & (MACHINE_SOUND | MACHINE_SOUND_FIXED)) == (MACHINE_SOUND | MACHINE_SOUND_FIXED));
     CHECK(ap2->snd_device == &pc98_86_internal_device);

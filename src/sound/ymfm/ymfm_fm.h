@@ -127,6 +127,7 @@ public:
 	uint32_t irq_reset() const                       { return 0; } // OPL only
 	uint32_t noise_enable() const                    { return 0; } // OPM only
 	uint32_t rhythm_enable() const                   { return 0; } // OPL only
+	uint32_t timer_b_scale() const                   { return 16; } // OPP (YM2164) overrides to 32
 
 	// per-operator register defaults
 	uint32_t op_ssg_eg_enable(uint32_t opoffs) const { return 0; } // OPN(A) only

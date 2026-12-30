@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-27 10:02+0000\n"
-"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
+"PO-Revision-Date: 2026-12-30 13:04+0000\n"
+"Last-Translator: Hisuzu <185547947+sentogahara@users.noreply.github.com>\n"
 "Language-Team: Turkish <https://weblate.86box.net/projects/86box/86box/tr/>\n"
 "Language: tr-TR\n"
 "MIME-Version: 1.0\n"
@@ -819,7 +819,7 @@ msgid "Audio file"
 msgstr "Ses dosyası"
 
 msgid "Audio and video files"
-msgstr ""
+msgstr "Ses ve video dosyaları"
 
 msgid "Network stream"
 msgstr "Ağ yayını"
@@ -869,19 +869,19 @@ msgid "Floppy disk controller:"
 msgstr "Disket denetleyicisi:"
 
 msgid "Floppy disk controller"
-msgstr ""
+msgstr "Disket sürücü denetleyicisi"
 
 msgid "CD-ROM controller:"
 msgstr "CD-ROM denetleyicisi:"
 
 msgid "CD-ROM interface"
-msgstr ""
+msgstr "CD-ROM arayüzü"
 
 msgid "CD-ROM interface address"
-msgstr ""
+msgstr "CD-ROM arayüz adresi"
 
 msgid "Enable Creative CD-ROM interface (MKE)"
-msgstr ""
+msgstr "Creative CD-ROM arayüzünü (MKE) etkinleştir"
 
 msgid "Mitsumi interface"
 msgstr "Mitsumi arayüzü"
@@ -992,13 +992,13 @@ msgid "Onboard %1"
 msgstr "Entegre %1"
 
 msgid "Onboard S3 86C928 (1 MB, An/U8W)"
-msgstr ""
+msgstr "Entegre S3 86C928 (1 MB, An/U8W)"
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
-msgstr ""
+msgstr "WSN-V MPEG kartı (MELCO MBO-D, S3 Scenic/MX2)"
 
 msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
-msgstr ""
+msgstr "WSN-V FM ses kartı (MELCO SRO-F, YMF288)"
 
 msgid "Onboard controller"
 msgstr "Entegre denetleyici"
@@ -1036,19 +1036,19 @@ msgid "Cylinders:"
 msgstr "Silindirler:"
 
 msgid "Sector size:"
-msgstr ""
+msgstr "Sektör boyutu:"
 
 msgid "Sector size in bytes"
-msgstr ""
+msgstr "Bayt cinsinden sektör boyutu"
 
 msgid "256-byte sector images are only offered on PC-98 machines"
-msgstr ""
+msgstr "256 bayt sektör görüntüleri yalnızca PC-98 makinelerinde kullanılabilir"
 
 msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
-msgstr ""
+msgstr "PC-9801-27, SASI hard diskler için 256 bayt sektörler kullanır"
 
 msgid "Image creation on this interface uses 512-byte sectors"
-msgstr ""
+msgstr "Bu arayüzde oluşturulan görüntüler 512 bayt sektörler kullanır"
 
 msgid "Size (MB):"
 msgstr "Boyut (MB):"
@@ -1060,10 +1060,10 @@ msgid "Image Format:"
 msgstr "Görüntü Biçimi:"
 
 msgid "Allocation:"
-msgstr ""
+msgstr "Paylaştırma:"
 
 msgid "Cluster size:"
-msgstr ""
+msgstr "Küme boyutu:"
 
 msgid "Block Size:"
 msgstr "Blok boyutu:"
@@ -1301,10 +1301,12 @@ msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
 msgstr "IPv4 ve ARP'yi 802.3 LLC/SNAP olarak al"
 
 msgid "Subnet:"
-msgstr ""
+msgstr "Altağ:"
 
 msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
 msgstr ""
+"Bu SLiRP adaptörüne özel /24 altağı. Burada yalnızca ilk üç sekizliler "
+"(oktetler) belirlenebilir. Varsayılan değerler için boş bırakın."
 
 msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
 msgstr ""
@@ -7195,4 +7197,25 @@ msgid "SCSI address"
 msgstr ""
 
 msgid "SCSI IRQ"
+msgstr ""
+
+msgid "Drive type"
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
 msgstr ""

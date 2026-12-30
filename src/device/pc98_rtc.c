@@ -36,8 +36,13 @@ struct pc98_rtc_t {
     uint64_t        tp_cur_ns;
     uint8_t         ext_mode;     /* 0022h: uPD4993 extended-mode switch (bit 4) */
     uint8_t         cal_irq_ctrl; /* 0128h: calendar timer interrupt control */
+    uint8_t         cal_phase;    /* Free-running TP divider */
     uint8_t         cal_enabled;  /* 0128h answers, see pc98_rtc_set_cal_enabled() */
 };
+
+#define CAL_IRQ_ENABLE 0x80
+#define CAL_TICK       0x10
+#define CAL_RATE_MASK  0x03
 
 /* Battery-backed clock in the machine's NVR file: the chip's six time bytes,
  * then a signature. The running time lives in the core's internal clock
@@ -295,7 +300,16 @@ pc98_rtc_tp_tick(void *priv)
     if (d->tp_cur_ns == 0)
         return;
     timer_advance_u64(&d->tp_timer, (uint64_t) ((double) d->tp_cur_ns * (double) TIMER_USEC / 1000.0));
-    if (d->cal_irq_ctrl & 1u)
+
+    /* On the Xe10, 0128h bits 1:0 select TP, TP/2, off or TP/4.
+       The divider keeps running across rate and IRQ enable changes. */
+    const uint8_t rate = d->cal_irq_ctrl & CAL_RATE_MASK;
+    d->cal_phase++;
+    if ((rate == 2) || (d->cal_phase & rate))
+        return;
+
+    d->cal_irq_ctrl |= CAL_TICK;
+    if (d->cal_irq_ctrl & CAL_IRQ_ENABLE)
         picint(1u << 15);
 }
 
@@ -338,12 +352,15 @@ rtc_ext_mode_out(uint16_t port, uint8_t val, void *priv)
 static uint8_t
 cal_irq_in(uint16_t port, void *priv)
 {
-    const pc98_rtc_t *d = (const pc98_rtc_t *) priv;
+    pc98_rtc_t *d = (pc98_rtc_t *) priv;
     (void) port;
     if (!d->cal_enabled)
         return 0xff;
-    picintc(1u << 15);
-    return d->cal_irq_ctrl;
+
+    /* Reading clears the tick flag independently of the PIC's IRQ15 request. */
+    const uint8_t val = d->cal_irq_ctrl;
+    d->cal_irq_ctrl &= ~CAL_TICK;
+    return val;
 }
 
 static void
@@ -353,9 +370,7 @@ cal_irq_out(uint16_t port, uint8_t val, void *priv)
     (void) port;
     if (!d->cal_enabled)
         return;
-    d->cal_irq_ctrl = val;
-    if (!(val & 1u))
-        picintc(1u << 15);
+    d->cal_irq_ctrl = val & (CAL_IRQ_ENABLE | CAL_RATE_MASK);
 }
 
 static void
@@ -366,6 +381,7 @@ pc98_rtc_reset(void *priv)
     d->cal_enabled  = 1;
     d->ext_mode     = 0;
     d->cal_irq_ctrl = 0;
+    d->cal_phase    = 0;
     picintc(1u << 15);
     pc98_rtc_chip_reset(&d->chip);
     d->tp_cur_ns = 0;
