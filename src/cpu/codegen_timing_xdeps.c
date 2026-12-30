@@ -29,10 +29,10 @@
    of the 0F 00, 0F 01 and 0F BA groups, and the x87 stack reads and pushes.
 
    The K5 reads this set, and the Pentium its 0F map. The opcode_deps tables are
-   the ones the existing models were tuned against and stay as they are; moving
-   a model onto these moves its figures. A table the two sets would hold identically exists
-   once, as opcode_deps_*, and codegen_timing_common.h maps its opcode_xdeps_*
-   name onto it. */
+   the ones the other models were tuned against; moving a model onto these moves
+   its figures. A table the two sets would hold identically exists once, as
+   opcode_deps_*, and codegen_timing_common.h maps its opcode_xdeps_* name onto
+   it. */
 
 uint64_t opcode_xdeps[256] = {
     // clang-format off
@@ -144,8 +144,8 @@ uint64_t opcode_xdeps[256] = {
 
 /*                                                      RET imm                   RET*/
 /*c0*/  0,                       0,                     SRCDEP_ESP | DSTDEP_ESP,  IMPL_ESP,
-/*      LES                      LDS                    MOV                       MOV*/
-        DSTDEP_REG | MODRM,      DSTDEP_REG | MODRM,    MODRM | HAS_IMM8,         MODRM | HAS_IMM1632,
+/*      LES                            LDS                    MOV                       MOV*/
+        DSTDEP_REG | WIDE_REG | MODRM, DSTDEP_REG | MODRM,    MODRM | HAS_IMM8,         MODRM | HAS_IMM1632,
 /*      ENTER                    LEAVE                  RETF                      RETF*/
         IMPL_ESP,                IMPL_ESP,              IMPL_ESP,                 IMPL_ESP,
 /*      INT3                     INT                    INTO                      IRET*/
@@ -153,7 +153,7 @@ uint64_t opcode_xdeps[256] = {
 
 /*d0*/  0,                       0,                       0,                      0,
 /*      AAM                                     AAD                                     SETALC                    XLAT*/
-        SRCDEP_EAX | DSTDEP_EAX | DSTDEP_FLAGS, SRCDEP_EAX | DSTDEP_EAX | DSTDEP_FLAGS, SRCDEP_EAX | SRCDEP_CF,   SRCDEP_EAX | SRCDEP_EBX,
+        SRCDEP_EAX | DSTDEP_EAX | DSTDEP_FLAGS, SRCDEP_EAX | DSTDEP_EAX | DSTDEP_FLAGS, DSTDEP_EAX | SRCDEP_CF,   SRCDEP_EAX | SRCDEP_EBX,
         0,                       0,                       0,                      0,
         0,                       0,                       0,                      0,
 
@@ -265,7 +265,7 @@ uint64_t opcode_xdeps_mod3[256] = {
 /*      MOV                             MOV                             MOV                                                       MOV*/
         SRCDEP_REG | DSTDEP_RM | MODRM, SRCDEP_REG | DSTDEP_RM | MODRM, SRCDEP_RM | DSTDEP_REG | MODRM,                           SRCDEP_RM | DSTDEP_REG | MODRM,
 /*      MOV from seg                    LEA                             MOV to seg                                                POP*/
-        DSTDEP_RM | MODRM,              DSTDEP_REG | MODRM,             SRCDEP_RM | MODRM,                                        IMPL_ESP | DSTDEP_RM | MODRM,
+        DSTDEP_RM | WIDE_RM | MODRM,    DSTDEP_REG | MODRM,             SRCDEP_RM | WIDE_RM | MODRM,                              IMPL_ESP | DSTDEP_RM | MODRM,
 
 /*      NOP                                                XCHG                                                XCHG                                              XCHG*/
 /*90*/  0,                                                 SRCDEP_EAX | DSTDEP_EAX | SRCDEP_ECX | DSTDEP_ECX, SRCDEP_EAX | DSTDEP_EAX | SRCDEP_EDX | DSTDEP_EDX, SRCDEP_EAX | DSTDEP_EAX | SRCDEP_EBX | DSTDEP_EBX,
@@ -296,8 +296,8 @@ uint64_t opcode_xdeps_mod3[256] = {
 
 /*                                                      RET imm                         RET*/
 /*c0*/  0,                       0,                     SRCDEP_ESP | DSTDEP_ESP,        IMPL_ESP,
-/*      LES                      LDS                    MOV                             MOV*/
-        DSTDEP_REG | MODRM,      DSTDEP_REG | MODRM,    DSTDEP_RM | MODRM | HAS_IMM8,   DSTDEP_RM | MODRM | HAS_IMM1632,
+/*      LES                            LDS                    MOV                             MOV*/
+        DSTDEP_REG | WIDE_REG | MODRM, DSTDEP_REG | MODRM,    DSTDEP_RM | MODRM | HAS_IMM8,   DSTDEP_RM | MODRM | HAS_IMM1632,
 /*      ENTER                    LEAVE                  RETF                            RETF*/
         IMPL_ESP,                IMPL_ESP,              IMPL_ESP,                       IMPL_ESP,
 /*      INT3                     INT                    INTO                            IRET*/
@@ -305,7 +305,7 @@ uint64_t opcode_xdeps_mod3[256] = {
 
 /*d0*/  0,                       0,                       0,                      0,
 /*      AAM                                     AAD                                     SETALC                    XLAT*/
-        SRCDEP_EAX | DSTDEP_EAX | DSTDEP_FLAGS, SRCDEP_EAX | DSTDEP_EAX | DSTDEP_FLAGS, SRCDEP_EAX | SRCDEP_CF,   SRCDEP_EAX | SRCDEP_EBX,
+        SRCDEP_EAX | DSTDEP_EAX | DSTDEP_FLAGS, SRCDEP_EAX | DSTDEP_EAX | DSTDEP_FLAGS, DSTDEP_EAX | SRCDEP_CF,   SRCDEP_EAX | SRCDEP_EBX,
         0,                       0,                       0,                      0,
         0,                       0,                       0,                      0,
 
@@ -725,6 +725,7 @@ uint64_t opcode_xdeps_shift_cl_mod3[8] = {
    NOT is the one member that writes no flags. MUL and IMUL write only the
    carry and the overflow; DIV and IDIV leave every status flag undefined,
    which still means the hardware writes them. */
+#define ACC_BYTE     (SRCDEP_EAX | DSTDEP_EAX) /* the byte forms leave EDX alone */
 #define MULDIV_A     (SRCDEP_EAX | DSTDEP_EAX | DSTDEP_EDX)
 #define DIV_A        (SRCDEP_EAX | SRCDEP_EDX | DSTDEP_EAX | DSTDEP_EDX)
 #define MUL_FLAGS    (DSTDEP_CF | DSTDEP_OF)
@@ -734,7 +735,7 @@ uint64_t opcode_xdeps_f6[8] = {
 /*      TEST                              TEST                              NOT                             NEG*/
         MODRM | DSTDEP_FLAGS,             MODRM | DSTDEP_FLAGS,             MODRM,                          MODRM | DSTDEP_FLAGS,
 /*      MUL                               IMUL                              DIV                             IDIV*/
-        MULDIV_A | MODRM | MUL_FLAGS,     MULDIV_A | MODRM | MUL_FLAGS,     DIV_A | MODRM | DSTDEP_FLAGS,   DIV_A | MODRM | DSTDEP_FLAGS
+        ACC_BYTE | MODRM | MUL_FLAGS,     ACC_BYTE | MODRM | MUL_FLAGS,     ACC_BYTE | MODRM | DSTDEP_FLAGS,   ACC_BYTE | MODRM | DSTDEP_FLAGS
     // clang-format on
 };
 uint64_t opcode_xdeps_f6_mod3[8] = {
@@ -742,7 +743,7 @@ uint64_t opcode_xdeps_f6_mod3[8] = {
 /*      TEST                                          TEST                                          NOT                             NEG*/
         SRCDEP_RM | MODRM | DSTDEP_FLAGS,             SRCDEP_RM | MODRM | DSTDEP_FLAGS,             SRCDEP_RM | DSTDEP_RM | MODRM,  SRCDEP_RM | DSTDEP_RM | MODRM | DSTDEP_FLAGS,
 /*      MUL                                           IMUL                                          DIV                                          IDIV*/
-        MULDIV_A | SRCDEP_RM | MODRM | MUL_FLAGS,     MULDIV_A | SRCDEP_RM | MODRM | MUL_FLAGS,     DIV_A | SRCDEP_RM | MODRM | DSTDEP_FLAGS,    DIV_A | MODRM | DSTDEP_FLAGS
+        ACC_BYTE | SRCDEP_RM | MODRM | MUL_FLAGS,     ACC_BYTE | SRCDEP_RM | MODRM | MUL_FLAGS,     ACC_BYTE | SRCDEP_RM | MODRM | DSTDEP_FLAGS,    ACC_BYTE | SRCDEP_RM | MODRM | DSTDEP_FLAGS
     // clang-format on
 };
 uint64_t opcode_xdeps_f7[8] = {
@@ -758,10 +759,11 @@ uint64_t opcode_xdeps_f7_mod3[8] = {
 /*      TEST                                          TEST                                          NOT                             NEG*/
         SRCDEP_RM | MODRM | DSTDEP_FLAGS,             SRCDEP_RM | MODRM | DSTDEP_FLAGS,             SRCDEP_RM | DSTDEP_RM | MODRM,  SRCDEP_RM | DSTDEP_RM | MODRM | DSTDEP_FLAGS,
 /*      MUL                                           IMUL                                          DIV                                          IDIV*/
-        MULDIV_A | SRCDEP_RM | MODRM | MUL_FLAGS,     MULDIV_A | SRCDEP_RM | MODRM | MUL_FLAGS,     DIV_A | SRCDEP_RM | MODRM | DSTDEP_FLAGS,    DIV_A | MODRM | DSTDEP_FLAGS
+        MULDIV_A | SRCDEP_RM | MODRM | MUL_FLAGS,     MULDIV_A | SRCDEP_RM | MODRM | MUL_FLAGS,     DIV_A | SRCDEP_RM | MODRM | DSTDEP_FLAGS,    DIV_A | SRCDEP_RM | MODRM | DSTDEP_FLAGS
     // clang-format on
 };
 
+#undef ACC_BYTE
 #undef MULDIV_A
 #undef DIV_A
 #undef MUL_FLAGS

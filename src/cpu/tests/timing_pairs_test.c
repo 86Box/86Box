@@ -541,6 +541,105 @@ check_pentium_targets_0f(void)
     }
 }
 
+/* An entry against the registers the instruction reads and writes, in every
+   table that has it. For an instruction without a ModR/M byte the first byte of
+   the next one selects the table, so both must say the same. */
+typedef struct {
+    const char     *text;
+    const uint64_t *tables[4];
+    int             index;
+    uint8_t         modrm;
+    int             bit8;
+    uint8_t         reads;
+    uint8_t         writes;
+} entry_t;
+
+static void
+check_entries(const char *what, const entry_t *entries, int count)
+{
+    int cases = 0;
+
+    for (int i = 0; i < count; i++) {
+        const entry_t *entry = &entries[i];
+
+        for (int t = 0; t < 4 && entry->tables[t]; t++) {
+            uint64_t deps   = entry->tables[t][entry->index];
+            uint8_t  reads  = (uint8_t) get_srcdep_mask(deps, entry->modrm, entry->bit8, OP_32);
+            uint8_t  writes = (uint8_t) get_dstdep_mask(deps, entry->modrm, entry->bit8);
+
+            cases++;
+            if (reads != entry->reads || writes != entry->writes)
+                fail("FAIL mask: %s, table %i reads %02x and writes %02x, expected %02x and %02x\n",
+                     entry->text, t, reads, writes, entry->reads, entry->writes);
+        }
+    }
+
+    printf("table entries, %s: %i cases\n", what, cases);
+}
+
+/* A byte MUL or DIV uses AX only, and IDIV reads its operand. SALC writes AL. */
+static void
+check_accumulator(void)
+{
+#define ONE_BYTE { opcode_deps, opcode_deps_mod3, opcode_xdeps, opcode_xdeps_mod3 }
+#define F6_REG   { opcode_deps_f6_mod3, opcode_xdeps_f6_mod3 }
+#define F6_MEM   { opcode_deps_f6, opcode_xdeps_f6 }
+#define F7_REG   { opcode_deps_f7_mod3, opcode_xdeps_f7_mod3 }
+    static const entry_t entries[] = {
+        { "SALC",       ONE_BYTE, 0xd6, 0,    0, 0,                  EAX_        },
+        { "MUL CL",     F6_REG,   4,    0xe1, 1, EAX_ | ECX_,        EAX_        },
+        { "IMUL CL",    F6_REG,   5,    0xe9, 1, EAX_ | ECX_,        EAX_        },
+        { "DIV CL",     F6_REG,   6,    0xf1, 1, EAX_ | ECX_,        EAX_        },
+        { "IDIV CL",    F6_REG,   7,    0xf9, 1, EAX_ | ECX_,        EAX_        },
+        { "MUL [ESI]",  F6_MEM,   4,    0x26, 1, EAX_ | ESI_,        EAX_        },
+        { "IMUL [ESI]", F6_MEM,   5,    0x2e, 1, EAX_ | ESI_,        EAX_        },
+        { "DIV [ESI]",  F6_MEM,   6,    0x36, 1, EAX_ | ESI_,        EAX_        },
+        { "IDIV [ESI]", F6_MEM,   7,    0x3e, 1, EAX_ | ESI_,        EAX_        },
+        { "MUL EBX",    F7_REG,   4,    0xe3, 0, EAX_ | EBX_,        EAX_ | EDX_ },
+        { "DIV EBX",    F7_REG,   6,    0xf3, 0, EAX_ | EDX_ | EBX_, EAX_ | EDX_ },
+        { "IDIV EBX",   F7_REG,   7,    0xfb, 0, EAX_ | EDX_ | EBX_, EAX_ | EDX_ }
+    };
+
+    check_entries("MUL, DIV and SALC", entries, sizeof(entries) / sizeof(entries[0]));
+}
+
+/* LES and MOV from and to a segment register have even opcodes, but full
+   registers. A byte MUL or DIV writes only AX. */
+static void
+check_targets(void)
+{
+    static const writer_t writers[] = {
+        { "LES EDI,[EBX]", { 2, { 0xc4, 0x3b } }, EDI_ },
+        { "LES EBX,[ESI]", { 2, { 0xc4, 0x1e } }, EBX_ },
+        { "MOV EBP,DS",    { 2, { 0x8c, 0xdd } }, EBP_ },
+        { "MUL CL",        { 2, { 0xf6, 0xe1 } }, EAX_ },
+        { "IDIV CL",       { 2, { 0xf6, 0xf9 } }, EAX_ },
+        { "SALC",          { 1, { 0xd6 } },       EAX_ }
+    };
+    int cases = 0;
+
+    check_writers("registers written", writers, sizeof(writers) / sizeof(writers[0]));
+
+    /* The other models read the same entries, or the K5's. */
+    for (int reg = 0; reg < 8; reg++) {
+        const uint64_t les[2]  = { opcode_deps[0xc4], opcode_xdeps[0xc4] };
+        const uint64_t from[2] = { opcode_deps_mod3[0x8c], opcode_xdeps_mod3[0x8c] };
+        const uint64_t to[2]   = { opcode_deps_mod3[0x8e], opcode_xdeps_mod3[0x8e] };
+
+        for (int i = 0; i < 2; i++) {
+            cases += 3;
+            if (get_dstdep_mask(les[i], (reg << 3) | 6, 1) != (1u << reg))
+                fail("FAIL mask: LES %s is not marked as writing it\n", reg32_names[reg]);
+            if (get_dstdep_mask(from[i], 0xc0 | reg, 1) != (1u << reg))
+                fail("FAIL mask: MOV %s,ES is not marked as writing it\n", reg32_names[reg]);
+            if (get_srcdep_mask(to[i], 0xc0 | reg, 1, OP_32) != (1u << reg))
+                fail("FAIL mask: MOV ES,%s is not marked as reading it\n", reg32_names[reg]);
+        }
+    }
+
+    printf("full registers of even opcodes: %i cases\n", cases);
+}
+
 /* ------------------------------------------------------------------ */
 /* SETcc r8                                                            */
 /* ------------------------------------------------------------------ */
@@ -730,6 +829,8 @@ main(void)
     check_pentium_groups();
     check_pentium_writes();
     check_pentium_targets_0f();
+    check_targets();
+    check_accumulator();
     check_setcc();
     check_addr16();
     check_sib();
