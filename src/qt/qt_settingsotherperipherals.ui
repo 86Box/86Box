@@ -233,7 +233,7 @@
            </layout>
           </item>
 
-          <item row="5">
+          <item row="6">
            <layout class="QHBoxLayout" name="horizontalLayoutVirtioRng">
             <item>
              <widget class="QCheckBox" name="checkBoxVirtioRng">
@@ -245,7 +245,7 @@
            </layout>
           </item>
 
-          <item row="6">
+          <item row="7">
            <layout class="QHBoxLayout" name="horizontalLayoutVirtioBalloon">
             <item>
              <widget class="QCheckBox" name="checkBoxVirtioBalloon">
