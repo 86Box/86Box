@@ -251,7 +251,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC5150,
-        .flags     = MACHINE_FLAGS_NONE,
+        .flags     = MACHINE_TURBO_XT_IO,
         .ram       = {
             .min  = 16,
             .max  = 64,
@@ -298,7 +298,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC5150,
-        .flags     = MACHINE_FLAGS_NONE,
+        .flags     = MACHINE_TURBO_XT_IO,
         .ram       = {
             .min  = 64,
             .max  = 256,
@@ -545,7 +545,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC,
-        .flags     = MACHINE_VIDEO_FIXED,
+        .flags     = MACHINE_VIDEO_FIXED | MACHINE_TURBO_XT_IO,
         .ram       = {
             .min  = 64,
             .max  = 640,
@@ -1767,7 +1767,7 @@ const machine_t machines[] = {
             .max_multi   = 0
         },
         .bus_flags = MACHINE_PC,
-        .flags     = MACHINE_FLAGS_NONE,
+        .flags     = MACHINE_TURBO_XT_IO,
         .ram       = {
             .min  = 64,
             .max  = 640,
