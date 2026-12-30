@@ -89,7 +89,28 @@ public:
         const uint64_t before = cycles;
         if (idle) ++cycles;
         else instruction();
-        if (timer_enabled) tick(unsigned(cycles - before));
+        if (!timer_enabled) return;
+        const auto count = unsigned(cycles - before);
+        if (count < data[TIM]) data[TIM] = uint16_t(data[TIM] - count);
+        else tick(count);
+    }
+
+    // Whether it is at the top of a loop of BIT and BBZ that waits for a bit of memory,
+    // with no interrupt due that could set it: then only another processor can. That takes WAIT_CYCLES each time round.
+    static constexpr unsigned WAIT_CYCLES = 4;
+    bool waits() const {
+        const uint16_t op = fetch(pc);
+        if ((op & 0xf080) != 0x9000 || fetch(uint16_t(pc + 1)) != 0xf880 || fetch(uint16_t(pc + 2)) != pc) return false;
+        const uint16_t a = uint16_t(dp << 7 | (op & 0x7f));
+        return a > GREG && !(read(a) >> (15 - (op >> 8 & 15)) & 1) && !idle && !repeat_ &&
+               !(data[IMR] & (ifr | TINT));
+    }
+    // Go round it so many times.
+    void wait(uint64_t times) {
+        if (!times) return;
+        tc = false;
+        cycles += times * WAIT_CYCLES;
+        if (timer_enabled) tick(unsigned(times * WAIT_CYCLES));
     }
 
 private:
@@ -237,6 +258,7 @@ private:
             }
             return;
         }
+        if (times == 1) { ++cycles; execute(op); return; }
         const uint16_t next = pc;
         for (unsigned n = 0; n < times; ++n) { pc = next; ++cycles; execute(op); }
     }
