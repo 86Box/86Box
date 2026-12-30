@@ -6766,6 +6766,9 @@ msgstr "Ràdio FM"
 msgid "Odd raster brightness (200-line mode)"
 msgstr "Brillantor de la trama senar (mode de 200 línies)"
 
+msgid "Use GDC microcode"
+msgstr ""
+
 msgid "Linear interpolation (200-line graphics)"
 msgstr "Interpolació lineal (gràfics de 200 línies)"
 

@@ -6730,6 +6730,9 @@ msgstr "FM rádio"
 msgid "Odd raster brightness (200-line mode)"
 msgstr "Jas nepárnych rastrových riadkov (200-riadkový režim)"
 
+msgid "Use GDC microcode"
+msgstr ""
+
 msgid "Linear interpolation (200-line graphics)"
 msgstr "Lineárna interpolácia (200-riadková grafika)"
 

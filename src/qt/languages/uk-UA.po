@@ -6988,6 +6988,9 @@ msgstr "FM-радіо"
 msgid "Odd raster brightness (200-line mode)"
 msgstr "Яскравість непарного растра (200-рядковий режим)"
 
+msgid "Use GDC microcode"
+msgstr ""
+
 msgid "Linear interpolation (200-line graphics)"
 msgstr "Лінійна інтерполяція (200-рядкова графіка)"
 

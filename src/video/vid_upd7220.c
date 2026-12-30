@@ -58,6 +58,10 @@
 #define WORK_WDAT      3
 #define WORK_RDAT      4
 
+#define UCODE_ENTRY     0x40
+#define UCODE_FRAME     0x60
+#define UCODE_PARTITION 0x61
+
 #define LPEN_WAIT_CLOCKS 5u
 
 static void engine_schedule(upd7220_t *g);
@@ -65,8 +69,18 @@ static int  display_line(const upd7220_t *g, const uint8_t *ra, unsigned line,
                          upd7220_display_line_t *out);
 
 static bool
+microcoded(const upd7220_t *g)
+{
+    return g->control[UCODE_ENTRY] != 0;
+}
+
+static bool
 is_reset(const upd7220_t *g, uint8_t cr)
 {
+    /* The RESET input decoder precedes the FIFO. DB0 is a don't-care
+     * on the 7220, as is DB3 on the 7220A. */
+    if (microcoded(g))
+        return !(cr & (g->model == upd7220 ? 0xfe : 0xf6));
     return cr == CMD_RESET || (g->model != upd7220 && (cr == CMD_RESET2 || cr == CMD_RESET3));
 }
 
@@ -158,6 +172,10 @@ schedule_read_latch(upd7220_t *g)
 {
     /* The host reads a separate data register. Each byte takes four clocks
      * to move out of the RAM FIFO into that register (NEC manual 5-1). */
+    /* CURD and LPRD turn the FIFO over to the host as a complete reply.
+     * RDAT streams each memory cycle as soon as DBIN is available. */
+    if (g->seq.roa && !g->seq.reading && g->fifo_count < 16)
+        return;
     if (g->fifo_dir == FIFO_READ && g->fifo_count && !g->read_ready && !g->read_clocks)
         g->read_clocks = 4;
 }
@@ -707,6 +725,10 @@ upd7220_set_bus_position(upd7220_t *g, uint32_t hclock, uint16_t line)
 static void
 finish_work(upd7220_t *g)
 {
+    if (g->work_kind == WORK_GCHR && microcoded(g)) {
+        g->seq.roa        = 0;
+        g->command_active = 0;
+    }
     g->work_kind = WORK_NONE;
     g->sr &= (uint8_t) ~UPD7220_SR_DRAW;
     reset_figs(g);
@@ -718,7 +740,7 @@ figure_step(upd7220_t *g)
 {
     uint32_t i = g->work_index;
     if (g->work_kind == WORK_WDAT) {
-        write_vram_op(g, (g->cr >> 3) & 3, g->cr & 3, g->work_data, g->mask);
+        write_vram_op(g, g->transfer_type, g->bitmap_mod, g->work_data, g->mask);
         next_word(g, g->figs.dir);
         if (++g->work_index > g->figs.dc)
             finish_work(g);
@@ -735,8 +757,10 @@ figure_step(upd7220_t *g)
         unsigned width = g->figs.d ? g->figs.d : 8;
         unsigned odd   = g->work_row & 1;
         unsigned bit   = i / zoom;
-        uint8_t  row   = g->ra[15 - ((g->work_row / zoom) & 7)];
-        g->pattern     = (uint16_t) (row | ((uint16_t) row << 8));
+        if (!microcoded(g)) {
+            uint8_t row = g->ra[15 - ((g->work_row / zoom) & 7)];
+            g->pattern  = (uint16_t) (row | ((uint16_t) row << 8));
+        }
         draw_dot(g, odd ? width - 1 - bit : bit);
         if (++g->work_index < width * zoom) {
             next_pixel(g, odd ? ((g->work_dir + 4) & 7) : g->work_dir);
@@ -745,7 +769,13 @@ figure_step(upd7220_t *g)
             g->work_index = 0;
             if (++g->work_row >= ((uint32_t) g->figs.dc + 1) * zoom)
                 finish_work(g);
-            else {
+            else if (microcoded(g)) {
+                /* Release the DDA for the three-word character row loop. */
+                g->sr &= (uint8_t) ~UPD7220_SR_DRAW;
+                g->work_kind    = WORK_NONE;
+                g->seq.next_row = 1;
+                g->seq.steps    = 0;
+            } else {
                 /* NEC manual 4-23: the DDA needs six clocks between rows,
                  * during which DRAW goes low. The FIFO cannot decode yet. */
                 g->row_waiting = 1;
@@ -835,6 +865,18 @@ start_figure(upd7220_t *g, unsigned kind)
 }
 
 static void
+start_write_transfer(upd7220_t *g, unsigned type, uint16_t data)
+{
+    /* In bitmap mode bit 0 fills the selected lane unless the 7220A
+     * CURS write gate enables raw bitmap data. */
+    if (bitmap_drawing(g) && !g->wg)
+        data = (data & (type == 3 ? 0x100 : 1)) ? transfer_mask(type, 0xffff) : 0;
+    g->transfer_type = (uint8_t) type;
+    g->work_data     = data;
+    start_figure(g, WORK_WDAT);
+}
+
+static void
 queue_word_for_read(upd7220_t *g, uint16_t value, unsigned type)
 {
     if ((type & 3) == 0) {
@@ -870,11 +912,10 @@ rdat_fill(upd7220_t *g)
 }
 
 static void
-start_read_transfer(upd7220_t *g)
+start_read_transfer(upd7220_t *g, unsigned type)
 {
     /* RDAT takes DC words or bytes. WDAT writes its first value DC + 1 times. */
-    g->transfer_type       = (uint8_t) ((g->cr >> 3) & 3);
-    g->bitmap_mod          = (uint8_t) (g->cr & 3);
+    g->transfer_type       = (uint8_t) type;
     g->transfer_words_left = g->figs.dc;
     fifo_direction(g, FIFO_READ);
 }
@@ -892,6 +933,87 @@ slave_sync(upd7220_t *g)
 }
 
 static void
+reset_command(upd7220_t *g, uint8_t cr)
+{
+    /* RESET3 enables the display on the uPD7220A (manual appendix E). */
+    g->de     = (cr == CMD_RESET3);
+    g->resync = (cr == CMD_RESET);
+    if (g->resync && !g->master && (g->wmask_control & WMASK_TM))
+        slave_sync(g);
+    g->ead = g->lad = 0;
+    /* NEC RESET clears the execution mask; it does not clear PRAM. */
+    g->mask          = 0x0000;
+    g->wmask         = 0xffff;
+    g->wmask_control = 0;
+    g->wg            = 0;
+    g->sr &= (uint8_t) ~(UPD7220_SR_DRAW | UPD7220_SR_DMA);
+    g->dma_bytes_left = 0;
+    g->dma_phase      = 0;
+    g->lpen_age       = 2;
+    set_drq(g, 0);
+    reset_figs(g);
+}
+
+static void
+start_dma(upd7220_t *g, uint8_t cr)
+{
+    if (g->wmask_control & WMASK_PN) {
+        g->command_active = 0;
+        return;
+    }
+    bool word_read    = (cr & 0xfcu) == CMD_DMAR;
+    g->dma_type       = (uint8_t) ((cr >> 3) & 3);
+    g->dma_mod        = (uint8_t) (cr & 3);
+    /* NEC manual 4.21: D determines bytes per row, DC counts rows
+     * minus one. For word reads D is two short and D2 is D / 2. */
+    g->dma_row_bytes  = g->figs.d + (word_read ? 2 : 1);
+    g->dma_row_left   = g->dma_row_bytes;
+    g->dma_row_ead    = g->ead;
+    g->dma_bytes_left = ((uint32_t) g->figs.dc + 1) * g->dma_row_bytes;
+    g->dma_phase      = 0;
+    g->sr |= UPD7220_SR_DMA;
+    dma_request_update(g);
+    g->command_active = 0;
+}
+
+static void
+draw_figure(upd7220_t *g)
+{
+    switch (g->figs.type) {
+        case 0:
+        case 1:
+        case 4:
+        case 8:
+            start_figure(g, WORK_FIGD);
+            break;
+        default:
+            finish_work(g);
+            break;
+    }
+}
+
+static void
+set_character(upd7220_t *g, unsigned field, uint8_t data)
+{
+    switch (field) {
+        case 1:
+            g->lr = (data & 0x1f) + 1;
+            g->dc = data >> 7;
+            g->ce = g->model != upd7220 && (data & 0x40);
+            break;
+        case 2:
+            g->ctop = data & 0x1f;
+            g->sc   = !!(data & 0x20);
+            g->br   = (g->br & 0x1c) | (data >> 6);
+            break;
+        case 3:
+            g->br   = ((data & 7) << 2) | (g->br & 3);
+            g->cbot = data >> 3;
+            break;
+    }
+}
+
+static void
 begin_command(upd7220_t *g, uint8_t cr)
 {
     g->cr             = cr;
@@ -902,23 +1024,7 @@ begin_command(upd7220_t *g, uint8_t cr)
         g->bitmap_mod = cr & 3;
 
     if (is_reset(g, cr)) {
-        /* RESET3 enables the display on the uPD7220A (manual appendix E). */
-        g->de     = (cr == CMD_RESET3);
-        g->resync = (cr == CMD_RESET);
-        if (g->resync && !g->master && (g->wmask_control & WMASK_TM))
-            slave_sync(g);
-        g->ead = g->lad = 0;
-        /* NEC RESET clears the execution mask; it does not clear PRAM. */
-        g->mask          = 0x0000;
-        g->wmask         = 0xffff;
-        g->wmask_control = 0;
-        g->wg            = 0;
-        g->sr &= (uint8_t) ~(UPD7220_SR_DRAW | UPD7220_SR_DMA);
-        g->dma_bytes_left = 0;
-        g->dma_phase      = 0;
-        g->lpen_age       = 2;
-        set_drq(g, 0);
-        reset_figs(g);
+        reset_command(g, cr);
         return;
     }
     if ((cr & 0xfe) == CMD_SYNC) {
@@ -956,17 +1062,7 @@ begin_command(upd7220_t *g, uint8_t cr)
         return;
     }
     if (cr == CMD_FIGD) {
-        switch (g->figs.type) {
-            case 0:
-            case 1:
-            case 4:
-            case 8:
-                start_figure(g, WORK_FIGD);
-                break;
-            default:
-                finish_work(g);
-                break;
-        }
+        draw_figure(g);
         g->command_active = 0;
         return;
     }
@@ -979,7 +1075,8 @@ begin_command(upd7220_t *g, uint8_t cr)
         return;
     }
     if ((cr & 0xe4) == CMD_RDAT) {
-        start_read_transfer(g);
+        g->bitmap_mod = cr & 3;
+        start_read_transfer(g, (cr >> 3) & 3);
         g->command_active = 0;
         return;
     }
@@ -1002,26 +1099,8 @@ begin_command(upd7220_t *g, uint8_t cr)
         g->command_active = 0;
         return;
     }
-    if ((cr & 0xe4) == CMD_DMAR || (cr & 0xe4) == CMD_DMAW) {
-        if (g->wmask_control & WMASK_PN) {
-            g->command_active = 0;
-            return;
-        }
-        bool word_read    = (cr & 0xfcu) == CMD_DMAR;
-        g->dma_type       = (uint8_t) ((cr >> 3) & 3);
-        g->dma_mod        = (uint8_t) (cr & 3);
-        /* NEC manual 4.21: D determines bytes per row, DC counts rows
-         * minus one. For word reads D is two short and D2 is D / 2. */
-        g->dma_row_bytes  = g->figs.d + (word_read ? 2 : 1);
-        g->dma_row_left   = g->dma_row_bytes;
-        g->dma_row_ead    = g->ead;
-        g->dma_bytes_left = ((uint32_t) g->figs.dc + 1) * g->dma_row_bytes;
-        g->dma_phase      = 0;
-        g->sr |= UPD7220_SR_DMA;
-        dma_request_update(g);
-        g->command_active = 0;
-        return;
-    }
+    if ((cr & 0xe4) == CMD_DMAR || (cr & 0xe4) == CMD_DMAW)
+        start_dma(g, cr);
     if (cr == CMD_WMASK && g->model != upd72020)
         g->command_active = 0;
 }
@@ -1059,21 +1138,9 @@ accept_param(upd7220_t *g, uint8_t data)
         return;
     }
     if (cr == CMD_CCHAR) {
-        if (g->param_ptr >= 1) {
-            g->lr = (uint8_t) ((g->pr[0] & 0x1f) + 1);
-            g->dc = (uint8_t) !!(g->pr[0] & 0x80);
-            g->ce = g->model != upd7220 && (g->pr[0] & 0x40);
-        }
-        if (g->param_ptr >= 2) {
-            g->ctop = (uint8_t) (g->pr[1] & 0x1f);
-            g->sc   = (uint8_t) !!(g->pr[1] & 0x20);
-            g->br   = (uint8_t) ((g->br & 0x1c) | (g->pr[1] >> 6));
-        }
-        if (g->param_ptr >= 3) {
-            g->br   = (uint8_t) (((g->pr[2] & 7) << 2) | (g->pr[1] >> 6));
-            g->cbot = (uint8_t) (g->pr[2] >> 3);
+        set_character(g, g->param_ptr, data);
+        if (g->param_ptr == 3)
             param_complete(g);
-        }
         return;
     }
     if (cr == CMD_ZOOM) {
@@ -1163,20 +1230,11 @@ accept_param(upd7220_t *g, uint8_t data)
             else
                 w = g->pr[0];
 
-            /* A uPD7220 in graphics mode expands data bit 0 over the
-             * selected transfer lane.  The uPD7220A CURS write-gate bit
-             * disables that legacy behavior and permits raw bitmap data. */
-            if (bitmap_drawing(g) && !g->wg) {
-                const uint16_t lane = transfer_mask(type, 0xffff);
-                w                   = (g->pr[0] & 1u) ? lane : 0;
-            }
-
             g->pattern = (uint16_t) ((g->pattern & 0xff00) | g->pr[0]);
             if (need == 2)
                 g->pattern = (uint16_t) ((g->pattern & 0x00ff) | ((uint16_t) g->pr[1] << 8));
 
-            g->work_data = w;
-            start_figure(g, WORK_WDAT);
+            start_write_transfer(g, type, w);
             /* Hardware keeps WDAT selected; another datum may follow. */
             g->param_ptr = 0;
         }
@@ -1222,7 +1280,7 @@ upd7220_reset(upd7220_t *g)
     if (drq && (g->sr & UPD7220_SR_DMA))
         drq(opaque, 0);
 
-    memset(g, 0, sizeof(*g));
+    memset(g, 0, offsetof(upd7220_t, control));
     g->model              = model;
     g->opaque             = opaque;
     g->vram_read          = rd ? rd : dummy_read;
@@ -1241,11 +1299,407 @@ upd7220_reset(upd7220_t *g)
     fifo_clear(g);
 }
 
+/* Both supported chips use the same dump. A bad transcription can still
+ * have a valid entry point and 14-bit words. Check the original byte order. */
+static uint32_t
+microcode_crc32(const uint8_t *rom)
+{
+    uint32_t crc = 0xffffffffu;
+    for (unsigned i = 0; i < UPD7220_ROM_SIZE; i++) {
+        crc ^= rom[i];
+        for (unsigned bit = 0; bit < 8; bit++)
+            crc = (crc >> 1) ^ ((crc & 1) ? 0xedb88320u : 0);
+    }
+    return ~crc;
+}
+
+bool
+upd7220_set_microcode(upd7220_t *g, const uint8_t *rom, size_t size)
+{
+    if ((g->model != upd7220 && g->model != upd7220a) || g->busy_clocks ||
+        g->command_active || g->work_kind || g->fifo_count || g->read_ready ||
+        g->transfer_words_left || (g->sr & UPD7220_SR_DMA))
+        return false;
+
+    if (!rom && !size) {
+        memset(g->control, 0, sizeof(g->control));
+        return true;
+    }
+    if (!rom || size != UPD7220_ROM_SIZE || !(rom[2 * UCODE_ENTRY] | rom[2 * UCODE_ENTRY + 1]))
+        return false;
+    for (unsigned i = 1; i < size; i += 2)
+        if (rom[i] & 0xc0)
+            return false;
+    if (microcode_crc32(rom) != 0xb984efeau)
+        return false;
+
+    for (unsigned i = 0; i < size; i += 2)
+        g->control[i / 2] = rom[i] | ((uint16_t) rom[i + 1] << 8);
+    return true;
+}
+
 void
 upd7220_set_options(upd7220_t *g, unsigned options)
 {
     g->options = options;
     dma_request_update(g);
+}
+
+/* The control store is 128 little-endian 14-bit words. The low seven
+ * bits double as part of the instruction and as a rotated next address.
+ * The FIFO flag, RESET decoder, DMA handshake, memory bus and DDA are
+ * outside the sequencer. No host opcode table selects a microprogram. */
+static uint8_t
+micro_next(uint16_t word)
+{
+    return ((word & 1) << 6) | ((word >> 1) & 0x3f);
+}
+
+static uint8_t
+micro_ra(uint16_t word)
+{
+    return ((word >> 6) & 14) | ((word >> 7) & 1);
+}
+
+static void
+micro_begin(upd7220_t *g, uint8_t command)
+{
+    g->seq            = (upd7220_sequencer_t) { .roa = UCODE_ENTRY, .acc = command, .bus = command };
+    g->cr             = command;
+    g->command_active = 1;
+    g->param_ptr      = 0;
+    memset(g->pr, 0, sizeof(g->pr));
+    if (is_reset(g, command))
+        reset_command(g, command);
+}
+
+static void
+micro_schedule(upd7220_t *g)
+{
+    upd7220_sequencer_t *u    = &g->seq;
+    uint16_t             word = g->control[u->roa];
+
+    /* Bound internal loops such as 62h (45h -> 52h -> 45h). The command
+     * input still recognizes RESET ahead of the stalled FIFO. */
+    if (u->roa && u->steps >= 64)
+        return;
+
+    /* ROA6 low marks a FIFO boundary. READ RUN and character row
+     * changes inhibit F->A. Upper-bank loads reuse A (e.g. D -> D2). */
+    bool pop = !(u->roa & 0x40) && !u->reading && !u->next_row &&
+               ((word & 0x3800) == 0x0800 || (word & 0x3fc0) == 0x0040);
+    if (!u->roa || pop) {
+        uint8_t data;
+        int     flag;
+        if (g->fifo_dir != FIFO_WRITE || !g->fifo_count)
+            return;
+        fifo_pop(g, &data, &flag);
+        if (flag == FIFO_COMMAND)
+            micro_begin(g, data);
+        else if (pop) {
+            u->bus   = data;
+            u->acc   = data;
+            u->steps = 0;
+            if (g->param_ptr < sizeof(g->pr))
+                g->param_ptr++;
+        }
+    } else if ((word & 0x3000) == 0x1000 && g->fifo_dir == FIFO_READ && g->fifo_count == 16)
+        return;
+
+    g->pending_valid = 1;
+    g->busy_clocks   = 2;
+}
+
+static void
+micro_write(upd7220_t *g, unsigned reg, uint8_t data)
+{
+    upd7220_sequencer_t *u = &g->seq;
+    /* Block 2 decodes bit 5 as well. Block 1 uses only bits 11..6. */
+    switch (reg < 0x50 ? reg : reg & ~1u) {
+        case 0x40:
+            g->pitch = (g->pitch & 0x100) | data;
+            if (g->timing_changed)
+                g->timing_changed(g->opaque);
+            break;
+        case 0x41:
+            g->pr[0] = data;
+            if (!is_reset(g, g->cr) && g->mode != data) {
+                g->mode = data;
+                g->ead &= address_mask(g);
+                g->lad &= address_mask(g);
+                if (g->timing_changed)
+                    g->timing_changed(g->opaque);
+            }
+            break;
+        case 0x42: g->pr[1] = data; break;
+        case 0x43:
+            g->ra[g->ra_addr & 15] = data;
+            g->pattern = g->ra[8] | ((uint16_t) g->ra[9] << 8);
+            break;
+        case 0x44: g->pr[3] = data; break;
+        case 0x45: g->ra_addr = data & 15; break;
+        case 0x46: g->pr[4] = data; break;
+        case 0x47: /* DB -> ROA overrides the normal next address. */
+            u->roa = ((data & 63) << 1) | ((data >> 6) & 1);
+            break;
+        case 0x48:
+            g->pr[7] = data;
+            decode_timing(g);
+            break;
+        case 0x49: g->ead = (g->ead & ~0xffu) | data; break;
+        case 0x4a: g->pr[2] = data; break;
+        case 0x4b:
+            g->ead = ((g->ead & 0xff) | ((uint32_t) data << 8)) & address_mask(g);
+            if (g->model == upd7220a && (g->mode & 0x22) == 0x20)
+                u->roa = 0;
+            break;
+        case 0x4c: g->pr[5] = data; break;
+        case 0x4d:
+            g->ead  = ((g->ead & 0xffff) | ((uint32_t) (data & 3) << 16)) & address_mask(g);
+            g->mask = 1; /* The RC/WAIT loop advances this dot mask. */
+            g->wg   = g->model == upd7220a && (data & 8);
+            break;
+        case 0x4e: g->pr[6] = data; break;
+        case 0x50:
+            if (!is_reset(g, g->cr)) {
+                /* The 7220A adds EX.DISP (DB3). When clear it blanks
+                 * the output without restarting sync, as in BLANK2. */
+                const bool enabled = g->model == upd7220 || (data & 8);
+                g->de              = enabled && (data & 1);
+                g->resync          = enabled && !g->de;
+            }
+            break;
+        case 0x52: g->pattern = (g->pattern & 0xff00) | data; break;
+        case 0x56: g->pattern = (g->pattern & 0xff) | ((uint16_t) data << 8); break;
+        case 0x58: set_character(g, 3, data); break;
+        case 0x5a: set_character(g, 1, data); break;
+        case 0x5c: set_character(g, 2, data); break;
+        case 0x5e:
+            figs_defaults(g);
+            g->figs.dir  = data & 7;
+            g->figs.type = data >> 3;
+            break;
+        case 0x60:
+            g->master = data & 1;
+            if (g->timing_changed)
+                g->timing_changed(g->opaque);
+            break;
+        case 0x62:
+            g->bitmap_mod = data & 3;
+            u->dma        = !!(data & 4);
+            break;
+        case 0x64: g->mask = (g->mask & 0xff) | ((uint16_t) data << 8); break;
+        case 0x66: g->mask = (g->mask & 0xff00) | data; break;
+        case 0x68:
+            g->gchr = data & 15;
+            g->disp = data >> 4;
+            break;
+        case 0x6c: case 0x6e:
+        case 0x70: case 0x72:
+        case 0x74: case 0x76:
+        case 0x78: case 0x7a:
+        case 0x7c: case 0x7e: {
+            uint16_t *fields[] = { &g->figs.dc, &g->figs.dm, &g->figs.d2, &g->figs.d, &g->figs.d1 };
+            uint16_t *field    = fields[(reg - 0x6c) >> 2];
+            if (reg & 2)
+                *field = (*field & 0x3f00) | data;
+            else {
+                *field = (*field & 0xff) | ((uint16_t) (data & 0x3f) << 8);
+                if (field == &g->figs.dc)
+                    g->figs.gd = !!(data & 0x40);
+            }
+            break;
+        }
+    }
+}
+
+static void
+micro_read(upd7220_t *g, unsigned source)
+{
+    uint32_t value;
+    switch (source) {
+        case 0: case 1: value = g->dbin; break;
+        case 2: case 3: value = g->mask; break;
+        case 4: case 5: case 6: value = g->ead; break;
+        case 8: case 9: case 10:
+            value = g->lad;
+            if (source == 10)
+                g->sr &= (uint8_t) ~UPD7220_SR_LPEN;
+            break;
+        default: return;
+    }
+    unsigned byte = source < 4 ? source & 1 : source & 3;
+    fifo_direction(g, FIFO_READ);
+    fifo_push(g, (uint8_t) (value >> (8 * byte)), FIFO_PARAMETER);
+}
+
+static void
+micro_draw(upd7220_t *g)
+{
+    upd7220_sequencer_t *u = &g->seq;
+    if (u->lanes) {
+        /* The ROM can reach the same write loop through several aliases. */
+        start_write_transfer(g, u->lanes == 3 ? 0 : u->lanes + 1, g->pattern);
+        u->lanes = 0;
+    } else if (!u->roa)
+        draw_figure(g);
+    else if (u->next_row) {
+        u->next_row  = 0;
+        g->work_kind = WORK_GCHR;
+        g->sr |= UPD7220_SR_DRAW;
+    } else if ((g->figs.type & 15) == 2)
+        start_figure(g, WORK_GCHR);
+    else {
+        u->roa = 0;
+        finish_work(g);
+    }
+}
+
+static void
+micro_internal(upd7220_t *g, uint16_t word)
+{
+    upd7220_sequencer_t *u = &g->seq;
+    if (word & 0x400)
+        g->ra_addr = micro_ra(word);
+    else if (word & 0x200) {
+        u->bus = g->ra[g->ra_addr & 15];
+        switch (word & 0x3e0) {
+            case 0x220: { /* Character shifter, backwards through RA15..8. */
+                unsigned row = u->next_row ? g->work_row : 0;
+                g->pattern   = u->bus * 0x101u;
+                if ((row + 1) % (g->gchr + 1) == 0)
+                    g->ra_addr = 8 | ((g->ra_addr - 1) & 7);
+                return;
+            }
+            case 0x3c0: micro_write(g, 0x52, u->bus); break;
+            case 0x380: micro_write(g, 0x56, u->bus); break;
+        }
+        g->ra_addr = (g->ra_addr + 1) & 15;
+    } else if (word & 0x100) {
+        switch (word & 0x1c0) {
+            case 0x100: g->mask = rotl16(g->mask); break;
+            case 0x140: u->roa = 0; break;
+            case 0x180: micro_draw(g); break;
+            case 0x1c0:
+                if (!u->reading) {
+                    /* Reserve FIFO space for the DBIN strobes that follow. */
+                    uint16_t first  = g->control[u->roa];
+                    uint16_t second = g->control[micro_next(first)];
+                    bool     pair   = (second & 0x3f80) == 0x1080;
+                    u->reading      = 1;
+                    start_read_transfer(g, pair ? 0 : 2 + ((first >> 7) & 1));
+                }
+                if (g->transfer_words_left)
+                    u->read_wait = 1;
+                else
+                    u->roa = 0;
+                break;
+        }
+    } else if (word & 0x80)
+        u->bus = 0; /* Q supplies the unused byte for a single-lane write. */
+    else if (word & 0x40)
+        u->acc = u->bus;
+}
+
+static void
+micro_step(upd7220_t *g)
+{
+    upd7220_sequencer_t *u = &g->seq;
+    if (!u->roa)
+        return; /* stray parameter */
+
+    uint8_t  address = u->roa;
+    uint16_t word    = g->control[address];
+    u->roa           = micro_next(word);
+    u->steps++;
+    if (word & 0x2000) {
+        unsigned rc  = (((word >> 4) & 31) << 3) | ((word >> 9) & 7);
+        unsigned sum = u->acc + rc;
+        u->roa |= sum >> 8;
+        if (word & 0x1000)
+            u->acc = (uint8_t) sum;
+        u->bus = u->acc;
+    } else if (word & 0x1000)
+        micro_read(g, (word >> 7) & 15);
+    else if (word & 0x800) {
+        unsigned reg = (word >> 5) & 0x7f;
+        if (!(address & 0x40)) {
+            if ((reg & ~1u) == 0x52)
+                u->lanes |= 1;
+            if ((reg & ~1u) == 0x56)
+                u->lanes |= 2;
+        }
+        micro_write(g, reg, u->bus);
+    } else
+        micro_internal(g, word);
+
+    if (u->dma && !(g->control[u->roa] & 0x2000)) {
+        /* The DMA pins take over at the data phase of the transfer. */
+        u->roa = 0;
+        start_dma(g, g->cr);
+    }
+    if (!g->control[u->roa])
+        u->roa = 0;
+    g->command_active = !!u->roa;
+    if (!u->roa && g->fifo_dir == FIFO_READ)
+        schedule_read_latch(g);
+}
+
+/* DBIN drives up to two FIFO bytes during a granted memory cycle. Commit
+ * those strobes at its trailing edge. Charging the FIFO and pad words as
+ * extra bus cycles lets the EC 1834 change its font latch between reads. */
+static void
+micro_rdat(upd7220_t *g)
+{
+    upd7220_sequencer_t *u = &g->seq;
+    g->dbin      = g->vram_read(g->opaque, g->ead);
+    u->read_wait = 0;
+    u->steps     = 0;
+    if (--g->transfer_words_left)
+        next_rdat_address(g);
+
+    for (unsigned i = 0; i < 2 && u->roa; i++) {
+        uint16_t word = g->control[u->roa];
+        if ((word & 0x3f00) == 0x1000) {
+            if (g->fifo_count == 16)
+                return;
+        } else if (word & 0x3fc0)
+            break;
+        micro_step(g); /* DBINL/H or SYNC_PAD */
+    }
+    if ((g->control[u->roa] & 0x3fc0) == 0x01c0)
+        micro_step(g); /* RDAT_EXEC requests the next grant */
+}
+
+/* Run SCROLL at the board's latch point. Local ROA and RA leave the
+ * interrupted command intact. Only the frame entry reloads RA from ROM. */
+static void
+micro_scroll(upd7220_t *g, unsigned area)
+{
+    uint8_t roa          = area ? UCODE_PARTITION : UCODE_FRAME;
+    uint8_t ra           = area * 4;
+    uint8_t partition[4] = { 0 };
+
+    for (unsigned i = 0; i < 16; i++) {
+        uint16_t word = g->control[roa];
+        if ((word & 0x3c00) == 0x0400)
+            ra = micro_ra(word);
+        else if ((word & 0x3e00) == 0x0200) {
+            switch ((word >> 6) & 7) {
+                case 3: partition[0] = g->ra[ra]; break; /* DADL */
+                case 2: partition[1] = g->ra[ra]; break; /* DADH */
+                case 5: partition[2] = g->ra[ra]; break; /* SLL */
+                case 4: partition[3] = g->ra[ra]; break; /* SLH */
+            }
+            ra = (ra + 1) & 15;
+        } else if ((word & 0x3fc0) == 0x0140) {
+            /* SCROLL_RET is decoded from the word, not its target. */
+            memcpy(&g->ra_display[area * 4], partition, sizeof(partition));
+            return;
+        } else
+            return;
+        roa = micro_next(word);
+    }
 }
 
 /* Start the next byte or memory cycle only when its predecessor finished.
@@ -1264,6 +1718,9 @@ engine_schedule(upd7220_t *g)
         g->bus_waiting = (uint8_t) !!g->busy_clocks;
         if (!g->busy_clocks)
             g->busy_clocks = memory_cost(g);
+    } else if (microcoded(g) && !g->seq.read_wait) {
+        if (!(g->sr & UPD7220_SR_DMA))
+            micro_schedule(g);
     } else if (g->fifo_dir == FIFO_READ) {
         unsigned bytes = g->transfer_type == 0 ? 2 : 1;
         if (g->transfer_words_left && g->fifo_count <= 16 - bytes) {
@@ -1303,8 +1760,14 @@ upd7220_write(upd7220_t *g, unsigned offset, uint8_t data)
         g->transfer_words_left = g->dma_bytes_left = 0;
         g->sr &= (uint8_t) ~(UPD7220_SR_DRAW | UPD7220_SR_DMA);
         set_drq(g, 0);
-        begin_command(g, data);
-        g->busy_clocks = command_cost(data);
+        if (microcoded(g)) {
+            micro_begin(g, data);
+            g->busy_clocks = 0;
+            engine_schedule(g);
+        } else {
+            begin_command(g, data);
+            g->busy_clocks = command_cost(data);
+        }
         return;
     }
     if (g->fifo_dir == FIFO_READ) {
@@ -1317,6 +1780,12 @@ upd7220_write(upd7220_t *g, unsigned offset, uint8_t data)
             g->work_kind   = WORK_NONE;
             g->busy_clocks = 0;
             g->bus_waiting = 0;
+        }
+        if (microcoded(g)) {
+            g->seq            = (upd7220_sequencer_t) { 0 };
+            g->busy_clocks    = 0;
+            g->pending_valid  = 0;
+            g->command_active = 0;
         }
         fifo_direction(g, FIFO_WRITE);
     }
@@ -1492,12 +1961,17 @@ upd7220_advance(upd7220_t *g, uint32_t clocks)
                 uint8_t byte     = g->pending_byte;
                 bool    command  = !!g->pending_command;
                 g->pending_valid = 0;
-                if (command)
+                if (microcoded(g))
+                    micro_step(g);
+                else if (command)
                     begin_command(g, byte);
                 else if (g->command_active)
                     accept_param(g, byte);
             } else if (g->work_kind == WORK_RDAT) {
-                rdat_fill(g);
+                if (microcoded(g))
+                    micro_rdat(g);
+                else
+                    rdat_fill(g);
                 g->work_kind = WORK_NONE;
             } else if (g->work_kind != WORK_NONE) {
                 figure_step(g);
@@ -1558,7 +2032,11 @@ void
 upd7220_latch_partitions(upd7220_t *g, unsigned areas)
 {
     for (unsigned area = 0; area < 4; area++) {
-        if (areas & (1u << area))
+        if (!(areas & (1u << area)))
+            continue;
+        if (microcoded(g))
+            micro_scroll(g, area);
+        else
             memcpy(&g->ra_display[area * 4], &g->ra[area * 4], 4);
     }
 }

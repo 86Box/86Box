@@ -22,6 +22,8 @@ typedef struct fixture_t {
     int       drq;
 } fixture_t;
 
+static uint8_t      microcode[UPD7220_ROM_SIZE];
+static bool         use_microcode;
 static fixture_t    f;
 static pc98_video_t v;
 static uint8_t      font[PC98_FONT_ADDRESS_SIZE];
@@ -48,6 +50,8 @@ init_gdc_model(upd7220_model_t model)
 {
     memset(&f, 0, sizeof(f));
     upd7220_init(&f.g, model, &f, rd, wr);
+    if (use_microcode && model != upd72020)
+        CHECK(upd7220_set_microcode(&f.g, microcode, sizeof(microcode)));
     f.g.drq_changed = drq;
     f.g.mode        = 2;
     f.g.pitch       = 40;
@@ -350,8 +354,11 @@ rdat_refill_and_abort(void)
             f.ram[i] = (uint16_t) (0xb000 + i);
         figs(&f.g, 0, 2, 19, 8, 8, 0x3fff, 0x3fff);
         cmd(&f.g, (uint8_t) (0xa0 | (type << 3)), NULL, 0);
-        CHECK(f.g.fifo_count == (type ? 16 : 15) && (gdc_status() & UPD7220_SR_DRDY));
-        if (type == 0) {
+        /* The ROM dispatches reserved A8h to the same DBINL/DBINH
+         * pair as A0h. The high-level decoder returns one byte. */
+        bool word = type == 0 || (use_microcode && type == 1);
+        CHECK(f.g.fifo_count == (word ? 15 : 16) && (gdc_status() & UPD7220_SR_DRDY));
+        if (word) {
             CHECK(upd7220_read(&f.g, 1) == 0);
             CHECK(!(gdc_status() & UPD7220_SR_DRDY));
             upd7220_advance(&f.g, 3);
@@ -676,9 +683,13 @@ long_parameter_stream(void)
     for (unsigned i = 0; i < 300; i++) {
         upd7220_write(&f.g, 0, (uint8_t) i);
         settle(&f.g);
+        if (i == 7)
+            CHECK(f.g.ra[8] == 0 && f.g.ra[15] == 7);
     }
     CHECK(f.g.param_ptr == sizeof(f.g.pr));
-    CHECK(f.g.ra[8] == 0 && f.g.ra[15] == 7);
+    /* Only the high-level parser guarantees that excess writes are ignored. */
+    if (!use_microcode)
+        CHECK(f.g.ra[8] == 0 && f.g.ra[15] == 7);
     uint8_t p = 17;
     cmd(&f.g, 0x47, &p, 1);
     CHECK(f.g.pitch == 17);
@@ -1019,8 +1030,12 @@ dma_ack_preserves_command_clocks(void)
             upd7220_advance(&f.g, 14);
         }
         CHECK(f.ram[0] == 0x5a && !f.drq);
-        CHECK(upd7220_next_event(&f.g) == 10);
-        upd7220_advance(&f.g, 12);
+        /* The sequencer schedules the first two-clock instruction of
+         * the ten-clock dispatch. PITCH still completes at clock 12. */
+        CHECK(upd7220_next_event(&f.g) == (use_microcode ? 2 : 10));
+        upd7220_advance(&f.g, 11);
+        CHECK(f.g.pitch != 31);
+        upd7220_advance(&f.g, 1);
         CHECK(f.g.pitch == 31);
     }
 }
@@ -1617,6 +1632,10 @@ gdc_models(void)
     for (unsigned i = 0; i < sizeof(models) / sizeof(models[0]); i++) {
         int enhanced = models[i].chip == upd72020;
         pc98_video_init(&v, models[i].board);
+        if (use_microcode) {
+            CHECK(upd7220_set_microcode(&v.text_gdc, microcode, sizeof(microcode)) == !enhanced);
+            CHECK(upd7220_set_microcode(&v.graph_gdc, microcode, sizeof(microcode)) == !enhanced);
+        }
         CHECK(v.text_gdc.model == models[i].chip && v.graph_gdc.model == models[i].chip);
         pc98_video_out8(&v, 0xa2, 0x5a);
         pc98_video_out8(&v, 0xa0, 0x34);
@@ -1642,6 +1661,17 @@ gdc_models(void)
 int
 main(void)
 {
+    const char *path = getenv("UPD7220_TEST_ROM");
+    if (path && *path) {
+        FILE *fp = fopen(path, "rb");
+        if (!fp)
+            return EXIT_FAILURE;
+        use_microcode = fread(microcode, 1, sizeof(microcode), fp) == sizeof(microcode) &&
+                        fgetc(fp) == EOF && !ferror(fp);
+        fclose(fp);
+        if (!use_microcode)
+            return EXIT_FAILURE;
+    }
     gdc_models();
     partial_figs(0, 0);
     partial_figs(0, 1);
