@@ -15,6 +15,7 @@
  *          Copyright 2021 Joakim L. Gilje
  */
 #include <cstdint>
+#include <algorithm>
 #include <QSignalBlocker>
 #include <QFormLayout>
 #include <QLabel>
@@ -256,6 +257,16 @@ mediumSpeeds(int read, bool writes, int write = SpeedUnknown)
     return text;
 }
 
+/* The NEC MultiSpin mechanism has a fixed maximum rating, but its emulated
+ * transfer speed can be limited in Settings just like a generic CD drive.
+ */
+static bool
+isNecMultiSpinType(int type)
+{
+    const char *name = cdrom_get_internal_name(type);
+    return !strcmp(name, "nec_251") || !strcmp(name, "nec_4300a");
+}
+
 /** @brief An optical drive's tooltip: its model, then its speeds by medium. */
 static QString
 cdromToolTip(const QModelIndex &idx)
@@ -270,7 +281,11 @@ cdromToolTip(const QModelIndex &idx)
 
     const auto   &drive   = cdrom_drive_types[type];
     /* The speed of a medium, by the field the user picks it in if the drive says -1. */
-    const auto    cd      = [&](int fixed) { return driveSpeed(fixed, speeds.data(Qt::UserRole).toInt(), 72); };
+    const auto    cd      = [&](int fixed) {
+        return driveSpeed(isNecMultiSpinType(type) ? -1 : fixed,
+                          speeds.data(Qt::UserRole).toInt(),
+                          isNecMultiSpinType(type) ? cdrom_get_speed(type) : 72);
+    };
     const auto    dvd     = [&](int fixed) { return driveSpeed(fixed, speeds.data(Qt::UserRole + 2).toInt(), 16); };
     const auto    hd      = [&](int fixed) { return driveSpeed(fixed, speeds.data(Qt::UserRole + 3).toInt(), 2); };
     const auto    wr      = [](int fixed) { return (fixed > 0) ? fixed : SpeedUnknown; };
@@ -357,6 +372,22 @@ cdromTypeFits(int bus, int type)
     if (bus == CDROM_BUS_LPT)
         bus = CDROM_BUS_ATAPI;
     return supported == bus || (supported == BUS_TYPE_BOTH && (bus == CDROM_BUS_ATAPI || bus == CDROM_BUS_SCSI));
+}
+
+/* Sort the displayed CD-ROM models without reordering cdrom_drive_types[]:
+ * its original indices are persisted as the selected model's user data. */
+static QVector<QPair<QString, int>>
+sortedCDROMTypes(int bus)
+{
+    QVector<QPair<QString, int>> entries;
+    for (int i = 0; cdrom_drive_types[i].bus_type != BUS_TYPE_NONE; ++i)
+        if (cdromTypeFits(bus, i))
+            entries.append({ CDROMName(i), i });
+
+    std::stable_sort(entries.begin(), entries.end(), [](const auto &a, const auto &b) {
+        return Models::NameLess(a.first, b.first);
+    });
+    return entries;
 }
 
 static void
@@ -496,7 +527,10 @@ SettingsFloppyCDROM::SettingsFloppyCDROM(QWidget *parent)
         setCDROMBus(model, idx, cdrom[i].bus_type, type, cdromListChannel(&cdrom[i]));
         setCDROMType(model, idx, type);
         int speed = cdrom_get_speed(type);
-        if (speed == -1)
+        if (isNecMultiSpinType(type))
+            setCDROMSpeed(model, idx.siblingAtColumn(1),
+                          qBound(1, (int) cdrom[i].speed, speed));
+        else if (speed == -1)
             setCDROMSpeed(model, idx.siblingAtColumn(1), cdrom[i].speed);
         else
             setCDROMSpeed(model, idx.siblingAtColumn(1), speed);
@@ -533,9 +567,8 @@ SettingsFloppyCDROM::SettingsFloppyCDROM(QWidget *parent)
     });
     auto *optical = new Harddrives::DriveList(ui->treeViewCDROM, ui->cdControls, tr("Add a new CD-ROM drive"),
         DEV_CDROM, CDROM_NUM, ui->comboBoxBus, [](QComboBox &types, int bus) {
-        for (int i = 0; cdrom_drive_types[i].bus_type != BUS_TYPE_NONE; ++i)
-            if (cdromTypeFits(bus, i))
-                types.addItem(CDROMName(i), i);
+        for (const auto &entry : sortedCDROMTypes(bus))
+            types.addItem(entry.first, entry.second);
     }, [this](const QModelIndex &idx, int bus, int channel, int type) {
         auto *model = ui->treeViewCDROM->model();
         setCDROMBus(model, idx, bus, type, channel);
@@ -854,27 +887,19 @@ SettingsFloppyCDROM::onCDROMRowChanged(const QModelIndex &current)
     auto *modelType  = ui->comboBoxCDROMType->model();
     int   removeRows = modelType->rowCount();
 
-    uint32_t j               = 0;
-    int      selectedTypeRow = 0;
-    int      eligibleRows    = 0;
+    const auto sortedTypes = sortedCDROMTypes(bus);
     scCDROMType->removeRows();
     Models::Batch typeRows(modelType);
-    while (cdrom_drive_types[j].bus_type != BUS_TYPE_NONE) {
-        if (cdromTypeFits(bus, j)) {
-            QString name = CDROMName(j);
-            typeRows.add(name, j);
-            scCDROMType->addDevice(nullptr, name);
-            if (type == j)
-                selectedTypeRow = eligibleRows;
-            ++eligibleRows;
-        }
-        ++j;
+    for (const auto &entry : sortedTypes) {
+        typeRows.add(entry.first, entry.second);
+        scCDROMType->addDevice(nullptr, entry.first);
     }
     typeRows.commit();
     modelType->removeRows(0, removeRows);
-    ui->comboBoxCDROMType->setEnabled(eligibleRows > 1);
+    ui->comboBoxCDROMType->setEnabled(sortedTypes.size() > 1);
+    const int selectedTypeRow = ui->comboBoxCDROMType->findData(type);
     ui->comboBoxCDROMType->setCurrentIndex(-1);
-    ui->comboBoxCDROMType->setCurrentIndex(selectedTypeRow);
+    ui->comboBoxCDROMType->setCurrentIndex(selectedTypeRow >= 0 ? selectedTypeRow : 0);
     ui->comboBoxCDROMType->setToolTip(ui->comboBoxCDROMType->currentText());
     refreshOpticalSpeeds();
 
@@ -1070,7 +1095,7 @@ SettingsFloppyCDROM::refreshOpticalSpeeds()
     const int type = idx.data(DataCDROMType).toInt();
     ui->checkBoxUnlimitedCapacity->setChecked(!speeds.data(Qt::UserRole + 4).toBool());
     ui->checkBoxErrorCheck->setChecked(!inc[idx.data(DriveTreeView::DataSlot).toInt()]);
-    auto speedField = [&](const QString &label, int fixed, int role, int max) {
+    auto speedField = [&](const QString &label, int fixed, int role, int max, bool turbo = true) {
         if (fixed == 0)
             return;
         if (fixed > 0) {
@@ -1080,8 +1105,9 @@ SettingsFloppyCDROM::refreshOpticalSpeeds()
         auto *box = new QComboBox(ui->cdControls);
         for (int i = 1; i <= max; ++i)
             box->addItem(tr("%1x").arg(i), i);
-        box->addItem(tr("Turbo"), max + 1);
-        box->setCurrentIndex(qBound(1, speeds.data(role).toInt(), max + 1) - 1);
+        if (turbo)
+            box->addItem(tr("Turbo"), max + 1);
+        box->setCurrentIndex(qBound(1, speeds.data(role).toInt(), max + (turbo ? 1 : 0)) - 1);
         connect(box, qOverload<int>(&QComboBox::activated), this, [this, box, role, speedsItem](int) {
             auto      *model  = ui->treeViewCDROM->model();
             const auto speeds = speedsItem->index();
@@ -1092,7 +1118,11 @@ SettingsFloppyCDROM::refreshOpticalSpeeds()
         });
         form->addRow(label, box);
     };
-    speedField(tr("CD speed:"), cdrom_get_speed(type), Qt::UserRole, 72);
+    const bool multiSpin = isNecMultiSpinType(type);
+    const int nominalSpeed = cdrom_get_speed(type);
+    /* A 4x4 offers 1x-4x and a 6x4 offers 1x-6x; no impossible Turbo. */
+    speedField(tr("CD speed:"), multiSpin ? -1 : nominalSpeed, Qt::UserRole,
+               multiSpin ? nominalSpeed : 72, !multiSpin);
     speedField(tr("DVD speed:"), cdrom_get_dvd_speed(type), Qt::UserRole + 2, 16);
     speedField(tr("HD/BD speed:"), cdrom_get_hd_speed(type), Qt::UserRole + 3, 2);
 }

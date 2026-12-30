@@ -178,6 +178,9 @@ enum {
 #define CDROM_PD_SLOT_EMPTY         0
 #define CDROM_PD_SLOT_CD            1
 #define CDROM_PD_SLOT_PD            2
+
+/* NEC MultiSpin 4X4 (CDR-251) physical slots. */
+#define NEC_CHANGER_SLOTS 4
 /** @} */
 
 /** @brief A drive's speeds for one disc type: 0 if not supported, -1 if the user picks it. */
@@ -356,6 +359,11 @@ typedef struct cdrom {
 
     char               image_path[MAX_IMAGE_PATH_LEN];
     char               prev_image_path[MAX_IMAGE_PATH_LEN + 256];
+    /* Independent backing images for the NEC four-disc ATAPI changer. */
+    char               changer_images[NEC_CHANGER_SLOTS][MAX_IMAGE_PATH_LEN];
+    uint8_t            changer_slot;
+    uint8_t            changer_loaded;
+    uint8_t            changer_changed[NEC_CHANGER_SLOTS];
 
     uint32_t           sound_on;
     uint32_t           cdrom_capacity;
@@ -592,6 +600,11 @@ struct scsi_device_t;
 extern struct scsi_device_t *cdrom_get_lpt_device(const uint8_t port);
 extern void            cdrom_close(void);
 extern void            cdrom_insert(const uint8_t id);
+extern int             cdrom_is_nec_changer(const cdrom_t *dev);
+extern int             cdrom_changer_select(const uint8_t id, const uint8_t slot);
+extern void            cdrom_changer_unload(const uint8_t id);
+extern int             cdrom_changer_set_image(const uint8_t id, const uint8_t slot,
+                                               const char *path);
 extern void            cdrom_exit(const uint8_t id);
 extern int             cdrom_is_empty(const uint8_t id);
 extern int             cdrom_is_playing(const uint8_t id);
