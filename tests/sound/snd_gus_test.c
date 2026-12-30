@@ -863,6 +863,63 @@ ramp_steps(void)
     }
 }
 
+/* A stopped voice plays the sample it stands on, and its volume and pan
+   position still act. A one-shot voice holds the sample it came to rest on. */
+static void
+stopped_voices(void)
+{
+    static const uint8_t samples[5] = { 0x10, 0x20, 0x30, 0x50, 0x70 };
+    const int32_t        level      = level_of(0, 0x40, 0x400);
+    const int32_t        last       = level_of(0, samples[4], 0x400);
+    int32_t              l;
+    int32_t              r;
+
+    card_reset();
+    for (int i = 0; i < 16; i++)
+        poke(0x1000 + i, 0x40);
+    voice(3);
+    address(0x0a, 0x1004, 0);
+    reg16(0x09, 0xfff0);
+    reg8(0x0c, 0);
+    playing(&l, &r);
+    CHECK(rd8(0x00) & 1);
+    CHECK(l == level);
+    CHECK(r == 0);
+
+    reg16(0x09, 0xeff0);
+    playing(&l, &r);
+    CHECK((l > 0) && (l < level));
+    reg16(0x09, 0xfff0);
+    reg8(0x0c, 15);
+    playing(&l, &r);
+    CHECK(l == 0);
+    CHECK(r == level);
+
+    /* at volume 0 a negative sample still leaves -1 on each side */
+    poke(0x1004, 0xc0);
+    reg16(0x09, 0);
+    reg8(0x0c, 7);
+    playing(&l, &r);
+    CHECK(l == -1);
+    CHECK(r == -1);
+
+    card_reset();
+    for (int i = 0; i < 5; i++)
+        poke(0x1000 + i, samples[i]);
+    voice(3);
+    address(0x02, 0x1000, 0);
+    address(0x04, 0x1004, 0);
+    address(0x0a, 0x1000, 0);
+    reg16(0x01, 0x400);
+    reg16(0x09, 0xfff0);
+    reg8(0x0c, 0);
+    reg8(0x00, 0x00);
+    playing(&l, &r);
+    CHECK(rd8(0x00) & 1);
+    CHECK(l == last);
+    reg16(0x09, 0);
+}
+
 /* A voice beyond the active count does not move and is not heard. */
 static void
 beyond_the_count(void)
@@ -920,6 +977,7 @@ main(void)
     rest_positions();
     loop_ends();
     ramp_steps();
+    stopped_voices();
     beyond_the_count();
     single_voices();
     mixes();

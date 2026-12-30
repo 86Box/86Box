@@ -219,7 +219,7 @@ typedef struct gus_t {
     float    frame_hist[2][2 * SOUND_RESAMPLE_TAPS]; /* per side, each written twice */
     uint64_t frame_hist_latch[2 * SOUND_RESAMPLE_TAPS];
     int      frame_hpos;
-    int      frame_zeros; /* consecutive silent frames */
+    int      frame_same;  /* consecutive frames like the one before them */
     double   frame_phase; /* where the source is between two frames */
 
     uint8_t *ram;
@@ -2398,13 +2398,17 @@ gus_frame_get(gus_t *gus, const uint64_t src_latch, double *l, double *r)
             break;
         }
 
+        /* the frame before this one is the newest in the history */
+        const float last_l = gus->frame_hist[0][gus->frame_hpos + SOUND_RESAMPLE_TAPS - 1];
+        const float last_r = gus->frame_hist[1][gus->frame_hpos + SOUND_RESAMPLE_TAPS - 1];
+
         gus->frame_hist[0][gus->frame_hpos] = gus->frame_hist[0][gus->frame_hpos + SOUND_RESAMPLE_TAPS] = gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].l;
         gus->frame_hist[1][gus->frame_hpos] = gus->frame_hist[1][gus->frame_hpos + SOUND_RESAMPLE_TAPS] = gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].r;
         gus->frame_hist_latch[gus->frame_hpos] = gus->frame_hist_latch[gus->frame_hpos + SOUND_RESAMPLE_TAPS] = gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].latch;
-        if ((gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].l == 0.0f) && (gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].r == 0.0f))
-            gus->frame_zeros++;
+        if ((gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].l == last_l) && (gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].r == last_r))
+            gus->frame_same++;
         else
-            gus->frame_zeros = 0;
+            gus->frame_same = 0;
         gus->frame_rd++;
         gus->frame_hpos = (gus->frame_hpos + 1) % SOUND_RESAMPLE_TAPS;
 
@@ -2416,13 +2420,14 @@ gus_frame_get(gus_t *gus, const uint64_t src_latch, double *l, double *r)
         phase = ((phase - 1.0) * (double) latch) / (double) next;
         latch = next;
 
-        /* In silence the source goes back onto the frames themselves, where
-           they are as long as its samples, and lets go of silent frames that
-           have piled up. */
-        if (gus->frame_zeros >= SOUND_RESAMPLE_TAPS) {
+        /* While the level stands (silence, or what stopped voices hold) the
+           source goes back onto the frames themselves, where they are as long
+           as its samples, and lets go of frames of that level that have piled
+           up. */
+        if (gus->frame_same >= SOUND_RESAMPLE_TAPS) {
             if (latch == src_latch)
                 phase = 0.0;
-            if (((gus->frame_wr - gus->frame_rd) > 1) && (gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].l == 0.0f) && (gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].r == 0.0f))
+            if (((gus->frame_wr - gus->frame_rd) > 1) && (gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].l == last_l) && (gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].r == last_r))
                 gus->frame_rd++;
         }
     }
@@ -2629,15 +2634,15 @@ gus_gf1_step_voice(gus_t *gus, const int d)
 }
 
 /* One frame of the GF1: the active voices are mixed and stepped, the others
-   are left alone, and the sum is kept in 16 bits. */
+   are left alone, and the sum is kept in 16 bits. A stopped voice is mixed
+   like a running one: it plays the sample it stands on, at its volume. */
 static void
 gus_gf1_frame(gus_t *gus)
 {
     int irqs = 0;
 
     for (int d = 0; d < gus->voices; d++) {
-        if (!(gus->ctrl[d] & 3))
-            gus_gf1_mix_voice(gus, d);
+        gus_gf1_mix_voice(gus, d);
         irqs |= gus_gf1_step_voice(gus, d);
     }
 
@@ -3982,7 +3987,7 @@ gus_reset(void *priv)
     gus->frame_wr    = 0;
     gus->frame_rd    = 0;
     gus->frame_hpos  = 0;
-    gus->frame_zeros = 0;
+    gus->frame_same  = 0;
     gus->frame_phase = 0.0;
     memset(gus->frame_hist, 0x00, sizeof(gus->frame_hist));
     memset(gus->frame_hist_latch, 0x00, sizeof(gus->frame_hist_latch));
