@@ -245,6 +245,9 @@ vectors_reset_state(rage128_t *dev)
     /* PM4_VC_FPU_SETUP resets to 0 in every field (CCE 3D supplement,
        PM4_VC_FPU_SETUP: both culling functions 0 = cull, solid shading). */
     check32("3d reset: reset PM4_VC_FPU_SETUP = 0", rd(dev, RAGE128_PM4_VC_FPU_SETUP), 0x00000000);
+    check_true("3d reset: color key and mask 0 at both address pairs",
+               rd(dev, 0x1a24) == 0 && rd(dev, 0x1a28) == 0
+                   && rd(dev, 0x1ca4) == 0 && rd(dev, 0x1ca8) == 0);
 
     /* BUS_CNTL write-only strobes [2:1] read back 0. */
     wr(dev, RAGE128_BUS_CNTL, RAGE128_BUS_CNTL_DEFAULT | 0x00000006);
@@ -1329,9 +1332,9 @@ vectors_brush_anchor(rage128_t *dev)
     check32("2d: packet anchor loads BRUSH_Y_X", rd(dev, 0x1474), 0x00000301);
 
     /* 0x95 polyline, brush 6, pattern bit 6 only, anchor [20:16] = 1:
-       the phase starts at 1, so pixel 0 reads pattern pixel 1 and pixel
-       1 pattern pixel 2. With the order bit clear those are bits 6 and
-       5 of byte 0 (903): set, then clear. */
+       the packet clears BRUSH_Y_X, so the anchor is lost and pixel 0
+       reads pattern pixel 0, pixel 1 pattern pixel 1. With the order bit
+       clear those are bits 7 and 6 of byte 0 (903): clear, then set. */
     memset(&dev->svga.vram[0x00300000], 0x99, 64 * 16 * 4);
     pl[0] = (1u << 1) | (1u << 3) | (6u << 4) | (6u << 8) | (0xf0u << 16)
         | (1u << 28) | (1u << 29) | (1u << 30) | (1u << 31);
@@ -1342,10 +1345,10 @@ vectors_brush_anchor(rage128_t *dev)
     pl[8] = (2u << 16) | 0u;        /* (y 2, x 0) */
     pl[9] = (2u << 16) | 8u;        /* (y 2, x 8), endpoint excluded */
     rage128_2d_packet3(dev, 0x95u << 8, pl, 10);
-    check32("2d: line phase seed 1: pixel 0 reads bit 6", PX(0, 2),
+    check32("2d: polyline with line phase 1 in its header: pixel 0 reads bit 7", PX(0, 2),
+            pat32_bytewise_bit(0x00000040u, 0, 0) ? 0x00808080u : 0x00404040u);
+    check32("2d: polyline with line phase 1 in its header: pixel 1 reads bit 6", PX(1, 2),
             pat32_bytewise_bit(0x00000040u, 1, 0) ? 0x00808080u : 0x00404040u);
-    check32("2d: line phase seed 1: pixel 1 reads bit 5", PX(1, 2),
-            pat32_bytewise_bit(0x00000040u, 2, 0) ? 0x00808080u : 0x00404040u);
     wr(dev, 0x1474, 0);
 #undef PX
 }
@@ -1453,7 +1456,8 @@ vectors_line_phase_every_exit(rage128_t *dev)
             (rd(dev, 0x1474) >> 16) & 0x1f, 8);
     wr(dev, 0x16ec, 0);
 
-    /* B: 0x95 polyline seeded at phase 1 leaves the pointer at 9 */
+    /* B: 0x95 polyline of 8 pixels with phase 1 in its header: the packet
+       clears BRUSH_Y_X, so it starts at 0 and leaves the pointer at 8 */
     memset(&dev->svga.vram[0x00300000], 0x99, 64 * 16 * 4);
     pl[0] = (1u << 1) | (1u << 3) | (6u << 4) | (6u << 8) | (0xf0u << 16)
         | (1u << 28) | (1u << 29) | (1u << 30) | (1u << 31);
@@ -1467,9 +1471,9 @@ vectors_line_phase_every_exit(rage128_t *dev)
     pl[8] = (2u << 16) | 0u;
     pl[9] = (2u << 16) | 8u;
     rage128_2d_packet3(dev, 0x95u << 8, pl, 10);
-    check32("2d line: control: the polyline paints from phase 1", PX(0, 2), 0x00404040);
+    check32("2d line: control: the polyline paints from phase 0", PX(0, 2), 0x00808080);
     check32("2d line: a 0x95 polyline writes its end phase back",
-            (rd(dev, 0x1474) >> 16) & 0x1f, 9);
+            (rd(dev, 0x1474) >> 16) & 0x1f, 8);
 
     wr(dev, 0x146c, g | (13u << 4));
     wr(dev, 0x1474, 0);
@@ -6002,6 +6006,19 @@ vectors_pio_ingress(rage128_t *dev)
     check32("pm4: the paired PACKET0 reaches the parser",
             rd(dev, RAGE128_GUI_SCRATCH_REG0), 0xa6140001);
 
+    /* The 3D color key and mask written by a PACKET0 at either address
+       pair land in the same two registers. */
+    pio_submit(dev, (const uint32_t[]) { 0x00010729u, 0x01020304u, 0x05060708u }, 3);
+    rr_quiesce(dev);
+    check_true("pm4: PACKET0 to 0x1ca4/0x1ca8 loads the key at 0x1a24/0x1a28",
+               rd(dev, 0x1a24) == 0x01020304u && rd(dev, 0x1a28) == 0x05060708u);
+    pio_submit(dev, (const uint32_t[]) { 0x00010689u, 0x0a0b0c0du, 0x0e0f1011u }, 3);
+    rr_quiesce(dev);
+    check_true("pm4: PACKET0 to 0x1a24/0x1a28 loads the key at 0x1ca4/0x1ca8",
+               rd(dev, 0x1ca4) == 0x0a0b0c0du && rd(dev, 0x1ca8) == 0x0e0f1011u);
+    pio_submit(dev, (const uint32_t[]) { 0x00010729u, 0, 0 }, 3);
+    rr_quiesce(dev);
+
     /* A 4-dword packet across two pairs: between them the executor
        waits mid-packet, busy with the whole region free. */
     wr(dev, RAGE128_PM4_FIFO_DATA_EVEN, PIO_HDR3);
@@ -10096,13 +10113,17 @@ vectors_buddy_light(rage128_t *dev)
 }
 
 /* ------------------------------------------------------------------ */
-/* Legacy 3D chroma key, CLR_CMP_FCN_3D = MISC_3D_STATE_CNTL[31:30]:   */
-/* code 1 (True) rejects every texel whatever the key and mask; codes  */
-/* 2/3 compare under CLR_CMP_MSK_3D, and mask 0 turns the compare off  */
-/* (the measured Win98 HAL state, which must keep rendering). 64x64    */
-/* linear ARGB8888 texture, columns 0-31 the green key, 32-63 red,     */
-/* drawn 1:1 over a seeded target: (5,9) samples a green texel, (37,2) */
-/* a red one, so each code's verdict is one pixel of each color.      */
+/* 3D chroma key. The key acts only with TEX_CNTL_C bit 12 set and a   */
+/* function in CLR_CMP_FCN_3D = MISC_3D_STATE_CNTL[31:30]: code 1      */
+/* (True) rejects every texel whatever the key and mask; codes 2/3     */
+/* compare under the mask, and mask 0 compares no bits, so every texel */
+/* matches. Key and mask are one register each at two addresses,       */
+/* 0x1a24/0x1a28 and 0x1ca4/0x1ca8. Function 3 with mask 0 and bit 12  */
+/* clear is what the Direct3D drivers leave on an ordinary textured    */
+/* draw, which must render. 64x64 linear ARGB8888 texture, columns     */
+/* 0-31 the green key, 32-63 red, drawn 1:1 over a seeded target:      */
+/* (5,9) samples a green texel, (37,2) a red one, so each code's       */
+/* verdict is one pixel of each color.                                 */
 /* ------------------------------------------------------------------ */
 #define CK_TEX 0x004d0000u
 #define CK_PX(x, y) (*(uint32_t *) &dev->svga.vram[HZ_A + ((y) * 64 + (x)) * 4])
@@ -10118,14 +10139,40 @@ ck_fcn_draw(rage128_t *dev, uint32_t fcn, uint32_t msk)
     flush_sync(dev);
 }
 
+/* One keyed draw and its verdict: which of the two texels land. */
+static void
+ck_fcn_row(rage128_t *dev, const char *row, uint32_t tc, uint32_t fcn,
+           uint32_t msk, int green_lands, int red_lands)
+{
+    wr(dev, RAGE128_TEX_CNTL_C, tc);
+    ck_fcn_draw(dev, fcn, msk);
+    check_true(row,
+               CK_PX(5, 9) == (green_lands ? 0xff00ff00u : HZ_MARK)
+                   && CK_PX(37, 2) == (red_lands ? 0xffff0000u : HZ_MARK));
+}
+
 static void
 vectors_ck_fcn(rage128_t *dev)
 {
+    const uint32_t on  = 0x00001010u; /* TEX_EN, bit 12 set   */
+    const uint32_t off = 0x00000010u; /* TEX_EN, bit 12 clear */
     const uint32_t green = 0xff00ff00u;
     const uint32_t red   = 0xffff0000u;
-    uint64_t       vr0 = 0, vt, vs, vm;
+    uint64_t       vr0 = 0, vt, vs, vm, vs0 = 0, vb0 = 0, vs1, vb1;
+    int            gv;
 
     flush_sync(dev);
+    /* the two address pairs read and write the same key and mask */
+    wr(dev, RAGE128_CLR_CMP_CLR_3D, 0x11223344u);
+    wr(dev, RAGE128_CLR_CMP_MSK_3D, 0x55667788u);
+    check32("3d key: 0x1a24 write reads back at 0x1ca4", rd(dev, 0x1ca4), 0x11223344u);
+    check32("3d key: 0x1a28 write reads back at 0x1ca8", rd(dev, 0x1ca8), 0x55667788u);
+    wr(dev, RAGE128_TEX_CLR_CMP_CLR_C, 0x99aabbccu);
+    wr(dev, RAGE128_TEX_CLR_CMP_MSK_C, 0xddeeff00u);
+    check32("3d key: 0x1ca4 write reads back at 0x1a24", rd(dev, 0x1a24), 0x99aabbccu);
+    check32("3d key: 0x1ca8 write reads back at 0x1a28", rd(dev, 0x1a28), 0xddeeff00u);
+    check32("3d key: 0x1ca4 reads back its own write", rd(dev, 0x1ca4), 0x99aabbccu);
+    check32("3d key: 0x1ca8 reads back its own write", rd(dev, 0x1ca8), 0xddeeff00u);
     /* 64x64 context: linear ARGB8888 dst at HZ_A, scissor (63,63), no Z. */
     wr(dev, 0x16e8, 0x1fff1fff);
     wr(dev, 0x16ec, 0x00000000);
@@ -10148,28 +10195,46 @@ vectors_ck_fcn(rage128_t *dev)
     wr(dev, RAGE128_PRIM_TEX_OFFSET_C(0), CK_TEX);   /* linear         */
     wr(dev, RAGE128_PRIM_TEX_COMBINE_CNTL_C, 0x00184041u); /* COMB copy, Ct=TEX */
     wr(dev, RAGE128_CLR_CMP_CLR_3D, green);
-    wr(dev, RAGE128_TEX_CNTL_C, 0x00000010);         /* TEX_EN, bit 12 off */
     if (rage128_jit_verify_mode(dev))
         rage128_jit_verify_stats(dev, &vr0, &vt, &vs, &vm);
+    gv = harness_gpu_verify_stats(dev, &vs0, &vb0);
 
-    ck_fcn_draw(dev, 0, 0xffffffffu);
-    check_true("3d: fcn 0 (False) both texels land",
-               CK_PX(5, 9) == green && CK_PX(37, 2) == red);
-    ck_fcn_draw(dev, 1, 0xffffffffu);
-    check_true("3d: fcn 1 (True) msk full rejects all",
-               CK_PX(5, 9) == HZ_MARK && CK_PX(37, 2) == HZ_MARK);
-    ck_fcn_draw(dev, 1, 0x00000000u);
-    check_true("3d: fcn 1 (True) msk 0 rejects all",
-               CK_PX(5, 9) == HZ_MARK && CK_PX(37, 2) == HZ_MARK);
-    ck_fcn_draw(dev, 3, 0x00000000u);
-    check_true("3d: fcn 3 msk 0 renders (HAL rule kept)",
-               CK_PX(5, 9) == green && CK_PX(37, 2) == red);
-    ck_fcn_draw(dev, 3, 0xffffffffu);
-    check_true("3d: fcn 3 rejects the green key, red lands",
-               CK_PX(5, 9) == HZ_MARK && CK_PX(37, 2) == red);
-    ck_fcn_draw(dev, 2, 0xffffffffu);
-    check_true("3d: fcn 2 rejects red, green key lands",
-               CK_PX(5, 9) == green && CK_PX(37, 2) == HZ_MARK);
+    ck_fcn_row(dev, "3d: fcn 0 (False) both texels land", on, 0, 0xffffffffu, 1, 1);
+    ck_fcn_row(dev, "3d: fcn 1 (True) msk full rejects all", on, 1, 0xffffffffu, 0, 0);
+    ck_fcn_row(dev, "3d: fcn 1 (True) msk 0 rejects all", on, 1, 0, 0, 0);
+    ck_fcn_row(dev, "3d: fcn 3 msk 0 matches and rejects all", on, 3, 0, 0, 0);
+    ck_fcn_row(dev, "3d: fcn 2 msk 0 matches, both texels land", on, 2, 0, 1, 1);
+    ck_fcn_row(dev, "3d: fcn 3 rejects the green key, red lands", on, 3, 0xffffffffu, 0, 1);
+    ck_fcn_row(dev, "3d: fcn 2 rejects red, green key lands", on, 2, 0xffffffffu, 1, 0);
+    /* key green under mask 0xff000000: both texels carry alpha 0xff */
+    ck_fcn_row(dev, "3d: fcn 3 compares only the mask's bits", on, 3, 0xff000000u, 0, 0);
+
+    ck_fcn_row(dev, "3d: bit 12 clear, fcn 3 msk 0 renders", off, 3, 0, 1, 1);
+    ck_fcn_row(dev, "3d: bit 12 clear, fcn 3 msk full renders", off, 3, 0xffffffffu, 1, 1);
+    ck_fcn_row(dev, "3d: bit 12 clear, fcn 2 msk full renders", off, 2, 0xffffffffu, 1, 1);
+    ck_fcn_row(dev, "3d: bit 12 clear, fcn 1 renders", off, 1, 0xffffffffu, 1, 1);
+
+    /* The last write through either address is the key the draw uses.
+       ck_fcn_draw writes the mask at 0x1a28. */
+    wr(dev, RAGE128_TEX_CLR_CMP_CLR_C, red);
+    ck_fcn_row(dev, "3d: key written at 0x1ca4 last rejects red", on, 3, 0xffffffffu, 1, 0);
+    wr(dev, RAGE128_CLR_CMP_CLR_3D, green);
+    ck_fcn_row(dev, "3d: key written at 0x1a24 last rejects green", on, 3, 0xffffffffu, 0, 1);
+    /* key and mask both through 0x1ca4/0x1ca8, the pair the Windows
+       drivers write */
+    wr(dev, RAGE128_CLR_CMP_CLR_3D, 0x12345678u);
+    wr(dev, RAGE128_CLR_CMP_MSK_3D, 0);
+    wr(dev, RAGE128_TEX_CLR_CMP_CLR_C, green);
+    wr(dev, RAGE128_TEX_CLR_CMP_MSK_C, 0xffffffffu);
+    ck_fcn_row(dev, "3d: key and mask written at 0x1ca4/0x1ca8 only", on, 3,
+               rd(dev, RAGE128_TEX_CLR_CMP_MSK_C), 0, 1);
+
+    /* Mask 0 compares no bits in every format, the 4:2:2 YUV one
+       included, whose key conversion maps 0 to a nonzero color. */
+    wr(dev, RAGE128_PRIM_TEX_CNTL_C, 11u << 16);
+    wr(dev, RAGE128_CLR_CMP_CLR_3D, 0xc03080e0u);
+    ck_fcn_row(dev, "3d: fcn 3 msk 0 rejects every YUV texel", on, 3, 0, 0, 0);
+    wr(dev, RAGE128_PRIM_TEX_CNTL_C, 6u << 16);
 
     /* Under R128_JIT=verify the keyed draws above must have been
        compared against the interpreter, not skipped. */
@@ -10180,6 +10245,9 @@ vectors_ck_fcn(rage128_t *dev)
         check_true("3d: verify compared the keyed rows", vr > vr0);
         check_true("3d: verify rows all match", vm == 0);
     }
+    if (gv && harness_gpu_verify_stats(dev, &vs1, &vb1))
+        check_true("3d: keyed draws replayed through the GPU kernel",
+                   vs1 > vs0 && vb1 == vb0);
     wr(dev, RAGE128_TEX_CNTL_C, 0x00000000);
     wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0x00000000);
     wr(dev, RAGE128_CLR_CMP_CLR_3D, 0x00000000);
@@ -10210,9 +10278,9 @@ ck_aen_draw(rage128_t *dev, uint32_t scale, uint32_t key)
 static void
 vectors_ck_aen(rage128_t *dev)
 {
-    /* r3d_argb1555_to_argb shifts each channel into place with the low
-       bits zero: 0xfc00 -> alpha 0xff, red 0x1f << 3 */
-    const uint32_t red   = 0xff000000u | ((0x1fu << 3) << 16);
+    /* r3d_argb1555_to_argb repeats each channel's top bits below the
+       stored ones: 0xfc00 -> alpha 0xff, red 0xff */
+    const uint32_t red   = 0xffff0000u;
     const uint32_t black = 0xff000000u; /* 0x0000 with alpha forced */
     uint64_t       vr0 = 0, vt, vs, vm, vs0 = 0, vb0 = 0, vs1, vb1;
     int            gv;
@@ -10238,7 +10306,7 @@ vectors_ck_aen(rage128_t *dev)
     wr(dev, RAGE128_PRIM_TEX_CNTL_C, 3u << 16);      /* dt 3, nearest  */
     wr(dev, RAGE128_PRIM_TEX_OFFSET_C(0), CK_TEX);   /* linear         */
     wr(dev, RAGE128_PRIM_TEX_COMBINE_CNTL_C, 0x00184041u); /* COMB copy, Ct=TEX */
-    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0x00000000); /* legacy key off */
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 3u << 30);   /* reject on equal */
     wr(dev, RAGE128_TEX_CLR_CMP_MSK_C, 0x0000ffffu);
     wr(dev, RAGE128_TEX_CNTL_C, 0x00001010);         /* TEX_EN, chroma key */
     if (rage128_jit_verify_mode(dev))
@@ -10254,6 +10322,11 @@ vectors_ck_aen(rage128_t *dev)
     ck_aen_draw(dev, 1u << 30, 0x0000u);
     check_true("3d: AEN set, key 0x0000 rejects the alpha-0 texel",
                CK_PX(5, 9) == HZ_MARK && CK_PX(37, 2) == red);
+    /* bit 12 alone selects no function, so nothing is keyed */
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0x00000000);
+    ck_aen_draw(dev, 0x00000000u, 0x0000u);
+    check_true("3d: bit 12 with fcn 0 keys nothing",
+               CK_PX(5, 9) == black && CK_PX(37, 2) == red);
 
     if (rage128_jit_verify_mode(dev)) {
         uint64_t vr;
@@ -16313,6 +16386,197 @@ vectors_next_vertex_bundle(rage128_t *dev)
 }
 
 /* ------------------------------------------------------------------ */
+/* Flat shading, PM4_VC_FPU_SETUP PM4_COLOR_FCN [6:5] = 1, by          */
+/* FLAT_SHADE_VERTEX [14]. 0 is the Direct3D convention                */
+/* (SDK: Setting 3D Render States, p. 6-53 / PDF 165),                 */
+/* whose triangle i takes the color of vertex 3i of a list, i of a     */
+/* strip and i + 1 of a fan; 1 is OpenGL's, the last vertex: 3i + 2, i */
+/* + 2 and i + 2. Every vertex has its own color and one pixel inside  */
+/* each triangle is checked, for each way a draw reaches the walk:     */
+/* inline vertices (0x25), a vertex buffer in order, indices into a    */
+/* buffer stored in reverse order, and the same indices finished by a  */
+/* NEXT_VERTEX_BUNDLE.                                                 */
+/* ------------------------------------------------------------------ */
+#define FLV_W 40 /* pixels of the 64-pixel rows and rows checked */
+
+static const uint32_t flv_col[6] = {
+    0xffff0000u, 0xff00ff00u, 0xff0000ffu, 0xffffff00u, 0xffff00ffu, 0xff00ffffu
+};
+
+struct flv_shape {
+    const char *name;
+    uint32_t    prim, num, ntri;
+    float       xy[6][2];
+    int         at[4][2];                /* a pixel inside each triangle */
+    int         d3d[4], ogl[4];          /* the vertex that colors it */
+};
+
+/* Draw a shape by one walk and leave the target complete. col NULL gives
+   each vertex its own color, else every vertex takes *col. */
+static void
+flv_draw(rage128_t *dev, const struct flv_shape *s, int walk, uint32_t fpu,
+         const uint32_t *col)
+{
+    uint32_t *ring = (uint32_t *) (ram + RING_PHYS);
+    uint32_t *vb   = (uint32_t *) (ram + NVB_PHYS_VB);
+    uint32_t  v[6][4];
+    uint32_t  idx[3] = { 0, 0, 0 };
+    uint32_t  nidx   = (s->num + 1) / 2;
+    uint32_t  n;
+
+    for (uint32_t i = 0; i < s->num; i++) {
+        v[i][0] = f2u(s->xy[i][0]);
+        v[i][1] = f2u(s->xy[i][1]);
+        v[i][2] = 0x3e800000;       /* z 0.25 */
+        v[i][3] = col ? *col : flv_col[i];
+        /* position i uses buffer vertex num - 1 - i */
+        idx[i / 2] |= (s->num - 1 - i) << ((i & 1) ? 16 : 0);
+    }
+    for (uint32_t i = 0; i < s->num; i++)
+        memcpy(&vb[i * 4], v[walk >= 2 ? s->num - 1 - i : i], 16);
+    memset(&dev->svga.vram[0x00300000u], 0, 64 * FLV_W * 4);
+    wr(dev, RAGE128_PM4_VC_FPU_SETUP, fpu);
+
+    n = rd(dev, RAGE128_PM4_BUFFER_DL_WPTR);
+    if (walk == 0) {
+        ring[n++] = 0xc0002500u | ((s->num * 4 + 1) << 16);
+        ring[n++] = 0x00000008; /* VC_FORMAT: DIFFUSE_ARGB */
+        ring[n++] = (s->num << 16) | 0x30 | s->prim;
+        memcpy(&ring[n], v, s->num * 16);
+        n += s->num * 4;
+    } else {
+        uint32_t own = walk == 1 ? 0 : walk == 2 ? nidx : 1;
+
+        ring[n++] = 0xc0002300u | ((3 + own) << 16);
+        ring[n++] = NVB_AGP_VB;
+        ring[n++] = s->num;
+        ring[n++] = 0x00000008;
+        ring[n++] = (s->num << 16) | (walk == 1 ? 0x20 : 0x10) | s->prim;
+        for (uint32_t i = 0; i < own; i++)
+            ring[n++] = idx[i];
+        if (walk == 3) {
+            ring[n++] = 0xc0002e00u | ((nidx - 2) << 16);
+            for (uint32_t i = 1; i < nidx; i++)
+                ring[n++] = idx[i];
+        }
+    }
+    wr(dev, RAGE128_PM4_BUFFER_DL_WPTR, n);
+    drain_sync(dev);
+    flush_sync(dev);
+}
+
+/* One bit per pixel of the checked area, set where the draw landed. */
+static uint32_t
+flv_cover(rage128_t *dev, uint64_t cover[FLV_W])
+{
+    uint32_t n = 0;
+
+    memset(cover, 0, FLV_W * sizeof(cover[0]));
+    for (int y = 0; y < FLV_W; y++)
+        for (int x = 0; x < FLV_W; x++)
+            if (NVB_PIX(x, y)) {
+                cover[y] |= 1ull << x;
+                n++;
+            }
+    return n;
+}
+
+static void
+vectors_flat_vertex(rage128_t *dev)
+{
+    static const char *const walks[4] = { "inline", "vertex list", "indexed", "indexed + bundle" };
+    static const struct flv_shape shapes[3] = {
+        { "list", 4, 6, 2,
+          { { 0, 0 }, { 0, 16 }, { 16, 0 }, { 32, 0 }, { 16, 16 }, { 32, 16 } },
+          { { 2, 2 }, { 29, 13 } }, { 0, 3 }, { 2, 5 } },
+        { "strip", 6, 6, 4,
+          { { 0, 0 }, { 0, 16 }, { 16, 0 }, { 16, 16 }, { 32, 0 }, { 32, 16 } },
+          { { 2, 2 }, { 13, 13 }, { 18, 2 }, { 29, 13 } }, { 0, 1, 2, 3 }, { 2, 3, 4, 5 } },
+        { "fan", 5, 6, 4,
+          { { 16, 16 }, { 0, 0 }, { 32, 0 }, { 32, 32 }, { 0, 32 }, { 0, 0 } },
+          { { 16, 4 }, { 28, 16 }, { 16, 28 }, { 4, 16 } }, { 1, 2, 3, 4 }, { 2, 3, 4, 5 } },
+    };
+    const uint32_t flat  = 1u << RAGE128_FPU_COLOR_SHIFT;
+    const uint32_t solid = RAGE128_FPU_BACKFACE_SOLID | RAGE128_FPU_FRONTFACE_SOLID;
+    uint32_t      *tbl   = (uint32_t *) (ram + GART_TABLE_PHYS);
+    uint64_t       ref[FLV_W], got[FLV_W];
+    char           row[128];
+    uint32_t       fpu0 = rd(dev, RAGE128_PM4_VC_FPU_SETUP);
+
+    harness_ram_alloc();
+    memset(ram + GART_TABLE_PHYS, 0, 0x2000);
+    tbl[RING_CARD_ADDR >> 12]            = RING_PHYS;
+    tbl[(NVB_AGP_VB & 0x01ffffff) >> 12] = NVB_PHYS_VB;
+    pci_wr8(0x04, 0x07);
+    wr(dev, RAGE128_BUS_CNTL,
+       rd(dev, RAGE128_BUS_CNTL) & ~RAGE128_BUS_CNTL_BUS_MASTER_DIS);
+    gart_table_on(dev, GART_TABLE_PHYS);
+    wr(dev, RAGE128_AGP_BASE, 0);
+
+    /* 8888 target 64 px wide at 0x300000, scissor open, no texture, Z or
+       blend, COLOR_FCN 0 so only the vertex controller flattens */
+    wr(dev, 0x16e8, 0x1fff1fff);
+    wr(dev, 0x16ec, 0x00000000);
+    wr(dev, 0x16f0, 0x1fff1fff);
+    wr(dev, 0x16c0, 0x00000003);
+    wr(dev, 0x16cc, 0xffffffff);
+    wr(dev, 0x1660, 0x00000000);
+    wr(dev, 0x16c4, 0x00000006);
+    wr(dev, 0x1c80, 0x01018000);
+    wr(dev, 0x1c98, 0x00000070);
+    wr(dev, 0x1c9c, 0x00000000);
+    wr(dev, 0x1ca0, 0x00000000);
+    wr(dev, 0x1d44, 0xffffffff);
+    wr(dev, 0x1bc4, 0x00080000);
+    wr(dev, 0x1bcc, 0x00000000);
+    wr(dev, 0x1a00, 0x00000000);
+
+    wr(dev, RAGE128_PM4_BUFFER_CNTL, 0);
+    wr(dev, RAGE128_PM4_BUFFER_OFFSET, RING_CARD_ADDR);
+    wr(dev, RAGE128_PM4_BUFFER_DL_RPTR, 0);
+    wr(dev, RAGE128_PM4_BUFFER_DL_WPTR, 0);
+    wr(dev, RAGE128_PM4_BUFFER_CNTL, 0x8000000a);
+
+    for (int p = 0; p < 3; p++) {
+        const struct flv_shape *s = &shapes[p];
+
+        for (int walk = 0; walk < 4; walk++)
+            for (int ogl = 0; ogl < 2; ogl++) {
+                flv_draw(dev, s, walk, solid | flat | (ogl ? RAGE128_FPU_FLAT_VERTEX_OGL : 0), NULL);
+                for (uint32_t t = 0; t < s->ntri; t++) {
+                    snprintf(row, sizeof(row), "3d flat: %s, %s, %s vertex, triangle %u", s->name,
+                             walks[walk], ogl ? "last" : "first", t);
+                    check32(row, NVB_PIX(s->at[t][0], s->at[t][1]),
+                            flv_col[ogl ? s->ogl[t] : s->d3d[t]]);
+                }
+            }
+
+        /* The choice of vertex moves no edge and turns no triangle: the
+           covered pixels equal those of a Gouraud draw in one color,
+           with culling off and with each face culled in turn. */
+        for (int cull = 0; cull < 3; cull++) {
+            uint32_t face = cull == 0 ? solid : cull == 1 ? RAGE128_FPU_FRONTFACE_SOLID
+                                                          : RAGE128_FPU_BACKFACE_SOLID;
+            uint32_t nref;
+
+            flv_draw(dev, s, 0, face | RAGE128_FPU_COLOR_GOURAUD, &flv_col[0]);
+            nref = flv_cover(dev, ref);
+            flv_draw(dev, s, 0, face | flat, NULL);
+            snprintf(row, sizeof(row), "3d flat: %s, cull mode %d, first vertex, pixels drawn",
+                     s->name, cull);
+            check32(row, flv_cover(dev, got), nref);
+            snprintf(row, sizeof(row), "3d flat: %s, cull mode %d, first vertex, same coverage",
+                     s->name, cull);
+            check_true(row, memcmp(ref, got, sizeof(ref)) == 0 && (cull || nref));
+        }
+    }
+
+    wr(dev, RAGE128_PM4_BUFFER_CNTL, 0);
+    wr(dev, RAGE128_PCI_GART_PAGE, 1);
+    wr(dev, RAGE128_PM4_VC_FPU_SETUP, fpu0);
+}
+
+/* ------------------------------------------------------------------ */
 /* Vertex fetch across a page boundary. The vertex walk resolves the   */
 /* bus translation once per 4 KB page and reads the page's dwords from */
 /* it, so the cases that force a second resolve inside one vertex, or  */
@@ -16462,16 +16726,13 @@ vectors_vertex_page_straddle(rage128_t *dev)
 /* ------------------------------------------------------------------ */
 /* ------------------------------------------------------------------ */
 /* 3D LINE walk: one pixel per major-axis step over the snapped        */
-/* endpoints (the datapath's Bresenham line mode), with the last pixel */
-/* gated by SETUP_CNTL[18]. Direct capture + submit on a 64-px 8888    */
-/* target at 0x300000. Legs 1/2/5 use tie-free pixel-center endpoints  */
-/* and assert the exact pixel set; the shallow/steep legs 3/4 cross    */
-/* pixel boundaries exactly at centers, so they assert only the walk   */
-/* invariants (one per major step, minor monotone) and leave the tie   */
-/* side to the device (RRG-unspecified seeding, not documented).  */
-/* The exact-set legs constrain endpoint coverage; the shallow and    */
-/* steep legs constrain one pixel per major step. The last-pel leg     */
-/* checks endpoint exclusion independently of the walk shape.          */
+/* endpoints, by the diamond exit rule: the pixel whose diamond the    */
+/* line ends in is left out, whatever SETUP_CNTL SU_POLY_LINE (bit 18) */
+/* says. Direct capture + submit on a 64-px 8888 target at 0x300000.   */
+/* Every leg checks the exact pixel set. The wanted pixels are worked  */
+/* out from the rule: the ideal minor coordinate at each major center, */
+/* a tie going to the smaller pixel. The unit line-rule covers other   */
+/* positions and directions.                                           */
 /* ------------------------------------------------------------------ */
 #define LB_A 0x00300000u
 #define LB_W 24 /* census window, pixels square */
@@ -16537,10 +16798,10 @@ lb_exact(rage128_t *dev, const int (*pts)[2], int npts, int *stray)
 }
 
 static void
-vectors_3d_line_bresenham(rage128_t *dev)
+vectors_3d_line_walk(rage128_t *dev)
 {
     int pts[17][2];
-    int n, cm, rm, stray, stray_all = 0, ok;
+    int stray, stray_all = 0, ok;
 
     flush_sync(dev);
     /* Line-walk context: 8888 target 64 px wide at 0x300000, scissor
@@ -16564,95 +16825,71 @@ vectors_3d_line_bresenham(rage128_t *dev)
     wr(dev, 0x1bcc, 0x00000000);
     wr(dev, 0x1a00, 0x00000000);
 
-    /* leg 1: 45 degrees, tie-free: exactly (k, k+1), k = 0..10 */
+    /* leg 1: 45 degrees from center to center: (k, k+1), k = 0..9; the
+       line ends in the diamond of (10, 11) */
     for (int k = 0; k <= 10; k++) {
         pts[k][0] = k;
         pts[k][1] = k + 1;
     }
     lb_line(dev, 0.5f, 1.5f, 10.5f, 11.5f);
-    ok = lb_exact(dev, pts, 11, &stray);
+    ok = lb_exact(dev, pts, 10, &stray);
     stray_all += stray;
-    check_true("3d-line: 45deg walk is 11 px, one per column", ok);
+    check_true("3d-line: 45deg walk is 10 px, one per column, end pixel left out", ok);
 
-    /* leg 2: R128_SU_POLY_LINE_NOT_LAST drops the end pel only */
+    /* leg 2: SETUP_CNTL SU_POLY_LINE changes nothing */
     wr(dev, 0x1bc4, 0x000c0000);
     lb_line(dev, 0.5f, 1.5f, 10.5f, 11.5f);
-    ok = lb_exact(dev, pts, 10, &stray) && LB_PIX(10, 11) == 0;
+    ok = lb_exact(dev, pts, 10, &stray);
     stray_all += stray;
-    check_true("3d-line: bit 18 omits the last pel (10 px)", ok);
+    check_true("3d-line: bit 18 set draws the same 10 px", ok);
     wr(dev, 0x1bc4, 0x00080000);
 
-    /* leg 3: shallow X-major, 17 columns, minor monotone 0..4 */
-    lb_line(dev, 0.5f, 0.5f, 16.5f, 4.5f);
-    lb_census(dev, &n, &cm, &rm, &stray);
-    stray_all += stray;
-    ok = n == 17 && cm == 1;
-    {
-        int prev = -1;
-
-        for (int x = 0; x <= 16 && ok; x++) {
-            int y = -1;
-
-            for (int yy = 0; yy < LB_W; yy++)
-                if (LB_PIX(x, yy) == 0xff00ff00u)
-                    y = yy;
-            ok &= y >= prev && y >= 0;
-            prev = y;
-        }
-        ok &= prev == 4 && LB_PIX(0, 0) == 0xff00ff00u;
+    /* leg 3: shallow X-major. The ideal y at the center of column k is
+       (2 + k) / 4, so row ceil((2 + k) / 4) - 1 */
+    for (int k = 0; k < 16; k++) {
+        pts[k][0] = k;
+        pts[k][1] = (k + 1) / 4;
     }
-    check_true("3d-line: shallow X-major 17 px, 1/column, monotone", ok);
+    lb_line(dev, 0.5f, 0.5f, 16.5f, 4.5f);
+    ok = lb_exact(dev, pts, 16, &stray);
+    stray_all += stray;
+    check_true("3d-line: shallow X-major 16 px, 1/column, ties to the smaller row", ok);
 
     /* leg 4: steep Y-major, the transpose */
+    for (int k = 0; k < 16; k++) {
+        pts[k][0] = (k + 1) / 4;
+        pts[k][1] = k;
+    }
     lb_line(dev, 0.5f, 0.5f, 4.5f, 16.5f);
-    lb_census(dev, &n, &cm, &rm, &stray);
+    ok = lb_exact(dev, pts, 16, &stray);
     stray_all += stray;
-    ok = n == 17 && rm == 1;
-    {
-        int prev = -1;
+    check_true("3d-line: steep Y-major 16 px, 1/row, ties to the smaller column", ok);
 
-        for (int y = 0; y <= 16 && ok; y++) {
-            int x = -1;
-
-            for (int xx = 0; xx < LB_W; xx++)
-                if (LB_PIX(xx, y) == 0xff00ff00u)
-                    x = xx;
-            ok &= x >= prev && x >= 0;
-            prev = x;
-        }
-        ok &= prev == 4 && LB_PIX(0, 0) == 0xff00ff00u;
+    /* leg 5: leg 1 reversed starts in (10, 11) and leaves out (0, 1) */
+    for (int k = 0; k < 10; k++) {
+        pts[k][0] = k + 1;
+        pts[k][1] = k + 2;
     }
-    check_true("3d-line: steep Y-major 17 px, 1/row, monotone", ok);
-
-    /* leg 5: leg 1 reversed walks the identical set */
     lb_line(dev, 10.5f, 11.5f, 0.5f, 1.5f);
-    ok = lb_exact(dev, pts, 11, &stray);
+    ok = lb_exact(dev, pts, 10, &stray);
     stray_all += stray;
-    check_true("3d-line: reversed 45deg walks the same 11 px", ok);
+    check_true("3d-line: reversed 45deg draws the other end's pixel", ok);
 
-    /* leg 7: a diagonal with pixel-boundary ties, the ideal y exactly on a pixel
-       boundary in every column (the reported symptom's shape): walk
-       invariants only, so the tie side stays unpinned */
-    lb_line(dev, 0.5f, 1.0f, 10.5f, 11.0f);
-    lb_census(dev, &n, &cm, &rm, &stray);
-    ok = n == 11 && cm == 1 && rm == 1;
-    {
-        int prev = -1;
-
-        for (int x = 0; x <= 10 && ok; x++) {
-            int y = -1;
-
-            for (int yy = 0; yy < LB_W; yy++)
-                if (LB_PIX(x, yy) == 0xff00ff00u)
-                    y = yy;
-            ok &= y >= 0 && (prev < 0 || y == prev + 1);
-            prev = y;
-        }
+    /* leg 7: a diagonal whose ideal y lies on a pixel boundary in every
+       column, so each takes the smaller row. The start lies on the center
+       of column 0 but on the tip of its diamond, so that pixel is not
+       drawn; the end is outside the diamond of (10, 10), which is. */
+    for (int k = 0; k < 10; k++) {
+        pts[k][0] = k + 1;
+        pts[k][1] = k + 1;
     }
-    check_true("3d-line: boundary-tie 45deg is 11 px, one per column", ok);
+    lb_line(dev, 0.5f, 1.0f, 10.5f, 11.0f);
+    ok = lb_exact(dev, pts, 10, &stray);
+    stray_all += stray;
+    check_true("3d-line: boundary-tie 45deg is columns 1 to 10, smaller rows", ok);
 
     /* leg 6: no leg wrote anything but its walk */
-    check_true("3d-line: control, nothing outside the walks", stray_all + stray == 0);
+    check_true("3d-line: control, nothing outside the walks", stray_all == 0);
 }
 
 /* PM4_VC_FPU_SETUP FRONTFACE_CULLING_FN [4:3] and
@@ -16774,45 +17011,6 @@ vectors_face_fn(rage128_t *dev)
     check32("3d: front face with FRONTFACE_CULLING_FN 0 is culled", (uint32_t) n, 0);
 }
 
-/* the LOAD_PALETTE packet (0x2c) carries SCALE_DATATYPE in its
-   first dword, 1 for a 16-entry (4 bpp) palette and 2 for a 256-entry
-   (8 bpp) one, and the entries follow, n = 16 or 256 by that field
-   (SDK: Table F-39, p. F-46 / PDF 336). A 16-entry load whose packet
-   carries more dwords stores only 16 entries; the rest of the scaler
-   palette keeps what the 256-entry load put there. The packets are
-   handed to the 3D packet dispatcher the way the parser does it. */
-static void
-vectors_load_palette(rage128_t *dev)
-{
-    static uint32_t pl[257];
-
-    pl[0] = 2;
-    for (uint32_t k = 0; k < 256; k++)
-        pl[k + 1] = 0x00010000u * k + 0x00000101u * k;
-    rage128_3d_packet3(dev, 0xc0002c00u | (256u << 16), pl, 257);
-    check32("3d: 256-entry load, entry 17", dev->scl_palette[17], pl[18]);
-    check32("3d: 256-entry load, entry 255", dev->scl_palette[255], pl[256]);
-
-    pl[0] = 1;
-    for (uint32_t k = 0; k < 20; k++)
-        pl[k + 1] = 0x00aabbccu;
-    rage128_3d_packet3(dev, 0xc0002c00u | (20u << 16), pl, 21);
-    check32("3d: 16-entry load stores entry 0", dev->scl_palette[0], 0x00aabbccu);
-    check32("3d: 16-entry load stores entry 15", dev->scl_palette[15], 0x00aabbccu);
-    check32("3d: 16-entry load leaves entry 16 to the 256-entry load",
-            dev->scl_palette[16], 0x00010000u * 16 + 0x00000101u * 16);
-    check32("3d: 16-entry load leaves entry 19 to the 256-entry load",
-            dev->scl_palette[19], 0x00010000u * 19 + 0x00000101u * 19);
-
-    /* a 256-entry packet longer than 256 entries stores 256 */
-    pl[0] = 2;
-    for (uint32_t k = 0; k < 256; k++)
-        pl[k + 1] = 0x00112233u;
-    rage128_3d_packet3(dev, 0xc0002c00u | (256u << 16), pl, 257);
-    check32("3d: 256-entry load, entry 0", dev->scl_palette[0], 0x00112233u);
-    check32("3d: 256-entry load, entry 16", dev->scl_palette[16], 0x00112233u);
-}
-
 static void vectors_bar0_bus_time(rage128_t *dev, const char *board, int is_agp, double scale);
 
 static void
@@ -16922,13 +17120,13 @@ run_agp_32mb(void)
     vectors_pm4_stat_fifocnt(dev);
     vectors_agp_dead_staging(dev);
     vectors_next_vertex_bundle(dev);
+    vectors_flat_vertex(dev);
     vectors_vertex_page_straddle(dev);
     vectors_rt_geom_key(dev, 0); /* serial reference for the threaded run */
     vectors_mpeg_mb(dev);
     vectors_mpeg_gpu_order(dev);
-    vectors_3d_line_bresenham(dev);
+    vectors_3d_line_walk(dev);
     vectors_face_fn(dev);
-    vectors_load_palette(dev);
     close_dev(dev);
     vectors_xcrt_late_backend();
 }
@@ -32130,7 +32328,8 @@ vectors_brush_903(rage128_t *dev)
     }
     wr(dev, RAGE128_BRUSH_Y_X, 0);
 
-    /* 0x95 polyline (0,2) -> (40,2), endpoint excluded, phase seed 3 */
+    /* 0x95 polyline (0,2) -> (40,2), endpoint excluded; the packet clears
+       the phase 3 in BRUSH_Y_X, so pixel 0 is pattern pixel 0 */
     for (int lsb = 0; lsb < 2; lsb++) {
         int ok = 1;
 
@@ -32154,7 +32353,7 @@ vectors_brush_903(rage128_t *dev)
             uint32_t want = pre;
 
             if (x < 40)
-                want = pat32_bytewise_bit(brush_reg32_row(0), 3 + x, lsb) ? fg : bg;
+                want = pat32_bytewise_bit(brush_reg32_row(0), x, lsb) ? fg : bg;
             ok = ok && B903(x, 2) == want && B903(x, 1) == pre && B903(x, 3) == pre;
         }
         check_true(poly[lsb], ok);
@@ -32826,6 +33025,439 @@ vectors_line_brush_905(rage128_t *dev)
               "VERIFY MISMATCH", 0);
 }
 
+/* The Bresenham walk of register-started lines. The expected pixels come
+   from the closed form of the walk, not from a second copy of its loop:
+   for a line of major extent M and minor extent m, set up as in ATI's
+   sample (SDK: Drawing Lines, p. 4-14 / PDF 88: ERR = -M, INC = 2m,
+   DEC = -2M, LNTH = M + 1), pixel i has taken floor((2mi + M) / 2M)
+   minor steps where a zero error term counts as positive and
+   floor((2mi + M - 1) / 2M) where it does not. BRES_SIGN picks which
+   (RRG: DP_CNTL, p. 3-166 / PDF 184). ARGB8888, 64x64 at 0x300000,
+   prefill 0x99. */
+#define LW_DIM  64
+#define LW_PRE  0x99999999u
+#define LW_FG   0x00808080u
+#define LW_BG   0x00404040u
+#define LW_PAT  0xf0c3a551u /* 32x1 line pattern, no symmetry */
+#define LW_SIGN (1u << 8)   /* DP_CNTL BRES_SIGN */
+#define LW_LAST (1u << 5)   /* DP_CNTL DST_LAST_PEL */
+
+struct lw_set {
+    uint32_t rop;     /* 0xf0 PATCOPY or 0x5a PATINVERT */
+    uint32_t brush;   /* 13 solid, 6 pattern fg/bg, 7 pattern fg/leave alone */
+    uint32_t cntl;    /* DP_CNTL bits next to the directions */
+    int      sc[4];   /* scissor left, top, right, bottom, inclusive */
+};
+
+/* Plot n pixels of the line from (x0, y0) toward (x0 + dx, y0 + dy) into
+   the expected image, the first one at pattern position phase. */
+static void
+lw_want(uint32_t *want, const struct lw_set *s, int x0, int y0, int dx, int dy,
+        int n, int phase)
+{
+    int ax = abs(dx), ay = abs(dy);
+    int sx = dx < 0 ? -1 : 1, sy = dy < 0 ? -1 : 1;
+    int ymaj = ay > ax, major = ymaj ? ay : ax, minor = ymaj ? ax : ay;
+    int ties = !(s->cntl & LW_SIGN) || (ymaj ? sx < 0 : sy < 0);
+
+    for (int i = 0; i < n; i++) {
+        int k   = major ? (2 * minor * i + major - !ties) / (2 * major) : 0;
+        int x   = x0 + sx * (ymaj ? k : i), y = y0 + sy * (ymaj ? i : k);
+        int set = s->brush == 13 || pat32_bytewise_bit(LW_PAT, (phase + i) & 31, 0);
+
+        if (x < s->sc[0] || y < s->sc[1] || x > s->sc[2] || y > s->sc[3]
+            || (!set && s->brush == 7))
+            continue;
+        want[y * LW_DIM + x] = (set ? LW_FG : LW_BG)
+            ^ (s->rop == 0x5a ? want[y * LW_DIM + x] : 0);
+    }
+}
+
+static uint32_t
+lw_gmc(const struct lw_set *s)
+{
+    return (1u << 1) | (1u << 3) | (s->brush << 4) | (6u << 8) | (s->rop << 16)
+        | (1u << 28) | (1u << 29) | (1u << 30);
+}
+
+static void
+lw_begin(rage128_t *dev, uint32_t *want)
+{
+    flush_sync(dev);
+    memset(&dev->svga.vram[0x00300000], 0x99, LW_DIM * LW_DIM * 4);
+    for (int i = 0; i < LW_DIM * LW_DIM; i++)
+        want[i] = LW_PRE;
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+}
+
+static int
+lw_same(rage128_t *dev, const uint32_t *want)
+{
+    flush_sync(dev);
+    return !memcmp(&dev->svga.vram[0x00300000], want, LW_DIM * LW_DIM * 4);
+}
+
+/* Everything a register-started line needs but its Bresenham terms:
+   pattern phase 3, the start, and the direction and major axis of
+   (dx, dy). */
+static void
+lw_reg_setup(rage128_t *dev, const struct lw_set *s, int x0, int y0, int dx, int dy)
+{
+    int ymaj = abs(dy) > abs(dx);
+
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, lw_gmc(s));
+    wr(dev, RAGE128_DST_PITCH_OFFSET, (8u << 21) | (0x300000u >> 5));
+    wr(dev, RAGE128_SC_TOP_LEFT, ((uint32_t) s->sc[1] << 16) | (uint32_t) s->sc[0]);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, ((uint32_t) s->sc[3] << 16) | (uint32_t) s->sc[2]);
+    wr(dev, RAGE128_DP_BRUSH_FRGD_CLR, LW_FG);
+    wr(dev, RAGE128_DP_BRUSH_BKGD_CLR, LW_BG);
+    wr(dev, RAGE128_BRUSH_DATA0, LW_PAT);
+    wr(dev, RAGE128_BRUSH_Y_X, 3u << 16);
+    wr(dev, RAGE128_DP_CNTL, s->cntl);
+    wr(dev, RAGE128_DP_CNTL_XDIR_YDIR_YMAJOR,
+       (dx < 0 ? 0u : (1u << 31)) | (dy < 0 ? 0u : (1u << 15)) | (ymaj ? (1u << 2) : 0u));
+    wr(dev, RAGE128_DST_Y_X, ((uint32_t) y0 << 16) | (uint32_t) x0);
+}
+
+/* One register-started line with both end points. */
+static void
+lw_reg_line(rage128_t *dev, uint32_t *want, const struct lw_set *s,
+            int x0, int y0, int dx, int dy)
+{
+    int ax = abs(dx), ay = abs(dy), ymaj = ay > ax;
+    int major = ymaj ? ay : ax, minor = ymaj ? ax : ay;
+
+    lw_reg_setup(dev, s, x0, y0, dx, dy);
+    wr(dev, RAGE128_DST_BRES_ERR, (uint32_t) -major & 0xfffffu);
+    wr(dev, RAGE128_DST_BRES_INC, (uint32_t) (2 * minor));
+    wr(dev, RAGE128_DST_BRES_DEC, (uint32_t) (-2 * major) & 0xfffffu);
+    wr(dev, RAGE128_DST_BRES_LNTH, (uint32_t) major + 1);
+    lw_want(want, s, x0, y0, dx, dy, major + 1, 3);
+}
+
+static void
+lw_restore(rage128_t *dev)
+{
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL,
+       (1u << 1) | (1u << 3) | (13u << 4) | (6u << 8) | (0xf0u << 16)
+           | (1u << 28) | (1u << 29) | (1u << 30));
+    wr(dev, RAGE128_DP_CNTL, 0x00000003);
+    wr(dev, RAGE128_SC_TOP_LEFT, 0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_BRUSH_Y_X, 0);
+}
+
+/* Extents (major, minor). The error term reaches zero on (20,10) and
+   (24,4) and never on (19,7), (21,10), the diagonal and the flat line. */
+static const int lw_slope[6][2] = {
+    { 20, 10 }, { 24, 4 }, { 19, 7 }, { 21, 10 }, { 20, 20 }, { 20, 0 }
+};
+
+/* Solid PATCOPY queues as merged fills on a GPU lane, PATINVERT as
+   read-modify-write runs. The scissored lane starts outside the scissor
+   and ends inside, so clipped pixels must still use up pattern bits. */
+static const char *const lw_lane_name[4] = {
+    "solid", "XOR", "dashed", "dashed, start clipped"
+};
+static const struct lw_set lw_lane[4] = {
+    { 0xf0, 13, 0, {  0,  0, 63, 63 } },
+    { 0x5a, 13, 0, {  0,  0, 63, 63 } },
+    { 0xf0,  6, 0, {  0,  0, 63, 63 } },
+    { 0x5a,  7, 0, { 26, 26, 38, 38 } }
+};
+
+static void
+lw_octant(int oct, const int *slope, int *dx, int *dy)
+{
+    *dx = (oct & 4) ? slope[1] : slope[0];
+    *dy = (oct & 4) ? slope[0] : slope[1];
+    if (oct & 1)
+        *dx = -*dx;
+    if (oct & 2)
+        *dy = -*dy;
+}
+
+static void
+vectors_line_walk_reg(rage128_t *dev)
+{
+    static uint32_t want[LW_DIM * LW_DIM], rev[LW_DIM * LW_DIM];
+    struct lw_set   s;
+    char            what[128];
+
+    flush_sync(dev);
+    harness_log_tail_reset();
+
+    /* ATI's sample from (0,0) to (4,4) */
+    s = lw_lane[0];
+    lw_begin(dev, want);
+    lw_reg_line(dev, want, &s, 0, 0, 4, 4);
+    check_true("2d line walk: a register line from (0,0) to (4,4) is the diagonal",
+               lw_same(dev, want) && want[4 * LW_DIM + 4] == LW_FG);
+
+    for (int lane = 0; lane < 4; lane++)
+        for (int sign = 0; sign < 2; sign++)
+            for (int oct = 0; oct < 8; oct++) {
+                int ok = 1;
+
+                s      = lw_lane[lane];
+                s.cntl = sign ? LW_SIGN : 0;
+                for (int i = 0; i < 6; i++) {
+                    int dx, dy;
+
+                    lw_octant(oct, lw_slope[i], &dx, &dy);
+                    lw_begin(dev, want);
+                    if (lane == 3)
+                        lw_reg_line(dev, want, &s, 32 - dx, 32 - dy, dx, dy);
+                    else
+                        lw_reg_line(dev, want, &s, 32, 32, dx, dy);
+                    ok = ok && lw_same(dev, want);
+                }
+                snprintf(what, sizeof(what),
+                         "2d line walk: register line, %s, BRES_SIGN %d, %s major, %s, %s",
+                         lw_lane_name[lane], sign, (oct & 4) ? "Y" : "X",
+                         (oct & 1) ? "left" : "right", (oct & 2) ? "up" : "down");
+                check_true(what, ok);
+            }
+
+    /* DST_BRES_ERR, DST_BRES_INC and DST_BRES_DEC all 0: ten pixels along
+       the major axis and no minor step, whatever BRES_SIGN says; solid
+       and XOR, one per queue path. */
+    for (int sign = 0; sign < 2; sign++)
+        for (int oct = 0; oct < 8; oct++) {
+            int ok = 1, dx, dy;
+
+            lw_octant(oct, lw_slope[0], &dx, &dy);
+            for (int lane = 0; lane < 2; lane++) {
+                s      = lw_lane[lane];
+                s.cntl = sign ? LW_SIGN : 0;
+                lw_begin(dev, want);
+                lw_reg_setup(dev, &s, 32, 32, dx, dy);
+                wr(dev, RAGE128_DST_BRES_ERR, 0);
+                wr(dev, RAGE128_DST_BRES_INC, 0);
+                wr(dev, RAGE128_DST_BRES_DEC, 0);
+                wr(dev, RAGE128_DST_BRES_LNTH, 10);
+                for (int i = 0; i < 10; i++) {
+                    int x = 32 + ((oct & 4) ? 0 : (oct & 1) ? -i : i);
+                    int y = 32 + (!(oct & 4) ? 0 : (oct & 2) ? -i : i);
+
+                    want[y * LW_DIM + x] = lane ? LW_PRE ^ LW_FG : LW_FG;
+                }
+                ok = ok && lw_same(dev, want);
+            }
+            snprintf(what, sizeof(what),
+                     "2d line walk: all terms 0, no minor step, BRES_SIGN %d, %s major, %s, %s",
+                     sign, (oct & 4) ? "Y" : "X", (oct & 1) ? "left" : "right",
+                     (oct & 2) ? "up" : "down");
+            check_true(what, ok);
+        }
+
+    /* A line with ties and its reverse: the same pixels with BRES_SIGN
+       set, different ones with it clear. */
+    for (int sign = 0; sign < 2; sign++) {
+        s      = lw_lane[0];
+        s.cntl = sign ? LW_SIGN : 0;
+        lw_begin(dev, want);
+        lw_reg_line(dev, want, &s, 10, 10, 20, 10);
+        flush_sync(dev);
+        memcpy(rev, &dev->svga.vram[0x00300000], sizeof(rev));
+        lw_begin(dev, want);
+        lw_reg_line(dev, want, &s, 30, 20, -20, -10);
+        flush_sync(dev);
+        check_true(sign ? "2d line walk: BRES_SIGN 1: a line and its reverse cover the same pixels"
+                        : "2d line walk: BRES_SIGN 0: a line and its reverse differ at the ties",
+                   (memcmp(rev, &dev->svga.vram[0x00300000], sizeof(rev)) == 0) == sign);
+    }
+
+    /* The GMC write sets DP_CNTL bits 0, 1 and 15 and leaves BRES_SIGN. */
+    wr(dev, RAGE128_DP_CNTL, LW_SIGN);
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, lw_gmc(&lw_lane[0]));
+    check32("2d line walk: a GMC write leaves BRES_SIGN set",
+            rd(dev, RAGE128_DP_CNTL), 0x00008003u | LW_SIGN);
+    wr(dev, RAGE128_DP_CNTL, 0);
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, lw_gmc(&lw_lane[0]));
+    check32("2d line walk: a GMC write leaves BRES_SIGN clear",
+            rd(dev, RAGE128_DP_CNTL), 0x00008003u);
+
+    lw_restore(dev);
+    check_log("2d line walk: the 2D oracle saw no queued line mismatch",
+              "VERIFY MISMATCH", 0);
+}
+
+/* A POLYLINE packet over the given points. Each segment is one walk of
+   lw_want without its end point, or with it under DST_LAST_PEL; the
+   pattern runs on from segment to segment, *phase giving the position the
+   first one starts at. */
+static void
+lw_poly(rage128_t *dev, uint32_t *want, const struct lw_set *s,
+        const int (*pt)[2], int npt, int *phase)
+{
+    uint32_t pl[24], n = 0;
+
+    wr(dev, RAGE128_DP_CNTL, 0x00000003u | s->cntl);
+    pl[n++] = lw_gmc(s);
+    pl[n++] = 0x01018000u; /* DST_PITCH_OFFSET */
+    pl[n++] = ((uint32_t) s->sc[1] << 16) | (uint32_t) s->sc[0];
+    pl[n++] = ((uint32_t) s->sc[3] << 16) | (uint32_t) s->sc[2];
+    if (s->brush == 6)
+        pl[n++] = LW_BG;
+    pl[n++] = LW_FG;
+    if (s->brush != 13)
+        pl[n++] = LW_PAT;
+    for (int i = 0; i < npt; i++)
+        pl[n++] = ((uint32_t) pt[i][1] << 16) | (uint32_t) pt[i][0];
+    rage128_2d_packet3(dev, 0x95u << 8, pl, n);
+    for (int i = 0; i + 1 < npt; i++) {
+        int dx = pt[i + 1][0] - pt[i][0], dy = pt[i + 1][1] - pt[i][1];
+        int len = (abs(dx) > abs(dy) ? abs(dx) : abs(dy)) + ((s->cntl & LW_LAST) != 0);
+
+        lw_want(want, s, pt[i][0], pt[i][1], dx, dy, len, *phase);
+        *phase += len;
+    }
+}
+
+static void
+vectors_line_walk_poly(rage128_t *dev)
+{
+    /* slopes of 1/2, where the error term reaches zero, and a repeated
+       point, a segment of no length */
+    static const int ties[6][2] = { { 10, 10 }, { 30, 20 }, { 10, 30 }, { 20, 50 }, { 30, 30 }, { 50, 40 } };
+    static const int rept[5][2] = { { 5, 5 }, { 5, 5 }, { 20, 9 }, { 20, 9 }, { 30, 40 } };
+    static uint32_t  want[LW_DIM * LW_DIM];
+    struct lw_set    s;
+    char             what[128];
+    int              phase;
+
+    flush_sync(dev);
+    harness_log_tail_reset();
+
+    s = lw_lane[0];
+    lw_begin(dev, want);
+    phase = 0;
+    lw_poly(dev, want, &s, ties, 2, &phase);
+    check_true("2d line walk: a polyline from (10,10) to (30,20) steps on the first tie",
+               lw_same(dev, want) && want[11 * LW_DIM + 11] == LW_FG
+                   && want[20 * LW_DIM + 30] == LW_PRE);
+
+    for (int lane = 0; lane < 4; lane++)
+        for (int mode = 0; mode < 4; mode++) {
+            for (int oct = 0; oct < 8; oct++) {
+                int ok = 1;
+
+                s      = lw_lane[lane];
+                s.cntl = ((mode & 1) ? LW_SIGN : 0) | ((mode & 2) ? LW_LAST : 0);
+                for (int i = 0; i < 6; i++) {
+                    int dx, dy, pt[2][2];
+
+                    lw_octant(oct, lw_slope[i], &dx, &dy);
+                    pt[0][0] = lane == 3 ? 32 - dx : 32;
+                    pt[0][1] = lane == 3 ? 32 - dy : 32;
+                    pt[1][0] = pt[0][0] + dx;
+                    pt[1][1] = pt[0][1] + dy;
+                    lw_begin(dev, want);
+                    wr(dev, RAGE128_BRUSH_Y_X, 0);
+                    phase = 0;
+                    lw_poly(dev, want, &s, (const int(*)[2]) pt, 2, &phase);
+                    ok = ok && lw_same(dev, want);
+                }
+                snprintf(what, sizeof(what),
+                         "2d line walk: polyline, %s, BRES_SIGN %d, LAST_PEL %d, %s major, %s, %s",
+                         lw_lane_name[lane], mode & 1, mode >> 1, (oct & 4) ? "Y" : "X",
+                         (oct & 1) ? "left" : "right", (oct & 2) ? "up" : "down");
+                check_true(what, ok);
+            }
+            /* joints: drawn once, or twice under DST_LAST_PEL, which XOR
+               shows as the old pixel */
+            lw_begin(dev, want);
+            wr(dev, RAGE128_BRUSH_Y_X, 0);
+            phase = 0;
+            lw_poly(dev, want, &s, ties, 6, &phase);
+            snprintf(what, sizeof(what),
+                     "2d line walk: polyline of five tie segments, %s, BRES_SIGN %d, LAST_PEL %d",
+                     lw_lane_name[lane], mode & 1, mode >> 1);
+            check_true(what, lw_same(dev, want));
+            lw_begin(dev, want);
+            wr(dev, RAGE128_BRUSH_Y_X, 0);
+            phase = 0;
+            lw_poly(dev, want, &s, rept, 5, &phase);
+            snprintf(what, sizeof(what),
+                     "2d line walk: polyline with repeated points, %s, BRES_SIGN %d, LAST_PEL %d",
+                     lw_lane_name[lane], mode & 1, mode >> 1);
+            check_true(what, lw_same(dev, want));
+        }
+
+    lw_restore(dev);
+    check_log("2d line walk: the 2D oracle saw no queued polyline mismatch",
+              "VERIFY MISMATCH", 0);
+}
+
+/* The pattern position of dashed polylines: each packet starts at pattern
+   pixel 0, whatever BRUSH_Y_X held or its own header loads, and carries
+   the pattern on between its own segments only. Afterwards BRUSH_Y_X
+   [20:16] is the position the last segment ended at, the rest 0. */
+static void
+vectors_polyline_phase(rage128_t *dev)
+{
+    /* 20 + 7 and 13 + 21 pixels, 29 and 36 with DST_LAST_PEL: no total
+       is a multiple of 8 */
+    static const int a[3][2] = { { 5, 5 }, { 25, 10 }, { 25, 17 } };
+    static const int b[3][2] = { { 50, 60 }, { 41, 47 }, { 20, 40 } };
+    static uint32_t  want[LW_DIM * LW_DIM];
+    struct lw_set    s;
+    char             what[160];
+    uint32_t         pl[8];
+
+    flush_sync(dev);
+    harness_log_tail_reset();
+
+    for (int lane = 0; lane < 4; lane++)
+        for (int last = 0; last < 2; last++) {
+            int phase = 0, n;
+
+            s       = lw_lane[lane & 1];
+            s.brush = lane < 2 ? 6 : 7;
+            s.cntl  = last ? LW_LAST : 0;
+            n = snprintf(what, sizeof(what),
+                         "2d line walk: dashed polyline, brush %u, ROP %02x, LAST_PEL %d: ",
+                         s.brush, s.rop, last);
+            lw_begin(dev, want);
+            wr(dev, RAGE128_BRUSH_Y_X, (5u << 16) | (3u << 8) | 2u);
+            lw_poly(dev, want, &s, a, 3, &phase);
+            snprintf(what + n, sizeof(what) - (size_t) n, "starts at pattern pixel 0");
+            check_true(what, lw_same(dev, want));
+            snprintf(what + n, sizeof(what) - (size_t) n, "BRUSH_Y_X after it");
+            check32(what, rd(dev, RAGE128_BRUSH_Y_X), last ? 29u << 16 : 27u << 16);
+            phase = 0;
+            lw_poly(dev, want, &s, b, 3, &phase);
+            snprintf(what + n, sizeof(what) - (size_t) n, "a second one starts afresh");
+            check_true(what, lw_same(dev, want));
+            snprintf(what + n, sizeof(what) - (size_t) n, "BRUSH_Y_X after the second");
+            check32(what, rd(dev, RAGE128_BRUSH_Y_X), last ? 4u << 16 : 2u << 16);
+        }
+
+    /* A solid polyline with an origin in its header leaves BRUSH_Y_X 0. */
+    s = lw_lane[0];
+    wr(dev, RAGE128_DP_CNTL, 0x00000003);
+    pl[0] = lw_gmc(&s) | (1u << 31);
+    pl[1] = 0x01018000u;
+    pl[2] = 0;
+    pl[3] = 0x1fff1fffu;
+    pl[4] = LW_FG;
+    pl[5] = (7u << 16) | (3u << 8) | 5u; /* BRUSH_Y_X */
+    pl[6] = (5u << 16) | 5u;
+    pl[7] = (9u << 16) | 20u;
+    rage128_2d_packet3(dev, 0x95u << 8, pl, 8);
+    flush_sync(dev);
+    check32("2d line walk: a solid polyline clears BRUSH_Y_X, its header's origin included",
+            rd(dev, RAGE128_BRUSH_Y_X), 0);
+
+    lw_restore(dev);
+    check_log("2d line walk: the 2D oracle saw no queued dashed polyline mismatch",
+              "VERIFY MISMATCH", 0);
+}
+
 /* 906: the register-started scale blit. The register sequence is the
    one the guide's scaled-blit example programs (SDK: Drawing Rectangles,
    pp. 4-12-4-13 / PDF 86-87), with the source format in
@@ -33177,6 +33809,421 @@ vectors_reg_scale_906(rage128_t *dev)
     wr(dev, RAGE128_SCALE_3D_CNTL, 0);
     wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0);
     wr(dev, RAGE128_SCALE_3D_DATATYPE, 0);
+}
+
+/* The scaler's YUV to RGB converter, reached by a stretch from a packed
+   YUV 4:2:2 source to an RGB destination. The expected pixels are the
+   measured rule worked out here: Y held to 16..235, U and V to 16..240,
+   y = (74 * (Y - 16) + 32) >> 6, red y + (100 * V' >> 6), green
+   y - (25 * U' >> 6) - (52 * V' >> 6), blue y + 2 * U', with
+   U' = U - 128 and V' = V - 128. With the filter on, Y, U and V are
+   blended first and converted after. */
+#define YCV_W 32u
+#define YCV_H 16u
+
+static uint32_t
+ycv_rgb(int y, int u, int v)
+{
+    int c[3];
+
+    y    = y < 16 ? 16 : y > 235 ? 235 : y;
+    u    = (u < 16 ? 16 : u > 240 ? 240 : u) - 128;
+    v    = (v < 16 ? 16 : v > 240 ? 240 : v) - 128;
+    y    = (74 * (y - 16) + 32) >> 6;
+    c[0] = y + ((100 * v) >> 6);
+    c[1] = y - ((25 * u) >> 6) - ((52 * v) >> 6);
+    c[2] = y + 2 * u;
+    for (int i = 0; i < 3; i++)
+        c[i] = c[i] < 0 ? 0 : c[i] > 255 ? 255 : c[i];
+    return 0xff000000u | ((uint32_t) c[0] << 16) | ((uint32_t) c[1] << 8) | (uint32_t) c[2];
+}
+
+/* Channel k (0 = Y, 1 = U, 2 = V) of source pixel (x, y). */
+static int
+ycv_chan(rage128_t *dev, int sdt, uint32_t x, uint32_t y, int k)
+{
+    const uint8_t *p = &dev->svga.vram[S906_SRC + y * YCV_W * 2 + (x & ~1u) * 2];
+
+    if (sdt == 11)
+        return k == 0 ? p[(x & 1) * 2] : p[k == 1 ? 1 : 3];
+    return k == 0 ? p[(x & 1) * 2 + 1] : p[k == 1 ? 0 : 2];
+}
+
+static uint32_t
+ycv_pack(uint32_t c, uint32_t ddt)
+{
+    uint32_t r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, b = c & 0xff;
+
+    switch (ddt) {
+        case 3:
+            return 0x8000u | ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+        case 4:
+            return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+        case 15:
+            return 0xf000u | ((r >> 4) << 8) | (g & 0xf0) | (b >> 4);
+        default:
+            return c;
+    }
+}
+
+/* Send the stretch as a 0x96 packet and count the pixels of the w x h
+   rect at (0, 0) that differ from the model. inc is both increments,
+   filt the bilinear filter, warm GMC_CONVERSION_TEMP. When late is not
+   NULL it gets the number of pixels that a conversion before the filter
+   would draw differently. */
+static int
+ycv_run(rage128_t *dev, int sdt, uint32_t ddt, uint32_t w, uint32_t h, uint32_t inc,
+        int filt, int warm, int *late)
+{
+    uint32_t pl[13];
+    int      bad = 0;
+
+    memset(&dev->svga.vram[S906_DPKT], S906_FILL, S906_DPX * 4 * h);
+    wr(dev, RAGE128_SCALE_SCR_HEIGHT_WIDTH, (YCV_H << 16) | YCV_W);
+    flush_sync(dev);
+    pl[0]  = 0x00000002u | (15u << 4) | (ddt << 8) | (3u << 12) | ((uint32_t) warm << 15)
+           | (0xccu << 16) | (2u << 24);
+    pl[1]  = ((S906_DPX / 8) << 21) | (S906_DPKT >> 5);
+    pl[2]  = filt ? 0x100u : 0x500u;
+    pl[3]  = 0x00800000u;
+    pl[4]  = 0x02180840u;
+    pl[5]  = (uint32_t) sdt;
+    pl[6]  = S906_SRC;
+    pl[7]  = YCV_W / 8;
+    pl[8]  = 0;
+    pl[9]  = inc;
+    pl[10] = inc;
+    pl[11] = 0;
+    pl[12] = (h << 16) | w;
+    rage128_2d_packet3(dev, 0x96u << 8, pl, 13);
+    flush_sync(dev);
+    if (late)
+        *late = 0;
+    for (uint32_t y = 0; y < h; y++)
+        for (uint32_t x = 0; x < w; x++) {
+            uint32_t sx = (x * inc) >> 16, sy = (y * inc) >> 16;
+            uint32_t sx1 = sx + 1 < YCV_W ? sx + 1 : sx, sy1 = sy + 1 < YCV_H ? sy + 1 : sy;
+            int      wx = filt ? (int) ((x * inc >> 8) & 0xff) : 0;
+            int      wy = filt ? (int) ((y * inc >> 8) & 0xff) : 0;
+            uint32_t want, first = 0xff000000u, corner[4], got;
+            int      c[3];
+
+            for (int k = 0; k < 3; k++) {
+                int t = (ycv_chan(dev, sdt, sx, sy, k) * (256 - wx)
+                         + ycv_chan(dev, sdt, sx1, sy, k) * wx) >> 8;
+                int b = (ycv_chan(dev, sdt, sx, sy1, k) * (256 - wx)
+                         + ycv_chan(dev, sdt, sx1, sy1, k) * wx) >> 8;
+
+                c[k] = (t * (256 - wy) + b * wy) >> 8;
+            }
+            want = ycv_pack(ycv_rgb(c[0], c[1], c[2]), ddt);
+            for (int i = 0; i < 4; i++) {
+                uint32_t cx = (i & 1) ? sx1 : sx, cy = (i & 2) ? sy1 : sy;
+
+                corner[i] = ycv_rgb(ycv_chan(dev, sdt, cx, cy, 0), ycv_chan(dev, sdt, cx, cy, 1),
+                                    ycv_chan(dev, sdt, cx, cy, 2));
+            }
+            for (int sh = 0; sh < 24; sh += 8) {
+                int t = ((int) ((corner[0] >> sh) & 0xff) * (256 - wx)
+                         + (int) ((corner[1] >> sh) & 0xff) * wx) >> 8;
+                int b = ((int) ((corner[2] >> sh) & 0xff) * (256 - wx)
+                         + (int) ((corner[3] >> sh) & 0xff) * wx) >> 8;
+
+                first |= (uint32_t) ((t * (256 - wy) + b * wy) >> 8) << sh;
+            }
+            if (late && ycv_pack(first, ddt) != want)
+                ++*late;
+            if (ddt == 6)
+                got = *(uint32_t *) &dev->svga.vram[S906_DPKT + (y * S906_DPX + x) * 4];
+            else
+                got = *(uint16_t *) &dev->svga.vram[S906_DPKT + (y * S906_DPX + x) * 2];
+            bad += got != want;
+        }
+    return bad;
+}
+
+static void
+vectors_yuv_convert(rage128_t *dev)
+{
+    static const uint32_t ddts[4] = { 6, 4, 3, 15 };
+    static const struct {
+        uint8_t     y, u, v;
+        uint32_t    want;
+        const char *name;
+    } known[] = {
+        { 128, 128, 160, 0xffb46882u, "128,128,160 is 180,104,130" },
+        { 235, 128, 128, 0xfffdfdfdu, "235,128,128 is 253 gray"    },
+        { 16,  128, 128, 0xff000000u, "16,128,128 is black"        },
+        { 255, 128, 128, 0xfffdfdfdu, "Y 255 is held to 235"       },
+        { 0,   128, 128, 0xff000000u, "Y 0 is held to 16"          },
+        { 128, 255, 128, 0xff8257ffu, "U 255 is held to 240"       },
+        { 128, 128, 0,   0xff00dd82u, "V 0 is held to 16"          },
+    };
+    uint64_t q0 = 0, q1 = 0, b0 = 0, b1 = 0;
+    int      gpu = dev->gpu && rage128_gpu_2d_verifying(dev);
+    int      nq = 0, late = 0;
+    char     what[128];
+    uint8_t *src = &dev->svga.vram[S906_SRC];
+
+    flush_sync(dev);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_SC_TOP_LEFT, 0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    if (gpu) {
+        harness_gpu_fab_q2d(dev->gpu, 5, &q0, NULL, NULL, NULL);
+        b0 = harness_gpu_q2d_bad(dev->gpu, 5);
+    }
+
+    for (unsigned i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+        for (uint32_t n = 0; n < YCV_W * YCV_H * 2; n += 4) {
+            src[n] = src[n + 2] = known[i].y;
+            src[n + 1]          = known[i].u;
+            src[n + 3]          = known[i].v;
+        }
+        (void) ycv_run(dev, 11, 6, YCV_W, YCV_H, 0x10000u, 0, 0, NULL);
+        nq++;
+        snprintf(what, sizeof(what), "2d yuv: Y,U,V %s", known[i].name);
+        check32(what, *(uint32_t *) &dev->svga.vram[S906_DPKT], known[i].want);
+    }
+
+    /* every byte value in every channel */
+    s906_src(dev, YCV_W * YCV_H * 2);
+    for (int sdt = 11; sdt <= 12; sdt++) {
+        const char *order = sdt == 11 ? "VYUY" : "YVYU";
+
+        for (int d = 0; d < 4; d++) {
+            snprintf(what, sizeof(what), "2d yuv: %s 1:1 into datatype %u, wrong pixels", order, ddts[d]);
+            check32(what, (uint32_t) ycv_run(dev, sdt, ddts[d], YCV_W, YCV_H, 0x10000u, 0, 0, NULL), 0);
+            nq++;
+        }
+        snprintf(what, sizeof(what), "2d yuv: %s with GMC_CONVERSION_TEMP set, wrong pixels", order);
+        check32(what, (uint32_t) ycv_run(dev, sdt, 6, YCV_W, YCV_H, 0x10000u, 0, 1, NULL), 0);
+        snprintf(what, sizeof(what), "2d yuv: %s 2x filtered into 8888, wrong pixels", order);
+        check32(what, (uint32_t) ycv_run(dev, sdt, 6, YCV_W * 2, YCV_H, 0x8000u, 1, 0, &late), 0);
+        snprintf(what, sizeof(what), "2d yuv: control: %s converting before the filter differs", order);
+        check_true(what, late > 100);
+        snprintf(what, sizeof(what), "2d yuv: %s filtered by 0x6b30 into 565, wrong pixels", order);
+        check32(what, (uint32_t) ycv_run(dev, sdt, 4, YCV_W * 2, YCV_H, 0x6b30u, 1, 0, NULL), 0);
+        nq += 3;
+    }
+
+    if (gpu) {
+        harness_gpu_fab_q2d(dev->gpu, 5, &q1, NULL, NULL, NULL);
+        b1 = harness_gpu_q2d_bad(dev->gpu, 5);
+        check32("2d yuv: GPU: every stretch queued on table 5", (uint32_t) (q1 - q0), (uint32_t) nq);
+        check32("2d yuv: GPU: the table-5 oracle finds the queue equal to the walk",
+                (uint32_t) (b1 - b0), 0);
+    }
+    wr(dev, RAGE128_SCALE_SCR_HEIGHT_WIDTH, 0);
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, 0x00000002u | (15u << 4) | (6u << 8) | (3u << 12) | (0xccu << 16) | (2u << 24));
+}
+
+/* Gradient rectangles are dithered and rounded like a 3D draw, by
+   TEX_CNTL (0x1800, or its other address 0x1c9c) and SCALE_3D_CNTL. The
+   expected pixels are worked out here from the measured rule: a channel
+   v kept at n bits becomes s = (v * (2^n - 1) + ((v >> 7) + 1) * 2^(n-1)
+   - 1) >> 4 sixteenths of a step (green by its two top bits), and
+   (s + 15 - B) >> 4 is stored, B from the 4x4 table at the pixel's place
+   on the surface. ROUND_EN with dithering off adds half a step to the
+   colors. ARGB4444 is only ever cut, and 8888 is stored as it is. */
+#define GDT_W 64u
+#define GDT_H 24u
+
+struct gdt {
+    uint32_t dt, tex_reg, tex, s3d;
+    int      x, y, w, h;       /* the rect */
+    int      cx0, cy0;         /* scissor's top left corner */
+    int      aux;              /* 1 = a subtractive rect over (20..27, 8..11) */
+    int      bright;           /* 1 = all channels rise from 248 past 255 */
+};
+
+/* Indexed by gdt.bright. */
+static const uint32_t gdt_start[2][3] = { { 0x000a0000, 0x00240000, 0x00ea0000 },
+                                          { 0x00f80000, 0x00f80000, 0x00f80000 } };
+static const uint32_t gdt_sx[2][3]    = { { 0x0000612a, 0x00036765, 0xfffe5376 },
+                                          { 0x00004000, 0x00004000, 0x00004000 } };
+static const uint32_t gdt_sy[2][3]    = { { 0x00021000, 0xffff8000, 0x00004321 }, { 0, 0, 0 } };
+
+static uint32_t
+gdt_want(const struct gdt *g, int x, int y)
+{
+    static const uint8_t bay[4][4] = {
+        { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 }
+    };
+    int c[3], dith, rnd, less = bay[y & 3][(x + 2 * ((y >> 2) & 1)) & 3];
+
+    for (int k = 0; k < 3; k++) {
+        int64_t a = (int64_t) (int32_t) gdt_start[g->bright][k]
+                  + (int64_t) (int32_t) gdt_sx[g->bright][k] * (x - g->x)
+                  + (int64_t) (int32_t) gdt_sy[g->bright][k] * (y - g->y);
+
+        a >>= 16;
+        c[k] = a < 0 ? 0 : a > 255 ? 255 : (int) a;
+    }
+    if (g->dt == 6)
+        return 0xff000000u | ((uint32_t) c[0] << 16) | ((uint32_t) c[1] << 8) | (uint32_t) c[2];
+    if (g->dt == 15)
+        return 0xf000u | ((uint32_t) (c[0] >> 4) << 8) | ((uint32_t) (c[1] >> 4) << 4) | (uint32_t) (c[2] >> 4);
+    dith = (g->tex & 0x100) && !((g->s3d & 0x0a) == 0x0a && (g->tex & 0x200));
+    rnd  = !dith && (g->s3d & 0x10);
+    for (int k = 0; k < 3; k++) {
+        int n = (k == 1 && g->dt == 4) ? 6 : 5;
+
+        if (dith) {
+            int half = (k == 1) ? ((c[k] >> 6) + 1) << (n - 2) : ((c[k] >> 7) + 1) << (n - 1);
+
+            c[k] = (((c[k] * ((1 << n) - 1) + half - 1) >> 4) + 15 - less) >> 4;
+        } else {
+            int v = c[k] + (rnd ? 1 << (7 - n) : 0);
+
+            c[k] = (v > 255 ? 255 : v) >> (8 - n);
+        }
+    }
+    if (g->dt == 4)
+        return ((uint32_t) c[0] << 11) | ((uint32_t) c[1] << 5) | (uint32_t) c[2];
+    return 0x8000u | ((uint32_t) c[0] << 10) | ((uint32_t) c[1] << 5) | (uint32_t) c[2];
+}
+
+static uint32_t
+gdt_px(rage128_t *dev, uint32_t dt, int x, int y)
+{
+    uint32_t i = (uint32_t) y * GDT_W + (uint32_t) x;
+
+    return dt == 6 ? *(uint32_t *) &dev->svga.vram[S906_DPKT + i * 4]
+                   : *(uint16_t *) &dev->svga.vram[S906_DPKT + i * 2];
+}
+
+/* Draw g with the writes of the Windows 2000 display driver and return
+   the number of surface pixels that are wrong, those outside the rect
+   included. */
+static int
+gdt_run(rage128_t *dev, const struct gdt *g)
+{
+    uint32_t fill = g->dt == 6 ? 0xa5a5a5a5u : 0xa5a5u;
+    int      bad  = 0;
+
+    memset(&dev->svga.vram[S906_DPKT], 0xa5, GDT_W * GDT_H * 4);
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_SCALE_3D_CNTL, g->s3d);
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, 0x0acc300au | (15u << 4) | (g->dt << 8));
+    wr(dev, RAGE128_DST_OFFSET, S906_DPKT);
+    wr(dev, RAGE128_DST_PITCH, GDT_W / 8);
+    wr(dev, RAGE128_SC_TOP_LEFT, ((uint32_t) g->cy0 << 16) | (uint32_t) g->cx0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, ((GDT_H - 1) << 16) | (GDT_W - 1));
+    wr(dev, RAGE128_AUX1_SC_LEFT, 20);
+    wr(dev, RAGE128_AUX1_SC_LEFT + 4, 27);
+    wr(dev, RAGE128_AUX1_SC_LEFT + 8, 8);
+    wr(dev, RAGE128_AUX1_SC_LEFT + 12, 11);
+    wr(dev, RAGE128_AUX_SC_CNTL, g->aux ? 3 : 0);
+    wr(dev, g->tex_reg, g->tex);
+    for (uint32_t k = 0; k < 3; k++) {
+        wr(dev, 0x1a40 + k * 12, gdt_sx[g->bright][k]);
+        wr(dev, 0x1a44 + k * 12, gdt_sy[g->bright][k]);
+        wr(dev, 0x1a48 + k * 12, gdt_start[g->bright][k]);
+    }
+    wr(dev, RAGE128_DST_X_Y, ((uint32_t) g->x << 16) | (uint32_t) g->y);
+    wr(dev, RAGE128_DST_HEIGHT_WIDTH, ((uint32_t) g->h << 16) | (uint32_t) g->w);
+    flush_sync(dev);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    for (int y = 0; y < (int) GDT_H; y++)
+        for (int x = 0; x < (int) GDT_W; x++) {
+            int in = x >= g->x && x < g->x + g->w && y >= g->y && y < g->y + g->h
+                && x >= g->cx0 && y >= g->cy0
+                && !(g->aux && x >= 20 && x <= 27 && y >= 8 && y <= 11);
+
+            bad += gdt_px(dev, g->dt, x, y) != (in ? gdt_want(g, x, y) : fill);
+        }
+    return bad;
+}
+
+static void
+vectors_gradient_dither(rage128_t *dev)
+{
+    static const struct {
+        uint32_t    dt;
+        const char *name;
+    } fmt[4] = { { 4, "565" }, { 3, "1555" }, { 15, "4444" }, { 6, "8888" } };
+    static const struct {
+        uint32_t    tex, s3d;
+        const char *name;
+    } how[] = {
+        { 0x000, 0x80, "cut"                                       },
+        { 0x000, 0x90, "ROUND_EN"                                  },
+        { 0x100, 0x82, "table dither"                              },
+        { 0x100, 0x92, "table dither, ROUND_EN ignored"            },
+        { 0x300, 0x8a, "DITHER_INIT with ALPHA_EN, dither is off"  },
+    };
+    uint64_t q0 = 0, q1 = 0, b0 = 0, b1 = 0;
+    int      gpu = dev->gpu && rage128_gpu_2d_verifying(dev);
+    int      nq  = 0;
+    char     what[128];
+
+    flush_sync(dev);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    if (gpu) {
+        harness_gpu_fab_q2d(dev->gpu, 7, &q0, NULL, NULL, NULL);
+        b0 = harness_gpu_q2d_bad(dev->gpu, 7);
+    }
+    for (unsigned f = 0; f < 4; f++) {
+        struct gdt g = { fmt[f].dt, RAGE128_TEX_CNTL, 0, 0, 9, 6, 40, 16, 0, 0, 0, 0 };
+
+        for (unsigned i = 0; i < sizeof(how) / sizeof(how[0]); i++) {
+            g.tex = how[i].tex;
+            g.s3d = how[i].s3d;
+            snprintf(what, sizeof(what), "gradient %s: %s, wrong pixels", fmt[f].name, how[i].name);
+            check32(what, (uint32_t) gdt_run(dev, &g), 0);
+            nq++;
+        }
+        g.tex     = 0x100;
+        g.s3d     = 0x82;
+        g.tex_reg = RAGE128_TEX_CNTL_C;
+        snprintf(what, sizeof(what), "gradient %s: table dither set at 0x1c9c, wrong pixels", fmt[f].name);
+        check32(what, (uint32_t) gdt_run(dev, &g), 0);
+        g.cx0 = 14;
+        g.cy0 = 9;
+        snprintf(what, sizeof(what), "gradient %s: dithered and clipped at (14, 9), wrong pixels", fmt[f].name);
+        check32(what, (uint32_t) gdt_run(dev, &g), 0);
+        g.cx0 = g.cy0 = 0;
+        g.aux         = 1;
+        snprintf(what, sizeof(what), "gradient %s: dithered around an aux scissor, wrong pixels", fmt[f].name);
+        check32(what, (uint32_t) gdt_run(dev, &g), 0);
+        nq += 3;
+    }
+    /* Half a step added to 252..255 must stop at 255, not wrap to black. */
+    for (unsigned f = 0; f < 2; f++) {
+        struct gdt g = { fmt[f].dt, RAGE128_TEX_CNTL, 0, 0x90, 9, 6, 40, 16, 0, 0, 0, 1 };
+
+        snprintf(what, sizeof(what), "gradient %s: ROUND_EN up to 255, wrong pixels", fmt[f].name);
+        check32(what, (uint32_t) gdt_run(dev, &g), 0);
+        nq++;
+    }
+    {
+        /* red 10 plus 0.38 a pixel: 1.2 steps of 5 bits and rising */
+        struct gdt g = { 4, RAGE128_TEX_CNTL, 0x100, 0x82, 0, 0, 8, 1, 0, 0, 0, 0 };
+        uint32_t   v = 0;
+
+        (void) gdt_run(dev, &g);
+        nq++;
+        for (int x = 0; x < 6; x++)
+            v = (v << 4) | (gdt_px(dev, 4, x, 0) >> 11);
+        check32("gradient 565: red of a caption's first six pixels", v, 0x212121);
+    }
+    if (gpu) {
+        harness_gpu_fab_q2d(dev->gpu, 7, &q1, NULL, NULL, NULL);
+        b1 = harness_gpu_q2d_bad(dev->gpu, 7);
+        check32("gradient: GPU: every rectangle queued on table 7", (uint32_t) (q1 - q0), (uint32_t) nq);
+        check32("gradient: GPU: the table-7 oracle finds the queue equal to the walk",
+                (uint32_t) (b1 - b0), 0);
+    }
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_SCALE_3D_CNTL, 0);
+    wr(dev, RAGE128_SC_TOP_LEFT, 0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, 0x00000002u | (15u << 4) | (6u << 8) | (3u << 12) | (0xccu << 16) | (2u << 24));
 }
 
 /* 939: the scaler alpha blend in the shape the Windows 2000 display
@@ -36313,6 +37360,9 @@ run_gpu2d_verify(void)
     vectors_hostdata_paint_1039(dev);
     vectors_hostbrush_1052(dev);
     vectors_line_brush_905(dev);
+    vectors_line_walk_reg(dev);
+    vectors_line_walk_poly(dev);
+    vectors_polyline_phase(dev);
     vectors_brush10_24bpp(dev);
     vectors_set_mode_24bpp(dev);
     vectors_rmw_24bpp_src_stride(dev);
@@ -36323,6 +37373,8 @@ run_gpu2d_verify(void)
     vectors_scale_inc_412(dev);
     vectors_scale_pitch_bit9(dev);
     vectors_reg_scale_906(dev);
+    vectors_yuv_convert(dev);
+    vectors_gradient_dither(dev);
     vectors_stretch_rows_921(dev);
     vectors_stretch_rows_930(dev);
     vectors_scale_alpha_939(dev);
@@ -37722,7 +38774,7 @@ vectors_yuv_border(rage128_t *dev)
                     uint32_t ctl = (dt << 16) | wrap | (st ? 1u : 0u)
                                  | (mip ? 5u << 1 : (1u << 7) | ((uint32_t) filter << 1))
                                  | (filter ? 1u << 4 : 0u);
-                    float grad = mip ? 0.3535533906f : 0.0f;
+                    float grad = mip ? 0.375f : 0.0f;
 
                     wr(dev, RAGE128_TEX_SIZE_PITCH_C, tsp);
                     wr(dev, cntl_reg, ctl);
@@ -37738,10 +38790,16 @@ vectors_yuv_border(rage128_t *dev)
                         uint32_t black_raw = yuv ? 0xff108080u : (dt == 4 ? 0u : 0xff000000u);
                         uint32_t black = yuv ? border_decoded(black_raw) : 0xff000000u;
                         uint32_t inside = dt == 4
-                            ? (0xff000000u | (0xf800u << 8) | (0x7e0u << 5) | (0x1fu << 3))
+                            ? 0xffffffffu
                             : ((dt == 11 || dt == 12) ? want | 0xff000000u : want);
-                        uint32_t got, half;
+                        uint32_t got, half, outside;
 
+                        /* past the edge a nearest fetch keeps the edge
+                           texel and a bilinear one blends half of it with
+                           the border color on each axis that uses it */
+                        outside = !filter ? inside : border_mix(want, inside, 128);
+                        if (filter && bs && bt)
+                            outside = border_mix(want, outside, 128);
                         snprintf(what, sizeof(what), "YUV border dt=%u st=%d %s %s color=%u",
                                  dt, st, axes[mode], filters[filter], color);
                         wr(dev, border_reg, raw);
@@ -37749,7 +38807,7 @@ vectors_yuv_border(rage128_t *dev)
                         got = border_draw(dev, st, bs ? -0.75f : 0.375f,
                                           bt ? -0.75f : 0.375f, grad, &h);
                         draws++;
-                        check32(what, got, want);
+                        check32(what, got, outside);
                         check32("border raw register readback", rd(dev, border_reg), raw);
                         check32("border derived sampler color", h.border, want);
                         check32("border datatype", h.dt, dt);
@@ -37779,7 +38837,8 @@ vectors_yuv_border(rage128_t *dev)
                         if (mip && mode != 2) {
                             /* At 3/16, the 4x4 map is in range and the
                                2x2 map has a 1/8 border contribution.
-                               A half-level LOD blends both maps. */
+                               At 1.5 texels a pixel the level is 8/16,
+                               which blends both maps evenly. */
                             uint32_t lower = border_mix(want, black, 224);
 
                             got = border_draw(dev, st, bs ? 0.1875f : 0.375f,
@@ -37840,6 +38899,126 @@ run_yuv_border(int verbose)
     harness_log_quiet = quiet;
 }
 
+/* Clamp mode 3, the border color, is OpenGL's GL_CLAMP: the coordinate
+   is held to 0 to 1, so a nearest fetch keeps the edge texel and a
+   bilinear one blends half of it with the border color, however far
+   outside the coordinate lies. Every texel of the 8x4 map names its
+   column and row, and the unequal sides tell the two axes' limits
+   apart. With the chroma key on, the texel the key compares is
+   the edge texel too. */
+static uint32_t
+clamp_border_texel(int x, int y)
+{
+    return 0xc0000000u | (uint32_t) (x * 32 + 16) << 16 | (uint32_t) (y * 64 + 16) << 8 | 0x20u;
+}
+
+static void
+vectors_clamp_border(rage128_t *dev)
+{
+    static const float past[] = { -1.0e6f, -4.0f, -0.75f, -0.125f, 0.0f,
+                                  1.0f, 1.125f, 1.75f, 5.0f, 1.0e6f };
+    static const char *axes[] = { "S", "T", "ST" };
+    const uint32_t     border = 0x40f0a0e0u;
+    r3d_stage_hdr_t    h;
+    uint64_t           jr0, jr1, jt, js, jm0, jm1;
+    uint64_t           gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+    int                jv = rage128_jit_verify_mode(dev);
+    char               what[128];
+
+    x64l_context(dev);
+    wr(dev, RAGE128_SCALE_3D_CNTL, 1u << 30);
+    wr(dev, RAGE128_PRIM_TEX_COMBINE_CNTL_C, 0x00184041u);
+    wr(dev, RAGE128_SEC_TEX_COMBINE_CNTL_C, 0x00184041u);
+    wr(dev, RAGE128_TEX_SIZE_PITCH_C, 0x32333233u);
+    wr(dev, RAGE128_SEC_TEX_OFFSET_C(0), X64L_TEX);
+    wr(dev, RAGE128_PRIM_TEX_BORDER_COLOR_C, border);
+    wr(dev, RAGE128_SEC_TEX_BORDER_COLOR_C, border);
+    for (int y = 0; y < 4; y++)
+        for (int x = 0; x < 8; x++)
+            ((uint32_t *) &dev->svga.vram[X64L_TEX])[y * 8 + x] = clamp_border_texel(x, y);
+    r128_texcache_dirty(dev, X64L_TEX, 128);
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    for (int st = 0; st < 2; st++)
+        for (int axis = 0; axis < 3; axis++)
+            for (int linear = 0; linear < 2; linear++) {
+                int      bs = axis != 1, bt = axis != 0;
+                uint32_t ctl = (6u << 16) | (1u << 7) | (linear ? 0x12u : 0u)
+                             | (bs ? 3u : 2u) << 8 | (bt ? 3u : 2u) << 11;
+
+                wr(dev, RAGE128_PRIM_TEX_CNTL_C, st ? (6u << 16) | (1u << 7) : ctl);
+                wr(dev, RAGE128_SEC_TEX_CNTL_C, st ? ctl | 1u : (6u << 16) | (1u << 7));
+                wr(dev, RAGE128_TEX_CNTL_C, st ? 0x30u : 0x10u);
+                for (size_t i = 0; i < sizeof(past) / sizeof(past[0]); i++) {
+                    int      low  = past[i] <= 0.0f;
+                    uint32_t want = clamp_border_texel(bs ? (low ? 0 : 7) : 2,
+                                                       bt ? (low ? 0 : 3) : 1);
+                    uint32_t got;
+
+                    if (linear) {
+                        want = border_mix(want, border, 128);
+                        if (bs && bt)
+                            want = border_mix(want, border, 128);
+                    }
+                    got = border_draw(dev, st, bs ? past[i] : 0.3125f, bt ? past[i] : 0.375f,
+                                      0.0f, &h);
+                    snprintf(what, sizeof(what), "clamp-border st=%d %s %s at %g", st, axes[axis],
+                             linear ? "bilinear" : "nearest", past[i]);
+                    printf("%s: %08x (want %08x)\n", what, got, want);
+                    check32(what, got, want);
+                }
+            }
+    /* the key compares the edge texel, not the border color */
+    wr(dev, RAGE128_TEX_CNTL_C, 0x1010u);
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 3u << 30);
+    wr(dev, RAGE128_TEX_CLR_CMP_MSK_C, 0xffffffffu);
+    for (int linear = 0; linear < 2; linear++) {
+        uint32_t edge = clamp_border_texel(0, 1);
+
+        wr(dev, RAGE128_PRIM_TEX_CNTL_C,
+           (6u << 16) | (1u << 7) | (linear ? 0x12u : 0u) | (3u << 8) | (2u << 11));
+        wr(dev, RAGE128_TEX_CLR_CMP_CLR_C, edge);
+        check32("clamp-border key equal to the edge texel rejects the pixel",
+                border_draw(dev, 0, -0.75f, 0.375f, 0.0f, &h), 0x11223344u);
+        if (linear)
+            continue;
+        wr(dev, RAGE128_TEX_CLR_CMP_CLR_C, border);
+        check32("clamp-border key equal to the border color keeps the pixel",
+                border_draw(dev, 0, -0.75f, 0.375f, 0.0f, &h), edge);
+    }
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0);
+    wr(dev, RAGE128_SCALE_3D_CNTL, 0);
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (jv) {
+        printf("clamp-border JIT: rows=%llu mismatch_rows=%llu\n",
+               (unsigned long long) (jr1 - jr0), (unsigned long long) (jm1 - jm0));
+        check_true("clamp-border legs reach compiled rows", jr1 > jr0);
+        check_true("clamp-border JIT matches", jm1 == jm0);
+    }
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        printf("clamp-border GPU: segments=%llu mismatched=%llu\n",
+               (unsigned long long) (gs1 - gs0), (unsigned long long) (gb1 - gb0));
+        check_true("clamp-border legs reach GPU segments", gs1 > gs0);
+        check_true("clamp-border GPU matches", gb1 == gb0);
+    } else if (getenv("R128_GPU") && !strcmp(getenv("R128_GPU"), "verify"))
+        printf("SKIP clamp-border GPU: verify backend unavailable\n");
+}
+
+static void
+run_clamp_border(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    rage128_t *dev = rage128_init(&ati_rage128_pro_device);
+    vectors_clamp_border(dev);
+    close_dev(dev);
+    harness_log_quiet = quiet;
+}
+
 /* TEX_MAP_AEN applies before filtering to fetched texels of every
    alpha-bearing format, while border colors retain their supplied alpha
    (Registers for CCE 3D Packets, SCALE_3D_CNTL). Uniform maps give an
@@ -37894,15 +39073,15 @@ vectors_texture_alpha(rage128_t *dev)
     static const struct {
         uint32_t dt, s3tc, raw, decoded;
     } formats[] = {
-        { 3, 0, 0x7c00u,     0x00f80000u },
-        {15, 0, 0x2f00u,     0x20f00000u },
+        { 3, 0, 0x7c00u,     0x00ff0000u },
+        {15, 0, 0x2f00u,     0x22ff0000u },
         { 6, 0, 0x20f80000u, 0x20f80000u },
         { 9, 0, 0x20u,       0x20202020u },
         {14, 0, 0x20eb8080u, 0x20ffffffu },
         { 0, 1, 0,           0x00000000u },
         { 0, 2, 0,           0x22ff0000u },
         { 0, 3, 0,           0x20ff0000u },
-        { 4, 0, 0xf800u,     0xfff80000u }
+        { 4, 0, 0xf800u,     0xffff0000u }
     };
     r3d_stage_hdr_t h;
     uint64_t jr0, jr1, jt, js, jm0, jm1;
@@ -37969,6 +39148,10 @@ vectors_texture_alpha(rage128_t *dev)
                     wr(dev, border, 0x40602010u);
                     wr(dev, cntl, ctl | (3u << 8) | (3u << 11));
                     uint32_t bc = dt == 14 ? border_decoded(0x40602010u) : 0x40602010u;
+                    if (linear) /* one edge texel and three border samples */
+                        bc = border_mix(bc, border_mix(bc, want, 128), 128);
+                    else
+                        bc = want;
                     check32("texture-alpha border retains supplied alpha",
                             border_draw(dev, st, -0.25f, -0.25f, 0, &h), bc);
                 }
@@ -38022,18 +39205,19 @@ run_texture_alpha(int verbose)
    bit 1, set) turns dithering off for alpha-blended pixels (SDK: Setting
    3D Render States, p. 6-53 / PDF 165; CCE 3D supplement, SCALE_3D_CNTL).
    A flat 0x878787 triangle on an RGB565 target under DITHER_EN picks up
-   the 4x4 Bayer pattern (the low bits 0x87 & 7 = 7 carry every threshold
-   over into the next 565 step); blending one/zero leaves the color as
-   is, so the dither is the only thing that can vary the 4x4 block.
-   Pixel (3, 0) carries Bayer threshold 10 and reads 0x8c51 dithered,
-   0x8430 flat; pixel (0, 0) carries threshold 0 and reads 0x8430 either
-   way. Four legs: table + DITHER_INIT + blend is flat; dropping
-   DITHER_INIT, dropping ALPHA_EN, or selecting error diffusion brings
-   the pattern back. */
+   the 4x4 Bayer pattern (0x87 is 16 and 7/16 steps of five bits, 33 and
+   6/16 of six); blending one/zero leaves the color as is, so the dither
+   is the only thing that can vary the 4x4 block. Pixel (0, 0) carries
+   Bayer threshold 0 and rounds up to 0x8c51 dithered, 0x8430 flat;
+   pixel (3, 0) carries threshold 10 and reads 0x8430 either way. Four
+   legs: table + DITHER_INIT + blend is flat; dropping DITHER_INIT,
+   dropping ALPHA_EN, or selecting error diffusion brings the pattern
+   back. */
 #define DI_PIX(x, y) (*(uint16_t *) &dev->svga.vram[X64L_A + ((y) * 64 + (x)) * 2])
 
+/* tex_reg is the address TEX_CNTL is written at. */
 static void
-di_draw(rage128_t *dev, uint32_t scale, uint32_t tex_cntl)
+di_draw_at(rage128_t *dev, uint32_t scale, uint32_t tex_reg, uint32_t tex_cntl)
 {
     static rage128_raster_state_t rs;
     r3d_vtx_t                     v[3];
@@ -38041,7 +39225,7 @@ di_draw(rage128_t *dev, uint32_t scale, uint32_t tex_cntl)
     for (int i = 0; i < 64 * 4; i++)
         *(uint16_t *) &dev->svga.vram[X64L_A + i * 2] = 0x1234;
     wr(dev, RAGE128_SCALE_3D_CNTL, scale);
-    wr(dev, RAGE128_TEX_CNTL_C, tex_cntl);
+    wr(dev, tex_reg, tex_cntl);
     memset(v, 0, sizeof(v));
     for (int k = 0; k < 3; k++) {
         v[k].z       = 0.25f;
@@ -38054,6 +39238,12 @@ di_draw(rage128_t *dev, uint32_t scale, uint32_t tex_cntl)
     rage128_raster_state_capture(dev, &rs);
     rage128_raster_submit_tri(dev, &rs, &v[0], &v[1], &v[2]);
     flush_sync(dev);
+}
+
+static void
+di_draw(rage128_t *dev, uint32_t scale, uint32_t tex_cntl)
+{
+    di_draw_at(dev, scale, RAGE128_TEX_CNTL_C, tex_cntl);
 }
 
 static void
@@ -38101,9 +39291,9 @@ vectors_dither_init(rage128_t *dev)
         printf("dither-init %s: (0,0)=%04x (3,0)=%04x distinct=%d\n",
                legs[l].name, DI_PIX(0, 0), DI_PIX(3, 0), distinct);
         snprintf(what, sizeof(what), "dither-init %s: pixel (0,0)", legs[l].name);
-        check32(what, DI_PIX(0, 0), 0x8430);
+        check32(what, DI_PIX(0, 0), legs[l].flat ? 0x8430 : 0x8c51);
         snprintf(what, sizeof(what), "dither-init %s: pixel (3,0)", legs[l].name);
-        check32(what, DI_PIX(3, 0), legs[l].flat ? 0x8430 : 0x8c51);
+        check32(what, DI_PIX(3, 0), 0x8430);
         snprintf(what, sizeof(what), "dither-init %s: distinct values in the 4x4 block",
                  legs[l].name);
         check_true(what, legs[l].flat ? distinct == 1 : distinct > 1);
@@ -38129,6 +39319,42 @@ vectors_dither_init(rage128_t *dev)
         printf("SKIP dither-init GPU: verify backend unavailable\n");
 }
 
+/* TEX_CNTL (0x1800) and TEX_CNTL_C (0x1c9c) are one register: a value
+   written at either address reads back at both and the last write wins.
+   A flat triangle on an RGB565 target then shows that a DITHER_EN bit
+   written at 0x1800 reaches the 3D engine, and a clear at 0x1800 takes
+   it away again. The 2D engine's clear of Z_EN and STENCIL_EN by a
+   DP_GUI_MASTER_CNTL write shows at both addresses too. */
+static void
+vectors_tex_cntl_alias(rage128_t *dev)
+{
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_TEX_CNTL, 0x00000200);
+    check32("tex-cntl: 0x1800 reads back at 0x1c9c", rd(dev, RAGE128_TEX_CNTL_C), 0x00000200);
+    check32("tex-cntl: 0x1800 reads back at 0x1800", rd(dev, RAGE128_TEX_CNTL), 0x00000200);
+    wr(dev, RAGE128_TEX_CNTL_C, 0x00000109);
+    check32("tex-cntl: 0x1c9c reads back at 0x1800", rd(dev, RAGE128_TEX_CNTL), 0x00000109);
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, 0x00f036da);
+    check32("tex-cntl: a GMC write clears Z_EN and STENCIL_EN at 0x1800",
+            rd(dev, RAGE128_TEX_CNTL), 0x00000100);
+
+    x64l_context(dev);
+    wr(dev, 0x16c4, 0x00000004); /* DP_DATATYPE: dst RGB565 */
+    wr(dev, RAGE128_PLANE_3D_MASK_C, 0x0000ffff);
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0x00010000);
+    di_draw_at(dev, 0x02, RAGE128_TEX_CNTL, 0x100);
+    check32("tex-cntl: DITHER_EN at 0x1800 dithers a triangle", DI_PIX(0, 0), 0x8c51);
+    di_draw_at(dev, 0x02, RAGE128_TEX_CNTL_C, 0x100);
+    check32("tex-cntl: control: DITHER_EN at 0x1c9c dithers it too", DI_PIX(0, 0), 0x8c51);
+    di_draw_at(dev, 0x02, RAGE128_TEX_CNTL, 0);
+    check32("tex-cntl: 0 at 0x1800 after it draws undithered", DI_PIX(0, 0), 0x8430);
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_SCALE_3D_CNTL, 0);
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0);
+    wr(dev, RAGE128_PLANE_3D_MASK_C, 0xffffffff);
+    wr(dev, 0x16c4, 0x00000006);
+}
+
 static void
 run_dither_init(int verbose)
 {
@@ -38139,8 +39365,1448 @@ run_dither_init(int verbose)
     harness_cfg_memory_mb = 32;
     rage128_t *dev = rage128_init(&ati_rage128_pro_device);
     vectors_dither_init(dev);
+    vectors_tex_cntl_alias(dev);
     close_dev(dev);
     harness_log_quiet = quiet;
+}
+
+/* 16-bit color widening and table dither.
+
+   Widening: a channel of n bits becomes 8 bits by repeating its bits from
+   the top, so full scale reads 255. wid_repeat builds that from the bit
+   string rather than from shifts of one format. It is checked on texels of
+   both stages copied to an ARGB8888 target, and on the destination a blend
+   reads, where a small ONE/ONE add moves the 16-bit result over a step
+   that a zero-filled destination would miss.
+
+   Dither: a channel v that keeps n bits is first put in sixteenths of a
+   destination step,
+     s = (v * (2^n - 1) + ((v >> 7) + 1) * 2^(n-1) - 1) >> 4,
+   green with v >> 6 and 2^(n-2), and the pixel is (s + 15 - B) >> 4 with
+   B the 4x4 Bayer threshold, whose columns move by two in every second
+   group of four rows. All 256 levels are drawn over 8 rows for 1555 and
+   565. Summed over a 4x4 block the pixel is then exactly s, and the mean
+   error over all levels is printed and held under 0.02 of a step.
+
+   Chroma key: a mask that names one raw bit of the texel compares only
+   that bit. The key is written at both register pairs with both enables
+   set, so the check holds however the two are combined. */
+static uint32_t
+wid_repeat(uint32_t v, int n)
+{
+    uint32_t out = 0;
+    int      have = 0;
+
+    while (have < 8) {
+        out = (out << n) | v;
+        have += n;
+    }
+    return (out >> (have - 8)) & 0xff;
+}
+
+static uint32_t
+wid_sixteenths(uint32_t v, int n, int green)
+{
+    uint32_t top = green ? 2 : 1;
+
+    return (v * ((1u << n) - 1) + ((v >> (8 - top)) + 1) * (1u << (n - (int) top)) - 1) / 16;
+}
+
+static uint32_t
+wid_dither(uint32_t v, int n, int green, int bay)
+{
+    return (wid_sixteenths(v, n, green) + 15 - (uint32_t) bay) / 16;
+}
+
+static uint32_t
+wid_widen(uint32_t dt, uint32_t raw)
+{
+    switch (dt) {
+        case 3:
+            return ((raw >> 15) * 0xff000000u) | (wid_repeat((raw >> 10) & 31, 5) << 16)
+                | (wid_repeat((raw >> 5) & 31, 5) << 8) | wid_repeat(raw & 31, 5);
+        case 4:
+            return 0xff000000u | (wid_repeat(raw >> 11, 5) << 16)
+                | (wid_repeat((raw >> 5) & 63, 6) << 8) | wid_repeat(raw & 31, 5);
+        case 7:
+            return 0xff000000u | (wid_repeat((raw >> 5) & 7, 3) << 16)
+                | (wid_repeat((raw >> 2) & 7, 3) << 8) | wid_repeat(raw & 3, 2);
+        default:
+            return (wid_repeat(raw >> 12, 4) << 24) | (wid_repeat((raw >> 8) & 15, 4) << 16)
+                | (wid_repeat((raw >> 4) & 15, 4) << 8) | wid_repeat(raw & 15, 4);
+    }
+}
+
+static uint32_t
+wid_cut(uint32_t dt, uint32_t argb)
+{
+    uint32_t a = argb >> 24, r = (argb >> 16) & 255, g = (argb >> 8) & 255, b = argb & 255;
+
+    if (dt == 3)
+        return ((a >> 7) << 15) | ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+    if (dt == 4)
+        return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+    return ((a >> 4) << 12) | ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+}
+
+/* Fill 64 x rows 16-bit cells and cover at least the first 32 columns. */
+static void
+wid_draw(rage128_t *dev, uint32_t argb, uint32_t fill, int rows)
+{
+    static rage128_raster_state_t rs;
+    r3d_vtx_t                     v[3];
+
+    for (int i = 0; i < 64 * rows; i++)
+        *(uint16_t *) &dev->svga.vram[X64L_A + i * 2] = (uint16_t) fill;
+    memset(v, 0, sizeof(v));
+    for (int k = 0; k < 3; k++) {
+        v[k].z       = 0.25f;
+        v[k].rhw     = 1.0f;
+        v[k].diffuse = argb;
+    }
+    v[1].x = 64.0f;
+    v[2].y = (float) (rows * 2);
+    rage128_raster_state_capture(dev, &rs);
+    rage128_raster_submit_tri(dev, &rs, &v[0], &v[1], &v[2]);
+    flush_sync(dev);
+}
+
+static void
+vectors_color_widen(rage128_t *dev)
+{
+    static const uint8_t bayer[4][4] = {
+        { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 }
+    };
+    static const uint32_t tex_dt[4] = { 3, 4, 15, 7 };
+    static const uint32_t dst_dt[3] = { 3, 4, 15 };
+    r3d_stage_hdr_t h;
+    uint64_t jr0, jr1, jt, js, jm0, jm1;
+    uint64_t gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+    int jv = rage128_jit_verify_mode(dev);
+    char what[128];
+
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+    x64l_context(dev);
+
+    /* texels, TEX_MAP_AEN set so the stored alpha shows */
+    wr(dev, RAGE128_SCALE_3D_CNTL, 2u | (1u << 30));
+    wr(dev, RAGE128_TEX_SIZE_PITCH_C, 0x22222222u);
+    wr(dev, RAGE128_PRIM_TEX_COMBINE_CNTL_C, 0x00184041u);
+    wr(dev, RAGE128_SEC_TEX_COMBINE_CNTL_C, 0x00184041u);
+    wr(dev, RAGE128_SEC_TEX_OFFSET_C(0), X64L_TEX);
+    for (int f = 0; f < 4; f++) {
+        uint32_t dt = tex_dt[f];
+
+        for (int st = 0; st < 2; st++)
+            for (int lin = 0; lin < 2; lin++) {
+                int      bad = 0;
+                uint32_t white;
+
+                wr(dev, RAGE128_PRIM_TEX_CNTL_C, (6u << 16) | (1u << 7));
+                wr(dev, st ? RAGE128_SEC_TEX_CNTL_C : RAGE128_PRIM_TEX_CNTL_C,
+                   (dt << 16) | (1u << 7) | (st ? 1u : 0u) | (lin ? 0x12u : 0u));
+                wr(dev, RAGE128_TEX_CNTL_C, st ? 0x30u : 0x10u);
+                for (uint32_t i = 0; i < 64; i++) {
+                    /* every level of every channel, channels out of step */
+                    uint32_t raw = dt == 7 ? i * 5 & 0xff : (i * 0x0841u + i * i * 0x1000u) & 0xffff;
+
+                    alpha_fill(dev, dt == 7 ? 9 : dt, 0, raw);
+                    if (border_draw(dev, st, 0.25f, 0.25f, 0, &h) != wid_widen(dt, raw))
+                        bad++;
+                }
+                snprintf(what, sizeof(what), "color-widen texel dt=%u st=%d filter=%d: wrong of 64", dt, st, lin);
+                check32(what, (uint32_t) bad, 0);
+                alpha_fill(dev, dt == 7 ? 9 : dt, 0, dt == 7 ? 0xff : 0xffff);
+                white = border_draw(dev, st, 0.25f, 0.25f, 0, &h);
+                printf("%s=%d, all ones reads %08x\n", what, bad, white);
+                snprintf(what, sizeof(what), "color-widen texel dt=%u st=%d filter=%d: all ones", dt, st, lin);
+                check32(what, white, 0xffffffffu);
+            }
+    }
+
+    /* a key mask over single raw bits, 565 and 4444 */
+    wr(dev, RAGE128_TEX_CNTL_C, 0x1010u);
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 3u << 30);
+    for (int f = 1; f < 3; f++) {
+        int bad = 0;
+
+        wr(dev, RAGE128_PRIM_TEX_CNTL_C, (tex_dt[f] << 16) | (1u << 7));
+        for (int bit = 0; bit < 16; bit++)
+            for (int set = 0; set < 2; set++) {
+                uint32_t raw = 0xa5c3u, key = set ? raw : ~raw & 0xffff;
+                uint32_t want = set ? 0x11223344u : wid_widen(tex_dt[f], raw);
+
+                wr(dev, RAGE128_CLR_CMP_CLR_3D, key);
+                wr(dev, RAGE128_CLR_CMP_MSK_3D, 1u << bit);
+                wr(dev, RAGE128_TEX_CLR_CMP_CLR_C, key);
+                wr(dev, RAGE128_TEX_CLR_CMP_MSK_C, 1u << bit);
+                alpha_fill(dev, tex_dt[f], 0, raw);
+                bad += border_draw(dev, 0, 0.25f, 0.25f, 0, &h) != want;
+            }
+        snprintf(what, sizeof(what), "color-widen key dt=%u: wrong single-bit masks", tex_dt[f]);
+        printf("%s=%d\n", what, bad);
+        check32(what, (uint32_t) bad, 0);
+    }
+    wr(dev, RAGE128_CLR_CMP_CLR_3D, 0);
+    wr(dev, RAGE128_CLR_CMP_MSK_3D, 0);
+    wr(dev, RAGE128_TEX_CLR_CMP_CLR_C, 0);
+    wr(dev, RAGE128_TEX_CLR_CMP_MSK_C, 0);
+
+    /* the destination a blend reads: ONE / ONE add, no dither */
+    wr(dev, RAGE128_SCALE_3D_CNTL, 2u);
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0x00110000u);
+    wr(dev, RAGE128_TEX_CNTL_C, 0x200u);
+    wr(dev, RAGE128_PLANE_3D_MASK_C, 0x0000ffffu);
+    for (int f = 0; f < 3; f++) {
+        uint32_t dt = dst_dt[f];
+        int      bad = 0;
+
+        wr(dev, 0x16c4, dt);
+        for (uint32_t i = 0; i < 64; i++)
+            for (uint32_t add = 0; add < 16; add += dt == 15 ? 3 : 1) {
+                uint32_t raw = (i * 0x0841u + i * i * 0x1000u) & 0xffff;
+                uint32_t src = add * 0x01010101u, w = wid_widen(dt, raw), sum = 0;
+
+                for (int sh = 0; sh < 32; sh += 8) {
+                    uint32_t v = ((w >> sh) & 255) + add;
+
+                    sum |= (v > 255 ? 255 : v) << sh;
+                }
+                wid_draw(dev, src, raw, 4);
+                bad += DI_PIX(2, 1) != wid_cut(dt, sum);
+            }
+        snprintf(what, sizeof(what), "color-widen blend destination dt=%u: wrong sums", dt);
+        printf("%s=%d\n", what, bad);
+        check32(what, (uint32_t) bad, 0);
+    }
+
+    /* table dither, every level */
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0);
+    wr(dev, RAGE128_TEX_CNTL_C, 0x100u);
+    for (int f = 0; f < 3; f++) {
+        uint32_t dt = dst_dt[f];
+        int      gn = dt == 4 ? 6 : 5, bad = 0;
+        double   err5 = 0, errg = 0;
+
+        wr(dev, 0x16c4, dt);
+        for (uint32_t v = 0; v < 256; v++) {
+            uint32_t sum5 = 0, sumg = 0;
+
+            wid_draw(dev, 0x01010101u * v, 0x1234, 8);
+            for (int y = 0; y < 8; y++)
+                for (int x = 0; x < 32; x++) {
+                    int      b    = bayer[y & 3][(x + ((y & 4) ? 2 : 0)) & 3];
+                    uint32_t rb   = wid_dither(v, 5, 0, b), g = wid_dither(v, gn, 1, b);
+                    uint32_t want = dt == 15 ? wid_cut(15, 0x01010101u * v)
+                        : dt == 4            ? (rb << 11) | (g << 5) | rb
+                                             : ((v >> 7) << 15) | (rb << 10) | (g << 5) | rb;
+
+                    bad += DI_PIX(x, y) != want;
+                    if (y < 4 && x < 4) {
+                        sum5 += DI_PIX(x, y) & 31;
+                        sumg += (DI_PIX(x, y) >> 5) & ((1 << gn) - 1);
+                    }
+                }
+            err5 += sum5 / 16.0 - v * 31 / 255.0;
+            errg += sumg / 16.0 - v * ((1 << gn) - 1) / 255.0;
+        }
+        snprintf(what, sizeof(what), "color-widen dither dt=%u: wrong cells over 256 levels", dt);
+        printf("%s=%d", what, bad);
+        check32(what, (uint32_t) bad, 0);
+        if (dt != 15) {
+            printf(", mean error blue %+.3f green %+.3f steps", err5 / 256, errg / 256);
+            snprintf(what, sizeof(what), "color-widen dither dt=%u: mean error under 0.02 step", dt);
+            check_true(what, fabs(err5 / 256) < 0.02 && fabs(errg / 256) < 0.02);
+        }
+        printf("\n");
+    }
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_SCALE_3D_CNTL, 0);
+    wr(dev, RAGE128_PLANE_3D_MASK_C, 0xffffffff);
+    wr(dev, 0x16c4, 0x00000006);
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (jv) {
+        printf("color-widen JIT: rows=%llu mismatch_rows=%llu\n",
+               (unsigned long long) (jr1 - jr0), (unsigned long long) (jm1 - jm0));
+        check_true("color-widen legs reach compiled rows", jr1 > jr0);
+        check_true("color-widen JIT matches", jm1 == jm0);
+    }
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        printf("color-widen GPU: segments=%llu mismatched=%llu\n",
+               (unsigned long long) (gs1 - gs0), (unsigned long long) (gb1 - gb0));
+        check_true("color-widen legs reach GPU segments", gs1 > gs0);
+        check_true("color-widen GPU matches", gb1 == gb0);
+    } else if (getenv("R128_GPU") && !strcmp(getenv("R128_GPU"), "verify"))
+        printf("SKIP color-widen GPU: verify backend unavailable\n");
+}
+
+static void
+run_color_widen(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    rage128_t *dev = rage128_init(&ati_rage128_pro_device);
+    vectors_color_widen(dev);
+    close_dev(dev);
+    harness_log_quiet = quiet;
+}
+
+/* 16-bit texture palette.
+
+   An entry is 16 bits wide. TEX_PALETTE_INDEX [13:12] says how the 32 bits
+   of a data write are kept: 0 the low half, 1 / 2 / 3 the ARGB8888 value
+   cut to RGB565 / ARGB1555 / ARGB4444. A texture stage reads the entry in
+   the format of bits [25:24] of its own control register, 0 RGB565,
+   1 ARGB1555, 2 ARGB4444, 3 the last two ORed and opaque, widened to 8 bits
+   a channel. The expected colors come from wid_cut and wid_widen, which
+   know nothing of the palette code. Entries are read back by drawing a
+   color-index texel, so every lane is checked, and the LOAD_PALETTE packet
+   and the stretch that reads its palette are checked the same way. */
+static uint32_t
+pal_entry(uint32_t i)
+{
+    /* every channel runs through its values, out of step with the others */
+    return ((i * 37 + 11) & 255) << 24 | ((i * 91 + 5) & 255) << 16
+        | ((i * 53 + 77) & 255) << 8 | ((i * 7 + 129) & 255);
+}
+
+static uint32_t
+pal_stored(uint32_t how, uint32_t v)
+{
+    static const uint32_t dt[4] = { 0, 4, 3, 15 };
+
+    return how ? wid_cut(dt[how], v) : v & 0xffff;
+}
+
+static uint32_t
+pal_decoded(uint32_t fmt, uint32_t raw)
+{
+    switch (fmt) {
+        case 0:
+            return wid_widen(4, raw);
+        case 1:
+            return wid_widen(3, raw);
+        case 2:
+            return wid_widen(15, raw);
+        default:
+            return 0xff000000u | wid_widen(3, raw) | wid_widen(15, raw);
+    }
+}
+
+static void
+pal_load(rage128_t *dev, uint32_t index, uint32_t first, uint32_t n)
+{
+    wr(dev, RAGE128_TEX_PALETTE_INDEX, index);
+    for (uint32_t i = 0; i < n; i++)
+        wr(dev, RAGE128_TEX_PALETTE_DATA, pal_entry(first + i));
+}
+
+/* the entry a color-index texel of the given stage control word shows */
+static uint32_t
+pal_texel(rage128_t *dev, int st, uint32_t cntl, uint32_t entry)
+{
+    r3d_stage_hdr_t h;
+
+    wr(dev, RAGE128_PRIM_TEX_CNTL_C, (6u << 16) | (1u << 7));
+    wr(dev, st ? RAGE128_SEC_TEX_CNTL_C : RAGE128_PRIM_TEX_CNTL_C,
+       cntl | (1u << 7) | (st ? 1u : 0u));
+    wr(dev, RAGE128_TEX_CNTL_C, st ? 0x30u : 0x10u);
+    alpha_fill(dev, 9, 0, entry);
+    return border_draw(dev, st, 0.25f, 0.25f, 0, &h);
+}
+
+static void
+vectors_palette16(rage128_t *dev)
+{
+    static rage128_raster_state_t rs;
+    static uint32_t pl[257];
+    r3d_stage_hdr_t h;
+    uint64_t jr0, jr1, jt, js, jm0, jm1;
+    uint64_t gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+    int jv = rage128_jit_verify_mode(dev);
+    int bad;
+    char what[128];
+
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+    x64l_context(dev);
+    wr(dev, RAGE128_SCALE_3D_CNTL, 2u | (1u << 30));
+    wr(dev, RAGE128_TEX_SIZE_PITCH_C, 0x22222222u);
+    wr(dev, RAGE128_PRIM_TEX_COMBINE_CNTL_C, 0x00184041u);
+    wr(dev, RAGE128_SEC_TEX_COMBINE_CNTL_C, 0x00184041u);
+    wr(dev, RAGE128_SEC_TEX_OFFSET_C(0), X64L_TEX);
+
+    /* every store conversion against every read format, both stages */
+    for (uint32_t how = 0; how < 4; how++) {
+        pal_load(dev, how << 12, 0, 256);
+        for (uint32_t fmt = 0; fmt < 4; fmt++)
+            for (int st = 0; st < 2; st++) {
+                bad = 0;
+                for (uint32_t i = 0; i < 256; i += 11)
+                    bad += pal_texel(dev, st, (2u << 16) | (fmt << 24), i)
+                        != pal_decoded(fmt, pal_stored(how, pal_entry(i)));
+                snprintf(what, sizeof(what), "palette16 store=%u read=%u st=%d: wrong of 24", how, fmt, st);
+                printf("%s=%d\n", what, bad);
+                check32(what, (uint32_t) bad, 0);
+            }
+    }
+
+    /* a 4-bit index, and TEX_MAP_AEN clear: opaque in every format */
+    pal_load(dev, 3u << 12, 0, 256);
+    check32("palette16 4-bit index", pal_texel(dev, 0, (1u << 16) | (2u << 24), 0xf9),
+            pal_decoded(2, pal_stored(3, pal_entry(9))));
+    wr(dev, RAGE128_SCALE_3D_CNTL, 2u);
+    for (uint32_t fmt = 0; fmt < 4; fmt++) {
+        snprintf(what, sizeof(what), "palette16 read=%u, texture alpha off", fmt);
+        check32(what, pal_texel(dev, 0, (2u << 16) | (fmt << 24), 40),
+                0xff000000u | pal_decoded(fmt, pal_stored(3, pal_entry(40))));
+    }
+    wr(dev, RAGE128_SCALE_3D_CNTL, 2u | (1u << 30));
+
+    /* the entry number wraps after 255 and the conversion stays */
+    pal_load(dev, (2u << 12) | 0xf8u, 1000, 16);
+    check32("palette16 entry 0xff", pal_texel(dev, 0, (2u << 16) | (1u << 24), 0xff),
+            pal_decoded(1, pal_stored(2, pal_entry(1007))));
+    check32("palette16 entry 7 after the wrap", pal_texel(dev, 0, (2u << 16) | (1u << 24), 7),
+            pal_decoded(1, pal_stored(2, pal_entry(1015))));
+    check32("palette16 entry 8 keeps the earlier load", pal_texel(dev, 0, (2u << 16) | (1u << 24), 8),
+            pal_decoded(1, pal_stored(3, pal_entry(8))));
+
+    /* one draw whose stages read one palette in two formats: stage 1 adds
+       its texel to stage 0's color and passes its own alpha */
+    bad = 0;
+    pal_load(dev, 0, 0, 256);
+    wr(dev, RAGE128_SEC_TEX_COMBINE_CNTL_C, 0x00186046u);
+    wr(dev, RAGE128_TEX_CNTL_C, 0x30u);
+    for (uint32_t pair = 0; pair < 16; pair++) {
+        uint32_t f0 = pair & 3, f1 = pair >> 2;
+
+        wr(dev, RAGE128_PRIM_TEX_CNTL_C, (2u << 16) | (f0 << 24) | (1u << 7));
+        wr(dev, RAGE128_SEC_TEX_CNTL_C, (2u << 16) | (f1 << 24) | (1u << 7) | 1u);
+        for (uint32_t i = 3; i < 256; i += 50) {
+            uint32_t a = pal_decoded(f0, pal_entry(i) & 0xffff);
+            uint32_t b = pal_decoded(f1, pal_entry(i) & 0xffff);
+            uint32_t want = b & 0xff000000u;
+
+            for (int sh = 0; sh < 24; sh += 8) {
+                uint32_t v = ((a >> sh) & 255) + ((b >> sh) & 255);
+
+                want |= (v > 255 ? 255 : v) << sh;
+            }
+            alpha_fill(dev, 9, 0, i);
+            bad += border_draw(dev, 1, 0.25f, 0.25f, 0, &h) != want;
+        }
+    }
+    printf("palette16 two formats in one draw: wrong of 96=%d\n", bad);
+    check32("palette16 two formats in one draw: wrong of 96", (uint32_t) bad, 0);
+    wr(dev, RAGE128_SEC_TEX_COMBINE_CNTL_C, 0x00184041u);
+
+    /* three draws in one batch, the palette loaded again before the second
+       and the read format changed before the third */
+    wr(dev, RAGE128_TEX_CNTL_C, 0x10u);
+    wr(dev, RAGE128_PRIM_TEX_CNTL_C, (2u << 16) | (1u << 7));
+    alpha_fill(dev, 9, 0, 60);
+    for (int k = 0; k < 3; k++) {
+        r3d_vtx_t v[3];
+
+        if (k < 2)
+            pal_load(dev, 1u << 12, 256u * (uint32_t) k, 256);
+        else
+            wr(dev, RAGE128_PRIM_TEX_CNTL_C, (2u << 16) | (2u << 24) | (1u << 7));
+        memset(v, 0, sizeof(v));
+        for (int c = 0; c < 3; c++) {
+            v[c].z       = 0.25f;
+            v[c].rhw     = 1.0f;
+            v[c].diffuse = 0xffffffffu;
+            v[c].s       = v[c].t = 0.25f;
+            v[c].y       = (float) (8 * k);
+        }
+        v[1].x = 64.0f;
+        v[2].y += 4.0f;
+        rage128_raster_state_capture(dev, &rs);
+        rage128_raster_submit_tri(dev, &rs, &v[0], &v[1], &v[2]);
+    }
+    flush_sync(dev);
+    for (int k = 0; k < 3; k++) {
+        snprintf(what, sizeof(what), "palette16 batch draw %d", k);
+        check32(what, *(uint32_t *) &dev->svga.vram[X64L_A + ((8 * k + 1) * 64 + 2) * 4],
+                pal_decoded(k < 2 ? 0 : 2, pal_stored(1, pal_entry(k ? 316 : 60))));
+    }
+
+    /* The LOAD_PALETTE packet (0x2c) carries SCALE_DATATYPE in its first
+       dword, 1 for a 16-entry (4 bpp) palette and 2 for a 256-entry
+       (8 bpp) one, and the entries follow, 16 or 256 by that field (SDK:
+       Table F-39, p. F-46 / PDF 336). They land in the texture palette
+       as RGB565. */
+    pl[0] = 2;
+    for (uint32_t i = 0; i < 256; i++)
+        pl[i + 1] = pal_entry(i + 500);
+    rage128_3d_packet3(dev, 0xc0002c00u | (256u << 16), pl, 257);
+    bad = 0;
+    for (uint32_t i = 0; i < 256; i += 15)
+        bad += pal_texel(dev, 0, 2u << 16, i) != pal_decoded(0, pal_stored(1, pal_entry(i + 500)));
+    printf("palette16 256-entry packet: wrong of 18=%d\n", bad);
+    check32("palette16 256-entry packet: wrong of 18", (uint32_t) bad, 0);
+    pl[0] = 1;
+    for (uint32_t i = 0; i < 20; i++)
+        pl[i + 1] = pal_entry(i + 800);
+    rage128_3d_packet3(dev, 0xc0002c00u | (20u << 16), pl, 21);
+    check32("palette16 16-entry packet, entry 0", pal_texel(dev, 0, 2u << 16, 0),
+            pal_decoded(0, pal_stored(1, pal_entry(800))));
+    check32("palette16 16-entry packet, entry 15", pal_texel(dev, 0, 2u << 16, 15),
+            pal_decoded(0, pal_stored(1, pal_entry(815))));
+    check32("palette16 16-entry packet leaves entry 16", pal_texel(dev, 0, 2u << 16, 16),
+            pal_decoded(0, pal_stored(1, pal_entry(516))));
+
+    /* A 1:1 stretch of 8 bpp indices to ARGB8888 and to RGB565. The 565
+       cut of the entry is all a 565 target keeps of a 24-bit one, so that
+       result does not depend on the palette's width. */
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_SC_TOP_LEFT, 0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    for (int k = 0; k < 2; k++) {
+        uint32_t ddt = k ? 4 : 6;
+
+        memset(&dev->svga.vram[0x00300000], 0, 0x1000);
+        for (int i = 0; i < 8; i++)
+            dev->svga.vram[0x00310000 + i] = (uint8_t) (20 + i * 29);
+        pl[0]  = 0x00000002u | (15u << 4) | (ddt << 8) | (3u << 12) | (0xccu << 16) | (2u << 24);
+        pl[1]  = 0x01018000u;
+        pl[2]  = 0x00000100u; pl[3] = 0x00800000u; pl[4] = 0x02180840u;
+        pl[5]  = 2u;          pl[6] = 0x00310000u; pl[7] = 8u;
+        pl[8]  = 0;           pl[9] = 0x00010000u; pl[10] = 0x00010000u;
+        pl[11] = (2u << 16) | 2u; pl[12] = (1u << 16) | 8u;
+        rage128_2d_packet3(dev, 0x96u << 8, pl, 13);
+        flush_sync(dev);
+        bad = 0;
+        for (int i = 0; i < 8; i++) {
+            uint32_t raw = pal_stored(1, pal_entry(520 + (uint32_t) i * 29));
+            uint32_t at  = 0x00300000 + (2 * 64 + 2 + (uint32_t) i) * (k ? 2 : 4);
+
+            bad += k ? *(uint16_t *) &dev->svga.vram[at] != raw
+                     : *(uint32_t *) &dev->svga.vram[at] != wid_widen(4, raw);
+        }
+        snprintf(what, sizeof(what), "palette16 stretch to datatype %u: wrong of 8", ddt);
+        printf("%s=%d\n", what, bad);
+        check32(what, (uint32_t) bad, 0);
+    }
+
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_SCALE_3D_CNTL, 0);
+    wr(dev, 0x16c4, 0x00000006);
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (jv) {
+        printf("palette16 JIT: rows=%llu mismatch_rows=%llu\n",
+               (unsigned long long) (jr1 - jr0), (unsigned long long) (jm1 - jm0));
+        check_true("palette16 legs reach compiled rows", jr1 > jr0);
+        check_true("palette16 JIT matches", jm1 == jm0);
+    }
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        printf("palette16 GPU: segments=%llu mismatched=%llu\n",
+               (unsigned long long) (gs1 - gs0), (unsigned long long) (gb1 - gb0));
+        check_true("palette16 legs reach GPU segments", gs1 > gs0);
+        check_true("palette16 GPU matches", gb1 == gb0);
+    } else if (getenv("R128_GPU") && !strcmp(getenv("R128_GPU"), "verify"))
+        printf("SKIP palette16 GPU: verify backend unavailable\n");
+}
+
+static void
+run_palette16(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    rage128_t *dev = rage128_init(&ati_rage128_pro_device);
+    vectors_palette16(dev);
+    close_dev(dev);
+    harness_log_quiet = quiet;
+}
+
+/* Mip level selection (r3d_lod and r3d_tex_sample). A 16x16 chain whose
+   five levels are solid grays shows which level, or which blend of two, a
+   pixel takes. step_s and step_t are the S and T steps along x in
+   texels of the largest level, or along y with along_y set, and q is the
+   constant 1/W of the triangle. The level is lg of the larger step less
+   2 lg q and LOD_BIAS / 128, lg being exponent plus mantissa less one,
+   rounded up to a sixteenth. Minification codes 2 and 3 round it up again
+   to a whole level; 4 and 5 blend by the sixteenths. filt holds the
+   minification code in bits 0 to 2 and the magnification filter in bit 3,
+   and s0 is the S coordinate at the origin. */
+static uint32_t
+mip_draw(rage128_t *dev, int st, uint32_t filt, uint32_t bias, float s0,
+         float step_s, float step_t, int along_y, float q)
+{
+    static rage128_raster_state_t rs;
+    r3d_vtx_t v[3];
+
+    wr(dev, RAGE128_PRIM_TEX_CNTL_C, (6u << 16) | (st ? 1u << 7 : filt << 1));
+    if (st)
+        wr(dev, RAGE128_SEC_TEX_CNTL_C, (6u << 16) | (filt << 1) | 1u);
+    wr(dev, RAGE128_TEX_CNTL_C, (bias << 24) | (st ? 0x30u : 0x10u));
+    memset(v, 0, sizeof(v));
+    for (int k = 0; k < 3; k++) {
+        v[k].z       = 0.25f;
+        v[k].rhw     = q;
+        v[k].diffuse = 0xffffffffu;
+        v[k].s = v[k].s2 = s0;
+    }
+    v[1].x = 64.0f;
+    v[2].y = 4.0f;
+    if (along_y) { /* 4 lines of step / 16 */
+        v[2].s = v[2].s2 = s0 + 0.25f * step_s;
+        v[2].t = v[2].t2 = 0.25f * step_t;
+    } else { /* 64 pixels of step / 16 */
+        v[1].s = v[1].s2 = s0 + 4.0f * step_s;
+        v[1].t = v[1].t2 = 4.0f * step_t;
+    }
+    *(uint32_t *) &dev->svga.vram[X64L_A + (1 * 64 + 2) * 4] = 0x11223344u;
+    rage128_raster_state_capture(dev, &rs);
+    rage128_raster_submit_tri(dev, &rs, &v[0], &v[1], &v[2]);
+    flush_sync(dev);
+    return *(uint32_t *) &dev->svga.vram[X64L_A + (1 * 64 + 2) * 4] & 0xffu;
+}
+
+static void
+vectors_mip_level(rage128_t *dev)
+{
+    /* grays 64 apart, so that a blend weight of n/16 adds 4 n */
+    static const uint32_t gray[5] = { 0x08, 0x48, 0x88, 0xc8, 0xc8 };
+    static const struct {
+        uint32_t minb, bias;
+        float    step_s, step_t, q;
+        uint32_t want;
+        int      along_y;
+    } row[] = {
+        /* no bias: the largest level up to one texel a pixel */
+        { 2, 0x00, 1.0f, 0.0f, 1.0f, 0x08 },
+        { 2, 0x00, 1.01f, 0.0f, 1.0f, 0x48 },
+        { 2, 0x00, 2.0f, 0.0f, 1.0f, 0x48 },
+        { 2, 0x00, 2.02f, 0.0f, 1.0f, 0x88 },
+        { 2, 0x00, 4.0f, 0.0f, 1.0f, 0x88 },
+        { 2, 0x00, 4.04f, 0.0f, 1.0f, 0xc8 },
+        /* the three biases the drivers write */
+        { 3, 0x0f, 1.11f, 0.0f, 1.0f, 0x08 },
+        { 3, 0x0f, 1.13f, 0.0f, 1.0f, 0x48 },
+        { 3, 0x0f, 2.22f, 0.0f, 1.0f, 0x48 },
+        { 3, 0x0f, 2.25f, 0.0f, 1.0f, 0x88 },
+        { 2, 0x7f, 1.98f, 0.0f, 1.0f, 0x08 },
+        { 2, 0x7f, 2.0f, 0.0f, 1.0f, 0x48 },
+        { 2, 0x7f, 3.96f, 0.0f, 1.0f, 0x48 },
+        { 2, 0x7f, 4.0f, 0.0f, 1.0f, 0x88 },
+        { 3, 0x3f, 1.48f, 0.0f, 1.0f, 0x08 },
+        { 3, 0x3f, 1.51f, 0.0f, 1.0f, 0x48 },
+        { 3, 0x3f, 2.96f, 0.0f, 1.0f, 0x48 },
+        { 3, 0x3f, 3.02f, 0.0f, 1.0f, 0x88 },
+        /* the lowest bias switches at half a texel a pixel */
+        { 2, 0x80, 0.5f, 0.0f, 1.0f, 0x08 },
+        { 2, 0x80, 0.51f, 0.0f, 1.0f, 0x48 },
+        /* the larger of two equal steps, not the length of the diagonal */
+        { 3, 0x3f, 1.45f, 1.45f, 1.0f, 0x08 },
+        { 3, 0x3f, 1.0f, 1.51f, 1.0f, 0x48 },
+        /* two levels blended in sixteenths, rounded up to one */
+        { 4, 0x00, 1.25f, 0.0f, 1.0f, 0x18 },
+        { 4, 0x00, 1.26f, 0.0f, 1.0f, 0x1c },
+        { 5, 0x00, 1.51f, 0.0f, 1.0f, 0x2c },
+        { 4, 0x00, 2.0f, 0.0f, 1.0f, 0x48 },
+        { 5, 0x00, 3.0f, 0.0f, 1.0f, 0x68 },
+        { 5, 0x00, 100.0f, 0.0f, 1.0f, 0xc8 },
+        /* 1/W a power of two changes nothing; at 0.75 lg reads -0.5 and
+           0.5625 its square, so the switch moves down to 0.889 */
+        { 2, 0x00, 1.0f, 0.0f, 0.5f, 0x08 },
+        { 2, 0x00, 1.01f, 0.0f, 0.5f, 0x48 },
+        { 2, 0x00, 0.88f, 0.0f, 0.75f, 0x08 },
+        { 2, 0x00, 0.9f, 0.0f, 0.75f, 0x48 },
+        /* a step counts by its magnitude, S or T, along x or y */
+        { 2, 0x00, -1.0f, 0.0f, 1.0f, 0x08 },
+        { 2, 0x00, -2.02f, 0.0f, 1.0f, 0x88 },
+        { 2, 0x00, 1.0f, -2.02f, 1.0f, 0x88 },
+        { 2, 0x00, 2.0f, 0.0f, 1.0f, 0x48, 1 },
+        { 2, 0x00, 2.02f, 0.0f, 1.0f, 0x88, 1 },
+        { 2, 0x00, 1.0f, 4.04f, 1.0f, 0xc8, 1 },
+        { 5, 0x00, 0.0f, -3.0f, 1.0f, 0x68, 1 },
+        /* a zero 1/W magnifies (modeled) */
+        { 2, 0x00, 4.04f, 0.0f, 0.0f, 0x08 },
+        { 5, 0x00, 4.04f, 0.0f, 0.0f, 0x08 },
+    };
+    /* MIN and MAG filters that differ: columns of the largest level
+       alternate 0x20 and 0x60, and S stays at 8.25 texels while T steps,
+       so a nearest fetch reads 0x20 and a bilinear one 0x30. The MAG
+       filter acts below one texel a pixel, the MIN filter from there on,
+       and codes 0 and 1 never leave the largest level. */
+    static const struct {
+        uint32_t filt;
+        float    step_t;
+        uint32_t want;
+    } fr[] = {
+        { 0 | 8, 0.9f, 0x30 },
+        { 0 | 8, 1.0f, 0x20 },
+        { 0 | 8, 3.0f, 0x20 },
+        { 1, 0.9f, 0x20 },
+        { 1, 1.0f, 0x30 },
+        { 1, 3.0f, 0x30 },
+        { 2 | 8, 0.9f, 0x30 },
+        { 2 | 8, 1.0f, 0x20 },
+        { 2 | 8, 1.01f, 0x48 },
+        { 3, 0.9f, 0x20 },
+        { 3, 1.0f, 0x30 },
+        { 3, 1.01f, 0x48 },
+    };
+    uint64_t jr0, jr1, jt, js, jm0, jm1;
+    uint64_t gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+    int      jv = rage128_jit_verify_mode(dev);
+    char     what[128];
+
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+    x64l_context(dev);
+    wr(dev, RAGE128_SCALE_3D_CNTL, 1u << 30);
+    wr(dev, RAGE128_TEX_SIZE_PITCH_C, 0x04440444u);
+    wr(dev, RAGE128_PRIM_TEX_COMBINE_CNTL_C, 0x00184041u);
+    wr(dev, RAGE128_SEC_TEX_COMBINE_CNTL_C, 0x00184041u);
+    for (int l = 0; l < 5; l++) {
+        uint32_t base = X64L_TEX + (l ? 0x300u + 0x100u * (uint32_t) l : 0u);
+
+        for (int i = 0; i < 256 >> (2 * l); i++)
+            ((uint32_t *) &dev->svga.vram[base])[i] = gray[l] * 0x01010101u;
+        wr(dev, RAGE128_PRIM_TEX_OFFSET_C(4 - l), base);
+        wr(dev, RAGE128_SEC_TEX_OFFSET_C(4 - l), base);
+    }
+    r128_texcache_dirty(dev, X64L_TEX, 0x800u);
+    for (int st = 0; st < 2; st++)
+        for (size_t i = 0; i < sizeof(row) / sizeof(row[0]); i++) {
+            uint32_t px = mip_draw(dev, st, row[i].minb, row[i].bias, 0.0f, row[i].step_s,
+                                   row[i].step_t, row[i].along_y, row[i].q);
+
+            snprintf(what, sizeof(what), "mip-level st=%d MIN %u bias %02x %c step %g/%g q %g", st,
+                     row[i].minb, row[i].bias, row[i].along_y ? 'y' : 'x', row[i].step_s,
+                     row[i].step_t, row[i].q);
+            printf("%s: %02x (want %02x)\n", what, px, row[i].want);
+            check32(what, px, row[i].want);
+        }
+    for (int i = 0; i < 256; i++)
+        ((uint32_t *) &dev->svga.vram[X64L_TEX])[i] = ((i & 1) ? 0x60u : 0x20u) * 0x01010101u;
+    r128_texcache_dirty(dev, X64L_TEX, 0x400u);
+    for (int st = 0; st < 2; st++)
+        for (size_t i = 0; i < sizeof(fr) / sizeof(fr[0]); i++) {
+            uint32_t px = mip_draw(dev, st, fr[i].filt, 0, 8.25f / 16.0f, 0.0f, fr[i].step_t, 0,
+                                   1.0f);
+
+            snprintf(what, sizeof(what), "mip-level st=%d MIN %u MAG %u step %g", st,
+                     fr[i].filt & 7u, fr[i].filt >> 3, fr[i].step_t);
+            printf("%s: %02x (want %02x)\n", what, px, fr[i].want);
+            check32(what, px, fr[i].want);
+        }
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_SCALE_3D_CNTL, 0);
+    wr(dev, 0x16c4, 0x00000006);
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (jv) {
+        printf("mip-level JIT: rows=%llu mismatch_rows=%llu\n",
+               (unsigned long long) (jr1 - jr0), (unsigned long long) (jm1 - jm0));
+        check_true("mip-level legs reach compiled rows", jr1 > jr0);
+        check_true("mip-level JIT matches", jm1 == jm0);
+    }
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        printf("mip-level GPU: segments=%llu mismatched=%llu\n",
+               (unsigned long long) (gs1 - gs0), (unsigned long long) (gb1 - gb0));
+        check_true("mip-level legs reach GPU segments", gs1 > gs0);
+        check_true("mip-level GPU matches", gb1 == gb0);
+    } else if (getenv("R128_GPU") && !strcmp(getenv("R128_GPU"), "verify"))
+        printf("SKIP mip-level GPU: verify backend unavailable\n");
+}
+
+static void
+run_mip_level(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    rage128_t *dev = rage128_init(&ati_rage128_pro_device);
+    vectors_mip_level(dev);
+    close_dev(dev);
+    harness_log_quiet = quiet;
+}
+
+/* Keep the CCE executor out of its passes while a test queues primitives
+   on its own thread: a pass that finds no work flushes the batch, and with
+   render threads a flush in the middle of a submit loses the primitive.
+   The CPU thread's own walk of an indirect buffer takes the same hold.
+   Registers are written with the hold released. */
+static void
+submit_hold(rage128_t *dev)
+{
+    atomic_store(&dev->cce_walk_hold, 1);
+    while (dev->cce_thread_run && atomic_load(&dev->cce_executing))
+        plat_delay_ms(1);
+}
+
+static void
+submit_release(rage128_t *dev)
+{
+    atomic_store(&dev->cce_walk_hold, 0);
+    thread_set_event(dev->cce_hold_event);
+}
+
+/* A vertex coordinate is cut toward 0 to the subpixel grid while
+   PM4_VC_FPU_SETUP FPU_ROUND_EN is 0, so a corner left of or above 0
+   moves right or down. Each draw's pixels, depth and red are checked
+   against the plane through the three cut corners at the pixel centers,
+   worked out here from that rule; px, the pixel count, comes from a
+   separate calculation. WINDOW_XY_OFFSET is added after the cut. */
+typedef struct corner_cut_t {
+    const char *name;
+    int         sub;      /* subpixels per pixel: 16 or 4 */
+    int         rnd;      /* FPU_ROUND_EN */
+    int         ox, oy;   /* WINDOW_XY_OFFSET, subpixels */
+    float       xy[3][2];
+    int         px;       /* pixels drawn */
+} corner_cut_t;
+
+static int64_t
+corner_cut(float v, int sub, int rnd)
+{
+    double s = (double) v * sub;
+
+    if (rnd)
+        return (int64_t) rint(s);
+    return s < 0.0 ? -(int64_t) floor(-s) : (int64_t) floor(s);
+}
+
+static void
+corner_cut_setup(rage128_t *dev, const corner_cut_t *c)
+{
+    wr(dev, RAGE128_PM4_VC_FPU_SETUP,
+       RAGE128_FPU_BACKFACE_SOLID | RAGE128_FPU_FRONTFACE_SOLID | RAGE128_FPU_COLOR_GOURAUD
+           | (c->rnd ? 1u << 15 : 0u));
+    wr(dev, RAGE128_SETUP_CNTL, 0x00000020u | (c->sub == 16 ? 1u << 19 : 0u));
+    wr(dev, RAGE128_WINDOW_XY_OFFSET,
+       (uint32_t) (c->ox & 0xffff) << 16 | (uint32_t) (c->oy & 0xffff));
+    for (uint32_t i = 0; i < 64 * 32; i++) {
+        ((uint32_t *) &dev->svga.vram[X64L_A])[i] = 0;
+        ((uint16_t *) &dev->svga.vram[X64L_Z])[i] = 0;
+    }
+}
+
+static void
+corner_cut_tri(rage128_t *dev, const corner_cut_t *c)
+{
+    static const float           z[3]   = { 0.0625f, 0.8125f, 0.4375f };
+    static const uint32_t        red[3] = { 16, 240, 112 };
+    static rage128_raster_state_t rs;
+    r3d_vtx_t                    v[3];
+    int64_t                      p[3][2], area;
+    int                          drawn = 0, cov = 0, badz = 0, badr = 0;
+    char                         what[128];
+
+    corner_cut_setup(dev, c);
+    memset(v, 0, sizeof(v));
+    for (int k = 0; k < 3; k++) {
+        v[k].x       = c->xy[k][0];
+        v[k].y       = c->xy[k][1];
+        v[k].z       = z[k];
+        v[k].rhw     = 1.0f;
+        v[k].diffuse = 0xff000000u | red[k] << 16;
+        p[k][0]      = corner_cut(v[k].x, c->sub, c->rnd) + c->ox;
+        p[k][1]      = corner_cut(v[k].y, c->sub, c->rnd) + c->oy;
+    }
+    submit_hold(dev);
+    rage128_raster_state_capture(dev, &rs);
+    rage128_raster_submit_tri(dev, &rs, &v[0], &v[1], &v[2]);
+    flush_sync(dev);
+    submit_release(dev);
+
+    area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]);
+    for (int y = 0; y < 32; y++)
+        for (int x = 0; x < 64; x++) {
+            uint32_t got  = ((uint32_t *) &dev->svga.vram[X64L_A])[y * 64 + x];
+            double   gotz = ((uint16_t *) &dev->svga.vram[X64L_Z])[y * 64 + x];
+            double   wz = 0.0, wr = 0.0;
+            int      in = 1;
+
+            for (int k = 0; k < 3; k++) {
+                const int64_t *q = p[(k + 1) % 3], *r = p[(k + 2) % 3];
+                int64_t        s  = area < 0 ? -1 : 1;
+                int64_t        dx = (r[0] - q[0]) * s, dy = (r[1] - q[1]) * s;
+                int64_t        e  = dx * (y * c->sub + c->sub / 2 - q[1])
+                    - dy * (x * c->sub + c->sub / 2 - q[0]);
+
+                /* a center on an edge belongs to a left or top edge only */
+                if (e < 0 || (e == 0 && !(dy < 0 || (dy == 0 && dx > 0))))
+                    in = 0;
+                wz += (double) e / (double) (area * s) * z[k];
+                wr += (double) e / (double) (area * s) * red[k];
+            }
+            drawn += got != 0;
+            cov += (got != 0) != in;
+            if (got && in) {
+                badz += fabs(gotz - wz * 65535.0) > 1.5;
+                badr += fabs((double) ((got >> 16) & 255) - wr) > 2.0;
+            }
+        }
+    printf("corner-cut %s: drawn=%d (want %d) wrong coverage=%d z=%d red=%d\n",
+           c->name, drawn, c->px, cov, badz, badr);
+    snprintf(what, sizeof(what), "corner-cut %s: pixels drawn", c->name);
+    check32(what, (uint32_t) drawn, (uint32_t) c->px);
+    snprintf(what, sizeof(what), "corner-cut %s: wrong pixels", c->name);
+    check32(what, (uint32_t) cov, 0);
+    snprintf(what, sizeof(what), "corner-cut %s: wrong depth", c->name);
+    check32(what, (uint32_t) badz, 0);
+    snprintf(what, sizeof(what), "corner-cut %s: wrong red", c->name);
+    check32(what, (uint32_t) badr, 0);
+}
+
+/* Draws a line (n = 2) or point (n = 1) moved by ox and oy subpixels:
+   checks the number of pixels drawn and the first of them in reading
+   order as y << 8 | x, or CORNER_CUT_NONE when nothing is drawn. */
+#define CORNER_CUT_NONE 0xffffffffu
+
+static void
+corner_cut_small_sub(rage128_t *dev, const char *name, int n, int sub, int ox, int oy, float x0,
+                     float y0, float x1, float y1, uint32_t px, uint32_t first)
+{
+    const corner_cut_t            c = { "", sub, 0, ox, oy, { { 0.0f, 0.0f } }, 0 };
+    static rage128_raster_state_t rs;
+    r3d_vtx_t                     v[2];
+    uint32_t                      drawn = 0, at = CORNER_CUT_NONE;
+    char                          what[128];
+
+    corner_cut_setup(dev, &c);
+    memset(v, 0, sizeof(v));
+    for (int k = 0; k < 2; k++) {
+        v[k].z       = 0.25f;
+        v[k].rhw     = 1.0f;
+        v[k].diffuse = 0xffffffffu;
+    }
+    v[0].x = x0;
+    v[0].y = y0;
+    v[1].x = x1;
+    v[1].y = y1;
+    submit_hold(dev);
+    rage128_raster_state_capture(dev, &rs);
+    if (n == 2)
+        rage128_raster_submit_line(dev, &rs, &v[0], &v[1]);
+    else
+        rage128_raster_submit_point(dev, &rs, &v[0]);
+    flush_sync(dev);
+    submit_release(dev);
+    for (uint32_t i = 0; i < 64 * 32; i++)
+        if (((uint32_t *) &dev->svga.vram[X64L_A])[i]) {
+            if (!drawn)
+                at = (i / 64) << 8 | (i % 64);
+            drawn++;
+        }
+    printf("corner-cut %s: drawn=%u first=%04x (want %u %04x)\n", name, drawn, at, px, first);
+    snprintf(what, sizeof(what), "corner-cut %s: pixels drawn", name);
+    check32(what, drawn, px);
+    snprintf(what, sizeof(what), "corner-cut %s: first pixel", name);
+    check32(what, at, first);
+}
+
+/* The same at 1/16 pixel, with the offset in whole pixels. */
+static void
+corner_cut_small(rage128_t *dev, const char *name, int n, int ox, int oy, float x0,
+                 float y0, float x1, float y1, uint32_t px, uint32_t first)
+{
+    corner_cut_small_sub(dev, name, n, 16, ox * 16, oy * 16, x0, y0, x1, y1, px, first);
+}
+
+static void
+vectors_corner_cut(rage128_t *dev)
+{
+    static const corner_cut_t cases[] = {
+        /* clang-format off */
+        { "left and above, 1/16", 16, 0, 0, 0,
+          { { 36.78125f, 19.609375f }, { 48.421875f, 11.59375f }, { -3.453125f, -1.640625f } }, 282 },
+        { "left only, 1/16", 16, 0, 0, 0,
+          { { 28.515625f, 26.65625f }, { -2.765625f, 10.109375f }, { 32.140625f, 14.078125f } }, 225 },
+        { "above only, 1/16", 16, 0, 0, 0,
+          { { 35.890625f, 23.40625f }, { 1.703125f, -5.234375f }, { 55.984375f, 22.453125f } }, 294 },
+        { "all corners negative, offset, 1/16", 16, 0, 899, 485,
+          { { -43.953125f, -21.859375f }, { -1.453125f, -27.984375f }, { -42.765625f, -27.78125f } }, 128 },
+        { "positive, negative offset, 1/16", 16, 0, -160, -112,
+          { { 29.21875f, 25.453125f }, { 26.40625f, 13.484375f }, { 66.796875f, 32.640625f } }, 215 },
+        { "right of and below 0, 1/16", 16, 0, 0, 0,
+          { { 40.734375f, 27.28125f }, { 28.53125f, 2.390625f }, { 14.640625f, 24.71875f } }, 308 },
+        { "nearest, 1/16", 16, 1, 0, 0,
+          { { 31.109375f, -3.34375f }, { 46.390625f, 27.296875f }, { -10.296875f, 1.59375f } }, 595 },
+        { "left and above, 1/4", 4, 0, 0, 0,
+          { { 30.859375f, -5.015625f }, { -17.765625f, 19.015625f }, { 10.171875f, 19.53125f } }, 244 },
+        { "left only, 1/4", 4, 0, 0, 0,
+          { { -0.046875f, 13.53125f }, { 8.171875f, 25.90625f }, { 16.359375f, 2.390625f } }, 143 },
+        { "above only, 1/4", 4, 0, 0, 0,
+          { { 43.734375f, 4.515625f }, { 45.65625f, -2.421875f }, { 1.046875f, 19.796875f } }, 118 },
+        { "all corners negative, offset, 1/4", 4, 0, 225, 121,
+          { { -58.40625f, -3.734375f }, { -52.078125f, -25.8125f }, { -5.3125f, -3.828125f } }, 600 },
+        { "positive, negative offset, 1/4", 4, 0, -40, -28,
+          { { 59.65625f, 37.640625f }, { 69.59375f, 23.578125f }, { 14.859375f, 20.03125f } }, 402 },
+        { "right of and below 0, 1/4", 4, 0, 0, 0,
+          { { 45.90625f, 8.140625f }, { 56.171875f, 8.71875f }, { 30.140625f, 29.78125f } }, 119 },
+        { "nearest, 1/4", 4, 1, 0, 0,
+          { { 25.828125f, 16.40625f }, { 44.203125f, 15.203125f }, { -18.671875f, -9.34375f } }, 226 },
+        /* clang-format on */
+    };
+    static const float past[] = { 2060.0f, 1.0e9f, INFINITY, -4120.0f, -1.0e9f, -INFINITY, NAN };
+    uint64_t           jr0, jr1, jt, js, jm0, jm1;
+    uint64_t           gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+
+    x64l_context(dev);
+    wr(dev, RAGE128_TEX_CNTL_C, 0x00000003); /* Z test and write, no texture */
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+        corner_cut_tri(dev, &cases[i]);
+
+    /* a line starts in the pixel its first corner is cut to; it stops
+       short of the center of its last pixel and leaves that one out */
+    corner_cut_small(dev, "line from x = -1/32", 2, 8, 8, -0.03125f, 4.25f, 10.25f, 4.25f, 10, 0x0c08);
+    corner_cut_small(dev, "line from y = -1/32", 2, 8, 8, 4.25f, -0.03125f, 4.25f, 10.25f, 10, 0x080c);
+    corner_cut_small(dev, "line from x = 1/32", 2, 8, 8, 0.03125f, 4.25f, 10.25f, 4.25f, 10, 0x0c08);
+    /* a point is the pixel its cut vertex lies in; on the line between
+       two pixels that is the right or lower one */
+    corner_cut_small(dev, "point at x = -31/32", 1, 8, 8, -0.96875f, 4.25f, 0.0f, 0.0f, 1, 0x0c07);
+    corner_cut_small(dev, "point at y = -31/32", 1, 8, 8, 4.25f, -0.96875f, 0.0f, 0.0f, 1, 0x070c);
+    corner_cut_small(dev, "point at x = -1/32", 1, 8, 8, -0.03125f, 4.25f, 0.0f, 0.0f, 1, 0x0c08);
+    corner_cut_small(dev, "point at x = 1/32", 1, 8, 8, 0.03125f, 4.25f, 0.0f, 0.0f, 1, 0x0c08);
+    corner_cut_small(dev, "point at y = 1/32", 1, 8, 8, 4.25f, 0.03125f, 0.0f, 0.0f, 1, 0x080c);
+    /* a point past the coordinate range draws nothing. The offset brings
+       the end of the range it is clamped to onto the target, where a stray
+       pixel would show. At 1/16 pixel the offset field cannot reach the low
+       end, -2048, so that end and NaN, which is clamped to it, are drawn at
+       1/4, where it is -4096; the odd quarter puts the center of pixel 0
+       inside a square cut off at that end. */
+    for (size_t i = 0; i < sizeof(past) / sizeof(past[0]); i++) {
+        int  high = past[i] > 0.0f;
+        int  sub  = high ? 16 : 4;
+        int  o    = high ? -2040 * 16 : 4096 * 4 + 1;
+        char name[64];
+
+        snprintf(name, sizeof(name), "point past the range at x = %g", past[i]);
+        corner_cut_small_sub(dev, name, 1, sub, o, 0, past[i], 4.25f, 0.0f, 0.0f, 0, CORNER_CUT_NONE);
+        snprintf(name, sizeof(name), "point past the range at y = %g", past[i]);
+        corner_cut_small_sub(dev, name, 1, sub, 0, o, 4.25f, past[i], 0.0f, 0.0f, 0, CORNER_CUT_NONE);
+    }
+    corner_cut_small(dev, "last column of the range", 1, -2040, 0, 2045.5f, 4.25f, 0.0f, 0.0f, 1, 0x0405);
+    corner_cut_small(dev, "last row of the range", 1, 0, -2040, 4.25f, 2045.5f, 0.0f, 0.0f, 1, 0x0504);
+
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_WINDOW_XY_OFFSET, 0);
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (rage128_jit_verify_mode(dev)) {
+        printf("corner-cut JIT: rows=%llu mismatch_rows=%llu\n",
+               (unsigned long long) (jr1 - jr0), (unsigned long long) (jm1 - jm0));
+        check_true("corner-cut legs reach compiled rows", jr1 > jr0);
+        check_true("corner-cut JIT matches", jm1 == jm0);
+    }
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        printf("corner-cut GPU: segments=%llu mismatched=%llu\n",
+               (unsigned long long) (gs1 - gs0), (unsigned long long) (gb1 - gb0));
+        check_true("corner-cut legs reach GPU segments", gs1 > gs0);
+        check_true("corner-cut GPU matches", gb1 == gb0);
+    } else if (getenv("R128_GPU") && !strcmp(getenv("R128_GPU"), "verify"))
+        printf("SKIP corner-cut GPU: verify backend unavailable\n");
+}
+
+static void
+run_corner_cut(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    rage128_t *dev = rage128_init(&ati_rage128_pro_device);
+    vectors_corner_cut(dev);
+    close_dev(dev);
+    /* again with two render threads: a worker skips a primitive whose
+       claimed rows it does not own */
+    harness_cfg_render_threads = 2;
+    dev                        = rage128_init(&ati_rage128_pro_device);
+    vectors_corner_cut(dev);
+    close_dev(dev);
+    harness_cfg_render_threads = 1;
+    harness_log_quiet = quiet;
+}
+
+/* A point draws one pixel, the one that holds its cut vertex after
+   WINDOW_XY_OFFSET is added: floor(cut + offset). Each picture holds 128
+   points in cells of four by four pixels, every one in its own color,
+   with both coordinates on the step grid at random places of the cell. A
+   point that lands on another's pixel replaces it, so the wanted picture
+   is painted in the same order. With an offset of 32 and 16 pixels the
+   points of the left half are left of 0 and those of the upper half
+   above 0. */
+static void
+point_rule_picture(rage128_t *dev, int sub, int rnd, int ox, int oy, int step, uint32_t *seed)
+{
+    const corner_cut_t            c = { "", sub, rnd, ox, oy, { { 0.0f, 0.0f } }, 0 };
+    static rage128_raster_state_t rs;
+    static uint32_t               want[32][64];
+    int                           wrong = 0, drawn = 0;
+    char                          what[128];
+
+    corner_cut_setup(dev, &c);
+    memset(want, 0, sizeof(want));
+    submit_hold(dev);
+    rage128_raster_state_capture(dev, &rs);
+    for (int i = 0; i < 128; i++) {
+        /* the cell and the place in it, in 1/64 pixel */
+        int       at[2] = { (i % 16) * 256, (i / 16) * 256 }, off[2] = { ox, oy }, px[2];
+        r3d_vtx_t v;
+
+        memset(&v, 0, sizeof(v));
+        v.z       = 0.25f;
+        v.rhw     = 1.0f;
+        v.diffuse = 0xff000000u | (uint32_t) (i + 1);
+        for (int k = 0; k < 2; k++) {
+            float   p;
+            int64_t s;
+
+            *seed = *seed * 1664525u + 1013904223u;
+            at[k] += (int) ((*seed >> 16) % (256u / (uint32_t) step)) * step;
+            p = (float) (at[k] - off[k] * (64 / sub)) / 64.0f;
+            if (k)
+                v.y = p;
+            else
+                v.x = p;
+            s     = corner_cut(p, sub, rnd) + off[k];
+            px[k] = s < 0 ? -1 : (int) (s / sub);
+        }
+        rage128_raster_submit_point(dev, &rs, &v);
+        if (px[0] >= 0 && px[0] < 64 && px[1] >= 0 && px[1] < 32)
+            want[px[1]][px[0]] = v.diffuse;
+    }
+    flush_sync(dev);
+    submit_release(dev);
+    for (int y = 0; y < 32; y++)
+        for (int x = 0; x < 64; x++) {
+            uint32_t got = ((uint32_t *) &dev->svga.vram[X64L_A])[y * 64 + x];
+
+            drawn += got != 0;
+            wrong += got != want[y][x];
+        }
+    snprintf(what, sizeof(what), "point-rule 1/%d, %s, offset %d %d, steps of %d/64: wrong pixels",
+             sub, rnd ? "nearest" : "cut", ox, oy, step);
+    printf("%s: %d of %d drawn\n", what, wrong, drawn);
+    check32(what, (uint32_t) wrong, 0);
+}
+
+static void
+vectors_point_rule(rage128_t *dev)
+{
+    /* whole pixels, quarters, sixteenths, and between the grid's places */
+    static const int step[4] = { 64, 16, 4, 1 };
+    uint32_t         seed    = 1;
+    uint64_t         jr0, jr1, jt, js, jm0, jm1;
+    uint64_t         gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+
+    x64l_context(dev);
+    wr(dev, RAGE128_TEX_CNTL_C, 0x00000003); /* Z test and write, no texture */
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    for (int mode = 0; mode < 4; mode++) {
+        int sub = (mode & 1) ? 4 : 16, rnd = mode >> 1;
+
+        for (int i = 0; i < 4; i++) {
+            point_rule_picture(dev, sub, rnd, 0, 0, step[i], &seed);
+            point_rule_picture(dev, sub, rnd, 32 * sub, 16 * sub, step[i], &seed);
+            point_rule_picture(dev, sub, rnd, 32 * sub + 1, 16 * sub + 3, step[i], &seed);
+            point_rule_picture(dev, sub, rnd, -5, -7 * sub, step[i], &seed);
+        }
+    }
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_WINDOW_XY_OFFSET, 0);
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (rage128_jit_verify_mode(dev)) {
+        check_true("point-rule pictures reach compiled rows", jr1 > jr0);
+        check_true("point-rule JIT matches", jm1 == jm0);
+    }
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        check_true("point-rule pictures reach GPU segments", gs1 > gs0);
+        check_true("point-rule GPU matches", gb1 == gb0);
+    } else if (getenv("R128_GPU") && !strcmp(getenv("R128_GPU"), "verify"))
+        printf("SKIP point-rule GPU: verify backend unavailable\n");
+}
+
+static void
+run_point_rule(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    /* once serial, once with two render threads that share the rows */
+    for (int threads = 1; threads <= 2; threads++) {
+        rage128_t *dev;
+
+        harness_cfg_render_threads = threads;
+        dev                        = rage128_init(&ati_rage128_pro_device);
+        vectors_point_rule(dev);
+        close_dev(dev);
+    }
+    harness_cfg_render_threads = 1;
+    harness_log_quiet          = quiet;
+}
+
+/* Lines by the diamond exit rule. The wanted picture comes from testing
+   every pixel of the target against the rule, line by line in drawing
+   order: along the longer axis (x at 45 degrees) the line passes the
+   pixel's center or starts inside its diamond, and does not end inside
+   it; across, the pixel holds the line at that center, ties going to the
+   smaller one, or to the larger if the line is level or upright. Red and
+   depth start with the first vertex's value at the first drawn pixel and
+   take equal steps of difference / length. Where those steps would pass
+   the second vertex's value before the last pixel, the length is taken
+   longer, so every step is smaller and the last pixel gets that value;
+   this part of the expected values is the device's model and not a
+   measured rule. */
+#define LINE_RULE_KINDS 7
+static const char *const line_rule_kind[LINE_RULE_KINDS] = {
+    "whole", "quarters", "sixteenths", "any", "level and upright", "short", "long"
+};
+
+typedef struct line_rule_px_t {
+    uint32_t id;
+    double   red, z;
+} line_rule_px_t;
+
+static void
+line_rule_want(line_rule_px_t want[32][64], uint32_t id, const int64_t a[2], const int64_t b[2],
+               int sub, const double red[2], const double z[2])
+{
+    int64_t len[2] = { llabs(b[0] - a[0]), llabs(b[1] - a[1]) };
+    int     m = len[1] > len[0], n = 0, first = 0;
+    int     dir = b[m] > a[m] ? 1 : -1;
+    uint8_t hit[32][64] = { { 0 } };
+
+    if (!len[m])
+        return;
+    /* n and first also count the pixels beyond the picture's edge */
+    for (int i = 0; i < 400; i++) {
+        int     p = dir > 0 ? i - 150 : 249 - i; /* along the line */
+        int64_t c = (int64_t) p * sub + sub / 2;
+        /* the line's other coordinate at c is v / len[m] */
+        int64_t v = a[!m] * len[m] + (c - a[m]) * dir * (b[!m] - a[!m]);
+        int64_t w = (int64_t) sub * len[m];
+        int64_t q = v >= 0 ? v / w : -((w - 1 - v) / w);
+        int64_t cc;
+        int     passes, from, to;
+
+        if (b[!m] != a[!m] && q * w == v)
+            q--;
+        cc     = q * sub + sub / 2;
+        passes = dir > 0 ? a[m] < c && c <= b[m] : a[m] > c && c >= b[m];
+        from   = llabs(a[m] - c) + llabs(a[!m] - cc) < sub / 2;
+        to     = llabs(b[m] - c) + llabs(b[!m] - cc) < sub / 2;
+        if ((!passes && !from) || to)
+            continue;
+        if (!n++)
+            first = p;
+        if (p >= 0 && q >= 0 && p < (m ? 32 : 64) && q < (m ? 64 : 32))
+            hit[m ? p : q][m ? q : p] = 1;
+    }
+    for (int y = 0; y < 32; y++)
+        for (int x = 0; x < 64; x++) {
+            double k, l = (double) len[m] / sub;
+
+            if (!hit[y][x])
+                continue;
+            if (l < n - 1)
+                l = n - 1;
+            k             = fabs((double) ((m ? y : x) - first)) / l;
+            want[y][x].id = id;
+            want[y][x].red = red[0] + (red[1] - red[0]) * k;
+            want[y][x].z   = (z[0] + (z[1] - z[0]) * k) * 65535.0;
+        }
+}
+
+static uint32_t line_rule_seed;
+
+static int
+line_rule_rand(int n)
+{
+    line_rule_seed = line_rule_seed * 1664525u + 1013904223u;
+    return (int) ((line_rule_seed >> 12) % (uint32_t) n);
+}
+
+/* Eight lines of one kind, each in its own 16x16 cell unless long, in
+   coordinates of 1/64 pixel on the target. */
+static void
+line_rule_ends(int kind, int i, int at[2][2])
+{
+    static const int step[LINE_RULE_KINDS] = { 64, 16, 4, 1, 4, 4, 1 };
+    int              cell[2] = { (i % 4) * 1024, (i / 4) * 1024 };
+
+    for (int k = 0; k < 2; k++) {
+        int range = kind == 6 ? (k ? 48 : 96) * 64 : 1024;
+        int base  = kind == 6 ? -16 * 64 : cell[k];
+
+        for (int e = 0; e < 2; e++)
+            at[e][k] = base + line_rule_rand(range / step[kind]) * step[kind];
+        if (kind == 5)
+            at[1][k] = at[0][k] + (line_rule_rand(65) - 32) * 4;
+    }
+    if (kind == 4)
+        at[1][i & 1] = at[0][i & 1];
+}
+
+static int line_rule_lines;
+
+static void
+line_rule_picture(rage128_t *dev, int kind, int sub, int rnd, int ox, int oy, int notlast,
+                  int bad[3])
+{
+    const corner_cut_t            c = { "", sub, rnd, ox, oy, { { 0.0f, 0.0f } }, 0 };
+    static rage128_raster_state_t rs;
+    static line_rule_px_t         want[32][64];
+
+    corner_cut_setup(dev, &c);
+    if (notlast)
+        wr(dev, RAGE128_SETUP_CNTL, rd(dev, RAGE128_SETUP_CNTL) | 1u << 18);
+    memset(want, 0, sizeof(want));
+    submit_hold(dev);
+    rage128_raster_state_capture(dev, &rs);
+    for (int i = 0; i < 8; i++) {
+        int       at[2][2], off[2] = { ox, oy };
+        double    red[2], z[2];
+        int64_t   p[2][2];
+        r3d_vtx_t v[2];
+
+        line_rule_ends(kind, i, at);
+        memset(v, 0, sizeof(v));
+        for (int e = 0; e < 2; e++) {
+            red[e]       = line_rule_rand(256);
+            z[e]         = line_rule_rand(1024) / 1024.0;
+            v[e].x       = (float) (at[e][0] - ox * (64 / sub)) / 64.0f;
+            v[e].y       = (float) (at[e][1] - oy * (64 / sub)) / 64.0f;
+            v[e].z       = (float) z[e];
+            v[e].rhw     = 1.0f;
+            v[e].diffuse = 0xff000000u | (uint32_t) red[e] << 16 | (uint32_t) (i + 1);
+            p[e][0]      = corner_cut(v[e].x, sub, rnd) + off[0];
+            p[e][1]      = corner_cut(v[e].y, sub, rnd) + off[1];
+        }
+        rage128_raster_submit_line(dev, &rs, &v[0], &v[1]);
+        line_rule_want(want, (uint32_t) (i + 1), p[0], p[1], sub, red, z);
+        line_rule_lines++;
+    }
+    flush_sync(dev);
+    submit_release(dev);
+    for (int y = 0; y < 32; y++)
+        for (int x = 0; x < 64; x++) {
+            uint32_t got  = ((uint32_t *) &dev->svga.vram[X64L_A])[y * 64 + x];
+            double   gotz = ((uint16_t *) &dev->svga.vram[X64L_Z])[y * 64 + x];
+
+            if ((got & 0xffff) != want[y][x].id || (got != 0) != (want[y][x].id != 0)) {
+                bad[0]++;
+                continue;
+            }
+            if (!got)
+                continue;
+            bad[1] += fabs((double) ((got >> 16) & 255) - want[y][x].red) > 1.0;
+            bad[2] += fabs(gotz - want[y][x].z) > 1.5;
+        }
+}
+
+static void
+vectors_line_rule(rage128_t *dev)
+{
+    static const float past[] = { 2060.0f, 1.0e9f, INFINITY, -4120.0f, -1.0e9f, -INFINITY, NAN };
+    uint64_t           jr0, jr1, jt, js, jm0, jm1;
+    uint64_t           gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+
+    x64l_context(dev);
+    wr(dev, RAGE128_TEX_CNTL_C, 0x00000003); /* Z test and write, no texture */
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    line_rule_seed  = 1;
+    line_rule_lines = 0;
+    for (int mode = 0; mode < 4; mode++) {
+        int sub = (mode & 1) ? 4 : 16, rnd = mode >> 1;
+
+        for (int kind = 0; kind < LINE_RULE_KINDS; kind++) {
+            /* without an offset, half of the target left of and above 0,
+               all of it there, and an offset that is no whole pixel */
+            int  off[4][2] = { { 0, 0 }, { 32 * sub, 16 * sub }, { 80 * sub, 40 * sub }, { 32 * sub + 5, 16 * sub - 1 } };
+            int  bad[3]    = { 0 };
+            char what[128];
+
+            for (int n = 0; n < 24; n++)
+                line_rule_picture(dev, kind, sub, rnd, off[n & 3][0], off[n & 3][1], (n >> 2) & 1, bad);
+            printf("line-rule 1/%d %s, %s: wrong pixels=%d red=%d depth=%d\n", sub,
+                   rnd ? "nearest" : "cut", line_rule_kind[kind], bad[0], bad[1], bad[2]);
+            snprintf(what, sizeof(what), "line-rule 1/%d %s, %s: wrong pixels", sub,
+                     rnd ? "nearest" : "cut", line_rule_kind[kind]);
+            check32(what, (uint32_t) bad[0], 0);
+            snprintf(what, sizeof(what), "line-rule 1/%d %s, %s: wrong red or depth", sub,
+                     rnd ? "nearest" : "cut", line_rule_kind[kind]);
+            check32(what, (uint32_t) (bad[1] + bad[2]), 0);
+        }
+    }
+    check32("line-rule lines compared", (uint32_t) line_rule_lines, 5376);
+
+    /* a line with both ends past the same end of the range, or with a NaN,
+       draws nothing. The offset brings that end of the range onto the
+       target, at 1/4 pixel for the low end (see the points in corner-cut). */
+    for (size_t i = 0; i < sizeof(past) / sizeof(past[0]); i++) {
+        int  high = past[i] > 0.0f;
+        int  sub  = high ? 16 : 4;
+        int  o    = high ? -2040 * 16 : 4096 * 4;
+        char name[64];
+
+        snprintf(name, sizeof(name), "line at x = %g", past[i]);
+        corner_cut_small_sub(dev, name, 2, sub, o, 0, past[i], 4.25f, past[i], 20.25f, 0, CORNER_CUT_NONE);
+        snprintf(name, sizeof(name), "line at y = %g", past[i]);
+        corner_cut_small_sub(dev, name, 2, sub, 0, o, 4.25f, past[i], 20.25f, past[i], 0, CORNER_CUT_NONE);
+    }
+    corner_cut_small(dev, "line from NaN", 2, 0, 0, NAN, 4.25f, 20.25f, 4.25f, 0, CORNER_CUT_NONE);
+    corner_cut_small(dev, "line to NaN", 2, 0, 0, 4.25f, 4.25f, 4.25f, NAN, 0, CORNER_CUT_NONE);
+    /* a line with one end past the range runs to the end of the range */
+    corner_cut_small(dev, "line out of the range to the right", 2, 0, 0, 10.25f, 4.25f, 1.0e9f, 4.25f, 54, 0x040a);
+
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_WINDOW_XY_OFFSET, 0);
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (rage128_jit_verify_mode(dev)) {
+        check_true("line-rule pictures reach compiled rows", jr1 > jr0);
+        check_true("line-rule JIT matches", jm1 == jm0);
+    }
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        check_true("line-rule pictures reach GPU segments", gs1 > gs0);
+        check_true("line-rule GPU matches", gb1 == gb0);
+    } else if (getenv("R128_GPU") && !strcmp(getenv("R128_GPU"), "verify"))
+        printf("SKIP line-rule GPU: verify backend unavailable\n");
+}
+
+static void
+run_line_rule(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    /* once serial, once with two render threads that share the rows */
+    for (int threads = 1; threads <= 2; threads++) {
+        rage128_t *dev;
+
+        harness_cfg_render_threads = threads;
+        dev                        = rage128_init(&ati_rage128_pro_device);
+        vectors_line_rule(dev);
+        close_dev(dev);
+    }
+    harness_cfg_render_threads = 1;
+    harness_log_quiet          = quiet;
 }
 
 /* The secondary texture stage has its own perspective enable and W
@@ -38369,9 +41035,8 @@ run_sec_only(int verbose)
    64x4 strip of 16-bit cells at the x64l target. A cell keeps the top
    bits of each 8-bit channel: 1555 is one alpha bit and five bits per
    color, 4444 four bits per channel. With TEX_CNTL_C DITHER_EN (bit 8)
-   the 4x4 Bayer threshold of the pixel, scaled to the bits a channel
-   loses (halved for a five-bit color, whole for a four-bit channel), is
-   added before the cut, and the 1555 alpha bit is not dithered. Pixel
+   a 1555 color is dithered against the 4x4 Bayer threshold of the pixel
+   (wid_dither), its alpha bit is not, and 4444 ignores the enable. Pixel
    (0, 0) has threshold 0 and pixel (3, 0) threshold 10, the first and
    last entries of row 0 of the standard matrix (the dither-init unit
    uses the same pair). A PLANE_3D_MASK_C below 0xffff keeps the
@@ -38380,17 +41045,17 @@ run_sec_only(int verbose)
    R128_JIT=verify and R128_GPU=verify every leg must reach the compiled
    rows and the GPU segments and match the interpreter. */
 static uint32_t
-dfmt_cell(uint32_t dt, uint32_t argb, uint32_t bay)
+dfmt_cell(uint32_t dt, uint32_t argb, int bay)
 {
     uint32_t ch[4] = { argb >> 24, (argb >> 16) & 0xff, (argb >> 8) & 0xff, argb & 0xff };
-    uint32_t add   = dt == 15 ? bay : bay >> 1;
     uint32_t bits  = dt == 15 ? 4 : 5;
     uint32_t cell  = dt == 15 ? 0 : (ch[0] >> 7) << 15;
 
     for (int c = dt == 15 ? 0 : 1; c < 4; c++) {
-        uint32_t v = ch[c] + add > 255 ? 255 : ch[c] + add;
+        uint32_t v = dt == 3 && bay >= 0 ? wid_dither(ch[c], 5, c == 2, bay)
+                                         : ch[c] >> (8 - bits);
 
-        cell |= (v >> (8 - bits)) << ((3 - c) * bits);
+        cell |= v << ((3 - c) * bits);
     }
     return cell;
 }
@@ -38431,7 +41096,7 @@ vectors_dst_1555_4444(rage128_t *dev)
         { "1555 alpha bit clear",     3,  0x000, 0, 0xffff, 0x7f878787u, 0 },
         { "4444 flat",                15, 0x000, 0, 0xffff, 0x87878787u, 0 },
         { "4444 dithered",            15, 0x100, 0, 0xffff, 0x87878787u, 1 },
-        { "4444 dithered saturates",  15, 0x100, 0, 0xffff, 0xfbf9f7f5u, 1 },
+        { "4444 dithered, near full", 15, 0x100, 0, 0xffff, 0xfbf9f7f5u, 1 },
         { "4444 plane mask f0f0",     15, 0x000, 0, 0xf0f0, 0x87878787u, 0 },
         { "1555 plane mask 7c1f",     3,  0x100, 0, 0x7c1f, 0x87878787u, 1 },
         /* ALPHA_EN with one / zero blending leaves the color as is and
@@ -38448,14 +41113,15 @@ vectors_dst_1555_4444(rage128_t *dev)
     x64l_context(dev);
     rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
     for (unsigned l = 0; l < sizeof(legs) / sizeof(legs[0]); l++) {
-        static const uint32_t px[2] = { 0, 3 }, bay[2] = { 0, 10 };
+        static const uint32_t px[2] = { 0, 3 };
+        static const int      bay[2] = { 0, 10 };
 
         wr(dev, 0x16c4, legs[l].dt);
         wr(dev, RAGE128_MISC_3D_STATE_CNTL, legs[l].misc);
         wr(dev, RAGE128_PLANE_3D_MASK_C, legs[l].pmask);
         dfmt_draw(dev, legs[l].tex, legs[l].argb);
         for (int k = 0; k < 2; k++) {
-            uint32_t want = dfmt_cell(legs[l].dt, legs[l].argb, legs[l].dith ? bay[k] : 0);
+            uint32_t want = dfmt_cell(legs[l].dt, legs[l].argb, legs[l].dith ? bay[k] : -1);
 
             want = (want & legs[l].pmask) | (0x1234 & ~legs[l].pmask & 0xffff);
             printf("dst-1555-4444 %s: (%u,0)=%04x want %04x\n", legs[l].name, px[k],
@@ -38591,9 +41257,9 @@ vectors_plane_mask_alias(rage128_t *dev)
     wr(dev, 0x16c4, 0x00000003);
     dfmt_draw(dev, 0, 0x87878787u);
     printf("plane-mask-alias: 1555 3D pixel under DP_WRITE_MASK ff000000 = %04x want %04x\n",
-           DI_PIX(0, 0), dfmt_cell(3, 0x87878787u, 0));
+           DI_PIX(0, 0), dfmt_cell(3, 0x87878787u, -1));
     check32("plane-mask-alias: 16 bpp 3D pixel ignores DP_WRITE_MASK", DI_PIX(0, 0),
-            dfmt_cell(3, 0x87878787u, 0));
+            dfmt_cell(3, 0x87878787u, -1));
     check32("plane-mask-alias: DP_WRITE_MASK keeps its own value",
             rd(dev, RAGE128_DP_WRITE_MASK), 0xff000000);
 
@@ -39051,7 +41717,7 @@ static void
 run_inline_pace(void)
 {
     static const char *names[] = {"tri", "line", "point"};
-    static const uint32_t hashes[] = {0xfb22a985u, 0x7de77b7du, 0xc6fa4dfdu};
+    static const uint32_t hashes[] = {0xfb22a985u, 0x426d7b45u, 0xc6fa4dfdu};
     static rage128_raster_state_t rs;
     rage128_t *dev;
     r3d_vtx_t v[3] = {0};
@@ -41025,7 +43691,9 @@ static const char *const shard_units[] = {
     "maxx", "ddc-edid", "i2c-hw", "bm-vip", "vcap", "aiw-board", "vga-decode", "lanegap",
     "lanegap-16mb",
     "gpu2d-verify",
-    "x64legs", "synctel", "yuv-border", "texture-alpha", "dither-init",
+    "x64legs", "synctel", "yuv-border", "clamp-border", "texture-alpha", "dither-init", "color-widen",
+    "palette16",
+    "mip-level", "corner-cut", "point-rule", "line-rule",
     "sec-persp", "sec-only", "dst-1555-4444", "plane-mask-alias", "zoff-tfog",
     "stipple-fast", "lanegap-expectedfail", "gpu-carry", "gpu-r2d", "tex-keep",
     "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks",
@@ -41758,10 +44426,24 @@ main(int argc, char **argv)
         run_synctel();
     if (unit_selected("yuv-border"))
         run_yuv_border(argc > 1 && !strcmp(argv[1], "-v"));
+    if (unit_selected("clamp-border"))
+        run_clamp_border(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("texture-alpha"))
         run_texture_alpha(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("dither-init"))
         run_dither_init(argc > 1 && !strcmp(argv[1], "-v"));
+    if (unit_selected("color-widen"))
+        run_color_widen(argc > 1 && !strcmp(argv[1], "-v"));
+    if (unit_selected("palette16"))
+        run_palette16(argc > 1 && !strcmp(argv[1], "-v"));
+    if (unit_selected("mip-level"))
+        run_mip_level(argc > 1 && !strcmp(argv[1], "-v"));
+    if (unit_selected("corner-cut"))
+        run_corner_cut(argc > 1 && !strcmp(argv[1], "-v"));
+    if (unit_selected("point-rule"))
+        run_point_rule(argc > 1 && !strcmp(argv[1], "-v"));
+    if (unit_selected("line-rule"))
+        run_line_rule(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("sec-persp"))
         run_sec_persp(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("sec-only"))

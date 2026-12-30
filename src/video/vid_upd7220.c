@@ -270,7 +270,7 @@ figs_defaults(upd7220_t *g)
     g->figs.d    = 8;
     g->figs.d1   = 0x3fff;
     g->figs.d2   = 8;
-    g->figs.dm   = 0xffff;
+    g->figs.dm   = 0x3fff;
 }
 
 static void
@@ -775,11 +775,18 @@ figure_step(upd7220_t *g)
                 unsigned oct = g->work_dir;
                 if (i >= g->figs.dm)
                     draw_dot(g, i);
-                g->figs.dir = (uint8_t) ((g->work_error < 0)
-                                             ? ((oct & 1) ? ((oct + 1) & 7) : oct)
-                                             : ((oct & 1) ? oct : ((oct + 1) & 7)));
-                g->work_error += (g->work_error < 0) ? (int32_t) (2 * (i + 1))
-                                                     : 2 * ((int32_t) i - --g->work_arc_d + 1);
+
+                /* The sign of D + D1 selects this step, even when DM
+                 * suppresses the write. Only diagonal steps consume D2. */
+                g->work_error  = sext14((uint16_t) (g->work_error + g->work_arc_d1));
+                g->work_arc_d1 = (g->work_arc_d1 - 2) & 0x3fff;
+                const bool diagonal = g->work_error < 0;
+                if (diagonal) {
+                    g->work_error  = sext14((uint16_t) (g->work_error + g->work_arc_d2));
+                    g->work_arc_d2 = (g->work_arc_d2 - 2) & 0x3fff;
+                }
+                /* Odd octants start with the diagonal direction. */
+                g->figs.dir = (uint8_t) ((oct & 1) == diagonal ? oct : ((oct + 1) & 7));
                 next_pixel(g, g->figs.dir);
                 break;
             }
@@ -820,8 +827,9 @@ start_figure(upd7220_t *g, unsigned kind)
     g->work_index = g->work_row = g->work_side = 0;
     g->work_pattern_index                      = 0;
     g->work_dir                                = g->figs.dir & 7;
-    g->work_error                              = g->figs.type == 4 ? -(int32_t) g->figs.d : sext14(g->figs.d);
-    g->work_arc_d                              = (int32_t) g->figs.d + 1;
+    g->work_error                              = sext14(g->figs.d);
+    g->work_arc_d1                             = g->figs.d1;
+    g->work_arc_d2                             = g->figs.d2;
     if (kind == WORK_FIGD && g->figs.type == 8) {
         while (g->work_side < 4 && !(g->work_side & 1 ? g->figs.d2 : g->figs.d)) {
             g->work_side++;

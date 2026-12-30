@@ -175,10 +175,7 @@ philips_write(uint16_t port, uint8_t val, void *priv)
                 dev->reg = (val & ~0x4a) | philips_p3120_jumpers();
             } else {
                 dev->reg = val;
-                if (val & 0x80)
-                    cpu_dynamic_switch(cpu);
-                else
-                    cpu_dynamic_switch(0);
+                cpu_set_input_clock((val & 0x80) ? 0 : CPU_CLOCK_XT);
                 philips_update_ram(dev);
             }
             i2c_gpio_set(dev->i2c_gpio, !!(val & 0x10), !!(val & 0x20));
@@ -226,7 +223,7 @@ philips_reset(void *priv)
         dev->reg = 0x30 | philips_p3120_jumpers();
     } else {
         dev->reg = 0x30;
-        cpu_dynamic_switch(0);
+        cpu_set_input_clock(CPU_CLOCK_XT);
         philips_update_ram(dev);
     }
 

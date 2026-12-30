@@ -1482,7 +1482,7 @@ void fm_engine_base<RegisterType>::update_timer(uint32_t tnum, uint32_t enable, 
 	if (enable && !m_timer_running[tnum])
 	{
 		// period comes from the registers, and is different for each
-		uint32_t period = (tnum == 0) ? (1024 - (subtract * 4) - m_regs.timer_a_value()) : 16 * (256 - subtract - m_regs.timer_b_value());
+		uint32_t period = (tnum == 0) ? (1024 - (subtract * 4) - m_regs.timer_a_value()) : m_regs.timer_b_scale() * (256 - subtract - m_regs.timer_b_value());
 
 		// caller can also specify a delta to account for other effects
 		period += delta_clocks;
@@ -1596,7 +1596,7 @@ void fm_engine_base<RegisterType>::engine_mode_write(uint8_t data)
 		// OPL3 begins counting immediately instead of after the first period is over.
 		// We use bit 15 of the timer number on those chips to inform that this was a
 		// control register write, and to therefore, subtract 1 counting cycle.
-		update_timer(1 | m_intf.get_special_flags(), m_regs.load_timer_b(), -(m_total_clocks & 15));
+		update_timer(1 | m_intf.get_special_flags(), m_regs.load_timer_b(), -(m_total_clocks & (m_regs.timer_b_scale() - 1)));
 		update_timer(0 | m_intf.get_special_flags(), m_regs.load_timer_a(), 0);
 	}
 }

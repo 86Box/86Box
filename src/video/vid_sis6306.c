@@ -1227,12 +1227,9 @@ sis6306_gamma_scanline_dirty(svga_t *svga)
 {
     const uint32_t addr = svga->force_old_addr ? svga->memaddr :
                           svga->remap_func(svga, svga->memaddr);
-    const uint32_t page = addr >> 12;
 
-    return !!svga->fullchange || !!svga->changedvram[page] ||
-           !!svga->changedvram[page + 1] ||
-           (svga->force_old_addr && svga->bpp == 32 &&
-            !!svga->changedvram[page + 2]);
+    /* The same test as in the renderer. */
+    return svga_line_changed(svga, addr, svga->bpp >> 3);
 }
 
 static inline unsigned

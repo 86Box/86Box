@@ -1327,10 +1327,11 @@ banshee_render_16bpp_tiled(svga_t *svga)
         return;
 
     for (int x = 0; x < svga->hdisp; x += 64) {
+        addr &= svga->vram_display_mask;
         if (svga->hwcursor_on || svga->overlay_on)
             svga->changedvram[addr >> 12] = 2;
         if (svga->changedvram[addr >> 12] || svga->fullchange) {
-            const uint8_t *vram_p = &svga->vram[addr & svga->vram_display_mask];
+            const uint8_t *vram_p = &svga->vram[addr];
 
             if (svga->lut_map) {
                 if (!drawn)
@@ -1906,7 +1907,7 @@ banshee_status(banshee_t *banshee)
     const svga_t *svga         = &banshee->svga;
     int           fifo_entries = FIFO_ENTRIES;
     int           swap_count   = voodoo->swap_count;
-    int           written      = voodoo->cmd_written + voodoo->cmd_written_fifo;
+    int           written      = voodoo->cmd_written + voodoo->cmd_written_fifo + voodoo->cmd_written_fifo_2;
     int           busy;
     uint32_t      ret          = 0;
 
@@ -3201,11 +3202,12 @@ banshee_hwcursor_draw(svga_t *svga, int displine)
     uint32_t         col1 = banshee->hwCurC1;
     uint8_t          plane0[8];
     uint8_t          plane1[8];
+    const uint8_t   *pattern = &svga->vram[svga->hwcursor_latch.addr & svga->vram_mask];
 
     for (uint8_t c = 0; c < 8; c++)
-        plane0[c] = svga->vram[svga->hwcursor_latch.addr + c];
+        plane0[c] = pattern[c];
     for (uint8_t c = 0; c < 8; c++)
-        plane1[c] = svga->vram[svga->hwcursor_latch.addr + c + 8];
+        plane1[c] = pattern[c + 8];
     svga->hwcursor_latch.addr += 16;
 
     x_off = svga->hwcursor_latch.x;
@@ -3777,7 +3779,7 @@ banshee_overlay_draw_line(svga_t *svga, int displine)
     const uint32_t *line = out;
     const uint32_t *kept;
 
-    if (svga->render == svga_render_null && !svga->changedvram[src_addr >> 12] && !svga->changedvram[src_addr2 >> 12] && !svga->fullchange && ((voodoo->overlay.src_y >> 20) < 2048 && !voodoo->dirty_line[voodoo->overlay.src_y >> 20]) && !(banshee->vidProcCfg & VIDPROCCFG_V_SCALE_ENABLE)) {
+    if (svga->render == svga_render_null && !svga->changedvram[(src_addr & svga->vram_mask) >> 12] && !svga->changedvram[(src_addr2 & svga->vram_mask) >> 12] && !svga->fullchange && ((voodoo->overlay.src_y >> 20) < 2048 && !voodoo->dirty_line[voodoo->overlay.src_y >> 20]) && !(banshee->vidProcCfg & VIDPROCCFG_V_SCALE_ENABLE)) {
         voodoo->overlay.src_y += (1 << 20);
         return;
     }

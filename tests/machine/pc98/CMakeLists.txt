@@ -60,6 +60,10 @@ pc98_definition("const device_t pc9801bx4_device" bx4_device)
 pc98_definition("const device_t pc9821xe10_device" xe10_device)
 pc98_definition("static const device_config_t pc9821ap2_config[] = {" ap2_config)
 pc98_definition("const device_t pc9821ap2_device" ap2_device)
+string(REGEX MATCH "void\nmachine_pc9801da_cpu_board\\([^}]*\n}" da_board "${motherboard}")
+if(NOT da_board)
+    message(FATAL_ERROR "Cannot find the PC-9801DA's board function")
+endif()
 string(REGEX MATCH "enum \\{[\n \t]+PC98_FLOPPY_DENSITY_AUTO[^}]+\\};" floppy_density "${motherboard}")
 if(NOT floppy_density)
     message(FATAL_ERROR "Cannot find PC-9801VX floppy density values")
@@ -70,6 +74,7 @@ if(NOT host_keyboard_layout)
 endif()
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pc98_config.inc"
     "#ifndef EMU_M_PC98_H\n${floppy_density}\n${host_keyboard_layout}\n#endif\n${vx_config}\n${vx_device}\n${bx4_config}\n${bx4_device}\n${xe10_device}\n${ap2_config}\n${ap2_device}\n${da_config}\n${da_device}\n")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pc98_board.inc" "${da_board}\n")
 
 add_executable(pc98_machine_tests
     ../pc98_machine_test.c

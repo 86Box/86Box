@@ -18,6 +18,38 @@ if(BUILD_TESTING)
         ${PROJECT_BINARY_DIR}/src/include
     )
     add_test(NAME usb_hub_reset COMMAND usb_hub_reset_tests)
+
+    add_executable(port_6x_failsafe_tests port_6x_failsafe_test.c)
+    target_include_directories(port_6x_failsafe_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME port_6x_failsafe COMMAND port_6x_failsafe_tests)
+endif()
+
+# Relies on the linker leaving out the parts of pit.c it does not call
+if(BUILD_TESTING AND NOT WIN32)
+    add_executable(pit_tests
+        pit_test.c
+        ../../src/timer.c
+    )
+    target_include_directories(pit_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    target_compile_options(pit_tests PRIVATE
+        $<$<COMPILE_LANG_AND_ID:C,GNU,Clang,AppleClang>:-ffunction-sections;-fdata-sections>
+    )
+    target_link_options(pit_tests PRIVATE
+        $<$<PLATFORM_ID:Darwin>:-Wl,-dead_strip>
+        $<$<AND:$<NOT:$<PLATFORM_ID:Darwin>>,$<C_COMPILER_ID:GNU,Clang>>:-Wl,--gc-sections>
+    )
+    if(UNIX)
+        target_link_libraries(pit_tests PRIVATE m)
+    endif()
+    add_test(NAME pit COMMAND pit_tests)
 endif()
 
 if(BUILD_TESTING)

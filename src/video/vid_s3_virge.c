@@ -1026,11 +1026,6 @@ s3_virge_out(uint16_t addr, uint8_t val, void *priv)
                     s3_virge_update_bank(virge, svga->chain4);
                     break;
 
-                case 0x3a:
-                    if (val & 0x10)
-                        svga->gdcreg[5] |= 0x40; /*Horrible cheat*/
-                    break;
-
                 case 0x45:
                     svga->hwcursor.ena = val & 1;
                     break;
@@ -1462,8 +1457,9 @@ s3_virge_recalctimings(svga_t *svga)
         if (!svga->rowoffset)
             svga->rowoffset = 0x100;
 
-        svga->lowres = !((svga->gdcreg[5] & 0x40) && (svga->crtc[0x3a] & 0x10));
-        if ((svga->gdcreg[5] & 0x40) && (svga->crtc[0x3a] & 0x10)) {
+        /* CR3A bit 4 alone selects the 8, 16 and 24 bpp modes, whatever GR05 bit 6 says, as on the Trio64V+. */
+        svga->lowres = !(svga->crtc[0x3a] & 0x10);
+        if (svga->crtc[0x3a] & 0x10) {
             //pclog("BPP=%d, hdisp=%d, cr67=%02x, cr5d=%02x, cr1=%02x, cr43 bit 7=%02x, sr15=%02x, sr18=%02x, cr17 bit 2=%02x, sr1=%02x, srb=%02x, cr33=%02x, freq=%lf.\n", svga->bpp, svga->hdisp, svga->crtc[0x67], svga->crtc[0x5d], svga->crtc[1], svga->crtc[0x43] & 0x80, svga->seqregs[0x15], svga->seqregs[0x18], svga->crtc[0x17] & 0x04, svga->seqregs[1], svga->seqregs[0x0b], svga->crtc[0x33], virge->clock.freq);
             switch (svga->bpp) {
                 case 8:

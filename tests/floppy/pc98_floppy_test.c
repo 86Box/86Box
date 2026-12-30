@@ -562,10 +562,13 @@ device_add_params(UNUSED(const device_t *device), UNUSED(void *params))
 }
 
 static int startup_density_config;
+static int initialize_memory_switch_config;
 
 int
-machine_get_config_int(UNUSED(char *name))
+machine_get_config_int(char *name)
 {
+    if (!strcmp(name, "initialize_memory_switch"))
+        return initialize_memory_switch_config;
     return startup_density_config;
 }
 
@@ -2694,6 +2697,27 @@ test_model_cpu_ports(void)
     b.model = PC98_MODEL_DA;
     install_board_io(&b);
     pc98_mb_reset(&b);
+    pc98_ppi_init(&b);
+    /* MEM SW is a physical input, independent of all software-DIP bits. */
+    for (unsigned value = 0; value < 256; value++) {
+        b.sdip[1] = (uint8_t) value;
+        for (int initialize = 0; initialize < 2; initialize++) {
+            initialize_memory_switch_config = initialize;
+            pc98_sdip_translate(&b);
+            CHECK(io_in(0x31) == ((value & 0xefu) | (initialize ? 0x10u : 0)));
+            CHECK(pc98_sdip_in(0x851e, &b) == value);
+        }
+    }
+    initialize_memory_switch_config = 0;
+    b.sdip[1] = 0xef;
+    pc98_sdip_translate(&b);
+    CHECK(io_in(0x31) == 0xef);
+    /* Old five-byte images may contain the former F2h strap assumption. */
+    b.sdip[4] = 0xf2;
+    CHECK(pc98_sdip_in(0x8b1e, &b) == 0xff);
+    pc98_sdip_out(0x8b1e, 0, &b);
+    CHECK(b.sdip[4] == 0xf2);
+    CHECK(pc98_sdip_in(0x8b1e, &b) == 0xff);
     b.sdip[2] = 0x7f; /* 640 KB */
     for (unsigned rs = 0; rs < 4; rs++) {
         b.sdip[0] = (uint8_t) (rs << 4);

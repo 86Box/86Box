@@ -46,6 +46,14 @@ if(BUILD_TESTING)
     add_test(NAME Runctl.LargeToSmallBlocks COMMAND runctl_pacing_tests large)
     add_test(NAME Runctl.SyncNesting COMMAND runctl_pacing_tests sync)
 
+    add_executable(nvr_weekday_tests nvr_weekday_test.c)
+    target_include_directories(nvr_weekday_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME Nvr.Weekday COMMAND nvr_weekday_tests)
+
     add_executable(media_tests
         media_test.c
         ../../src/media.c

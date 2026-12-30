@@ -1263,8 +1263,7 @@ rage128_render_32bpp_fast(svga_t *svga)
         return;
 
     changed_addr = svga->remap_func(svga, svga->memaddr);
-    if (!(svga->changedvram[changed_addr >> 12]
-          || svga->changedvram[(changed_addr >> 12) + 1] || svga->fullchange))
+    if (!svga_line_changed(svga, changed_addr, 4))
         return;
 
     count = (uint32_t) (svga->hdisp + svga->scrollcache) + 1;
@@ -1355,8 +1354,7 @@ rage128_render_16bpp_fast(svga_t *svga)
         return;
 
     changed_addr = svga->remap_func(svga, svga->memaddr);
-    if (!(svga->changedvram[changed_addr >> 12]
-          || svga->changedvram[(changed_addr >> 12) + 1] || svga->fullchange))
+    if (!svga_line_changed(svga, changed_addr, 2))
         return;
 
     /* The core's loop works in groups of 8 pixels and advances memaddr
@@ -1438,21 +1436,20 @@ rage128_render_16bpp_fast(svga_t *svga)
 static void
 rage128_render_hdbl(svga_t *svga)
 {
-    rage128_t *dev = (rage128_t *) svga->priv;
-    int        y   = svga->displine + svga->y_add;
-    uint32_t   ca;
-    int        drew;
+    rage128_t *dev  = (rage128_t *) svga->priv;
+    int        y    = svga->displine + svga->y_add;
+    int        last = svga->lastline_draw;
 
-    svga->hdisp = 320;
-    ca          = svga->remap_func(svga, svga->memaddr);
-    drew        = svga->changedvram[ca >> 12]
-        || svga->changedvram[(ca >> 12) + 1] || svga->fullchange;
+    svga->hdisp         = 320;
+    svga->lastline_draw = -1;
     dev->render_hdbl_base(svga);
     svga->hdisp = 640;
 
-    if (!drew || (y < 0) || (svga->monitor->target_buffer == NULL)
-        || (svga->monitor->target_buffer->line[y] == NULL))
+    /* A renderer that draws the line sets lastline_draw. */
+    if (svga->lastline_draw == -1) {
+        svga->lastline_draw = last;
         return;
+    }
 
     uint32_t *p = &svga->monitor->target_buffer->line[y][svga->x_add];
     for (int x = 319; x >= 0; x--)

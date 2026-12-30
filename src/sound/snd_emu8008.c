@@ -883,8 +883,8 @@ emu8008_outl(uint16_t port, uint32_t val, void *priv)
                     emu8k_voice_write(voice, EMU8K_VOICE_CCCA, val);
                 } else {
                     dev->bank4_dwords[index - EMU8K_VOICE_COUNT] = val;
-                    /* HWCF4/5 are the chorus right delay offset and LFO rate. */
-                    if (index == 0x29 || index == 0x2A) {
+                    /* HWCF4..7 are effects processor registers R9, RA, RD, RE. */
+                    if (index == 0x29 || index == 0x2A || index == 0x2D || index == 0x2E) {
                         emu8008_update_audio(dev);
                         emu8k_outl(0x0A20, val, dev->emu8k);
                     }
@@ -1085,6 +1085,7 @@ emu8008_init(UNUSED(const device_t *info))
 
     /* EMU8000 wavetable core (ROM-less PCI mode) */
     emu8k_init(dev->emu8k, 0, 0);
+    emu8k_fx_set_ram_size(&dev->emu8k->fx, device_get_config_int("fx_ram"));
 
     dev->src_wt       = sound_source_add_stream(I_WT, emu8008_get_wt_buffer, dev);
     dev->emu8k->clock = sound_source_get_pos_ptr(dev->src_wt);
@@ -1138,6 +1139,17 @@ static const device_config_t emu8008_config[] = {
             { .description = "CT4650", .value = EMU8008_SUBSYS_CT4650 },
             { .description = "CT4655", .value = EMU8008_SUBSYS_CT4655 },
             { .description = ""                                       }
+        }
+    },
+    {
+        .name        = "fx_ram",
+        .description = "Delay memory size",
+        .type        = CONFIG_SELECTION,
+        .default_int = 64,
+        .selection   = {
+            { .description =  "64K x 4 (16K words)", .value =  64 },
+            { .description = "256K x 4 (64K words)", .value = 256 },
+            { .description = ""                                   }
         }
     },
     { .name = "", .description = "", .type = CONFIG_END }

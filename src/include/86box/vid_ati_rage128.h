@@ -696,15 +696,6 @@ typedef struct rage128_t {
     uint32_t scale_vacc;
     uint32_t scale_dst_x_y;
     uint32_t scale_dst_height_width;
-    uint32_t scl_palette[256]; /* 2D scaler palette, loaded by the
-                                  LOAD_PALETTE packet (0x2c; SDK:
-                                  LOAD_PALETTE, p. F-46 / PDF 336) as
-                                  0x00RRGGBB entries. The Windows 98
-                                  driver lowers each channel by 4/2/4
-                                  first, so the truncating pack to the
-                                  destination format rounds (RE:
-                                  ati2drau.drv @0004:5373). An 8 bpp
-                                  stretch source reads its colors here. */
 
     /* Engine time for ops started by CPU register writes (see the
        engine time comment in vid_ati_rage128_2d.c). All of it is in
@@ -1098,8 +1089,6 @@ typedef struct rage128_t {
         uint32_t z_sten_cntl;
         uint32_t tex_cntl;
         uint32_t misc_3d_state_cntl;
-        uint32_t tex_clr_cmp_clr;
-        uint32_t tex_clr_cmp_msk;
         uint32_t fog_color;
         uint32_t prim_tex_cntl;
         uint32_t prim_tex_combine_cntl;
@@ -1113,12 +1102,17 @@ typedef struct rage128_t {
         uint32_t sec_tex_border_color;
         uint32_t sten_ref_mask;
         uint32_t plane_3d_mask;
-        uint32_t tex_palette[256]; /* palette of 8-bit color-index textures
-                                      (datatype 2), stored as ARGB8888 with
-                                      alpha 0xff. It sits in t3d so each draw
-                                      copies it with the rest of the texture
-                                      state, and a raster worker never reads
-                                      it while the next upload changes it. */
+        uint32_t tex_palette[2][256]; /* The texture palette as ARGB8888,
+                                         one view per texture stage: the
+                                         entries of tex_pal16 decoded in the
+                                         stage's own format. r3d_palette_view
+                                         refreshes the view of a stage that
+                                         samples a color-index texture when a
+                                         draw is captured. It sits in t3d so
+                                         each draw copies it with the rest of
+                                         the texture state, and a raster worker
+                                         never reads it while a later draw
+                                         changes it. */
         uint8_t fog_table[256];    /* 8-bit fog factors (255 = no fog), used
                                       while FOG_TABLE_EN (bit 14 of
                                       MISC_3D_STATE_CNTL_REG; RRG:
@@ -1143,17 +1137,23 @@ typedef struct rage128_t {
         uint32_t  have; /* index dwords collected so far */
         uint32_t *idx;  /* 4 + 32768 dwords: NUM reaches 65535 */
     } vc_bundle;
-    /* Texture palette upload. The guide does not describe these
-       registers; the offsets come from the Windows 98 Direct3D driver's
-       palette uploads: RAGE128_TEX_PALETTE_INDEX (0x1968) sets the write
-       pointer and each RAGE128_TEX_PALETTE_DATA (0x196c) write stores one
-       entry and advances it. */
-    uint32_t tex_pal_wr_index; /* palette write pointer; only used while
-                                  uploading, so draws do not copy it */
-    uint32_t tex_pal_gen;      /* incremented on each palette data write, so
-                                  the GPU backend can tell two draws' palette
-                                  copies are identical without comparing them
-                                  (equal number = same contents) */
+    /* The texture palette: 256 entries of 16 bits, loaded through
+       TEX_PALETTE_INDEX and its data register or by the LOAD_PALETTE
+       packet, and read by color-index textures and by an 8 bpp stretch
+       source. An entry has no format of its own; its reader picks one
+       (r3d_palette_view). */
+    uint16_t tex_pal16[256];
+    uint32_t tex_pal_index;    /* TEX_PALETTE_INDEX as written: entry [7:0],
+                                  which advances with each data write, and
+                                  the store conversion [13:12] */
+    uint32_t tex_pal_gen;      /* incremented on each palette data write */
+    uint64_t tex_pal_view[2];  /* what t3d.tex_palette[stage] was decoded
+                                  from: the palette generation and the read
+                                  format (r3d_palette_view); 0 = nothing */
+    uint32_t tex_pal_view_gen; /* incremented when a view is decoded again,
+                                  so the GPU backend can tell two draws' views
+                                  are identical without comparing them (equal
+                                  number = same contents) */
     uint32_t r3d_draw_seq;     /* incremented by each draw's state capture,
                                   so the GPU backend can tell that two
                                   primitives belong to the same draw and
@@ -1537,7 +1537,6 @@ typedef struct rage128_t {
     struct {
         uint32_t tex_off[11]; /* 0x1840..0x1868: src1 reference slots 0-10 */
         uint32_t sec_off[11]; /* 0x1880..0x18a8: slot 11, then src2 0-5    */
-        uint32_t tex_cntl;
         uint32_t scale_pitch;     /* 0x199c, bytes >> 3 */
         uint32_t sec_scale_pitch; /* 0x1980, bytes >> 3 */
         uint32_t src1_cntl, src2_cntl, dst_cntl, start_cntl;
@@ -1870,6 +1869,13 @@ typedef struct r3d_stage_hdr_t {
     int      mipdis, top;
 } r3d_stage_hdr_t;
 
+/* The constant of the mip-level sum (r3d_lod in vid_ati_rage128_3d.c),
+   shared with the JIT emitters: the exponent bias 127 in units of 2^-20
+   of a level, plus the round-up of 63/1024 of a level. An affine stage
+   divides by W = 1, whose term is R3D_LOD_Q1. */
+#define R3D_LOD_Q1    (2 * (0x3f800000 >> 3))
+#define R3D_LOD_ROUND ((0x3f800000 >> 3) + 0xfc00)
+
 /* Flat per-draw state: every decoded register field the rasterizer uses,
    computed once per draw; it is also the key the span JIT compiles a
    block for. It must depend only on the captured registers (no pointers,
@@ -1945,7 +1951,7 @@ typedef struct rage128_draw_state_t {
                              secondary stage's W is the vertex rhw2,
                              not rhw; 0 when the stage is off       */
     int   need_lod, need_lod2;
-    float lod_bias;
+    int32_t lod_bias; /* level offset, units of 2^-20 of a level */
     float texw0, texh0, texw1, texh1;
     int   sec_sel;                    /* stage 1 samples the second set's
                                          interpolants: SEC_SRC_SEL_ST
@@ -1961,7 +1967,8 @@ typedef struct rage128_draw_state_t {
     int             wrap_s1, wrap_t1;
     r3d_stage_hdr_t sh[2];
     r3d_comb_desc_t comb[2];
-    /* chroma keys, permuted into converted-texel space */
+    /* chroma key (ck3d) and the lanes' second compare (ckc, never
+       enabled by a register), permuted into converted-texel space */
     int      need_ck, ck3d_on, ckc_on;
     uint32_t ckfn;
     uint32_t ck3d_clr, ck3d_msk, ckc_clr, ckc_msk;
@@ -2864,6 +2871,11 @@ extern int  rage128_3d_packet3(rage128_t *dev, uint32_t hdr, const uint32_t *pl,
    indirect-buffer walk and the ring pump's framer all use. */
 extern uint32_t rage128_3d_gen_prim_dwords(uint32_t fmt, uint32_t cntl, uint32_t count);
 extern void rage128_3d_reset(rage128_t *dev);
+/* One gradient-rectangle pixel, ARGB8888 to destination datatype dt (3, 4
+   or 15), dithered or rounded as the 3D state says; x and y are its
+   place on the destination surface. */
+extern uint32_t rage128_3d_pack_gradient(const rage128_t *dev, uint32_t dt, uint32_t argb,
+                                         int x, int y);
 /* Write a staged Z or color buffer (AGP, or tiled) back to card or guest
    memory. Safe to call again. SUBMIT-THREAD ONLY, at the batch barrier. */
 extern void rage128_z_stage_writeback(rage128_t *dev);
@@ -2922,16 +2934,16 @@ extern void     rage128_3d_line(rage128_t *dev, const rage128_raster_state_t *rs
 extern void     rage128_3d_point(rage128_t *dev, const rage128_raster_state_t *rs,
                                  int thr_id, int thr_mask, const r3d_vtx_t *v,
                                  r128_jit_span_fn jfn);
-/* Lines are a Bresenham walk through the triangle rasterizer's per-pixel
-   pipeline (rage128_3d_line: one pixel per step along the major axis,
-   the last pixel drawn unless SU_POLY_LINE, SETUP_CNTL bit 18, marks a
-   line that is not the last of a polyline; Registers for CCE 3D Packets,
-   SETUP_CNTL). Every lane, the GPU capture included, runs the walk
-   through the same span callback a triangle uses. A point is drawn as a
-   unit square split into two triangles: v holds the two vertex triples,
-   drawn in order. The interpreter and the GPU submit path both use this
-   function, so both draw the same triangles. */
-extern void r3d_point_tris(const r3d_vtx_t *p, r3d_vtx_t v[6]);
+/* Lines are a walk through the triangle rasterizer's per-pixel pipeline
+   (rage128_3d_line: one pixel per step along the major axis, by the
+   diamond exit rule, so the pixel a line ends in is left to the line that
+   starts there). Every lane, the GPU capture included, runs the walk
+   through the same span callback a triangle uses. A point is drawn as the
+   square of the pixel it lies in, split into two triangles: v holds the
+   two vertex triples, drawn in order. The interpreter and the GPU submit
+   path both use this function, so both draw the same triangles. */
+extern void r3d_point_tris(const rage128_raster_state_t *rs, const r3d_vtx_t *p,
+                           r3d_vtx_t v[6]);
 
 /* Parallel rasterizer (vid_ati_rage128_raster.c). The 3D assembler submits
    primitives with the state captured at submit; long-lived workers draw
@@ -3021,7 +3033,7 @@ extern void rage128_gpu_close(rage128_t *dev);
 extern int rage128_gpu_submit_tri(rage128_t *dev, const rage128_raster_state_t *rs,
                                   const r3d_vtx_t *a, const r3d_vtx_t *b,
                                   const r3d_vtx_t *c);
-/* Line submit: one draw whose spans are the Bresenham walk's runs, with
+/* Line submit: one draw whose spans are the line walk's runs, with
    the same return contract as rage128_gpu_submit_tri (0 = the caller
    walks it on the CPU). Point submit: the two triangles of
    r3d_point_tris, each submitted as a triangle and drawn on the CPU if

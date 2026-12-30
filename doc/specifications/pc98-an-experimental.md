@@ -208,7 +208,7 @@ Error messages and where they are raised:
 | Board | `PC98_MODEL_AN` with dedicated motherboard, video and cache devices |
 | ROM files | Eight 32,768-byte banks under `machines/pc9821an/`, named `PC98BANK0.BIN` through `PC98BANK7.BIN`. The getitf98 V3.26 names omit the `PC98` prefix. |
 | NVR files | `pc9821an.sdip`, `pc9821an_sram.nvr`, `pc9821an_memsw.nvr` |
-| CPUs | Pentium (P54C) 90, 120 and 150, IDT WinChip C6 240, IDT WinChip 2 240, AMD K5 PR90, PR120 and PR150, Cyrix 6x86 PR150+, and those under Re-clocked CPUs (`cpu_is_eligible()`, `machine_pc98_cpu_board_speed()`) |
+| CPUs | Pentium (P54C) 90, 120 and 150, IDT WinChip C6 240, IDT WinChip 2 240, AMD K5 PR90, PR120 and PR150, Cyrix 6x86 PR150+, and those under Re-clocked CPUs (`.cpu.fits` in `machine_table.c`) |
 | IDE | `ide_pc9821an_device` with two banks, 256-byte sector support and FFh reads on an empty bank |
 | Video | [Dual µPD72020, GRCG, EGC and PEGC](pc98-video.md), optional [S3 86C928 or window accelerator board](pc98-window-accelerators.md) |
 | Sound | built-in 86 (YM2608), as the Ap2 |
@@ -229,9 +229,9 @@ Error messages and where they are raised:
 * **Re-clocked CPUs.** Owners also ran 66 MHz parts in the An, at 60 MHz
   times their multiplier, and 86Box has no 60 MHz entries for those speeds.
   The An offers the entries below and runs each at the board's clock:
-  `machine_pc98_cpu_board_speed()` (`m_pc9821.c`) returns 60 MHz times the
-  entry's multiplier, and `cpu_select_clock()` runs a copy of the entry at
-  that clock, as it does for a slowed-down CPU. The entries skip the bus and
+  `machine_pc9821an_cpu_board()` (`m_pc9821.c`) gives the 60 MHz bus, and
+  `cpu_select_clock()` runs a copy of the entry at that clock times its
+  multiplier, as it does for a slowed-down CPU. The entries skip the bus and
   voltage checks, as the interposers supply the voltage. The CPU list still
   shows the entries' rated names.
 
@@ -243,14 +243,14 @@ Error messages and where they are raised:
   | Cyrix MII 233 (PR300) | 210 MHz (3.5x) | A20 and voltage interposers; success high |
   | AMD K6 233 | 210 MHz (3.5x) | on a PK-686P125 in one An/U8W; the report gives neither the model (6 or 7) nor the clock |
   | AMD K6-2 333/66 (old core) | 300 MHz (5x) | PK-686P125 and a voltage interposer (PL-Pro MMX, preset for this chip at 5x), frame cutting, PSU load resistor; most owners set 5.5x for 330 MHz; success low |
-  | AMD K6-2 366, 400/66 (new core), K6-2+ 366, 400/66, K6-III 366, K6-III+ 366 | 330 MHz (5.5x), 360 MHz (6x) | as above; `CACHE ERROR`, L1 off until a cache utility re-enables it (or turn off the machine setting below) |
+  | AMD K6-2 366, 400/66 (new core), K6-2+ 366, 400/66, K6-III 366, K6-III+ 366 | 330 MHz (5.5x), 360 MHz (6x) | as above; `CACHE ERROR`, L1 off until a cache utility re-enables it |
 
   Left out, as 86Box has no entries with the right multiple of the bus: the
   old-core K6-2 at 330 MHz, the K6-III and K6-III+ at 360 MHz, and the 420 to
   540 MHz of Melco's N4 and NV4 cards, which double the bus clock for the CPU.
 * **CPU fallback.** The machine's CPU
   window (60 MHz bus, 3.52 V, 1.5x-4x) admits other CPUs too, so
-  `cpu_is_eligible()` names these explicitly; the OverDrive families share
+  the machine table names these explicitly (`.fits`); the OverDrive families share
   the P54C's package and CPU type, so the window alone cannot exclude them.
   A configuration naming any other CPU falls back to one of them.
 * **Cache test** (`pc9821an_cache_device`, `pc9821_cache.c`). 043Dh bit 2
@@ -276,9 +276,6 @@ Error messages and where they are raised:
     (Pentium MMX, WinChip, 6x86MX, an old K6-233). Its BIOS update cures only the
     MMX OverDrive, so it probably checks the CPU's signature; the An's ITF does
     not.
-  * **Cache error with newer AMD K6 CPUs** (`k6_cache_error`, on by default) in
-    the machine's settings turns this off: those CPUs then pass the test and
-    keep the L1.
 * **DRAM row controller.** See Memory.
 * **No 384 KiB top remap.** As on the BX4, the RAM under A0000h-FFFFFh is
   not remapped above the top of RAM, because the ITF sizes by address

@@ -1939,9 +1939,6 @@ msgstr "Ініціалізувати перемикач пам'яті при з�
 msgid "Onboard FM sound (SW7)"
 msgstr "Вбудований FM-звук (SW7)"
 
-msgid "Cache error with newer AMD K6 CPUs"
-msgstr ""
-
 msgid "Floppy port switching (SW3-1)"
 msgstr "Перемикання порту дисковода гнучких дисків (SW3-1)"
 

@@ -173,7 +173,7 @@ void svga_close(svga_t *svga) { abort(); }
 void svga_save_attached(svga_t *reset_state, const svga_t *svga) { (void) reset_state; (void) svga; }
 void svga_set_override(svga_t *svga, int val) { svga->override = val; }
 int video_set_override(int val) { abort(); }
-void video_force_resize_set_monitor(uint8_t res, monitor_t *monitor) { abort(); }
+void video_force_resize_set_monitor(uint8_t res, monitor_t *monitor) { (void) res; (void) monitor; }
 void bt481_ramdac_out(uint16_t addr, int rs2, uint8_t val, void *priv, svga_t *svga) { abort(); }
 uint8_t bt481_ramdac_in(uint16_t addr, int rs2, void *priv, svga_t *svga) { abort(); }
 void bt481_recalctimings(void *priv, svga_t *svga) { abort(); }

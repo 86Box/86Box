@@ -898,13 +898,14 @@ extern void x87_dumpregs(void);
 extern void x87_reset(void);
 #endif
 
-extern int  cpu_effective;
 extern int  cpu_alt_reset;
-extern void cpu_dynamic_switch(int new_cpu);
 
-extern void cpu_reset_clock(void);
-extern void cpu_set_turbo(int turbo);
-extern void cpu_set_clock_divider(int divider);
+/* The clock of the IBM PC and XT, and of the turbo boards' slow mode, in Hz. */
+#define CPU_CLOCK_XT 4772728
+
+extern void   cpu_reset_clock(void);
+extern double cpu_get_normal_clock(void);
+extern void   cpu_set_input_clock(double clock);
 
 extern int  cpu_turbo_button_available(void);
 extern int  cpu_turbo_button_get(void);

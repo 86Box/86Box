@@ -75,7 +75,7 @@
  *   w4  drow                          w21 c_base
  *   w5  zrow                          w22 c_lim
  *   w6  py, then the row's            w23 rx0 (-1 = nothing written)
- *       packed dither thresholds
+ *       packed dither adds (15 - bay)
  *   x7  e0dxi                         w24 rx1
  *   x8  e1dxi                         x16, x17, x25..x28 scratch; w17
  *   x9  e2dxi                             holds zi from the Z test to
@@ -88,7 +88,7 @@
  *   v4  vca      v5 vcb     v6 vcc
  *   s16..s18 barycentric weights w0/w1/w2
  *   v25 col {r,g,b,a}       v26, v27, v29..v31 scratch
- *   v28 255 in each 32-bit lane (dither clamp)
+ *   v28 dither scratch
  *   v23 255.0f in all lanes v24 0.5f in all lanes
  *
  * x18 is never touched: it is the platform register on some ABIs. The
@@ -519,24 +519,31 @@ r128_a64_lsr_x(r128_a64_emit_t *e, int rd, int rn, int sh)
 }
 
 /* Logical-immediate encoding for the 32-bit AND and TST below. The
-   search covers a run of 1 to 31 set bits rotated right by 0 to 31 and
-   returns the rotation as immr and the run length minus one as imms.
-   Patterns that repeat a smaller element, such as 0x00ff00ff, are
+   search covers a run of set bits rotated right within an element of
+   32, 16 or 8 bits that repeats across the word. It returns the rotation
+   as immr and, as imms, the run length minus one under the element size's
+   prefix (0xxxxx, 10xxxx, 110xxx). The 4-bit and 2-bit elements are
    encodable on ARM64 but not found here; 0 and 0xffffffff have no
    encoding at all. Returns 0 when no encoding is found. */
 static int
 r128_a64_bitmask32(uint32_t v, uint32_t *immr_out, uint32_t *imms_out)
 {
-    for (uint32_t len = 1; len <= 31; len++) {
-        uint32_t ones = (len == 32) ? 0xffffffffu : ((1u << len) - 1);
+    for (uint32_t size = 32; size >= 8; size >>= 1) {
+        uint32_t prefix = (0x40u - size * 2) & 0x3fu;
 
-        for (uint32_t rot = 0; rot < 32; rot++) {
-            uint32_t cand = rot ? ((ones >> rot) | (ones << (32 - rot))) : ones;
+        for (uint32_t len = 1; len < size; len++) {
+            uint32_t ones = (1u << len) - 1;
 
-            if (cand == v) {
-                *immr_out = rot;
-                *imms_out = len - 1;
-                return 1;
+            for (uint32_t esz = size; esz < 32; esz <<= 1)
+                ones |= ones << esz;
+            for (uint32_t rot = 0; rot < size; rot++) {
+                uint32_t cand = rot ? ((ones >> rot) | (ones << (32 - rot))) : ones;
+
+                if (cand == v) {
+                    *immr_out = rot;
+                    *imms_out = prefix | (len - 1);
+                    return 1;
+                }
             }
         }
     }
@@ -1191,7 +1198,7 @@ r128_a64_gen_setup(r128_a64_gen_t *g, uint8_t *code,
     int bppsh   = (ds->bpp == 4) ? 2 : 1;
     int z_on    = ds->z_en;
     int sten_on = ds->sten_on;
-    int dith_on = ds->dither && ds->dst_dt != 6;
+    int dith_on = r128_jit_dith_on(ds);
     int tex_on  = ds->tex_en || ds->sec_en;
     /* States the inline gate accepts sample inline
        (vid_ati_rage128_codegen_arm64_tex.h); the rest call
@@ -1455,22 +1462,25 @@ r128_a64_gen_row_stipple(r128_a64_gen_t *g)
     r128_a64_str_w(&g->e, 16, 31, R128_A64_SP_STIP);
 }
 
-/* Reduce r3d_bayer4 to this row's four thresholds, one byte each with
-   column 0 lowest, in w6 (nothing after this needs py). The four table
-   rows are 32-bit words in two 64-bit constants; bit 1 of py picks the
-   constant and bit 0 the half. v28 gets 255 in each lane for the
-   saturating add of r3d_dq. */
+/* Reduce r3d_bayer4 to this row's four adds, 15 - bay (see r3d_dither),
+   one byte each with column 0 lowest, in w6 (nothing after this needs
+   py). The four table rows are 32-bit words in two 64-bit constants; bit
+   1 of py picks the constant and bit 0 the half. Bit 2 of py moves the
+   columns by two, a rotation of the word by 16 bits. */
 static void
 r128_a64_gen_row_dither(r128_a64_gen_t *g)
 {
-    r128_a64_mov_x_imm64(&g->e, 16, 0x060E040C0A020800ull); /* rows 1:0 */
-    r128_a64_mov_x_imm64(&g->e, 17, 0x050D070F09010B03ull); /* rows 3:2 */
+    r128_a64_mov_x_imm64(&g->e, 16, 0x09010B03050D070Full); /* rows 1:0 */
+    r128_a64_mov_x_imm64(&g->e, 17, 0x0A020800060E040Cull); /* rows 3:2 */
     r128_a64_tst_w_imm(&g->e, 6, 2);
     r128_a64_csel_x(&g->e, 16, 17, 16, A64_NE);
     r128_a64_tst_w_imm(&g->e, 6, 1);
     r128_a64_lsr_x(&g->e, 17, 16, 32);
+    r128_a64_csel_w(&g->e, 16, 17, 16, A64_NE);
+    r128_a64_orr_x_lsl(&g->e, 17, 16, 16, 32);
+    r128_a64_lsr_x(&g->e, 17, 17, 16);
+    r128_a64_tst_w_imm(&g->e, 6, 4);
     r128_a64_csel_w(&g->e, 6, 17, 16, A64_NE);
-    r128_a64_movi_4s_imm8(&g->e, 28, 255);
 }
 
 /* Per-row values the texture call clobbers (caller-saved under AAPCS64):
@@ -1806,7 +1816,7 @@ static void
 r128_a64_gen_texture(r128_a64_gen_t *g)
 {
     const rage128_draw_state_t *ds   = g->ds;
-    int                         z_on = g->z_on, sten_on = g->sten_on, dith_on = g->dith_on;
+    int                         z_on = g->z_on, sten_on = g->sten_on;
     int                         tex_on = g->tex_on, tex_inline = g->tex_inline;
 
     if (tex_inline) {
@@ -1866,8 +1876,6 @@ r128_a64_gen_texture(r128_a64_gen_t *g)
         if (g->z_step)
             r128_a64_ldr_d(&g->e, 0, 31, R128_A64_SP_ZL);
         r128_a64_ldp_q_sp(&g->e, 23, 24, R128_A64_SP_Q23);
-        if (dith_on)
-            r128_a64_movi_4s_imm8(&g->e, 28, 255);
         r128_a64_ldp_x(&g->e, 1, 2, R128_A64_SP_E01);
         r128_a64_ldp_x(&g->e, 3, 12, R128_A64_SP_E2PX);
         if (z_on && ds->z_wr)
@@ -2118,16 +2126,20 @@ r128_a64_gen_dcell_blend(r128_a64_gen_t *g)
             r128_a64_lsr_w(&g->e, 25, 16, 24);
             r128_a64_ins_s_w(&g->e, 29, 3, 25);
         } else if (ds->dst_dt == 3 || ds->dst_dt == 15) {
-            /* Modeled destination channels widen by shifts alone. The
-               single alpha bit expands to 0 or 255 for blend factors;
-               four-bit alpha expands to its high nibble, like RGB. */
+            /* Modeled destination channels repeat their top bits below
+               the stored ones, as r3d_dst_read does: 5 bits give
+               v << 3 | v >> 2, 4 bits v << 4 | v. The single alpha bit
+               expands to 0 or 255; four-bit alpha widens like RGB. */
             int bits = ds->dst_dt == 3 ? 5 : 4;
             int shift = 8 - bits;
 
             r128_a64_ldrh(&g->e, 16, 27, 0);
             for (int ch = 0; ch < 3; ch++) {
-                r128_a64_ubfx_w(&g->e, 25, 16, (2 - ch) * bits, bits);
-                r128_a64_lsl_w(&g->e, 25, 25, shift);
+                int lsb = (2 - ch) * bits;
+
+                r128_a64_ubfx_w(&g->e, 25, 16, lsb + bits - shift, shift);
+                r128_a64_ubfx_w(&g->e, 28, 16, lsb, bits);
+                r128_a64_orr_w_lsl(&g->e, 25, 25, 28, shift);
                 r128_a64_ins_s_w(&g->e, 29, ch, 25);
             }
             if (ds->dst_dt == 3) {
@@ -2136,22 +2148,28 @@ r128_a64_gen_dcell_blend(r128_a64_gen_t *g)
                 r128_a64_and_w_bitmask(&g->e, 25, 25, 0xff);
             } else {
                 r128_a64_ubfx_w(&g->e, 25, 16, 12, 4);
-                r128_a64_lsl_w(&g->e, 25, 25, 4);
+                r128_a64_orr_w_lsl(&g->e, 25, 25, 25, 4);
             }
             r128_a64_ins_s_w(&g->e, 29, 3, 25);
         } else {
-            /* 565 to 8-bit fields by shifting alone, as r3d_dst_read
-               does: r and b shifted left 3, g left 2, alpha 255 */
+            /* 565 to 8-bit fields, the top bits of each repeated below
+               the stored ones as r3d_dst_read does, alpha 255. The lsb
+               and width of r, g and b: */
+            static const uint8_t f565[3][2] = {
+                { 11, 5 },
+                { 5,  6 },
+                { 0,  5 }
+            };
+
             r128_a64_ldrh(&g->e, 16, 27, 0);
-            r128_a64_ubfx_w(&g->e, 25, 16, 11, 5);
-            r128_a64_lsl_w(&g->e, 25, 25, 3);
-            r128_a64_ins_s_w(&g->e, 29, 0, 25);
-            r128_a64_ubfx_w(&g->e, 25, 16, 5, 6);
-            r128_a64_lsl_w(&g->e, 25, 25, 2);
-            r128_a64_ins_s_w(&g->e, 29, 1, 25);
-            r128_a64_ubfx_w(&g->e, 25, 16, 0, 5);
-            r128_a64_lsl_w(&g->e, 25, 25, 3);
-            r128_a64_ins_s_w(&g->e, 29, 2, 25);
+            for (int ch = 0; ch < 3; ch++) {
+                int lsb = f565[ch][0], bits = f565[ch][1], shift = 8 - bits;
+
+                r128_a64_ubfx_w(&g->e, 25, 16, lsb + bits - shift, shift);
+                r128_a64_ubfx_w(&g->e, 28, 16, lsb, bits);
+                r128_a64_orr_w_lsl(&g->e, 25, 25, 28, shift);
+                r128_a64_ins_s_w(&g->e, 29, ch, 25);
+            }
             r128_a64_movz_w(&g->e, 25, 255, 0);
             r128_a64_ins_s_w(&g->e, 29, 3, 25);
         }
@@ -2202,6 +2220,17 @@ r128_a64_gen_dcell_blend(r128_a64_gen_t *g)
     }
 }
 
+/* The pixel's dither add, 15 - bay, into w25: byte px & 3 of the row word
+   in w6. */
+static void
+r128_a64_gen_px_dither(r128_a64_gen_t *g)
+{
+    r128_a64_and_w_bitmask(&g->e, 25, 12, 3);
+    r128_a64_lsl_w(&g->e, 25, 25, 3);
+    r128_a64_lsrv_w(&g->e, 25, 6, 25);
+    r128_a64_and_w_bitmask(&g->e, 25, 25, 0xff);
+}
+
 /* out = (a<<24)|(r<<16)|(g<<8)|b with each channel (uint32_t)
    (col * 255.0f + 0.5f), built with 32-bit shifts and ORs as the C
    builds it, so a channel above 255 spills into the next byte the same
@@ -2217,38 +2246,41 @@ r128_a64_gen_pack_store(r128_a64_gen_t *g)
     r128_a64_fadd_4s(&g->e, 25, 25, 24);
     r128_a64_fcvtzu_4s(&g->e, 25, 25);
     if (g->dith_on && ds->dst_dt == 4) {
-        /* r3d_dq on the integer lanes before the pack: add {bay>>1,
-           bay>>2, bay>>1, 0} to {r,g,b,a} and saturate at 255, the 565
-           case of r3d_dst_write. The C instead dithers bytes taken back
-           out of the packed out word. The two agree as long as no
-           channel exceeds 255 before the pack, which needs col >=
+        /* r3d_dither on the integer lanes, the 565 case of r3d_dst_write:
+             s = 2v + (v >> 7) - (v >> 4)  for red and blue,
+             s = 4v + (v >> 6) - (v >> 4)  for green,
+           which equal the scaled sum there for every byte v, and the
+           field is (s + 15 - bay) >> 4. Green is doubled first so the
+           three lanes share their shifts. The C instead dithers bytes
+           taken back out of the packed out word. The two agree as long as
+           no channel exceeds 255 before the pack, which needs col >=
            255.5/255 (about 1.002). Nothing in the pixel path gets that
            far above 1.0: e0+e1+e2 <= area2i with invs = 1/area2i keeps
            the sum of the shading weights within a few ulp of 1; the
            texture combine and specular clamp at 1.0 or interpolate
            between values in [0,1]; fog interpolates; and blending clamps
            or wraps into [0,1]. */
-        r128_a64_and_w_bitmask(&g->e, 25, 12, 3); /* px & 3       */
-        r128_a64_lsl_w(&g->e, 25, 25, 3);
-        r128_a64_lsrv_w(&g->e, 25, 6, 25);
-        r128_a64_and_w_bitmask(&g->e, 25, 25, 0xff); /* bay         */
-        r128_a64_lsr_w(&g->e, 28, 25, 1);            /* bay >> 1    */
-        r128_a64_lsr_w(&g->e, 25, 25, 2);            /* bay >> 2    */
-        r128_a64_ins_s_w(&g->e, 26, 0, 28);
-        r128_a64_ins_s_w(&g->e, 26, 1, 25);
-        r128_a64_ins_s_w(&g->e, 26, 2, 28);
-        r128_a64_ins_s_w(&g->e, 26, 3, 31); /* a untouched */
-        r128_a64_add_4s(&g->e, 25, 25, 26);
-        r128_a64_umin_4s(&g->e, 25, 25, 28);
+        r128_a64_gen_px_dither(g); /* w25 = 15 - bay */
+        r128_a64_dup_4s_w(&g->e, 26, 25);
+        r128_a64_ushr_4s(&g->e, 28, 25, 4);
+        r128_a64_sub_4s(&g->e, 26, 26, 28);
+        r128_a64_umov_w_s(&g->e, 28, 25, 1);
+        r128_a64_lsl_w(&g->e, 28, 28, 1);
+        r128_a64_ins_s_w(&g->e, 25, 1, 28);
+        r128_a64_usra_4s(&g->e, 26, 25, 7);
+        r128_a64_shl_4s(&g->e, 25, 25, 1);
+        r128_a64_add_4s(&g->e, 26, 26, 25);
+        r128_a64_ushr_4s(&g->e, 26, 26, 4);
+    } else {
+        r128_a64_umov_w_s(&g->e, 16, 25, 3); /* a */
+        r128_a64_lsl_w(&g->e, 16, 16, 24);
+        r128_a64_umov_w_s(&g->e, 28, 25, 0); /* r */
+        r128_a64_orr_w_lsl(&g->e, 16, 16, 28, 16);
+        r128_a64_umov_w_s(&g->e, 28, 25, 1); /* g */
+        r128_a64_orr_w_lsl(&g->e, 16, 16, 28, 8);
+        r128_a64_umov_w_s(&g->e, 28, 25, 2); /* b */
+        r128_a64_orr_w_lsl(&g->e, 16, 16, 28, 0);
     }
-    r128_a64_umov_w_s(&g->e, 16, 25, 3); /* a */
-    r128_a64_lsl_w(&g->e, 16, 16, 24);
-    r128_a64_umov_w_s(&g->e, 28, 25, 0); /* r */
-    r128_a64_orr_w_lsl(&g->e, 16, 16, 28, 16);
-    r128_a64_umov_w_s(&g->e, 28, 25, 1); /* g */
-    r128_a64_orr_w_lsl(&g->e, 16, 16, 28, 8);
-    r128_a64_umov_w_s(&g->e, 28, 25, 2); /* b */
-    r128_a64_orr_w_lsl(&g->e, 16, 16, 28, 0);
 
     /* Store the color. A partial PLANE_3D_MASK (RRG: PLANE_3D_MASK_C,
        p. 3-260 / PDF 278) keeps the destination bits outside the mask,
@@ -2265,9 +2297,10 @@ r128_a64_gen_pack_store(r128_a64_gen_t *g)
     } else if (ds->dst_dt == 3 || ds->dst_dt == 15) {
         /* Quantization uses the bytes of the packed ARGB word so any
            channel carry matches the interpreter before dithering.
-           Alpha stays undithered for 1555 and uses the full Bayer
-           threshold for 4444. The mask merges the final 16-bit pixel. */
+           Alpha stays undithered for 1555, and 4444 is never dithered.
+           The mask merges the final 16-bit pixel. */
         int bits = ds->dst_dt == 3 ? 5 : 4;
+        int shr  = 8 - bits;
 
         for (int ch = 0; ch < 4; ch++) {
             int byte = ch == 3 ? 24 : (2 - ch) * 8;
@@ -2276,24 +2309,37 @@ r128_a64_gen_pack_store(r128_a64_gen_t *g)
             r128_a64_ins_s_w(&g->e, 26, ch, 25);
         }
         if (g->dith_on) {
-            r128_a64_and_w_bitmask(&g->e, 25, 12, 3);
-            r128_a64_lsl_w(&g->e, 25, 25, 3);
-            r128_a64_lsrv_w(&g->e, 25, 6, 25);
-            r128_a64_and_w_bitmask(&g->e, 25, 25, 0xff);
-            if (ds->dst_dt == 3)
-                r128_a64_lsr_w(&g->e, 25, 25, 1);
+            /* The 1555 case of r3d_dither. Red and blue as for 565 above;
+               green, whose rounding term is (v >> 6) * 8 + 7, goes through
+               w16 as (31v + term + 16 * (15 - bay)) >> 8. */
+            r128_a64_gen_px_dither(g);
+            r128_a64_umov_w_s(&g->e, 28, 26, 1);
+            r128_a64_lsl_w(&g->e, 16, 28, 5);
+            r128_a64_sub_w_reg(&g->e, 16, 16, 28);
+            r128_a64_lsr_w(&g->e, 28, 28, 6);
+            r128_a64_add_w_lsl(&g->e, 16, 16, 28, 3);
+            r128_a64_add_w_lsl(&g->e, 16, 16, 25, 4);
+            r128_a64_add_w_imm(&g->e, 16, 16, 7);
+            r128_a64_lsr_w(&g->e, 16, 16, 8);
             r128_a64_dup_4s_w(&g->e, 25, 25);
-            if (ds->dst_dt == 3)
-                r128_a64_ins_s_w(&g->e, 25, 3, 31);
-            r128_a64_add_4s(&g->e, 26, 26, 25);
-            r128_a64_umin_4s(&g->e, 26, 26, 28);
+            r128_a64_ushr_4s(&g->e, 28, 26, 4);
+            r128_a64_sub_4s(&g->e, 25, 25, 28);
+            r128_a64_usra_4s(&g->e, 25, 26, 7);
+            r128_a64_shl_4s(&g->e, 28, 26, 1);
+            r128_a64_add_4s(&g->e, 25, 25, 28);
+            r128_a64_ushr_4s(&g->e, 25, 25, 4);
+            r128_a64_ins_elem_s(&g->e, 25, 3, 26, 3);
+            r128_a64_ins_s_w(&g->e, 25, 1, 16);
+            r128_a64_orr_16b(&g->e, 26, 25, 25);
+            shr = 0; /* the lanes already hold the five-bit fields */
         }
         r128_a64_umov_w_s(&g->e, 25, 26, 3);
         r128_a64_lsr_w(&g->e, 25, 25, ds->dst_dt == 3 ? 7 : 4);
         r128_a64_lsl_w(&g->e, 25, 25, bits * 3);
         for (int ch = 0; ch < 3; ch++) {
             r128_a64_umov_w_s(&g->e, 28, 26, ch);
-            r128_a64_lsr_w(&g->e, 28, 28, 8 - bits);
+            if (shr)
+                r128_a64_lsr_w(&g->e, 28, 28, shr);
             r128_a64_orr_w_lsl(&g->e, 25, 25, 28, (2 - ch) * bits);
         }
         if ((ds->wmask & 0xffff) != 0xffff) {
@@ -2305,15 +2351,25 @@ r128_a64_gen_pack_store(r128_a64_gen_t *g)
         }
         r128_a64_strh(&g->e, 25, 27, 0);
     } else {
-        /* 565: raw = out[23:19]<<11 | out[15:10]<<5 | out[7:3], which is
-           what the C's ((r << 8) & 0xf800) | ((g << 3) & 0x07e0) |
-           (b >> 3) gives for the bytes r, g and b of out */
-        r128_a64_ubfx_w(&g->e, 25, 16, 19, 5);
-        r128_a64_lsl_w(&g->e, 25, 25, 11);
-        r128_a64_ubfx_w(&g->e, 28, 16, 10, 6);
-        r128_a64_orr_w_lsl(&g->e, 25, 25, 28, 5);
-        r128_a64_ubfx_w(&g->e, 28, 16, 3, 5);
-        r128_a64_orr_w_lsl(&g->e, 25, 25, 28, 0);
+        if (g->dith_on) {
+            /* the lanes already hold the fields */
+            r128_a64_umov_w_s(&g->e, 25, 26, 0);
+            r128_a64_lsl_w(&g->e, 25, 25, 11);
+            r128_a64_umov_w_s(&g->e, 28, 26, 1);
+            r128_a64_orr_w_lsl(&g->e, 25, 25, 28, 5);
+            r128_a64_umov_w_s(&g->e, 28, 26, 2);
+            r128_a64_orr_w_lsl(&g->e, 25, 25, 28, 0);
+        } else {
+            /* 565: raw = out[23:19]<<11 | out[15:10]<<5 | out[7:3], which is
+               what the C's ((r << 8) & 0xf800) | ((g << 3) & 0x07e0) |
+               (b >> 3) gives for the bytes r, g and b of out */
+            r128_a64_ubfx_w(&g->e, 25, 16, 19, 5);
+            r128_a64_lsl_w(&g->e, 25, 25, 11);
+            r128_a64_ubfx_w(&g->e, 28, 16, 10, 6);
+            r128_a64_orr_w_lsl(&g->e, 25, 25, 28, 5);
+            r128_a64_ubfx_w(&g->e, 28, 16, 3, 5);
+            r128_a64_orr_w_lsl(&g->e, 25, 25, 28, 0);
+        }
         if ((ds->wmask & 0xffff) != 0xffff) {
             r128_a64_ldrh(&g->e, 28, 27, 0);
             r128_a64_mov_w_imm32(&g->e, 16, ds->wmask & 0xffff);

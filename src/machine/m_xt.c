@@ -2036,7 +2036,7 @@ static void
 vendex_speed_write(UNUSED(uint16_t port), uint8_t val, UNUSED(void *priv))
 {
     if (val & 0x02)
-        cpu_set_turbo(val & 0x01);
+        cpu_set_input_clock((val & 0x01) ? 0 : CPU_CLOCK_XT);
 }
 
 int

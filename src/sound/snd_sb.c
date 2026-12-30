@@ -6698,6 +6698,7 @@ sb_awe32_init(const device_t *info)
     sb_dsp_set_mpu(&sb->dsp, sb->mpu);
 
     emu8k_init(&sb->emu8k, emu_addr, onboard_ram);
+    emu8k_fx_set_ram_size(&sb->emu8k.fx, device_get_config_int("fx_ram"));
     emu8k_use_worker(&sb->emu8k);
 
     if (device_get_config_int("receive_input"))
@@ -6728,6 +6729,7 @@ sb_goldfinch_init(const device_t *info)
     int          onboard_ram = device_get_config_int("onboard_ram");
 
     emu8k_init(&goldfinch->emu8k, 0, onboard_ram);
+    emu8k_fx_set_ram_size(&goldfinch->emu8k.fx, device_get_config_int("fx_ram"));
     emu8k_use_worker(&goldfinch->emu8k);
 
     goldfinch->src_wt       = sound_source_add_stream(I_WT, sb_get_wavetable_buffer_goldfinch, goldfinch);
@@ -6807,6 +6809,7 @@ sb_awe32_pnp_init(const device_t *info)
     sb_dsp_set_mpu(&sb->dsp, sb->mpu);
 
     emu8k_init(&sb->emu8k, 0, onboard_ram);
+    emu8k_fx_set_ram_size(&sb->emu8k.fx, device_get_config_int("fx_ram"));
     emu8k_use_worker(&sb->emu8k);
 
     if (device_get_config_int("receive_input"))
@@ -9683,6 +9686,21 @@ static const device_config_t sb_goldfinch_config[] = {
         },
         .bios           = { { 0 } }
     },
+    {
+        .name           = "fx_ram",
+        .description    = "Delay memory size",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 64,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description =  "64K x 4 (16K words)", .value =  64 },
+            { .description = "256K x 4 (64K words)", .value = 256 },
+            { .description = ""                                   }
+        },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
 };
 
@@ -9702,6 +9720,21 @@ static const device_config_t sb_32_pnp_config[] = {
             { .description =  "8 MB",  .value =  8192 },
             { .description = "28 MB",  .value = 28672 },
             { .description = ""                       }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "fx_ram",
+        .description    = "Delay memory size",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 64,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description =  "64K x 4 (16K words)", .value =  64 },
+            { .description = "256K x 4 (64K words)", .value = 256 },
+            { .description = ""                                   }
         },
         .bios           = { { 0 } }
     },
@@ -9871,6 +9904,21 @@ static const device_config_t sb_awe32_config[] = {
         .bios           = { { 0 } }
     },
     {
+        .name           = "fx_ram",
+        .description    = "Delay memory size",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 64,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description =  "64K x 4 (16K words)", .value =  64 },
+            { .description = "256K x 4 (64K words)", .value = 256 },
+            { .description = ""                                   }
+        },
+        .bios           = { { 0 } }
+    },
+    {
         .name           = "gameport",
         .description    = "Enable Game port",
         .type           = CONFIG_BINARY,
@@ -9991,6 +10039,21 @@ static const device_config_t sb_awe32_pnp_config[] = {
         .bios           = { { 0 } }
     },
     {
+        .name           = "fx_ram",
+        .description    = "Delay memory size",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 64,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description =  "64K x 4 (16K words)", .value =  64 },
+            { .description = "256K x 4 (64K words)", .value = 256 },
+            { .description = ""                                   }
+        },
+        .bios           = { { 0 } }
+    },
+    {
         .name           = "control_pc_speaker",
         .description    = "Control PC speaker",
         .type           = CONFIG_BINARY,
@@ -10058,6 +10121,21 @@ static const device_config_t sb_awe64_value_config[] = {
             { .description = "24 MB",  .value = 24576 },
             { .description = "28 MB",  .value = 28672 },
             { .description = ""                       }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "fx_ram",
+        .description    = "Delay memory size",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 64,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description =  "64K x 4 (16K words)", .value =  64 },
+            { .description = "256K x 4 (64K words)", .value = 256 },
+            { .description = ""                                   }
         },
         .bios           = { { 0 } }
     },
@@ -10132,6 +10210,21 @@ static const device_config_t sb_awe64_config[] = {
         .bios           = { { 0 } }
     },
     {
+        .name           = "fx_ram",
+        .description    = "Delay memory size",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 64,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description =  "64K x 4 (16K words)", .value =  64 },
+            { .description = "256K x 4 (64K words)", .value = 256 },
+            { .description = ""                                   }
+        },
+        .bios           = { { 0 } }
+    },
+    {
         .name           = "control_pc_speaker",
         .description    = "Control PC speaker",
         .type           = CONFIG_BINARY,
@@ -10196,6 +10289,21 @@ static const device_config_t sb_awe64_gold_config[] = {
             { .description = "24 MB", .value = 24576 },
             { .description = "28 MB", .value = 28672 },
             { .description = ""                      }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "fx_ram",
+        .description    = "Delay memory size",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 64,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description =  "64K x 4 (16K words)", .value =  64 },
+            { .description = "256K x 4 (64K words)", .value = 256 },
+            { .description = ""                                   }
         },
         .bios           = { { 0 } }
     },

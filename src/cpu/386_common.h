@@ -592,7 +592,7 @@ fastreadl(uint32_t a)
         return *((uint32_t *) (((uintptr_t) &pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &pccache2[0] & 0xffffffff00000000ULL)));
     }
     val = fastreadw(a);
-    val |= (fastreadw(a + 2) << 16);
+    val |= ((uint32_t) fastreadw(a + 2) << 16);
     return val;
 }
 #endif
@@ -709,7 +709,7 @@ fastreadl_fetch_slow(uint32_t a)
     }
     val = fastreadw_fetch(a);
     if (opcode_length[val & 0xff] > 2)
-        val |= (fastreadw(a + 2) << 16);
+        val |= ((uint32_t) fastreadw(a + 2) << 16);
     return val;
 }
 
@@ -817,7 +817,7 @@ geteal16(void)
     if (ea_outside_limit(4))
         return 0;
     return readmemw(easeg, cpu_state.eaaddr) |
-           (readmemw(easeg, cpu_state.eaaddr + 2) << 16);
+           ((uint32_t) readmemw(easeg, cpu_state.eaaddr + 2) << 16);
 }
 
 static __inline uint32_t
@@ -980,7 +980,7 @@ geteal16(void)
     if (eal_r)
         return *eal_r;
     return readmemw_ea(easeg, cpu_state.eaaddr) |
-           (readmemw_ea(easeg, cpu_state.eaaddr + 2) << 16);
+           ((uint32_t) readmemw_ea(easeg, cpu_state.eaaddr + 2) << 16);
 }
 
 static __inline uint32_t

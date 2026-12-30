@@ -6,7 +6,10 @@
  * initialization lives in m_pc98.c.
  */
 #include <stdint.h>
+#include <wchar.h>
 #include <86box/86box.h>
+#include <86box/ini.h>
+#include <86box/config.h>
 #include <86box/device.h>
 #include <86box/chipset.h>
 #include <86box/m_pc98.h>
@@ -196,7 +199,7 @@ static const device_config_t pc9801da_config[] = {
         .selection   = {
             { .description = "20 MHz",  .value = PC98_DA_MODE_20 },
             { .description = "16 MHz",  .value = PC98_DA_MODE_16 },
-            { .description = "V (V30)", .value = PC98_DA_MODE_V  },
+            { .description = "V (V30-8 MHz equivalent)", .value = PC98_DA_MODE_V  },
             { .description = ""                    }
         }
     },
@@ -231,6 +234,19 @@ static const device_t pc9801da_motherboard_device = {
     .force_redraw  = NULL,
     .config        = NULL
 };
+
+/* The front panel switch sets the bus clock.  V keeps the 386 and its cache
+ * off; 16 MHz stands in for the clock until the extra slowdown in this mode is
+ * better understood. */
+void
+machine_pc9801da_cpu_board(int m, machine_cpu_board_t *board)
+{
+    const int mode = config_get_int(machines[m].device->name, "cpu_clock", PC98_DA_MODE_20);
+
+    board->bus      = pc98_da_board_mhz(mode) * 1000000;
+    board->no_cache = (mode == PC98_DA_MODE_V);
+    board->any_cpu  = 1;
+}
 
 int
 machine_pc9801da_init(const machine_t *model)

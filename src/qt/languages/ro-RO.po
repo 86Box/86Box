@@ -1954,9 +1954,6 @@ msgstr "Inițializează comutatorul de memorie la pornire (SW3)"
 msgid "Onboard FM sound (SW7)"
 msgstr "Sunet FM integrat (SW7)"
 
-msgid "Cache error with newer AMD K6 CPUs"
-msgstr ""
-
 msgid "Floppy port switching (SW3-1)"
 msgstr "Comutare port dischetă (SW3-1)"
 

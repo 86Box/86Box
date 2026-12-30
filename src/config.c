@@ -4517,8 +4517,8 @@ save_machine(void)
     ini_section_set_string(cat, "machine", p);
 
     ini_section_set_string(cat, "cpu_family", cpu_f->internal_name);
-    ini_section_set_uint(cat, "cpu_speed", machines[machine].init == machine_pc9801da_init
-                                             ? cpu_board_speed(machine, cpu_f, &cpu_f->cpus[cpu])
+    ini_section_set_uint(cat, "cpu_speed", cpu_follows_board(machine)
+                                             ? cpu_board_speed(machine, &cpu_f->cpus[cpu])
                                              : cpu_f->cpus[cpu].rspeed);
     ini_section_set_double(cat, "cpu_multi", cpu_f->cpus[cpu].multi);
     if (cpu_override)

@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-27 14:13+0000\n"
+"PO-Revision-Date: 2026-12-29 13:56+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -1917,9 +1917,6 @@ msgstr "Αρχικοποίηση διακόπτη μνήμης κατά την �
 
 msgid "Onboard FM sound (SW7)"
 msgstr "Ενσωματωμένος ήχος FM (SW7)"
-
-msgid "Cache error with newer AMD K6 CPUs"
-msgstr ""
 
 msgid "Floppy port switching (SW3-1)"
 msgstr "Εναλλαγή θύρας μονάδας δισκέτας (SW3-1)"

@@ -119,6 +119,8 @@ nvr_get_days(int month, int year)
 static void
 clock_next_day(void)
 {
+    intclk.tm_wday = (intclk.tm_wday + 1) % 7;
+
     if (++intclk.tm_mday == (nvr_get_days(intclk.tm_mon, intclk.tm_year) + 1)) {
         intclk.tm_mday = 1;
         if (++intclk.tm_mon == 13) {
@@ -186,6 +188,7 @@ nvr_init(nvr_t *nvr)
     intclk.tm_mday = 1;
     intclk.tm_mon  = 1;
     intclk.tm_year = 1980;
+    intclk.tm_wday = 2; /* Tuesday */
     if (time_sync & TIME_SYNC_ENABLED)
         nvr_time_sync();
     skip_pending = 0; /* nothing was running before */
@@ -449,6 +452,10 @@ nvr_time_sync(void)
 
     nvr_time_set(&tm);
 
+    /* Another year has other weekdays (1 January 1970 was a Thursday). */
+    if (!time_keep_date && ((time_fixed_year != 0) || (time_offset_years != 0)))
+        intclk.tm_wday = (int) ((((clock_seconds(&intclk) / 86400) % 7) + 11) % 7);
+
     skip_from    = from;
     skip_pending = 1;
 }
@@ -457,24 +464,12 @@ nvr_time_sync(void)
 void
 nvr_time_get(void *priv)
 {
-    struct tm *tm   = (struct tm *) priv;
-    uint8_t    dom;
-    uint8_t    mon;
-    uint8_t    sum;
-    uint8_t    wd;
-    uint16_t   cent;
-    uint16_t   yr;
+    struct tm *tm = (struct tm *) priv;
 
     tm->tm_sec  = intclk.tm_sec;
     tm->tm_min  = intclk.tm_min;
     tm->tm_hour = intclk.tm_hour;
-    dom         = intclk.tm_mday;
-    mon         = intclk.tm_mon;
-    yr          = (intclk.tm_year % 100);
-    cent        = ((intclk.tm_year - yr) / 100) % 4;
-    sum         = dom + mon + yr + cent;
-    wd          = ((sum + 6) % 7);
-    tm->tm_wday = wd;
+    tm->tm_wday = intclk.tm_wday;
     tm->tm_mday = intclk.tm_mday;
     tm->tm_mon  = (intclk.tm_mon - 1);
     tm->tm_year = (intclk.tm_year - 1900);

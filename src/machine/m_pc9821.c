@@ -6,11 +6,11 @@
  * initialization lives in m_pc98.c.
  */
 #include <stdint.h>
-#include <string.h>
 #include <86box/86box.h>
 #include <86box/device.h>
 #include <86box/chipset.h>
 #include <86box/m_pc98.h>
+#include <86box/plat_unused.h>
 #include <86box/nec_pc98.h>
 #include <86box/machine.h>
 #include <86box/pc98_rom.h>
@@ -116,13 +116,6 @@ static const device_config_t pc9821an_config[] = {
             { .description = ""                         }
         }
     },
-    /* Off: the new-core K6s pass the ITF's cache test (pc9821_cache.c). */
-    {
-        .name        = "k6_cache_error",
-        .description = "Cache error with newer AMD K6 CPUs",
-        .type        = CONFIG_BINARY,
-        .default_int = 1
-    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -155,51 +148,11 @@ static const device_t pc9821an_motherboard_device = {
     .config        = NULL
 };
 
-/* The PC-9821An's bus runs at 60 MHz whatever CPU is fitted.  Owners also ran
- * 66 MHz parts, most of them on multiplier and voltage interposers, at 60 MHz
- * times their multiplier (doc/specifications/pc98-an-experimental.md).  The An
- * offers those CPU table entries (cpu_is_eligible()) and cpu_select_clock()
- * runs them at the clock returned here; 0 means the entry's own clock.  The
- * new-core K6-2, K6-III and "+" entries give CACHE ERROR (pc9821_cache.c). */
-uint32_t
-machine_pc98_cpu_board_speed(int m, const char *family, uint32_t rspeed, double multi)
+/* The PC-9821An's bus runs at 60 MHz whatever CPU is fitted. */
+void
+machine_pc9821an_cpu_board(UNUSED(int m), machine_cpu_board_t *board)
 {
-    static const struct {
-        const char *family;
-        double      multi;
-    } cpus[] = {
-        // clang-format off
-        { "pentium_p54c", 3.0 },
-        { "pentium_p55c", 3.0 },
-        { "pentium_p55c", 3.5 },
-        { "winchip2a",    3.5 },
-        { "mii",          3.5 },
-        { "k6_m6",        3.5 },
-        { "k6_m7",        3.5 },
-        { "k6_2",         5.0 },
-        { "k6_2",         5.5 },
-        { "k6_2",         6.0 },
-        { "k6_2p",        5.5 },
-        { "k6_2p",        6.0 },
-        { "k6_3",         5.5 },
-        { "k6_3p",        5.5 }
-        // clang-format on
-    };
-
-    if ((machines[m].init != machine_pc9821an_init) || (family == NULL) || (multi == 0.0))
-        return 0;
-
-    /* Only entries rated for a 66 MHz bus. */
-    const double bus = rspeed / multi;
-    if ((bus < 66000000.0) || (bus > 67000000.0))
-        return 0;
-
-    for (size_t i = 0; i < (sizeof(cpus) / sizeof(cpus[0])); i++) {
-        if (!strcmp(family, cpus[i].family) && (multi == cpus[i].multi))
-            return (uint32_t) (60000000.0 * multi);
-    }
-
-    return 0;
+    board->bus = 60000000;
 }
 
 int

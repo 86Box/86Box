@@ -664,11 +664,13 @@ i8251_endpoint(void *priv)
     return (priv != NULL) ? &((i8251_t *) priv)->ep : NULL;
 }
 
-static void *
-i8251_init(const device_t *info)
+static i8251_t *
+i8251_alloc(int port)
 {
-    i8251_t *dev  = (i8251_t *) calloc(1, sizeof(i8251_t));
-    int      port = (int) (info->local & 0xff);
+    i8251_t *dev = (i8251_t *) calloc(1, sizeof(i8251_t));
+
+    if (dev == NULL)
+        return NULL;
 
     dev->expect_mode = 1;
     dev->irq_mask    = 0;
@@ -694,10 +696,19 @@ i8251_init(const device_t *info)
     return dev;
 }
 
+static void *
+i8251_init(const device_t *info)
+{
+    return i8251_alloc((int) (info->local & 0xff));
+}
+
 static void
 i8251_close(void *priv)
 {
     i8251_t *dev = (i8251_t *) priv;
+
+    if (dev == NULL)
+        return;
 
     timer_disable(&dev->rx_timer);
     timer_disable(&dev->tx_timer);
@@ -719,8 +730,29 @@ i8251_reset(void *priv)
 {
     i8251_t *dev = (i8251_t *) priv;
 
+    if (dev == NULL)
+        return;
+
     i8251_reset_state(dev);
     i8251_update_lines(dev);
+}
+
+void *
+i8251_create(void)
+{
+    return i8251_alloc(I8251_PORT_NONE);
+}
+
+void
+i8251_destroy(void *priv)
+{
+    i8251_close(priv);
+}
+
+void
+i8251_reset_chip(void *priv)
+{
+    i8251_reset(priv);
 }
 
 const device_t i8251_device = {

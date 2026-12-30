@@ -56,6 +56,7 @@
 #    include <windows.h>
 #    include <io.h>
 #else
+#    include <sys/stat.h>
 #    include <unistd.h>
 #endif
 
@@ -911,9 +912,8 @@ tape_invalid_field_pl(tape_t *dev, const uint32_t field)
     dev->tf->status = 0x53;
 }
 
-/* Report a filemark-detected condition. */
 static void
-tape_filemark_detected(tape_t *dev, uint32_t residual)
+tape_filemark_set_sense(tape_t *dev, uint32_t residual)
 {
     tape_sense_key = SENSE_NONE;
     tape_asc       = ASC_NONE;
@@ -924,12 +924,10 @@ tape_filemark_detected(tape_t *dev, uint32_t residual)
                      ((residual >> 16) <<  8) |
                      ((residual >> 8)  << 16) |
                      ( residual        << 24);
-    tape_cmd_error(dev);
 }
 
-/* Report a blank check / end-of-data condition. */
 static void
-tape_blank_check(tape_t *dev, uint32_t residual)
+tape_blank_check_set_sense(tape_t *dev, uint32_t residual)
 {
     tape_sense_key = SENSE_BLANK_CHECK;
     tape_asc       = ASC_NONE;
@@ -938,6 +936,21 @@ tape_blank_check(tape_t *dev, uint32_t residual)
                      ((residual >> 16) <<  8) |
                      ((residual >> 8)  << 16) |
                      ( residual        << 24);
+}
+
+/* Report a filemark-detected condition. */
+static void
+tape_filemark_detected(tape_t *dev, uint32_t residual)
+{
+    tape_filemark_set_sense(dev, residual);
+    tape_cmd_error(dev);
+}
+
+/* Report a blank check / end-of-data condition. */
+static void
+tape_blank_check(tape_t *dev, uint32_t residual)
+{
+    tape_blank_check_set_sense(dev, residual);
     tape_cmd_error(dev);
 }
 
@@ -1041,7 +1054,14 @@ tape_truncate(const tape_t *dev, uint64_t length)
     if (!SetFilePointerEx(fh, li, NULL, FILE_BEGIN) || !SetEndOfFile(fh))
         return -1;
 #else
-    if (ftruncate(fileno(dev->drv->fp), (off_t) length) != 0)
+    const int   fd = fileno(dev->drv->fp);
+    struct stat st;
+
+    /* A block device keeps its size. The end of data marker is enough there. */
+    if ((fstat(fd, &st) == 0) && S_ISBLK(st.st_mode))
+        return 0;
+
+    if (ftruncate(fd, (off_t) length) != 0)
         return -1;
 #endif
     return 0;
@@ -1511,6 +1531,8 @@ tape_pre_execution_check(tape_t *dev, const uint8_t *cdb)
 
     if (cdb[0] != GPCMD_REQUEST_SENSE)
         tape_sense_clear(dev, cdb[0]);
+
+    dev->check_after_data = 0;
 
     if (!ready && (tape_command_flags[cdb[0]] & CHECK_READY)) {
         tape_log(dev->log, "Not ready (%02X)\n", cdb[0]);
@@ -2040,17 +2062,31 @@ tape_command(scsi_common_t *sc, const uint8_t *cdb)
 
                 if (hit_filemark) {
                     if (blocks_read > 0) {
-                        /* Transfer the data we read with GOOD status, and defer
-                           the filemark to the next read. This is how many real
-                           tape drives work -- the host gets the data now and
-                           discovers the filemark on the next read attempt. */
                         uint32_t bytes_read = blocks_read * dev->block_size;
-                        tape_log(dev->log, "  filemark after %u blocks, "
-                                 "deferring filemark to next read\n", blocks_read);
-                        dev->filemark_pending = 1;
-                        tape_set_buf_len(dev, BufLen, (int32_t *) &total_bytes);
-                        tape_data_command_finish(dev, bytes_read, dev->block_size,
-                                                 bytes_read, 0);
+                        if (dev->drv->bus_type == TAPE_BUS_SCSI) {
+                            /* Transfer the blocks that were read, and finish with
+                               CHECK CONDITION, FILEMARK and the number of blocks
+                               that were not transferred in the INFORMATION field. */
+                            int32_t xfer_bytes = (int32_t) bytes_read;
+                            tape_log(dev->log, "  filemark after %u blocks, "
+                                     "reporting it with the data\n", blocks_read);
+                            tape_filemark_set_sense(dev, xfer_len - blocks_read);
+                            dev->check_after_data = 1;
+                            dev->requested_blocks = blocks_read;
+                            tape_set_buf_len(dev, BufLen, &xfer_bytes);
+                            tape_data_command_finish(dev, xfer_bytes, dev->block_size,
+                                                     xfer_bytes, 0);
+                        } else {
+                            /* Transfer the data we read with GOOD status, and defer
+                               the filemark to the next read. */
+                            int32_t xfer_bytes = (int32_t) total_bytes;
+                            tape_log(dev->log, "  filemark after %u blocks, "
+                                     "deferring filemark to next read\n", blocks_read);
+                            dev->filemark_pending = 1;
+                            tape_set_buf_len(dev, BufLen, &xfer_bytes);
+                            tape_data_command_finish(dev, bytes_read, dev->block_size,
+                                                     bytes_read, 0);
+                        }
                         ui_sb_update_icon(SB_TAPE | dev->id, 1);
                     } else {
                         /* No data before filemark -- report it immediately. */
@@ -2061,12 +2097,26 @@ tape_command(scsi_common_t *sc, const uint8_t *cdb)
                 } else if (hit_eod) {
                     if (blocks_read > 0) {
                         uint32_t bytes_read = blocks_read * dev->block_size;
-                        tape_log(dev->log, "  EOD after %u blocks, "
-                                 "deferring EOD to next read\n", blocks_read);
+                        int32_t  xfer_bytes;
                         dev->eot = 1;
-                        tape_set_buf_len(dev, BufLen, (int32_t *) &total_bytes);
-                        tape_data_command_finish(dev, bytes_read, dev->block_size,
-                                                 bytes_read, 0);
+                        if (dev->drv->bus_type == TAPE_BUS_SCSI) {
+                            xfer_bytes = (int32_t) bytes_read;
+                            tape_log(dev->log, "  EOD after %u blocks, "
+                                     "reporting it with the data\n", blocks_read);
+                            tape_blank_check_set_sense(dev, xfer_len - blocks_read);
+                            dev->check_after_data = 1;
+                            dev->requested_blocks = blocks_read;
+                            tape_set_buf_len(dev, BufLen, &xfer_bytes);
+                            tape_data_command_finish(dev, xfer_bytes, dev->block_size,
+                                                     xfer_bytes, 0);
+                        } else {
+                            xfer_bytes = (int32_t) total_bytes;
+                            tape_log(dev->log, "  EOD after %u blocks, "
+                                     "deferring EOD to next read\n", blocks_read);
+                            tape_set_buf_len(dev, BufLen, &xfer_bytes);
+                            tape_data_command_finish(dev, bytes_read, dev->block_size,
+                                                     bytes_read, 0);
+                        }
                         ui_sb_update_icon(SB_TAPE | dev->id, 1);
                     } else {
                         tape_blank_check(dev, xfer_len);
@@ -2692,6 +2742,13 @@ tape_command_stop(scsi_common_t *sc)
 
     tape_command_complete(dev);
     tape_buf_free(dev);
+
+    if (dev->check_after_data) {
+        /* The data was transferred, now report the condition that cut it short. */
+        dev->check_after_data = 0;
+        dev->tf->error        = ((tape_sense_key & 0xf) << 4) | ABRT_ERR;
+        dev->tf->status       = READY_STAT | ERR_STAT;
+    }
 }
 
 static uint8_t

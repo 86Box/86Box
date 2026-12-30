@@ -470,9 +470,9 @@ t3100e_turbo_set(uint8_t value)
 {
     t3100e_ems.turbo = value;
     if (!value) {
-        cpu_dynamic_switch(0); /* 286/6 */
+        cpu_set_input_clock(6000000);
     } else {
-        cpu_dynamic_switch(cpu);
+        cpu_set_input_clock(0);
     }
 }
 

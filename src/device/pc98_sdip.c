@@ -75,7 +75,11 @@ pc98_sdip_translate(pc98_mb_t *d)
          * as on the other SDIP models.  861Eh bit 5 drives RAMKL at 7FDBh bit 6
          * (1 = 640 KB, 0 = 512 KB). Bit 7 is parity, not SW3-8. */
         d->dsw1 = (uint8_t) ((d->sdip[0] ^ (PC98_SW1_5 | PC98_SW1_6)) | PC98_SW1_1);
-        d->dsw2 = (uint8_t) (d->sdip[1] & 0xefu);
+        /* Front-panel MEM SW is independent of software DIP 2.  With
+         * initialization selected, the DA ITF reads 31h bit 4 and rebuilds
+         * A3FE2h-A3FFEh, including the 512/640 KB capacity at A3FEAh. */
+        d->dsw2 = (uint8_t) ((d->sdip[1] & 0xefu) |
+                            (machine_get_config_int("initialize_memory_switch") ? 0x10u : 0));
         d->dsw3 = (uint8_t) ((d->sdip[2] ^ 0x01u) & 0x3fu);
         nec_pc98_set_da_ram_hole(d->chipset, !(d->sdip[2] & 0x20u));
     } else {
@@ -188,10 +192,9 @@ pc98_sdip_in(uint16_t port, void *priv)
                  * always returns FFh and DA881E writes have no effect. */
                 return 0xffu;
             case 4:
-                /* The DA hard-wires 8B1Eh to F2h (bit 6 = ROM BASIC
-                 * present) and ignores writes; keep the readback stable
-                 * even if an older five-byte image stored something else. */
-                return 0xf2u;
+                /* DA512 1.1 reads FFh on the original DA in both 512 KB and
+                 * 640 KB configurations.  Ignore older saved strap bytes. */
+                return 0xffu;
             default:
                 return d->sdip[offset];
         }
@@ -321,17 +324,15 @@ pc98_switches_init(pc98_mb_t *d)
          * guidebook screenshots: 841Eh=34h, 851Eh=8Ah, 861Eh=A1h (parity bits
          * are generated on read).  This keeps the ports and the normalized dsw
          * bytes consistent instead of exposing all-ones. */
-        if (machine_get_config_int("initialize_memory_switch")) {
-            (void) remove(nvr_path("pc9801da.sdip"));
-            pc98_log("[PC98] DA: memory switch initialized (front DIP SW3)\n");
-        }
+        /* MEM SW selects the firmware initialization input at 31h bit 4.
+         * Keep the separately stored software-DIP settings across boots. */
         if (!pc98_sdip_load(d)) {
             memset(d->sdip, 0xff, sizeof(d->sdip));
             d->sdip[0] = 0x34u;
             d->sdip[1] = 0x8au;
             d->sdip[2] = 0xa1u;
             d->sdip[3] = 0xffu;
-            d->sdip[4] = 0xf2u; /* real DA hard-wires 8B1Eh; see pc98_sdip_in */
+            d->sdip[4] = 0xffu; /* read-only 8B1Eh strap; see pc98_sdip_in */
             pc98_sdip_translate(d);
         }
     }
