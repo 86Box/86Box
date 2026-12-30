@@ -124,6 +124,8 @@
 #define EPOCH_FONTCARD_AUX_PATH_3477 "roms/machines/ibm3477/65X5821.BIN"
 #define EPOCH_FONTCARD_ROM_SIZE_3477 (2 * EPOCH_FONTCARD_ROM_SIZE)
 
+#define EPOCH_FONTCARD_DELAY 4
+
 #define LC_INDEX                0x3D0
 #define LC_DATA                 0x3D1
 #define LC_HORIZONTAL_TOTAL     0x00 /* -1 */
@@ -3022,10 +3024,10 @@ static uint8_t
 epoch_fontcard_readb(uint32_t addr, void *priv)
 {
     epoch_t *epoch = (epoch_t *) priv;
-
     if (epoch->fontcard_win == NULL)
         return 0xff;
     addr &= EPOCH_FONTCARD_WIN_SIZE - 1;
+    cycles -= EPOCH_FONTCARD_DELAY;
     return epoch->fontcard_win[addr];
 }
 
@@ -3036,6 +3038,7 @@ epoch_fontcard_readw(uint32_t addr, void *priv)
     if (epoch->fontcard_win == NULL)
         return 0xffff;
     addr &= EPOCH_FONTCARD_WIN_SIZE - 1;
+    cycles -= EPOCH_FONTCARD_DELAY;
     return (uint16_t) (epoch->fontcard_win[addr]
         | (epoch->fontcard_win[(addr + 1) & (EPOCH_FONTCARD_WIN_SIZE - 1)] << 8));
 }
@@ -3048,6 +3051,7 @@ epoch_fontcard_writeb(uint32_t addr, uint8_t val, void *priv)
     if (epoch->fontcard_win == NULL)
         return;
     addr &= EPOCH_FONTCARD_WIN_SIZE - 1;
+    cycles -= EPOCH_FONTCARD_DELAY;
     if (epoch_is_3477) {
         /* The 3477 boot clears F000h through the card window even though the
            card is ROM here; the clearing must not destroy the font. A write
@@ -3084,6 +3088,7 @@ epoch_fontcard_writew(uint32_t addr, uint16_t val, void *priv)
     if (epoch->fontcard_win == NULL)
         return;
     addr &= EPOCH_FONTCARD_WIN_SIZE - 1;
+    cycles -= EPOCH_FONTCARD_DELAY;
     if (epoch_is_3477) {
         epoch->plane_font = 0;
         return;
