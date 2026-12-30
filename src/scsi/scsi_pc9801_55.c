@@ -405,7 +405,7 @@ pc98_55_init(const device_t *info)
     dev->da37 = (info->local == PC98_DA37);
     if (dev->da37) {
         base           = 0x0cc0;
-        dev->irq       = 5;
+        dev->irq       = 9; /* INT3, the PC-98 fixed disk interrupt */
         dev->source_id = 7;
         dev->rom_addr  = 0xdc000;
         bios_low       = PC98_DA37_ROM_LOW;
