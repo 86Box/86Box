@@ -1735,8 +1735,8 @@ buslogic_init(const device_t *info)
             scam_rom_size     = 0x0200;
             dev->fw_rev       = "AA507B";
             dev->flags |= (X54X_CDROM_BOOT | X54X_32BIT);
-            dev->ha_bps = 20000000.0; /* ultra SCSI */
-            dev->max_id = 15;         /* wide SCSI */
+            dev->ha_bps = 40000000.0; /* wide ultra SCSI */
+            dev->max_id = 15;
             break;
 
         default:
