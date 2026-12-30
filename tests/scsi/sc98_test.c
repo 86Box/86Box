@@ -73,29 +73,42 @@ dma_channel_write(int ch, uint16_t value)
     dma_sink[dma_position++] = (uint8_t) value;
     return 0;
 }
+/* Timers never expire here. */
 void
 timer_add(pc_timer_t *timer, void (*callback)(void *priv), void *priv, int start_timer)
 {
-    (void) timer;
-    (void) callback;
-    (void) priv;
-    (void) start_timer;
+    timer->callback = callback;
+    timer->priv     = priv;
+    timer->flags    = start_timer ? TIMER_ENABLED : 0;
 }
 void
 timer_on_auto(pc_timer_t *timer, double period)
 {
-    (void) timer;
-    (void) period;
+    CHECK(period > 0.0);
+    timer->period = period;
+    timer->flags |= TIMER_ENABLED;
 }
 void
 timer_stop(pc_timer_t *timer)
 {
-    (void) timer;
+    timer->flags &= ~TIMER_ENABLED;
 }
 void
 timer_disable(pc_timer_t *timer)
 {
-    (void) timer;
+    timer->flags &= ~TIMER_ENABLED;
+}
+double
+pc98_dma_byte_us(int channel)
+{
+    (void) channel;
+    return 1.6;
+}
+double
+scsi_bus_get_speed(uint8_t bus)
+{
+    (void) bus;
+    return 5000000.0;
 }
 int
 device_get_config_int(const char *name)
@@ -441,6 +454,13 @@ test_fifo_routes_incoming_dma(void *dev)
     CHECK(d->fifo_head == 0);
     CHECK(dma_position == 0);
     CHECK(dma_sink[0] == 0xa5);
+    /* The host reads 256 bytes at a time while the transfer runs, and whatever
+       is left once it has ended. */
+    CHECK((board_read(dev, SC98_REG_BOARD_STATUS) & SC98_BOARD_FIFO_READY) == 0);
+    d->fifo_count = SC98_FIFO_CHUNK;
+    CHECK((board_read(dev, SC98_REG_BOARD_STATUS) & SC98_BOARD_FIFO_READY) != 0);
+    d->fifo_count = 3;
+    d->wd.state   = WD33C93B_STATE_IDLE;
     CHECK((board_read(dev, SC98_REG_BOARD_STATUS) & SC98_BOARD_FIFO_READY) != 0);
 
     /* Draining the byte port returns the captured bytes in order without
@@ -457,6 +477,8 @@ test_fifo_routes_incoming_dma(void *dev)
     CHECK((board_read(dev, SC98_REG_BOARD_STATUS) & SC98_BOARD_FIFO_READY) == 0);
     CHECK(d->wd.addr == latched);
     CHECK(d->board_addr == SC98_REG_BOARD_STATUS);
+
+    enter_fifo_read(d);
 
     /* The ring wraps at 64 KiB. */
     d->fifo_head  = SC98_FIFO_SIZE - 1;

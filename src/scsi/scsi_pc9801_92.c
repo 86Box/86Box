@@ -17,6 +17,7 @@
  *          half of the ROM, and a 128 KiB banked option ROM.
  */
 #include <inttypes.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -27,6 +28,7 @@
 #include <86box/86box.h>
 #include <86box/device.h>
 #include <86box/io.h>
+#include <86box/pc98_dma.h>
 #include <86box/mem.h>
 #include <86box/pc98_log.h>
 #include <86box/plat_unused.h>
@@ -84,6 +86,12 @@ pc98_92_log(const char *fmt, ...)
 #define PC98_92_TRANSFER_DMA 0
 #define PC98_92_TRANSFER_CPU 1
 
+/* Data moves in bursts of this length, and the first one takes at least the start
+   time: the BIOS clears the FIFO after it has started it, and would discard a
+   short reply that was already there. */
+#define PC98_92_BURST_US 50.0
+#define PC98_92_START_US 10.0
+
 typedef struct pc98_92_t {
     wd33c93b_t wd;
     pc_timer_t timer;
@@ -122,7 +130,8 @@ static int pc98_92_missing_rom_reported;
    and starts the FIFO; its ISR drains the FIFO only when 34h bit 4 is set, and
    otherwise stops the FIFO and handles the WD33C93B status.
    - 34h bit 0 enables the interrupt; 34h bit 4 reports it while the FIFO runs
-     in the read direction and holds data.
+     in the read direction and is half full, or holds the end of a transfer.
+     The level that raises it on a real card is not known.
    - Once the host has set 34h bit 0, the WD33C93B interrupt is kept off the
      line until the FIFO is stopped, so stopping it gives the WD interrupt a
      fresh edge. The option ROM never sets bit 0 and is unaffected. */
@@ -130,7 +139,9 @@ static int
 pc98_92_fifo_irq(const pc98_92_t *dev)
 {
     return (dev->transfer_mode == PC98_92_TRANSFER_CPU) && (dev->fifo_guard & 0x01) &&
-           dev->fifo_started && !dev->fifo_dir && (dev->fifo_count > 0);
+           dev->fifo_started && !dev->fifo_dir &&
+           ((dev->fifo_count >= (PC98_92_FIFO_SIZE / 2)) ||
+            ((dev->fifo_count > 0) && (dev->wd.state != WD33C93B_STATE_TRANSFER)));
 }
 
 static void
@@ -282,13 +293,40 @@ pc98_92_dma_write(void *priv, uint8_t val)
     return pc98_92_system_dma_write(dev, val);
 }
 
+/* The bus engine reports the target's delay in scsibus.period, which the pacing
+   below picks up when the data phase starts. */
 static void
-pc98_92_bus_timer(void *priv, double period)
+pc98_92_bus_timer(UNUSED(void *priv), UNUSED(double period))
 {
-    pc98_92_t *dev = (pc98_92_t *) priv;
+}
 
-    if ((period > 0.0) && (dev->wd.state == WD33C93B_STATE_TRANSFER) && !timer_is_enabled(&dev->timer))
-        timer_on_auto(&dev->timer, 10.0);
+/* Time per byte in microseconds: the slower of the SCSI bus and the DMA channel. */
+static double
+pc98_92_byte_us(const pc98_92_t *dev)
+{
+    const double bus_us = 1000000.0 / scsi_bus_get_speed(dev->wd.bus);
+    const double sync_us = wd33c93b_sync_active(&dev->wd) ? ((double) wd33c93b_transfer_byte_ps(&dev->wd) / 1000000.0) : 0.0;
+    const double chip_us = fmax(bus_us, sync_us);
+
+    return (dev->transfer_mode == PC98_92_TRANSFER_DMA) ? fmax(chip_us, pc98_dma_byte_us(dev->dma_channel)) : chip_us;
+}
+
+static int
+pc98_92_transferring(const pc98_92_t *dev)
+{
+    return (dev->wd.state == WD33C93B_STATE_TRANSFER) && (dev->wd.tx_mode != WD33C93B_TX_PIO) && pc98_92_transfer_ready(dev);
+}
+
+/* Start the timer for a new or resumed transfer. */
+static void
+pc98_92_kick(pc98_92_t *dev)
+{
+    if (!pc98_92_transferring(dev) || (dev->wd.pace_started && timer_is_enabled(&dev->timer)))
+        return;
+
+    dev->wd.pace_byte_us = pc98_92_byte_us(dev);
+    timer_stop(&dev->timer);
+    timer_on_auto(&dev->timer, wd33c93b_pace_start(&dev->wd));
 }
 
 static void
@@ -296,24 +334,16 @@ pc98_92_timer_cb(void *priv)
 {
     pc98_92_t *dev = (pc98_92_t *) priv;
 
-    if (!pc98_92_transfer_ready(dev)) {
-        timer_stop(&dev->timer);
-        return;
+    if (pc98_92_transferring(dev)) {
+        wd33c93b_pace_grant(&dev->wd);
+        wd33c93b_service_dma(&dev->wd);
     }
 
-    wd33c93b_service_dma(&dev->wd);
-
-    if (dev->wd.state == WD33C93B_STATE_TRANSFER)
-        timer_on_auto(&dev->timer, 10.0);
+    if (pc98_92_transferring(dev))
+        timer_on_auto(&dev->timer, wd33c93b_pace_next(&dev->wd));
     else
         timer_stop(&dev->timer);
-}
-
-static void
-pc98_92_kick(pc98_92_t *dev)
-{
-    if ((dev->wd.state == WD33C93B_STATE_TRANSFER) && pc98_92_transfer_ready(dev) && !timer_is_enabled(&dev->timer))
-        timer_on_auto(&dev->timer, 10.0);
+    pc98_92_update_irq(dev);
 }
 
 static void
@@ -535,11 +565,8 @@ pc98_92_out(uint16_t port, uint8_t value, void *priv)
         case 4:
             if (value == 0x01) {
                 dev->board_dma_status = 1;
-                if (dev->transfer_mode == PC98_92_TRANSFER_DMA) {
-                    wd33c93b_service_dma(&dev->wd);
-                    if ((dev->wd.state == WD33C93B_STATE_TRANSFER) && !timer_is_enabled(&dev->timer))
-                        timer_on_auto(&dev->timer, 10.0);
-                }
+                if (dev->transfer_mode == PC98_92_TRANSFER_DMA)
+                    pc98_92_kick(dev);
             } else if (value == 0x02) {
                 dev->board_dma_status = 0;
                 timer_stop(&dev->timer);
@@ -820,6 +847,8 @@ pc98_92_init(const device_t *info)
     dev->wd.scsibus.bus_device = bus;
     dev->wd.scsibus.priv       = dev;
     dev->wd.scsibus.timer      = pc98_92_bus_timer;
+
+    wd33c93b_pace_init(&dev->wd, 0.1, PC98_92_BURST_US, PC98_92_START_US);
 
     timer_add(&dev->timer, pc98_92_timer_cb, dev, 0);
     pc98_92_reset(dev);

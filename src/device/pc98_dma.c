@@ -9,6 +9,7 @@
 #include <86box/dma.h>
 #include <86box/io.h>
 #include <86box/m_pc98.h>
+#include <86box/pc98_dma.h>
 #include <86box/pc98_log.h>
 
 struct pc98_dma_t {
@@ -22,6 +23,8 @@ struct pc98_dma_t {
     unsigned logged;
 #endif
 };
+
+static pc98_model_t pc98_dma_model;
 
 static uint32_t
 pc98_dma_effective_page(const pc98_dma_t *d, unsigned ch)
@@ -256,6 +259,7 @@ pc98_dma_init(const device_t *info)
     if (!d)
         return NULL;
     d->model = (pc98_model_t) info->local;
+    pc98_dma_model = d->model;
 
     for (uint16_t p = 0x21; p <= 0x29; p += 2)
         io_sethandler(p, 1, NULL, NULL, NULL, dma_page_out, NULL, NULL, d);
@@ -277,6 +281,20 @@ pc98_dma_init(const device_t *info)
 
     pc98_dma_reset(d);
     return d;
+}
+
+/* Time one byte takes on a DMA channel, in microseconds. A DMAC state lasts two
+ * SCLK periods, and SCLK runs at four times the PIT clock (PC-9800 Technical Data
+ * Book, Hardware 1993, p. 333). A byte takes S1-S4 and one wait state; outside
+ * demand and block mode the bus is also given back and requested again (SI, S0,
+ * S0). The DMA speed selected through 00F4h is not included. */
+double
+pc98_dma_byte_us(int channel)
+{
+    const double state_us = 1000000.0 / (2.0 * (double) pc98_pit_clock(pc98_dma_model));
+    const int    mode     = dma[channel & 3].mode & 0xc0;
+
+    return state_us * (((mode == 0x00) || (mode == 0x80)) ? 5.0 : 8.0);
 }
 
 const device_t pc98_dma_device = {
