@@ -430,6 +430,40 @@ check_pentium_groups(void)
     printf("Pentium, every member of the groups: %i cases\n", cases);
 }
 
+/* Two writes to one register, AL and AH too, do not pair. Flags do not count,
+   nor does ESP between two PUSH, PUSH and CALL, or two POP. PUSH and POP do not
+   pair with each other. An instruction that names ESP as its target makes the
+   use of the stack behind it wait as well. */
+static void
+check_pentium_writes(void)
+{
+    static const priced_t cases[] = {
+        { "MOV EAX,ECX ; MOV EAX,EDX",     { { 2, { 0x8b, 0xc1 } }, { 2, { 0x8b, 0xc2 } } },             2 },
+        { "MOV EAX,ECX ; MOV EBX,EDX",     { { 2, { 0x8b, 0xc1 } }, { 2, { 0x8b, 0xda } } },             1 },
+        { "MOV EAX,[ESI] ; MOV EAX,[EDI]",  { { 2, { 0x8b, 0x06 } }, { 2, { 0x8b, 0x07 } } },             2 },
+        { "MOV AL,1 ; MOV AH,2",           { { 2, { 0xb0, 0x01 } }, { 2, { 0xb4, 0x02 } } },             2 },
+        { "MOV AL,1 ; MOV BH,2",           { { 2, { 0xb0, 0x01 } }, { 2, { 0xb7, 0x02 } } },             1 },
+        { "XOR EAX,EAX ; MOV AL,1",        { { 2, { 0x33, 0xc0 } }, { 2, { 0xb0, 0x01 } } },             2 },
+        { "ADD EAX,ECX ; SUB EBX,EDX",     { { 2, { 0x03, 0xc1 } }, { 2, { 0x2b, 0xda } } },             1 },
+        { "ADD EAX,ECX ; CMP EBX,EDX",     { { 2, { 0x03, 0xc1 } }, { 2, { 0x3b, 0xda } } },             1 },
+        { "PUSH EAX ; PUSH EBX",           { { 1, { 0x50 } }, { 1, { 0x53 } } },                         1 },
+        { "POP EAX ; POP EBX",             { { 1, { 0x58 } }, { 1, { 0x5b } } },                         1 },
+        { "POP EAX ; POP EAX",             { { 1, { 0x58 } }, { 1, { 0x58 } } },                         2 },
+        { "PUSH EAX ; CALL",               { { 1, { 0x50 } }, { 5, { 0xe8 } } },                         1 },
+        { "PUSH 1 ; PUSH EBX",             { { 2, { 0x6a, 0x01 } }, { 1, { 0x53 } } },                   1 },
+        { "PUSH EAX ; POP EBX",            { { 1, { 0x50 } }, { 1, { 0x5b } } },                         2 },
+        { "PUSH 1 ; POP EBX",              { { 2, { 0x6a, 0x01 } }, { 1, { 0x5b } } },                   2 },
+        { "POP EAX ; PUSH EBX",            { { 1, { 0x58 } }, { 1, { 0x53 } } },                         2 },
+        /* Not measured, but not among the pairs of Intel's manual */
+        { "POP EAX ; CALL",                { { 1, { 0x58 } }, { 5, { 0xe8 } } },                         2 },
+        { "SUB ESP,4 ; PUSH EAX",          { { 3, { 0x83, 0xec, 0x04 } }, { 1, { 0x50 } } },             3 },
+        { "MOV ESP,EBP ; POP EBX",         { { 2, { 0x8b, 0xe5 } }, { 1, { 0x5b } } },                   3 },
+        { "ADD ESP,4 ; CALL",              { { 3, { 0x83, 0xc4, 0x04 } }, { 5, { 0xe8 } } },             3 }
+    };
+
+    check_priced("two writes to one register", cases, sizeof(cases) / sizeof(cases[0]));
+}
+
 /* ------------------------------------------------------------------ */
 /* SETcc r8                                                            */
 /* ------------------------------------------------------------------ */
@@ -617,6 +651,7 @@ main(void)
 {
     check_pentium_clocks();
     check_pentium_groups();
+    check_pentium_writes();
     check_setcc();
     check_addr16();
     check_sib();

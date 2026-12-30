@@ -1013,6 +1013,9 @@ codegen_timing_pentium_prefix(uint8_t prefix, uint32_t fetchdat)
     last_prefix = prefix;
 }
 
+/*POP of a register, the only POP that can pair*/
+#define IS_POP(opcode) (((opcode) & 0xf8) == 0x58)
+
 static int
 check_agi(uint64_t *deps, uint8_t opcode, uint32_t fetchdat, int op_32)
 {
@@ -1213,7 +1216,14 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
     }
 
     if (u_pipe_full) {
-        uint8_t regmask = get_srcdep_mask(deps[opcode], fetchdat, bit8, u_pipe_op_32);
+        uint8_t  regmask = get_srcdep_mask(deps[opcode], fetchdat, bit8, u_pipe_op_32);
+        uint32_t written = get_dstdep_mask(deps[opcode], fetchdat, bit8);
+
+        /*Two instructions that write the same register do not pair. ESP does
+          not count between two that push (PUSH, CALL) or two POPs*/
+        if ((u_pipe_regmask & written & REGMASK_IMPL_ESP) && IS_POP(u_pipe_opcode) == IS_POP(opcode))
+            written &= ~(1 << REG_ESP);
+        regmask |= written;
 
         if ((u_pipe_timings[u_pipe_opcode] & PAIR_MASK) == PAIR_FX && (timings[opcode] & PAIR_MASK) != PAIR_FXCH)
             goto nopair;
