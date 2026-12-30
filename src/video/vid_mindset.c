@@ -30,6 +30,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include <stdbool.h>
 #define HAVE_STDARG_H
 #include <86box/86box.h>
 #include <86box/device.h>
@@ -122,6 +123,7 @@ typedef struct {
     int         overscan;   /* last enable_overscan state used for geometry */
     int         tv_mode;    /* the display device: 1 = television, 0 = RGB monitor */
     int         bw_mode;    /* 0 = colour, 1 = black-and-white television (U17 P2.4) */
+    int         field;      /* current field (0 even, 1 odd) for interlaced modes */
 
     int         tv_line_s[MIND_TV_LINE_S_LEN];
     int         tv_line_i[MIND_TV_LINE_IQ_LEN];
@@ -1034,16 +1036,50 @@ mind_tv_filter_line_bw(mindset_vid_t *vid, int y, uint32_t *dest)
     }
 }
 
+/* Interlaced output: 400-line native graphics are interlaced by definition;
+   the interlaced sync feature (control word bit7, SET DISPLAY SYNC FEATURES)
+   also interlaced 200-line graphics, text and IBM-compatible modes. */
+static bool
+mind_is_interlaced(const mindset_vid_t *vid)
+{
+    const uint16_t d = vid->dispctrl;
+
+    if (d & 0x2000)
+        return (d & 0x0080) != 0;
+    if ((d & 0x5700) == 0x5500)
+        return (d & 0x0080) != 0;
+    return (d & 0x0080) != 0 || (d & 0x0800) != 0;
+}
+
 static void
 mind_render(mindset_vid_t *vid)
 {
-    int      ox, oy;
-    uint8_t  *frame  = vid->indices;
-    bitmap_t *bitmap = vid->monitor->target_buffer;
+    int         ox, oy;
+    uint8_t    *frame  = vid->indices;
+    bitmap_t   *bitmap = vid->monitor->target_buffer;
+    const bool  interlaced   = mind_is_interlaced(vid);
+    const int   field_parity = vid->field & 1;
 
     mind_screenpos_offsets(vid->screenpos, &ox, &oy);
 
-    memset(frame, vid->borderidx, MIND_WINDOW_XSIZE * MIND_WINDOW_YSIZE);
+    if (!interlaced) {
+        memset(frame, vid->borderidx, MIND_WINDOW_XSIZE * MIND_WINDOW_YSIZE);
+    } else {
+        /* Each field owns the active scan lines whose row parity matches
+           it; keep the other field's picture and only refresh the border. */
+        for (int y = 0; y < MIND_WINDOW_YSIZE; y++) {
+            uint8_t *row = frame + (y * MIND_WINDOW_XSIZE);
+
+            if (y < oy || y >= (oy + MIND_YSIZE) ||
+                (((y - oy) & 1) == field_parity)) {
+                memset(row, vid->borderidx, MIND_WINDOW_XSIZE);
+            } else {
+                memset(row, vid->borderidx, ox);
+                memset(row + ox + MIND_XSIZE, vid->borderidx,
+                       MIND_WINDOW_XSIZE - (ox + MIND_XSIZE));
+            }
+        }
+    }
 
     /* Text mode: 40x25 cells of character|attribute in the first plane and a
        de-interleaved font at 2000h, one 256-character strip per glyph row.
@@ -1070,17 +1106,22 @@ mind_render(mindset_vid_t *vid)
                 uint8_t cell = vid->vram[((row * 40) + col) * 2];
 
                 for (int line = 0; line < 8; line++) {
-                    uint8_t  bits = font[(line * 0x100) + cell];
-                    uint8_t *p0   = &frame[(oy + 2 * ((row * 8) + line)) * MIND_WINDOW_XSIZE + ox + (col * 16)];
-                    uint8_t *p1   = &frame[(oy + 2 * ((row * 8) + line) + 1) * MIND_WINDOW_XSIZE + ox + (col * 16)];
+                    uint8_t  bits  = font[(line * 0x100) + cell];
+                    int      out   = 2 * ((row * 8) + line) + (interlaced ? field_parity : 0);
+                    uint8_t *p0    = &frame[(oy + out) * MIND_WINDOW_XSIZE + ox + (col * 16)];
+                    uint8_t *p1    = interlaced
+                                         ? NULL
+                                         : &frame[(oy + 2 * ((row * 8) + line) + 1) * MIND_WINDOW_XSIZE + ox + (col * 16)];
 
                     for (int b = 0; b < 8; b++) {
                         uint8_t index = (bits >> (7 - b)) & 1;
 
                         p0[(2 * b)]     = index;
                         p0[(2 * b) + 1] = index;
-                        p1[(2 * b)]     = index;
-                        p1[(2 * b) + 1] = index;
+                        if (p1 != NULL) {
+                            p1[(2 * b)]     = index;
+                            p1[(2 * b) + 1] = index;
+                        }
                     }
                 }
             }
@@ -1117,56 +1158,77 @@ mind_render(mindset_vid_t *vid)
         per_word = 16 / bpp;
         lines    = inter ? 400 : 200;
 
-        for (int row = 0; row < lines; row++) {
-            const uint8_t *word = src;
-            uint8_t       *p0   = &frame[(oy + (inter ? row : (2 * row))) * MIND_WINDOW_XSIZE + ox];
-            uint8_t       *p1   = &frame[(oy + (inter ? row : ((2 * row) + 1))) * MIND_WINDOW_XSIZE + ox];
+        {
+            const int row_bytes = (width / per_word) * 2;
 
-            for (int x = 0; x < width; x += per_word) {
-                uint16_t sv = sw16((uint16_t) (word[0] | (word[1] << 8)));
+            for (int row = 0; row < lines; row++) {
+                int outrow;
 
-                word += 2;
+                /* In a 400-line interlaced picture each field scans every other
+                   source line. In a 200-line picture with interlaced sync each
+                   source row fills its pair's current field only. */
+                if (inter && interlaced && ((row & 1) != field_parity)) {
+                    src += row_bytes;
+                    continue;
+                }
 
-                for (int i = 0; i < per_word; i++) {
-                    int index;
-                    int at;
+                if (inter)
+                    outrow = row;
+                else
+                    outrow = (2 * row) + (interlaced ? field_parity : 0);
 
-                    if (bpp == 4)
-                        index = (sv >> (12 - (4 * i))) & 15;
-                    else if (bpp == 2) {
-                        static const int pal_half[4] = { 0, 1, 4, 5 };
-                        static const int pal_line[4] = { 0, 4, 8, 12 };
+                const uint8_t *word = src;
+                uint8_t       *p0   = &frame[(oy + outrow) * MIND_WINDOW_XSIZE + ox];
+                uint8_t       *p1   = (!inter && !interlaced)
+                                          ? &frame[(oy + (2 * row) + 1) * MIND_WINDOW_XSIZE + ox]
+                                          : NULL;
 
-                        index = large ? pal_half[(sv >> (14 - (2 * i))) & 3]
-                                      : pal_line[(sv >> (14 - (2 * i))) & 3];
-                    } else {
-                        static const int pal_one[2] = { 0, 4 };
+                for (int x = 0; x < width; x += per_word) {
+                    uint16_t sv = sw16((uint16_t) (word[0] | (word[1] << 8)));
 
-                        index = ((order == 2) && large) ? ((sv >> (15 - i)) & 1)
-                                                        : pal_one[(sv >> (15 - i)) & 1];
-                    }
+                    word += 2;
 
-                    /* A doubled source pixel covers two on screen, so the run
-                       the word writes is twice its pixel count: the address
-                       has to scale the whole position, not just the pixel
-                       inside the word, or consecutive words overwrite half
-                       of each other and the picture comes out half width. */
-                    at = (x + i) * (doubled ? 2 : 1);
-                    p0[at] = (uint8_t) index;
+                    for (int i = 0; i < per_word; i++) {
+                        int index;
+                        int at;
 
-                    if (doubled)
-                        p0[at + 1] = (uint8_t) index;
+                        if (bpp == 4)
+                            index = (sv >> (12 - (4 * i))) & 15;
+                        else if (bpp == 2) {
+                            static const int pal_half[4] = { 0, 1, 4, 5 };
+                            static const int pal_line[4] = { 0, 4, 8, 12 };
 
-                    if (!inter) {
-                        p1[at] = (uint8_t) index;
+                            index = large ? pal_half[(sv >> (14 - (2 * i))) & 3]
+                                          : pal_line[(sv >> (14 - (2 * i))) & 3];
+                        } else {
+                            static const int pal_one[2] = { 0, 4 };
+
+                            index = ((order == 2) && large) ? ((sv >> (15 - i)) & 1)
+                                                            : pal_one[(sv >> (15 - i)) & 1];
+                        }
+
+                        /* A doubled source pixel covers two on screen, so the run
+                           the word writes is twice its pixel count: the address
+                           has to scale the whole position, not just the pixel
+                           inside the word, or consecutive words overwrite half
+                           of each other and the picture comes out half width. */
+                        at = (x + i) * (doubled ? 2 : 1);
+                        p0[at] = (uint8_t) index;
 
                         if (doubled)
-                            p1[at + 1] = (uint8_t) index;
+                            p0[at + 1] = (uint8_t) index;
+
+                        if (p1 != NULL) {
+                            p1[at] = (uint8_t) index;
+
+                            if (doubled)
+                                p1[at + 1] = (uint8_t) index;
+                        }
                     }
                 }
-            }
 
-            src = word;
+                src = word;
+            }
         }
 
         goto output;
@@ -1175,17 +1237,19 @@ mind_render(mindset_vid_t *vid)
     /* IBM-compatible formats: the display word is fetched as a 16-bit value
        whose halves are swapped, and each source row is drawn twice into the
        two fields so that 200 source lines fill 400. */
-    const uint8_t *base = vid->vram + ((vid->dispctrl & 0x4000) ? 16000 : 0);
+    const uint8_t *base         = vid->vram + ((vid->dispctrl & 0x4000) ? 16000 : 0);
+    const int      out_field_lo = interlaced ? field_parity : 0;
+    const int      out_field_hi = interlaced ? field_parity : 1;
 
     if (vid->dispctrl & 0x0100) {
         static const int palind[4] = { 0, 1, 4, 5 };
 
-        for (int field = 0; field < 2; field++) {
+        for (int out_field = out_field_lo; out_field <= out_field_hi; out_field++) {
             for (uint32_t yy = 0; yy < 2; yy++) {
                 const uint8_t *src = base + (yy * 8192);
 
                 for (uint32_t y = yy; y < 200; y += 2) {
-                    uint8_t *dest = &frame[(oy + 2 * y + field) * MIND_WINDOW_XSIZE + ox];
+                    uint8_t *dest = &frame[(oy + 2 * y + out_field) * MIND_WINDOW_XSIZE + ox];
 
                     for (uint32_t x = 0; x < 320; x += 8) {
                         uint16_t sv = sw16((uint16_t) (src[0] | (src[1] << 8)));
@@ -1209,12 +1273,12 @@ mind_render(mindset_vid_t *vid)
     {
         static const int palind[2] = { 0, 4 };
 
-        for (int field = 0; field < 2; field++) {
+        for (int out_field = out_field_lo; out_field <= out_field_hi; out_field++) {
             for (uint32_t yy = 0; yy < 2; yy++) {
                 const uint8_t *src = base + (yy * 8192);
 
                 for (uint32_t y = yy; y < 200; y += 2) {
-                    uint8_t *dest = &frame[(oy + 2 * y + field) * MIND_WINDOW_XSIZE + ox];
+                    uint8_t *dest = &frame[(oy + 2 * y + out_field) * MIND_WINDOW_XSIZE + ox];
 
                     for (uint32_t x = 0; x < 640; x += 16) {
                         uint16_t sv = sw16((uint16_t) (src[0] | (src[1] << 8)));
@@ -1277,6 +1341,7 @@ mind_poll(void *priv)
     video_wait_for_buffer_monitor(vid->monitor);
 
     mind_render(vid);
+    vid->monitor->mon_interlace = mind_is_interlaced(vid);
 
     mind_screenpos_offsets(vid->screenpos, &ox, &oy);
 
@@ -1305,6 +1370,7 @@ mind_poll(void *priv)
     vid->monitor->mon_res_y = vid->monitor->mon_ysize;
     vid->monitor->mon_bpp   = 8;
 
+    vid->field ^= 1;
     frames++;
 }
 
