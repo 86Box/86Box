@@ -486,7 +486,7 @@ int (*const codegen_rep_run[2][3][2])(x86seg *seg, int32_t cycles_end) = {
     },
 };
 
-#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
+#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64 || defined __loongarch_lp64
 /*The routine runs the whole instruction and leaves the guest registers and
   the cycle count in cpu_state, so they are reloaded after it. The cycle
   figures are the interpreter's, and do not change while compiled blocks

@@ -299,7 +299,12 @@ codegen_allocator_clean_blocks(UNUSED(struct mem_block_t *block))
         else
             break;
     }
-#elif defined __ARM_EABI__ || defined(__loongarch_lp64)
+#elif defined(__loongarch_lp64)
+    /* On LoongArch64, ibar 0 synchronizes the entire instruction fetch
+       pipeline globally rather than by address range, so emit it once per
+       block chain instead of once per chunk. */
+    asm volatile("ibar 0" ::: "memory");
+#elif defined __ARM_EABI__
     while (1) {
         CODEGEN_HOST_CLEAR_CACHE(&mem_block_alloc[block->offset], &mem_block_alloc[block->offset + MEM_BLOCK_SIZE]);
         if (block->next)
