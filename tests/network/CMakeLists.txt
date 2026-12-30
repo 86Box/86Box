@@ -54,4 +54,8 @@ target_include_directories(network_reset_tests PRIVATE
     ${CMAKE_CURRENT_BINARY_DIR}
 )
 
+if(WIN32)
+    target_link_libraries(network_reset_tests PRIVATE ws2_32)
+endif()
+
 add_test(NAME network_reset COMMAND network_reset_tests)
