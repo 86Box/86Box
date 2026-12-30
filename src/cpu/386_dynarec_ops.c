@@ -391,18 +391,69 @@ dynarec_popa_32(void)
     return 0;
 }
 
-/*Compiled PUSHA/PUSHAD with a 16-bit stack, where the limit test may have to
-  take the eight items one by one. Returns 1 on abort.*/
+/*Where PUSHA with a 16-bit stack may store its eight items of n bytes from sp
+  up directly: none wraps, is misaligned or lies outside the limits, and all
+  are on one page, in one or two of its 64-byte chunks. NULL when the op is to
+  take them one by one*/
+static __inline void *
+pusha_frame_ptr(uint32_t sp, uint32_t n)
+{
+    const uint32_t addr = ss + sp;
+    const uint32_t end  = sp + (8 * n) - 1;
+    const uint32_t left = 64 - (addr & 63);
+    void          *p;
+    int            tracked;
+
+    if ((addr & (n - 1)) || ((addr & 0xfff) > (0x1000 - (8 * n))) || (end > 0xffff) || (ss == 0xffffffff) ||
+        (sp < cpu_state.seg_ss.limit_low) || (end > cpu_state.seg_ss.limit_high))
+        return NULL;
+    if ((left < (8 * n)) && !mem_direct_store_ptr(addr + left, (8 * n) - left, &tracked))
+        return NULL;
+    p = mem_direct_store_ptr(addr, MIN(8 * n, left), &tracked);
+    if (p && tracked)
+        high_page = 0;
+    return p;
+}
+
+/*Compiled PUSHA/PUSHAD with a 16-bit stack. Returns 1 on abort.*/
 int
 dynarec_pusha_16(void)
 {
-    return !!opPUSHA_w(0);
+    const uint16_t sp = SP - 16;
+    uint16_t      *p  = (uint16_t *) pusha_frame_ptr(sp, 2);
+
+    if (!p)
+        return !!opPUSHA_w(0);
+    p[7] = AX;
+    p[6] = CX;
+    p[5] = DX;
+    p[4] = BX;
+    p[3] = SP;
+    p[2] = BP;
+    p[1] = SI;
+    p[0] = DI;
+    SP   = sp;
+    return 0;
 }
 
 int
 dynarec_pusha_32(void)
 {
-    return !!opPUSHA_l(0);
+    const uint16_t sp = SP - 32;
+    uint32_t      *p  = (uint32_t *) pusha_frame_ptr(sp, 4);
+
+    if (!p)
+        return !!opPUSHA_l(0);
+    p[7] = EAX;
+    p[6] = ECX;
+    p[5] = EDX;
+    p[4] = EBX;
+    p[3] = ESP;
+    p[2] = EBP;
+    p[1] = ESI;
+    p[0] = EDI;
+    SP   = sp;
+    return 0;
 }
 
 /*The compiled CALL far, direct and indirect: the interpreter's CALL_FAR
