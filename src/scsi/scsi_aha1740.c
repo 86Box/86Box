@@ -99,6 +99,7 @@ aha1740_log(const char *fmt, ...)
 /* INTDEF. The low three bits pick the interrupt; bit 4 lets the card
    drive it at all. */
 #define INTDEF_INTEN 0x10
+#define INTDEF_INTHIGH 0x08 /* set: edge; clear: low true, shareable */
 
 /* G2STAT */
 #define G2STAT_MBXOUT  0x04 /* the outgoing mailbox is free */
@@ -340,7 +341,14 @@ aha1740_irq(aha1740_t *dev, int set)
     if (dev->irq == 0)
         return;
 
-    if (set) {
+    /* Low true is a level-triggered line. It follows G2STAT.INTPEND, so
+       it stays asserted until G2CNTRL.IRST, an INTDEF mask or a reset. */
+    if (!(dev->regs[AHA_INTDEF] & INTDEF_INTHIGH)) {
+        if (set)
+            picintlevel(1 << dev->irq, &dev->irq_state);
+        else
+            picintclevel(1 << dev->irq, &dev->irq_state);
+    } else if (set) {
         picint(1 << dev->irq);
         dev->irq_state = 1;
     } else {
@@ -870,6 +878,7 @@ aha1740_reset(void *priv)
        below by the system firmware, replaying what the configuration
        utility worked out and left in the EISA store. Nothing here decides
        any of it. */
+    aha1740_irq(dev, 0);
     memset(dev->regs, 0, sizeof(dev->regs));
 
     dev->enhanced = 0;
@@ -948,6 +957,7 @@ aha1740_close(void *priv)
     if (dev == NULL)
         return;
 
+    aha1740_irq(dev, 0);
     eisa_remove(dev->slot);
     free(dev);
 }
