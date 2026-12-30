@@ -473,7 +473,7 @@ test_bios_transfer(void *dev, int use_dma, int control_before_select)
     CHECK(read_reg(dev, 0x13) == 0 && read_reg(dev, 0x14) == 0);
 }
 static void
-test_level2_select_transfer_dma(void *dev)
+test_level2_select_transfer_dma(void *dev, unsigned expected_irq)
 {
     const uint8_t inquiry[] = { 0x12, 0, 0, 0, sizeof(target_buffer), 0 };
     target_commands = target_completions = dma_position = 0;
@@ -490,7 +490,7 @@ test_level2_select_transfer_dma(void *dev)
     write_reg(dev, 0x18, 0x09); /* WD_CMD_SELECT_TRANSFER */
     CHECK(dma_position == sizeof(target_buffer));
     CHECK(!memcmp(dma_memory, target_buffer, sizeof(target_buffer)));
-    CHECK(irq_mask == (1u << 5));
+    CHECK(irq_mask == (1u << expected_irq));
     CHECK(io_read(0xcc0, dev) == 0x80);
     CHECK(read_reg(dev, 0x17) == 0x16);
     CHECK(read_reg(dev, 0x0f) == 0);
@@ -886,16 +886,16 @@ test_da37(void)
 
     CHECK((0xe9 & da_f0_read(0xf0, dev)) == 0xa9);
     CHECK(rom_mapping->base == 0xdc000 && rom_mapping->size == 0x1000);
-    CHECK(read_reg(dev, 0x33) == 0x0f);
+    CHECK(read_reg(dev, 0x33) == 0x1f); /* INT3 (IRQ 9), host ID 7 */
     dma_limit = sizeof(target_buffer);
     da_f6_write(0xf6, 0x44, dev);
     da_f6_write(0xf6, 0x02, dev); /* A20 must not change the routing. */
     CHECK(io_read(0xcc4, dev) == 0);
     expected_dma = 1;
-    test_level2_select_transfer_dma(dev);
+    test_level2_select_transfer_dma(dev, 9);
     da_f6_write(0xf6, 0x04, dev);
     expected_dma = 0;
-    test_level2_select_transfer_dma(dev);
+    test_level2_select_transfer_dma(dev, 9);
     close_adapter(dev);
     CHECK(!da_f0_read && !da_f6_write);
 }
@@ -927,7 +927,7 @@ main(void)
         scsi_pc9801_55_device.reset(dev);
         test_bios_transfer(dev, 1, 1);
         scsi_pc9801_55_device.reset(dev);
-        test_level2_select_transfer_dma(dev);
+        test_level2_select_transfer_dma(dev, 5);
         scsi_pc9801_55_device.reset(dev);
         test_level2_split_read_dma(dev);
         scsi_pc9801_55_device.reset(dev);
