@@ -336,7 +336,7 @@ test_xe10_profile(void)
     CHECK(!strcmp(machines[2].internal_name, "pc9821xe10"));
     CHECK(machines[2].init == machine_pc9821xe10_init);
     CHECK(machines[2].vid_device == &pc9821xe10_video_device);
-    CHECK(machines[2].ide_device == &ide_pc9801bx4_device);
+    CHECK(machines[2].hdc_device == &ide_pc9801bx4_device);
     CHECK(machines[2].device == &pc9821xe10_device);
     CHECK(!(machines[2].flags & MACHINE_PCI_INTERNAL));
     for (const cpu_family_t *f = cpu_families; f->package; f++) {
@@ -394,7 +394,7 @@ test_ap2_profile(void)
     CHECK(ap2->fdc_device == &fdc_pc98_device);
     CHECK(ap2->flags & MACHINE_VIDEO_FIXED);
     CHECK(ap2->bus_flags == MACHINE_PC98);
-    CHECK(ap2->ide_device == &ide_pc9821ap2_device);
+    CHECK(ap2->hdc_device == &ide_pc9821ap2_device);
     CHECK(ap2->flags & MACHINE_IDE);
     CHECK((ap2->flags & (MACHINE_SOUND | MACHINE_SOUND_FIXED)) == (MACHINE_SOUND | MACHINE_SOUND_FIXED));
     CHECK(ap2->snd_device == &pc98_86_internal_device);
