@@ -189,6 +189,49 @@ word_writes(void)
     CHECK(ram[0x10] == 0x1e41 && ram[0x11] == 0x1e41 && writes == 2);
 }
 
+static void
+rdat_count(uint8_t op, unsigned dc)
+{
+    for (unsigned i = 0; i < dc; i++)
+        ram[0x200 + i] = 0x8000 + i;
+    cursor(0x200, 0);
+    mask(0xffff);
+    figs(2, dc, 0);
+    send(op, NULL, 0);
+    upd7220_advance(&g, 512);
+    if (dc > 16)
+        CHECK(g.transfer_words_left); /* stalled on the full FIFO */
+    for (unsigned i = 0; i < dc; i++) {
+        if (op != 0xb8) {
+            CHECK(upd7220_read(&g, 0) & UPD7220_SR_DRDY);
+            CHECK(upd7220_read(&g, 1) == i);
+            upd7220_advance(&g, 32);
+        }
+        if (op != 0xb0) {
+            CHECK(upd7220_read(&g, 0) & UPD7220_SR_DRDY);
+            CHECK(upd7220_read(&g, 1) == 0x80);
+            upd7220_advance(&g, 32);
+        }
+    }
+    CHECK(!(upd7220_read(&g, 0) & UPD7220_SR_DRDY));
+    CHECK(!g.transfer_words_left && !g.command_active);
+}
+
+static void
+rdat_counts(void)
+{
+    /* Word counts measured on an EC 1834 COL. */
+    static const uint8_t counts[] = { 0, 1, 2, 5, 80 };
+
+    col_graphics();
+    for (unsigned i = 0; i < sizeof(counts); i++)
+        rdat_count(0xa0, counts[i]);
+
+    /* In byte mode DC counts bytes (NEC uPD7220A, p. 3-19). */
+    rdat_count(0xb0, 2);
+    rdat_count(0xb8, 2);
+}
+
 /* Time for a WDAT fill, starting with a frame. */
 static double
 fill_us_per_word(unsigned words, int flashless)
@@ -703,6 +746,7 @@ main(void)
     sync_and_pitch();
     cursor_and_mask();
     word_writes();
+    rdat_counts();
     fill_rate();
     dma_raster_lines();
     dma_rate_and_rectangle();

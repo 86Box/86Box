@@ -871,9 +871,10 @@ rdat_fill(upd7220_t *g)
 static void
 start_read_transfer(upd7220_t *g)
 {
+    /* RDAT takes DC words or bytes. WDAT writes its first value DC + 1 times. */
     g->transfer_type       = (uint8_t) ((g->cr >> 3) & 3);
     g->bitmap_mod          = (uint8_t) (g->cr & 3);
-    g->transfer_words_left = (uint32_t) g->figs.dc + 1;
+    g->transfer_words_left = g->figs.dc;
     fifo_direction(g, FIFO_READ);
 }
 
