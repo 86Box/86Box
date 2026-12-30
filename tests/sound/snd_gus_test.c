@@ -920,6 +920,68 @@ stopped_voices(void)
     reg16(0x09, 0);
 }
 
+/* The output's low-cut: a level that a stopped voice holds fades away, taking
+   it away shows as a step the other way, and a tone passes as it is. */
+static void
+output_lowcut(void)
+{
+    const int32_t level = level_of(0, 0x40, 0x400);
+    int32_t       l;
+    int32_t       r;
+    int32_t       low;
+    int32_t       high;
+
+    card_reset();
+    run_frames(4 * SOUND_RESAMPLE_TAPS);
+    gus->dac_direct = 0;
+
+    for (int i = 0; i < 16; i++)
+        poke(0x1000 + i, 0x40);
+    voice(3);
+    address(0x0a, 0x1004, 0);
+    reg8(0x0c, 0);
+    reg16(0x09, 0xfff0);
+    playing(&l, &r);
+    CHECK((l > ((level * 8) / 10)) && (l <= level));
+    run_frames(4410);
+    CHECK((l = test_out[0]) < (level / 100));
+    CHECK(l >= 0);
+    run_frames(3 * 4410);
+    CHECK(test_out[0] == 0);
+
+    reg16(0x09, 0);
+    playing(&l, &r);
+    CHECK((l < -((level * 8) / 10)) && (l >= -level));
+    run_frames(4 * 4410);
+    CHECK(test_out[0] == 0);
+
+    /* a square wave of 689 Hz */
+    for (int i = 0; i < 64; i++)
+        poke(0x2000 + i, (i < 32) ? 0x40 : 0xc0);
+    address(0x02, 0x2000, 0);
+    address(0x04, 0x2040, 0);
+    address(0x0a, 0x2001, 0);
+    reg16(0x01, 0x400);
+    reg16(0x09, 0xfff0);
+    reg8(0x00, 0x08);
+    run_frames(4410);
+    low = high = 0;
+    for (int f = 0; f < 128; f++) {
+        run_frames(1);
+        if (test_out[0] < low)
+            low = test_out[0];
+        if (test_out[0] > high)
+            high = test_out[0];
+    }
+    /* its flat parts tilt by a twentieth, which adds to the edges */
+    CHECK(((high - low) >= (2 * level)) && ((high - low) < ((2 * level * 105) / 100)));
+
+    reg16(0x09, 0);
+    reg8(0x00, 0x03);
+    run_frames(4 * 4410);
+    gus->dac_direct = 1;
+}
+
 /* A voice beyond the active count does not move and is not heard. */
 static void
 beyond_the_count(void)
@@ -969,6 +1031,9 @@ main(void)
     info.local = GUS_CLASSIC;
     gus        = gus_init(&info);
     timer_set_callback(&gus->samp_timer, count_frame);
+    /* The checks read the words the GF1 sends to its DAC; output_lowcut()
+       has the output's low-cut in. */
+    gus->dac_direct = 1;
 
     card_reset();
     wide_as_narrow();
@@ -978,6 +1043,7 @@ main(void)
     loop_ends();
     ramp_steps();
     stopped_voices();
+    output_lowcut();
     beyond_the_count();
     single_voices();
     mixes();

@@ -222,6 +222,12 @@ typedef struct gus_t {
     int      frame_same;  /* consecutive frames like the one before them */
     double   frame_phase; /* where the source is between two frames */
 
+    /* The low-cut of the output on the cards with a GF1: its last input and
+       output per side. */
+    double lowcut_in[2];
+    double lowcut_out[2];
+    int    dac_direct; /* no low-cut: the source gets the DAC's words (the unit test reads them) */
+
     uint8_t *ram;
     uint8_t *rom;
     uint32_t gus_end_ram;
@@ -2442,17 +2448,45 @@ gus_frame_get(gus_t *gus, const uint64_t src_latch, double *l, double *r)
     }
 }
 
+/* The output of a card with a GF1 is coupled through capacitors, which take
+   a standing level away: a real UltraSound (board 3.7) into a line input is
+   0.9 dB down at 20 Hz, 2.2 dB at 13 Hz and 4.4 dB at 9 Hz. A first-order
+   low-cut at 10 Hz stands for that here. What stopped voices hold fades
+   within a tenth of a second, as it does at the card's output. */
+#define GUS_LOWCUT_HZ 10.0
+
+static double
+gus_lowcut(gus_t *gus, const int side, const double in, const double keep)
+{
+    double out = keep * (gus->lowcut_out[side] + in - gus->lowcut_in[side]);
+
+    /* at rest once what is left is below the DAC's step */
+    if ((in == gus->lowcut_in[side]) && (fabs(out) < 0.25))
+        out = 0.0;
+    gus->lowcut_in[side]  = in;
+    gus->lowcut_out[side] = out;
+
+    return out;
+}
+
 /* The source runs at 44.1 kHz (gus_update_samp_rate()). */
 static void
 gus_update(gus_t *gus)
 {
-    const uint64_t src_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / (double) sound_source_get_rate(gus->src_snd)));
+    const double   rate      = (double) sound_source_get_rate(gus->src_snd);
+    const uint64_t src_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / rate));
+    const int      lowcut    = (gus->type != GUS_INTERWAVE) && !gus->dac_direct;
+    const double   keep      = exp((-2.0 * M_PI * GUS_LOWCUT_HZ) / rate);
 
     for (; gus->pos < SOUND_CLOCK(gus->clock, sound_pos_global); gus->pos++) {
         double l;
         double r;
 
         gus_frame_get(gus, src_latch, &l, &r);
+        if (lowcut) {
+            l = gus_lowcut(gus, 0, l, keep);
+            r = gus_lowcut(gus, 1, r, keep);
+        }
 
         if (l < -32768.0)
             gus->buffer[0][gus->pos] = -32768;
@@ -3989,6 +4023,8 @@ gus_reset(void *priv)
     gus->frame_hpos  = 0;
     gus->frame_same  = 0;
     gus->frame_phase = 0.0;
+    memset(gus->lowcut_in, 0x00, sizeof(gus->lowcut_in));
+    memset(gus->lowcut_out, 0x00, sizeof(gus->lowcut_out));
     memset(gus->frame_hist, 0x00, sizeof(gus->frame_hist));
     memset(gus->frame_hist_latch, 0x00, sizeof(gus->frame_hist_latch));
 
