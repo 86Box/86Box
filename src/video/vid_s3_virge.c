@@ -1302,6 +1302,17 @@ s3_virge_pri_stretch(const virge_t *virge)
 
 static void s3_virge_render_pri_stretch(svga_t *svga);
 
+/* SR15 bit 4 divides DCLK by 2, which halves the pixel rate. In the clock-doubled 8-bit mode (SR18 bit 7 set),
+   DCLK / 2 is VCLK and the undivided DCLK clocks the pixels out, so the pixel rate stays at DCLK. The same as
+   s3_dclk_div2() in vid_s3.c. There is no book of the Trio3D/2X. */
+static bool
+s3_virge_dclk_div2(const virge_t *virge)
+{
+    const svga_t *svga = &virge->svga;
+
+    return (virge->chip != S3_TRIO3D2X) && (((svga->miscout >> 2) & 3) == 3) && (svga->seqregs[0x15] & 0x10) && !(svga->seqregs[0x18] & 0x80);
+}
+
 static void
 s3_virge_recalctimings(svga_t *svga)
 {
@@ -1405,6 +1416,8 @@ s3_virge_recalctimings(svga_t *svga)
 
         svga->clock = (cpuclock * (float) (1ULL << 32)) / virge->clock.freq;
     }
+    if (s3_virge_dclk_div2(virge))
+        svga->clock *= 2.0;
 
     if ((svga->crtc[0x33] & 0x20) || s3_virge_streams_on(virge)) {
         /* The S3 version of the Cirrus' special blanking mode, with identical behavior. */
