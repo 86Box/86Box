@@ -5345,6 +5345,9 @@ blit_trap(mystique_t *mystique)
 
                 mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
             }
+            /* The edges' error terms stay in AR1 and AR4: the next command can go on from here. */
+            mystique->dwgreg.ar[1] = err_l;
+            mystique->dwgreg.ar[4] = err_r;
             break;
 
         /* RPL applies the Boolean operation too: 0, ~S, S or 1, the four that need no destination. */
@@ -5430,6 +5433,8 @@ blit_trap(mystique_t *mystique)
 
                 mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
             }
+            mystique->dwgreg.ar[1] = err_l;
+            mystique->dwgreg.ar[4] = err_r;
             break;
 
         case DWGCTRL_ATYPE_I:
