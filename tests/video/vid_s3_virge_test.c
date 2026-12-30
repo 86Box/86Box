@@ -142,8 +142,29 @@ void svga_render_32bpp_highres(svga_t *svga) { abort(); }
 void pci_irq(uint8_t slot, uint8_t pci_int, int level, int set, uint8_t *irq_state) { }
 void thread_set_event(event_t *arg) { }
 void thread_reset_event(event_t *arg) { }
-int thread_wait_event(event_t *arg, int timeout) { abort(); }
+int thread_wait_event(event_t *arg, int timeout);
 // clang-format on
+
+static uint8_t events[3]; /* Only their addresses are used. */
+
+/* Waiting for one of the threads runs it, until it would sleep. */
+int
+thread_wait_event(event_t *arg, UNUSED(int timeout))
+{
+    int blocked = 0;
+
+    if (arg == virge.wake_fifo_thread)
+        virge.fifo_thread_run = 0; /* Its loop ends after this round. */
+    else if (arg == virge.fifo_not_full_event) {
+        virge.fifo_thread_run = 1;
+        fifo_thread(&virge);
+    } else if (arg == virge.not_full_event)
+        s3d_lane_run(&virge, 0, &blocked);
+    else
+        abort();
+
+    return 0;
+}
 
 /* The number of handlers on each port, as io.c keeps them: a removal takes one. */
 static int io_handlers[0x10000];
@@ -217,6 +238,10 @@ reset_engine(int chip)
     virge.svga.monitor      = &monitor;
     own_mode                = 0;
     uv_8bits                = 0;
+
+    virge.wake_fifo_thread    = &events[0];
+    virge.fifo_not_full_event = &events[1];
+    virge.not_full_event      = &events[2];
 }
 
 /* A doubleword write to the new MMIO window, and what the FIFO and render threads do with it. */
@@ -673,6 +698,130 @@ test_lpb_new_hdecim(void)
     }
 }
 
+/* MM8504 bit 13, as a program polls it */
+static int
+engine_idle(void)
+{
+    return !!(s3_virge_mmio_read_l(0x8504, &virge) & (1 << 13));
+}
+
+/* An 8 bpp BitBLT of 8x4 pixels at (0, 0) that takes its source from the CPU: 2 doublewords a line. */
+static void
+host_blit_start(void)
+{
+    write_reg(0xa4d8, 0);               /* DEST_BASE */
+    write_reg(0xa4e4, (64 << 16) | 64); /* Strides */
+    write_reg(0xa500, CMD_SET_COMMAND_BITBLT | CMD_SET_AE | CMD_SET_DE | CMD_SET_IDS | CMD_SET_ITA_DWORD | CMD_SET_XP | CMD_SET_YP | (0xcc << 17));
+    write_reg(0xa504, (7 << 16) | 4); /* Width - 1, height */
+    write_reg(0xa50c, 0);             /* Starts it */
+}
+
+/* MM8504 bit 13 stays 0 until a BitBLT has all of its image data. */
+static void
+test_host_data_busy(void)
+{
+    for (size_t c = 0; c < NUM_CHIPS; c++) {
+        int ok;
+
+        reset_engine(chips[c].chip);
+        ok = engine_idle();
+        host_blit_start();
+        for (int i = 0; i < 8; i++) {
+            ok &= !engine_idle();
+            /* The byte and the word show the same, with 16 slots free. */
+            ok &= (s3_virge_mmio_read(0x8505, &virge) & 0x3f) == 0x10;
+            ok &= (s3_virge_mmio_read_w(0x8504, &virge) & 0x3f00) == 0x1000;
+            write_reg(0x0000, 0x11111111u * (i + 1));
+        }
+        ok &= engine_idle() && (vram[0] == 0x11) && (vram[(3 * 64) + 7] == 0x88);
+
+        /* Another command ends the wait. */
+        host_blit_start();
+        write_reg(0xa500, CMD_SET_COMMAND_RECTFILL | CMD_SET_AE | CMD_SET_DE | CMD_SET_XP | CMD_SET_YP | (0xf0 << 17));
+        write_reg(0xa50c, 0);
+        ok &= engine_idle();
+        report("busy", "host data", chips[c].name, ok);
+    }
+}
+
+static void
+reset_mm8504_l(void)
+{
+    s3_virge_mmio_write_l(0x8504, 0x807f, &virge);
+}
+
+static void
+reset_mm8504_w(void)
+{
+    s3_virge_mmio_write_w(0x8504, 0x807f, &virge);
+}
+
+static void
+reset_mm8504_b(void)
+{
+    s3_virge_mmio_write(0x8505, 0x80, &virge);
+}
+
+static void
+reset_cr66(void)
+{
+    virge.svga.miscout    = 0x01;
+    virge.svga.crtc[0x39] = 0xa5;
+    s3_virge_out(0x3d4, 0x66, &virge);
+    s3_virge_out(0x3d5, 0x03, &virge);
+    s3_virge_out(0x3d5, 0x01, &virge);
+}
+
+/* MM8504 bits 15-14 = 10b and CR66 bit 1 stop the command and drop the queue (DB019-B pp. 18-25 and 22-4). The
+   next command draws. */
+static void
+test_engine_reset(void)
+{
+    static const struct {
+        const char *name;
+        void (*reset)(void);
+    } ways[] = {
+        { "MM8504 dword", reset_mm8504_l },
+        { "MM8504 word",  reset_mm8504_w },
+        { "MM8504 byte",  reset_mm8504_b },
+        { "CR66",         reset_cr66     }
+    };
+
+    for (size_t w = 0; w < (sizeof(ways) / sizeof(ways[0])); w++) {
+        for (size_t c = 0; c < NUM_CHIPS; c++) {
+            int ok;
+
+            if (chips[c].chip == S3_TRIO3D2X)
+                continue;
+
+            /* In the middle of the image data */
+            reset_engine(chips[c].chip);
+            host_blit_start();
+            write_reg(0x0000, 0x11111111);
+            ways[w].reset();
+            ok = engine_idle();
+            write_reg(0x0000, 0x22222222);
+            ok &= (vram[0] == 0x11) && (vram[4] == 0x00) && (vram[64] == 0x00);
+
+            /* With a rectangle fill still in the queue */
+            s3_virge_queue(&virge, 0xa4f4, 0x33, FIFO_WRITE_DWORD);
+            s3_virge_queue(&virge, 0xa500, CMD_SET_COMMAND_RECTFILL | CMD_SET_AE | CMD_SET_DE | CMD_SET_XP | CMD_SET_YP | (0xf0 << 17), FIFO_WRITE_DWORD);
+            s3_virge_queue(&virge, 0xa50c, 100 << 16, FIFO_WRITE_DWORD);
+            ok &= !engine_idle();
+            ways[w].reset();
+            ok &= engine_idle() && (vram[100] == 0x00);
+
+            /* Enabled again */
+            s3_virge_mmio_write_l(0x8504, 0x407f, &virge);
+            host_blit_start();
+            for (int i = 0; i < 8; i++)
+                write_reg(0x0000, 0x44444444);
+            ok &= engine_idle() && (vram[0] == 0x44) && (vram[(3 * 64) + 7] == 0x44);
+            report("reset", ways[w].name, chips[c].name, ok);
+        }
+    }
+}
+
 static void
 crtc_w(uint8_t reg, uint8_t val)
 {
@@ -1039,6 +1188,8 @@ main(int argc, char **argv)
     test_own_mode_log_d();
     test_lpb_new_hdecim();
     test_enhanced_256();
+    test_host_data_busy();
+    test_engine_reset();
     test_timing_locks();
     test_cr33_locks();
     test_bank_enable();
