@@ -87,7 +87,7 @@ static const chip_t chips[] = {
 };
 
 #define NUM_CHIPS (sizeof(chips) / sizeof(chips[0]))
-#define MAX_TESTS 64
+#define MAX_TESTS 80
 
 double    cpuclock = 50000000.0;
 uint32_t *video_15to32, *video_16to32;
@@ -949,6 +949,31 @@ test_cr7_dis_vde(void)
     }
     crtc_w(0x11, 0x00);
     crtc_w(0x33, 0x00);
+}
+
+/* The strapping registers CR36, CR37 and CR68 take writes only with CR39 = A5h, and CR36 bits 1-0 are read only:
+   Vision864 and Trio32/64 pp. 15-7 to 15-9, Trio64V+ pp. 17-8 to 17-10 and 19-13. The Trio64V+ also has CR6F
+   (p. 19-16). */
+static void
+test_strapping_locks(void)
+{
+    static const uint8_t regs[] = { 0x36, 0x37, 0x68, 0x6f };
+    svga_t              *svga   = &s3.svga;
+
+    for (int i = 0; i < 4; i++) {
+        const uint8_t ro = (regs[i] == 0x36) ? 0x03 : 0x00;
+
+        if ((regs[i] == 0x6f) && (s3.chip < S3_TRIO64V))
+            continue;
+        svga->crtc[regs[i]] = 0x12;
+        crtc_w(0x39, 0xa0);
+        crtc_w(regs[i], 0x65);
+        check(svga->crtc[regs[i]] == 0x12, "CR%02X written with CR39 = A0h", regs[i]);
+        crtc_w(0x39, 0xa5);
+        crtc_w(regs[i], 0x65);
+        check(svga->crtc[regs[i]] == ((0x65 & ~ro) | (0x12 & ro)), "CR%02X is %02X after a write with CR39 = A5h",
+              regs[i], svga->crtc[regs[i]]);
+    }
 }
 
 /* CR33 bit 6 (LOCK PLTW) locks the palette registers AR00-AR0F:
@@ -4169,6 +4194,7 @@ main(int argc, char **argv)
     run("decode_reset", test_decode_reset, C_DECODE);
     run("timing_locks", test_timing_locks, C_CR33_CR35_LOCKS);
     run("cr7_dis_vde", test_cr7_dis_vde, C_CR33_CR35_LOCKS);
+    run("strapping_locks", test_strapping_locks, C_BUS32);
     run("palette_lock", test_palette_lock, C_CR33_CR35_LOCKS);
     run("cur_xy", test_cur_xy, C_ALL);
     run("bank_priority", test_bank_priority, C_964 | C_968 | C_864 | C_868 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
