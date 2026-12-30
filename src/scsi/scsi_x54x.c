@@ -249,8 +249,11 @@ completion_code(uint8_t *sense)
 }
 
 static uint8_t
-x54x_bios_scsi_command(scsi_device_t *dev, uint8_t *cdb, uint8_t *buf, int len, uint32_t addr, int transfer_size)
+x54x_bios_scsi_command(x54x_t *x54x, scsi_device_t *dev, uint8_t *cdb, uint8_t *buf, int len, uint32_t addr)
 {
+    const int transfer_size = x54x->transfer_size;
+    double    p;
+
     dev->buffer_length = -1;
 
     scsi_device_command_phase0(dev, cdb);
@@ -263,6 +266,11 @@ x54x_bios_scsi_command(scsi_device_t *dev, uint8_t *cdb, uint8_t *buf, int len, 
             fatal("Buffer length -1 when doing SCSI DMA\n");
             return 0xff;
         }
+
+        p = scsi_device_get_callback(dev);
+        if (p <= 0.0)
+            p = (1000000.0 / x54x->ha_bps) * (double) dev->buffer_length;
+        x54x->bios_period += p;
 
         if (dev->phase == SCSI_PHASE_DATA_IN) {
             if (buf)
@@ -283,7 +291,7 @@ x54x_bios_scsi_command(scsi_device_t *dev, uint8_t *cdb, uint8_t *buf, int len, 
 }
 
 static uint8_t
-x54x_bios_read_capacity(scsi_device_t *sd, uint8_t *buf, int transfer_size)
+x54x_bios_read_capacity(x54x_t *x54x, scsi_device_t *sd, uint8_t *buf)
 {
     uint8_t *cdb = (uint8_t *) calloc(1, 12);
     uint8_t  ret;
@@ -292,7 +300,7 @@ x54x_bios_read_capacity(scsi_device_t *sd, uint8_t *buf, int transfer_size)
     cdb[0] = GPCMD_READ_CDROM_CAPACITY;
 
     memset(buf, 0, 8);
-    ret = x54x_bios_scsi_command(sd, cdb, buf, 8, 0, transfer_size);
+    ret = x54x_bios_scsi_command(x54x, sd, cdb, buf, 8, 0);
 
     free(cdb);
 
@@ -300,7 +308,7 @@ x54x_bios_read_capacity(scsi_device_t *sd, uint8_t *buf, int transfer_size)
 }
 
 static uint8_t
-x54x_bios_inquiry(scsi_device_t *sd, uint8_t *buf, int transfer_size)
+x54x_bios_inquiry(x54x_t *x54x, scsi_device_t *sd, uint8_t *buf)
 {
     uint8_t *cdb = (uint8_t *) calloc(1, 12);
     uint8_t  ret;
@@ -310,7 +318,7 @@ x54x_bios_inquiry(scsi_device_t *sd, uint8_t *buf, int transfer_size)
     cdb[4] = 36;
 
     memset(buf, 0, 36);
-    ret = x54x_bios_scsi_command(sd, cdb, buf, 36, 0, transfer_size);
+    ret = x54x_bios_scsi_command(x54x, sd, cdb, buf, 36, 0);
 
     free(cdb);
 
@@ -318,7 +326,7 @@ x54x_bios_inquiry(scsi_device_t *sd, uint8_t *buf, int transfer_size)
 }
 
 static uint8_t
-x54x_bios_command_08(scsi_device_t *sd, uint8_t *buffer, int transfer_size)
+x54x_bios_command_08(x54x_t *x54x, scsi_device_t *sd, uint8_t *buffer)
 {
     uint8_t *rcbuf = (uint8_t *) calloc(1, 8);
     uint8_t  ret;
@@ -326,7 +334,7 @@ x54x_bios_command_08(scsi_device_t *sd, uint8_t *buffer, int transfer_size)
 
     memset(buffer, 0x00, 6);
 
-    ret = x54x_bios_read_capacity(sd, rcbuf, transfer_size);
+    ret = x54x_bios_read_capacity(x54x, sd, rcbuf);
     if (ret) {
         free(rcbuf);
         return ret;
@@ -346,7 +354,7 @@ x54x_bios_command_08(scsi_device_t *sd, uint8_t *buffer, int transfer_size)
 }
 
 static int
-x54x_bios_command_15(scsi_device_t *sd, uint8_t *buffer, int transfer_size)
+x54x_bios_command_15(x54x_t *x54x, scsi_device_t *sd, uint8_t *buffer)
 {
     uint8_t *inqbuf = (uint8_t *) calloc(1, 36);
     uint8_t *rcbuf;
@@ -354,7 +362,7 @@ x54x_bios_command_15(scsi_device_t *sd, uint8_t *buffer, int transfer_size)
 
     memset(buffer, 0x00, 6);
 
-    ret    = x54x_bios_inquiry(sd, inqbuf, transfer_size);
+    ret    = x54x_bios_inquiry(x54x, sd, inqbuf);
     if (ret) {
         free(inqbuf);
         return ret;
@@ -364,7 +372,7 @@ x54x_bios_command_15(scsi_device_t *sd, uint8_t *buffer, int transfer_size)
     buffer[5] = inqbuf[1];
 
     rcbuf = (uint8_t *) calloc(1, 8);
-    ret   = x54x_bios_read_capacity(sd, rcbuf, transfer_size);
+    ret   = x54x_bios_read_capacity(x54x, sd, rcbuf);
     if (ret) {
         free(rcbuf);
         free(inqbuf);
@@ -477,7 +485,7 @@ x54x_bios_command(x54x_t *x54x, uint8_t max_id, BIOSCMD *cmd, int8_t islba)
                 if (cmd->command != 0x0c)
                     cdb[8] = sector_len;
 
-                ret = x54x_bios_scsi_command(dev, cdb, NULL, sector_len, dma_address, x54x->transfer_size);
+                ret = x54x_bios_scsi_command(x54x, dev, cdb, NULL, sector_len, dma_address);
                 if (cmd->command == 0x0c)
                     ret = !!ret;
                 break;
@@ -512,7 +520,7 @@ x54x_bios_command(x54x_t *x54x, uint8_t max_id, BIOSCMD *cmd, int8_t islba)
                 cdb[0] = bios_cmd_to_scsi[cmd->command];
                 cdb[1] = (cmd->lun & 7) << 5;
 
-                ret = x54x_bios_scsi_command(dev, cdb, NULL, sector_len, dma_address, x54x->transfer_size);
+                ret = x54x_bios_scsi_command(x54x, dev, cdb, NULL, sector_len, dma_address);
                 break;
 
             case 0x08: /* Read Drive Parameters */
@@ -523,9 +531,9 @@ x54x_bios_command(x54x_t *x54x, uint8_t max_id, BIOSCMD *cmd, int8_t islba)
 
                 buf = (uint8_t *) calloc(1, 6);
                 if (cmd->command == 0x08)
-                    ret = x54x_bios_command_08(dev, buf, x54x->transfer_size);
+                    ret = x54x_bios_command_08(x54x, dev, buf);
                 else
-                    ret = x54x_bios_command_15(dev, buf, x54x->transfer_size);
+                    ret = x54x_bios_command_15(x54x, dev, buf);
 
                 x54x_log("BIOS DMA: Reading 6 bytes at %08X\n", dma_address);
                 dma_bm_write(dma_address, buf, 4, x54x->transfer_size);
@@ -558,6 +566,16 @@ x54x_cmd_done(x54x_t *dev, int suppress)
 
     dev->Command  = 0xff;
     dev->CmdParam = 0;
+}
+
+/* A BIOS command has taken its time, so give the host its completion code. */
+static void
+x54x_bios_cmd_done(void *priv)
+{
+    x54x_t *dev = (x54x_t *) priv;
+
+    dev->DataReplyLeft = 1;
+    dev->Status |= STAT_DFULL;
 }
 
 static void
@@ -1428,6 +1446,8 @@ x54x_reset(x54x_t *dev)
         dev->Geometry = 0x00;
     dev->callback_phase     = 0;
     dev->callback_sub_phase = 0;
+    dev->bios_emboi = 0;
+    timer_stop(&dev->bios_timer);
     timer_stop(&dev->timer);
     timer_set_delay_u64(&dev->timer, (uint64_t) (dev->timer.period * ((double) TIMER_USEC)));
     dev->Command      = 0xFF;
@@ -1507,6 +1527,21 @@ x54x_out(uint16_t port, uint8_t val, void *priv)
             break;
 
         case 1:
+            /* While busy with a BIOS command, only these two can be sent (BusLogic
+               PCI/VESA/EISA/ISA SCSI Technical Reference, p. 1-13). */
+            if (dev->bios_emboi) {
+                dev->bios_emboi = 0;
+                if (val <= 1)
+                    dev->MailboxOutInterrupts = val;
+                break;
+            } else if (timer_is_enabled(&dev->bios_timer)) {
+                if (val == CMD_START_SCSI)
+                    dev->MailboxReq++;
+                else if (val == CMD_EMBOI)
+                    dev->bios_emboi = 1;
+                break;
+            }
+
             /* Fast path for the mailbox execution command. */
             if ((val == CMD_START_SCSI) && (dev->Command == 0xff)) {
                 dev->MailboxReq++;
@@ -1617,10 +1652,11 @@ x54x_out(uint16_t port, uint8_t val, void *priv)
                                      cmd->u.chs.head,
                                      cmd->u.chs.sec);
                         }
-                        dev->DataBuf[0] = x54x_bios_command(dev, dev->max_id, cmd, !!(dev->flags & X54X_LBA_BIOS));
-                        x54x_log("BIOS Completion/Status Code %x\n", dev->DataBuf[0]);
-                        dev->DataReplyLeft = 1;
-                        break;
+                        dev->bios_period = 10.0;
+                        dev->DataBuf[0]  = x54x_bios_command(dev, dev->max_id, cmd, !!(dev->flags & X54X_LBA_BIOS));
+                        x54x_log("BIOS Completion/Status Code %x in %lf us\n", dev->DataBuf[0], dev->bios_period);
+                        timer_on_auto(&dev->bios_timer, dev->bios_period);
+                        return;
 
                     case CMD_INQUIRY: /* Inquiry */
                         memcpy(dev->DataBuf, dev->fw_rev, 4);
@@ -1907,6 +1943,7 @@ x54x_init(const device_t *info)
     dev->callback_phase = 0;
 
     timer_add(&dev->ResetCB, x54x_reset_poll, dev, 0);
+    timer_add(&dev->bios_timer, x54x_bios_cmd_done, dev, 0);
     timer_add(&dev->timer, x54x_cmd_callback, dev, 1);
     dev->timer.period = 10.0;
     timer_set_delay_u64(&dev->timer, (uint64_t) (dev->timer.period * ((double) TIMER_USEC)));
@@ -1925,7 +1962,8 @@ x54x_close(void *priv)
     x54x_t *dev = (x54x_t *) priv;
 
     if (dev) {
-        /* Tell the timer to terminate. */
+        /* Tell the timers to terminate. */
+        timer_stop(&dev->bios_timer);
         timer_stop(&dev->timer);
 
         /* Also terminate the reset callback timer. */

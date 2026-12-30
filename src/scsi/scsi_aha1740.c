@@ -901,6 +901,9 @@ aha1740_init(const device_t *info)
     dev->board = (uint8_t) (info->local & 0xff);
     dev->bus   = scsi_get_bus();
 
+    /* The rate aha1740_callback() counts transfers at. */
+    scsi_bus_set_speed(dev->bus, 10000000.0);
+
     slot = (uint8_t) device_get_config_int("slot");
     if (slot == 0)
         slot = 1;

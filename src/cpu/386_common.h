@@ -116,6 +116,43 @@
         else                                                                                                                \
             *(uint32_t *) (writelookup2[(uint32_t) ((s) + (a)) >> 12] + (uintptr_t) ((s) + (a))) = v
 
+/* Where aligned stores to the len bytes at a, all in one 64-byte chunk, may go
+   directly: the writememw() / writememl() hit, or on a page holding code
+   (page_lookup) a chunk where mem_write_ramw_page() / mem_write_raml_page()
+   would store the data and change no mask: no code in it, and all its bytes
+   dirty (store_full_mask) or the stored ones (store_fast_mask), with no
+   breakpoint armed and no entry held for the page. NULL when the C path is to
+   run. *tracked is set on a page holding code, which writememwl() /
+   writememll() reach: there they clear high_page, and so must the caller. */
+static __inline uint8_t *
+mem_direct_store_ptr(uint32_t a, uint32_t len, int *tracked)
+{
+    const uintptr_t w = writelookup2[a >> 12];
+#    ifndef USE_GDBSTUB
+    const page_t *p;
+    uint32_t      c;
+    uint64_t      bytes;
+#    endif
+
+    *tracked = (w == (uintptr_t) LOOKUP_INV);
+    if (!*tracked)
+        return (uint8_t *) (w + a);
+#    ifndef USE_GDBSTUB
+    p = page_lookup[a >> 12];
+    if (!p || cpu_dr_armed || (mem_held_num && mem_held_write_listed(a >> 12)))
+        return NULL;
+    c = (a >> PAGE_BYTE_MASK_SHIFT) & PAGE_BYTE_MASK_OFFSET_MASK;
+    if (!((p->store_full_mask >> c) & 1)) {
+        bytes = (((uint64_t) 1 << len) - 1) << (a & PAGE_BYTE_MASK_MASK);
+        if (!((p->store_fast_mask >> c) & 1) || ((p->byte_dirty_mask[c] & bytes) != bytes))
+            return NULL;
+    }
+    return &p->mem[a & 0xfff];
+#    else
+    return NULL;
+#    endif
+}
+
 /* With paging off and no debug register breakpoint armed, do_mmutranslate()
    has nothing to do: the _no_mmut accessors only read the addresses it fills
    in while paging is on. */

@@ -232,6 +232,9 @@ wd33c93b_set_tx(wd33c93b_t *wd, uint8_t mode)
 static void
 wd33c93b_load_count(wd33c93b_t *wd)
 {
+    wd->pace_granted = 0;
+    wd->pace_started = 0;
+
     if (wd->regs[WD33C93B_COMMAND] & WD33C93B_CMD_SBT) {
         wd->xfer_count = 1;
         return;
@@ -671,6 +674,70 @@ wd33c93b_flush_out(wd33c93b_t *wd)
     }
 }
 
+static int
+wd33c93b_pace_ready(const wd33c93b_t *wd)
+{
+    return (wd->pace_byte_us <= 0.0) || (wd->pace_granted > 0);
+}
+
+static uint32_t
+wd33c93b_pace_burst(const wd33c93b_t *wd)
+{
+    uint32_t burst = (wd->pace_byte_us > 0.0) ? (uint32_t) (wd->pace_burst_us / wd->pace_byte_us) : wd->xfer_count;
+
+    if (burst > wd->xfer_count)
+        burst = wd->xfer_count;
+    return burst ? burst : 1;
+}
+
+/* The target reports its delay through scsi_bus_t.period; the time per byte is
+   counted here instead, so leave it out of the period. */
+void
+wd33c93b_pace_init(wd33c93b_t *wd, double byte_us, double burst_us, double start_us)
+{
+    wd->pace_byte_us    = byte_us;
+    wd->pace_burst_us   = burst_us;
+    wd->pace_start_us   = start_us;
+    wd->pace_granted    = 0;
+    wd->pace_started    = 0;
+    wd->scsibus.speed   = 0.0;
+    wd->scsibus.divider = 1.0;
+    wd->scsibus.multi   = 1.0;
+}
+
+double
+wd33c93b_pace_next(wd33c93b_t *wd)
+{
+    double delay = wd33c93b_pace_burst(wd) * wd->pace_byte_us;
+
+    if (!wd->pace_started) {
+        /* A hard disk's delay includes the time all the data takes on the SCSI
+           bus. That time is already counted per byte, so take it out. */
+        const double bytes_per_second = scsi_bus_get_speed(wd->scsibus.bus_device);
+        const double bus_us           = (bytes_per_second > 0.0) ? (wd->xfer_count * 1000000.0 / bytes_per_second) : 0.0;
+
+        wd->pace_started = 1;
+        if (wd->scsibus.period > bus_us)
+            delay += wd->scsibus.period - bus_us;
+        wd->scsibus.period = 0.0;
+    }
+    return delay;
+}
+
+double
+wd33c93b_pace_start(wd33c93b_t *wd)
+{
+    const double delay = wd33c93b_pace_next(wd);
+
+    return (delay > wd->pace_start_us) ? delay : wd->pace_start_us;
+}
+
+void
+wd33c93b_pace_grant(wd33c93b_t *wd)
+{
+    wd->pace_granted = wd33c93b_pace_burst(wd);
+}
+
 /* Feed the DMA channel one byte at a time: the byte is only acknowledged
    once the channel has taken it, so bytes are never pulled off from the bus
    and then dropped because the host had not programmed the channel yet. */
@@ -692,9 +759,14 @@ wd33c93b_dma_in(wd33c93b_t *wd)
         if ((bus & SCSI_PHASE_MESSAGE_IN) != SCSI_PHASE_DATA_IN)
             break;
 
+        if (!wd33c93b_pace_ready(wd))
+            break; /* These bytes have not crossed the bus yet. */
+
         if (wd->dma_write(wd->priv, BUS_GETDATA(bus)) != 0)
             break; /* Not ready: leave the byte on the bus and retry later. */
 
+        if (wd->pace_granted > 0)
+            wd->pace_granted--;
         wd33c93b_decrement_count(wd);
         wd33c93b_ack_pulse(wd, BUS_GETDATA(bus));
     }
@@ -729,9 +801,14 @@ wd33c93b_dma_out(wd33c93b_t *wd)
         if ((bus & SCSI_PHASE_MESSAGE_IN) != SCSI_PHASE_DATA_OUT)
             break;
 
+        if (!wd33c93b_pace_ready(wd))
+            break;
+
         if (wd->dma_read(wd->priv, &val) != 0)
             break;
 
+        if (wd->pace_granted > 0)
+            wd->pace_granted--;
         wd33c93b_decrement_count(wd);
         wd33c93b_ack_pulse(wd, val);
     }

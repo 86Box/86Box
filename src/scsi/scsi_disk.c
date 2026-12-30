@@ -409,10 +409,17 @@ scsi_disk_update_request_length(scsi_disk_t *dev, int len, const int block_len)
     return;
 }
 
+/* Returns the time per byte on the bus, in us. */
 static double
 scsi_disk_bus_speed(scsi_disk_t *dev)
 {
     double ret = -1.0;
+
+    if (dev && dev->drv && (dev->drv->bus_type == HDD_BUS_SCSI)) {
+        const double bytes_per_second = scsi_bus_get_speed(dev->drv->scsi_id >> 4);
+
+        return (bytes_per_second > 0.0) ? (1000000.0 / bytes_per_second) : 0.0;
+    }
 
     if (dev && dev->drv && (dev->drv->bus_type == HDD_BUS_ATAPI))
         ret = ide_atapi_get_period(dev->drv->ide_channel);
@@ -462,10 +469,25 @@ static void
 scsi_disk_set_period(scsi_disk_t *dev)
 {
     int is_ma = scsi_disk_is_medium_access(dev);
+    /* SCSI controllers take the delay before the data phase, the IDE code takes
+       the one for a write after it. */
+    int is_write = (is_ma == 3) &&
+                   ((dev->drv->bus_type == HDD_BUS_SCSI) ? (dev->packet_status != PHASE_COMPLETE) :
+                                                           (dev->packet_status == PHASE_COMPLETE));
 
     dev->callback = 0;
 
-    if (dev->packet_status != PHASE_COMPLETE) {
+    if (is_write) {
+        /* Seek time is in us. */
+        double period = hdd_timing_write(dev->drv, dev->drv->seek_pos,
+                                         dev->drv->seek_len);
+        scsi_disk_log(dev->log, "Seek period: %" PRIu64 " us\n",
+                      (uint64_t) period);
+        dev->callback += period;
+
+        /* Account for seek time. */
+        dev->callback += (scsi_disk_bus_speed(dev) * (double) (dev->packet_len));
+    } else if (dev->packet_status != PHASE_COMPLETE) {
         double  period;
 
         if (is_ma == 1) {
@@ -477,8 +499,8 @@ scsi_disk_set_period(scsi_disk_t *dev)
             dev->callback += period;
         } else if (is_ma == 2) {
             /* Seek time is in us. */
-            period = hdd_timing_write(dev->drv, dev->drv->seek_pos,
-                                      dev->drv->seek_len);
+            period = hdd_timing_read(dev->drv, dev->drv->seek_pos,
+                                     dev->drv->seek_len);
             scsi_disk_log(dev->log, "Seek period: %" PRIu64 " us\n",
                           (uint64_t) period);
             dev->callback += period;
@@ -491,16 +513,6 @@ scsi_disk_set_period(scsi_disk_t *dev)
             else
                 dev->callback = 512.0 + (scsi_disk_bus_speed(dev) * (double) (dev->packet_len));
        }
-    } else if (is_ma == 3) {
-        /* Seek time is in us. */
-        double period = hdd_timing_write(dev->drv, dev->drv->seek_pos,
-                                         dev->drv->seek_len);
-        scsi_disk_log(dev->log, "Seek period: %" PRIu64 " us\n",
-                      (uint64_t) period);
-        dev->callback += period;
-
-        /* Account for seek time. */
-        dev->callback += (scsi_disk_bus_speed(dev) * (double) (dev->packet_len));
     }
     scsi_disk_set_callback(dev);
 }

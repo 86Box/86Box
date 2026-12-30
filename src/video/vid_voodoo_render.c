@@ -1223,6 +1223,8 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
         int       dx;
         int       clip_left;
         int       clip_right;
+        uint32_t  fb_row;
+        uint32_t  aux_row;
         uint16_t *fb_mem;
         uint16_t *aux_mem;
 
@@ -1285,17 +1287,33 @@ voodoo_half_triangle(voodoo_t *voodoo, voodoo_params_t *params, voodoo_state_t *
         voodoo_render_log("%03i:%03i : Ax=%08x dSdX=%016llx dx=%08x  s=%08x\n", x, state->y, state->vertexAx << 8, params->tmu[0].dSdX, dx, state->tmu0_s);
 
         if (SLI_ENABLED) {
-            state->fb_mem = fb_mem = (uint16_t *) &voodoo->fb_mem[(params->draw_offset + ((real_y >> 1) * params->row_width)) & voodoo->fb_mask];
-            state->aux_mem = aux_mem = (uint16_t *) &voodoo->fb_mem[(params->aux_offset + ((real_y >> 1) * params->row_width)) & voodoo->fb_mask];
+            fb_row  = (params->draw_offset + ((real_y >> 1) * params->row_width)) & voodoo->fb_mask;
+            aux_row = (params->aux_offset + ((real_y >> 1) * params->row_width)) & voodoo->fb_mask;
         } else {
             if (params->col_tiled)
-                state->fb_mem = fb_mem = (uint16_t *) &voodoo->fb_mem[(params->draw_offset + (real_y >> 5) * params->row_width + (real_y & 31) * 128) & voodoo->fb_mask];
+                fb_row = (params->draw_offset + (real_y >> 5) * params->row_width + (real_y & 31) * 128) & voodoo->fb_mask;
             else
-                state->fb_mem = fb_mem = (uint16_t *) &voodoo->fb_mem[(params->draw_offset + (real_y * params->row_width)) & voodoo->fb_mask];
+                fb_row = (params->draw_offset + (real_y * params->row_width)) & voodoo->fb_mask;
             if (params->aux_tiled)
-                state->aux_mem = aux_mem = (uint16_t *) &voodoo->fb_mem[(params->aux_offset + (real_y >> 5) * params->aux_row_width + (real_y & 31) * 128) & voodoo->fb_mask];
+                aux_row = (params->aux_offset + (real_y >> 5) * params->aux_row_width + (real_y & 31) * 128) & voodoo->fb_mask;
             else
-                state->aux_mem = aux_mem = (uint16_t *) &voodoo->fb_mem[(params->aux_offset + (real_y * params->row_width)) & voodoo->fb_mask];
+                aux_row = (params->aux_offset + (real_y * params->row_width)) & voodoo->fb_mask;
+        }
+        state->fb_mem = fb_mem = (uint16_t *) &voodoo->fb_mem[fb_row];
+        state->aux_mem = aux_mem = (uint16_t *) &voodoo->fb_mem[aux_row];
+
+        /*The row start is wrapped, the pixels are not: skip rows that would run past the end of video memory*/
+        {
+            const int      x_last   = (x > x2) ? x : x2;
+            const uint32_t x_offset = (uint32_t) ((x_last & 63) | ((x_last >> 6) * 128 * 32 / 2)) * 2 + 2;
+            const uint32_t x_linear = (uint32_t) x_last * 2 + 2;
+            const uint32_t fb_size  = voodoo->fb_mask + 1;
+
+            if (fb_row + (params->col_tiled ? x_offset : x_linear) > fb_size)
+                continue;
+            if ((params->fbzMode & (FBZ_DEPTH_ENABLE | FBZ_DEPTH_WMASK | FBZ_ALPHA_ENABLE)) &&
+                (aux_row + (params->aux_tiled ? x_offset : x_linear) > fb_size))
+                continue;
         }
 
         voodoo_render_log("%03i: x=%08x x2=%08x dx=%08x\n", state->y, x, x2, dx);

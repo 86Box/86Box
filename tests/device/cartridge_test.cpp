@@ -15,9 +15,10 @@ extern "C" {
 #define HAVE_STDARG_H
 #include <86box/86box.h>
 #include <86box/cartridge.h>
+#include <86box/hdd.h>
 #include <86box/mem.h>
-#include <86box/plat.h>
 #include <86box/ui.h>
+#include <86box/plat.h>
 #include <86box/media.h>
 #include <86box/runctl.h>
 }
@@ -117,6 +118,25 @@ cart_image(size_t size, size_t check_size, uint8_t seed)
     return bytes;
 }
 
+std::vector<uint8_t>
+cart_image_version(size_t size, size_t check_size, uint8_t seed, const char *version)
+{
+    auto       bytes = cart_image(size, check_size, seed);
+    const auto length = std::strlen(version);
+
+    std::memcpy(bytes.data() + 0x100, version, length);
+    bytes[check_size - 2] = 0x00;
+    bytes[check_size - 1] = 0x00;
+
+    uint32_t sum = 0;
+    for (size_t i = 0; i < check_size; i += 2)
+        sum += static_cast<uint32_t>(bytes[i]) | (static_cast<uint32_t>(bytes[i + 1]) << 8);
+    const uint16_t fix = static_cast<uint16_t>(0u - (sum & 0xffff));
+    bytes[check_size - 2] = static_cast<uint8_t>(fix & 0xff);
+    bytes[check_size - 1] = static_cast<uint8_t>(fix >> 8);
+    return bytes;
+}
+
 void
 split_even_odd(const std::vector<uint8_t> &image, size_t offset, size_t length,
                std::vector<uint8_t> &even, std::vector<uint8_t> &odd)
@@ -154,6 +174,7 @@ protected:
         memset(cart_fns[1], 0, sizeof(cart_fns[1]));
         memset(cart_fns[0], 0, sizeof(cart_fns[0]));
         mappings.clear(); // A machine hard reset discards mappings before cart_reset.
+        std::memset(hdd, 0, sizeof(hdd));
         machine_is_mindset_stub = 0;
         cart_reset();
     }
@@ -163,6 +184,7 @@ protected:
         cart_close(1);
         cart_close(0);
         mappings.clear();
+        std::memset(hdd, 0, sizeof(hdd));
         machine_is_mindset_stub = 0;
         if (!directory.empty()) {
             std::error_code error;
@@ -432,11 +454,102 @@ TEST_F(CartridgeTest, MindsetAccepts64KCompleteImagesInBothSlots)
     expect_open_bus(0xd0000);
 }
 
+TEST_F(CartridgeTest, MindsetHdRomVersionRejectsUnsupportedSasiGeometry)
+{
+    use_mindset();
+    const auto hd = cart_image_version(0x4000, 0x4000, 61, "Version 1.02");
+    std::vector<uint8_t> lo, hi;
+    split_even_odd(hd, 0, 0x4000, lo, hi);
+    ASSERT_NO_FATAL_FAILURE(write_image("LO.bin", lo));
+    ASSERT_NO_FATAL_FAILURE(write_image("HI.bin", hi));
+
+    /* Version 1.02 provides 841/8/17, not the x1.27 306/8/17 type. */
+    hdd[0].bus_type     = HDD_BUS_SASI;
+    hdd[0].sasi_channel = 0;
+    hdd[0].tracks       = 306;
+    hdd[0].hpc          = 8;
+    hdd[0].spt          = 17;
+    load(0, "HI.bin");
+    EXPECT_EQ(cart_fns[0][0], '\0');
+    expect_open_bus(0x80000);
+
+    /* A geometry provided by version 1.02 is accepted. */
+    hdd[0].tracks = 841;
+    hdd[0].hpc    = 8;
+    hdd[0].spt    = 17;
+    load(0, "LO.bin");
+    ASSERT_NO_FATAL_FAILURE(expect_rom(0x80000, hd));
+    cart_close(0);
+
+    /* One unsupported SASI disk rejects the cartridge for the whole module. */
+    hdd[0].tracks       = 612;
+    hdd[0].hpc          = 4;
+    hdd[0].spt          = 17;
+    hdd[1].bus_type     = HDD_BUS_SASI;
+    hdd[1].sasi_channel = 1;
+    hdd[1].tracks       = 306;
+    hdd[1].hpc          = 8;
+    hdd[1].spt          = 17;
+    load(0, "LO.bin");
+    EXPECT_EQ(cart_fns[0][0], '\0');
+    expect_open_bus(0x80000);
+}
+
+TEST_F(CartridgeTest, MindsetHdRomVersionAcceptsSupportedSasiGeometry)
+{
+    use_mindset();
+    const auto hd = cart_image_version(0x4000, 0x4000, 67, "Version x1.27");
+    std::vector<uint8_t> lo, hi;
+    split_even_odd(hd, 0, 0x4000, lo, hi);
+    ASSERT_NO_FATAL_FAILURE(write_image("LO.bin", lo));
+    ASSERT_NO_FATAL_FAILURE(write_image("HI.bin", hi));
+
+    hdd[0].bus_type     = HDD_BUS_SASI;
+    hdd[0].sasi_channel = 0;
+    hdd[0].tracks       = 306;
+    hdd[0].hpc          = 8;
+    hdd[0].spt          = 17;
+    load(0, "HI.bin");
+    ASSERT_NO_FATAL_FAILURE(expect_rom(0x80000, hd));
+    cart_close(0);
+
+    /* A disk whose geometry matches no x1.27 type is rejected. */
+    hdd[0].hpc = 6;
+    load(0, "LO.bin");
+    EXPECT_EQ(cart_fns[0][0], '\0');
+    expect_open_bus(0x80000);
+}
+
+TEST_F(CartridgeTest, MindsetHdRomUnknownVersionAndNoDiskLoad)
+{
+    use_mindset();
+    const auto hd = cart_image(0x4000, 0x4000, 71);
+    std::vector<uint8_t> lo, hi;
+    split_even_odd(hd, 0, 0x4000, lo, hi);
+    ASSERT_NO_FATAL_FAILURE(write_image("LO.bin", lo));
+    ASSERT_NO_FATAL_FAILURE(write_image("HI.bin", hi));
+
+    /* Without a SASI disk there is no geometry to reject. */
+    load(0, "HI.bin");
+    ASSERT_NO_FATAL_FAILURE(expect_rom(0x80000, hd));
+    cart_close(0);
+
+    /* An unknown ROM version has no whitelist to enforce. */
+    hdd[0].bus_type     = HDD_BUS_SASI;
+    hdd[0].sasi_channel = 0;
+    hdd[0].tracks       = 306;
+    hdd[0].hpc          = 6;
+    hdd[0].spt          = 17;
+    load(0, "LO.bin");
+    ASSERT_NO_FATAL_FAILURE(expect_rom(0x80000, hd));
+}
+
 } // namespace
 
 extern "C" {
 
 int machine = 0;
+hard_disk_t hdd[HDD_SLOTS];
 
 int
 machine_has_cartridge(int)

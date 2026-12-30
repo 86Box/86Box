@@ -16,9 +16,11 @@
 #define HAVE_STDARG_H
 #include <86box/86box.h>
 #include <86box/mem.h>
+#include <86box/hdd.h>
 #include <86box/plat.h>
 #include <86box/plat_dir.h>
 #include <86box/cartridge.h>
+#include <86box/pc98_sasi.h>
 
 #ifdef ENABLE_CART_MINDSET_LOG
 int cart_mindset_do_log = ENABLE_CART_MINDSET_LOG;
@@ -258,6 +260,105 @@ cart_mindset_complete_size(uint32_t size)
            (size == CART_MINDSET_ROM_128K);
 }
 
+typedef enum cart_mindset_hd_rom_t {
+    CART_MINDSET_HD_ROM_UNKNOWN = 0,
+    CART_MINDSET_HD_ROM_X127,
+    CART_MINDSET_HD_ROM_V102,
+} cart_mindset_hd_rom_t;
+
+typedef struct cart_mindset_geom_t {
+    uint16_t cylinders;
+    uint8_t  heads;
+    uint8_t  spt;
+} cart_mindset_geom_t;
+
+/* Geometries provided by each Hard Disk cartridge ROM version; keep these in
+   sync with the drive type tables in src/disk/hdc_mindset_sasi.c. */
+static const cart_mindset_geom_t cart_mindset_hd_x127_geoms[] = {
+    { 306, 4, 17 },
+    { 306, 8, 17 },
+    { 306, 12, 17 },
+};
+
+static const cart_mindset_geom_t cart_mindset_hd_v102_geoms[] = {
+    { 306, 4, 17 },
+    { 612, 4, 17 },
+    { 841, 8, 17 },
+};
+
+static int
+cart_mindset_image_contains(const uint8_t *buf, uint32_t size, const char *text)
+{
+    const size_t len = strlen(text);
+
+    if ((len == 0) || (size < len))
+        return 0;
+    for (uint32_t i = 0; i <= (size - (uint32_t) len); i++) {
+        if (memcmp(buf + i, text, len) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static cart_mindset_hd_rom_t
+cart_mindset_hd_rom_version(const uint8_t *buf, uint32_t size)
+{
+    if (cart_mindset_image_contains(buf, size, "Version x1.27"))
+        return CART_MINDSET_HD_ROM_X127;
+    if (cart_mindset_image_contains(buf, size, "Version 1.02"))
+        return CART_MINDSET_HD_ROM_V102;
+    return CART_MINDSET_HD_ROM_UNKNOWN;
+}
+
+static int
+cart_mindset_hd_geom_matches(const cart_mindset_geom_t *geom, uint32_t tracks, uint32_t heads, uint32_t spt)
+{
+    return (tracks >= geom->cylinders) && (heads == geom->heads) && (spt == geom->spt);
+}
+
+static int
+cart_mindset_hd_geometry_supported(cart_mindset_hd_rom_t version, uint32_t tracks, uint32_t heads, uint32_t spt)
+{
+    const cart_mindset_geom_t *geoms;
+    size_t                     count;
+
+    if (version == CART_MINDSET_HD_ROM_UNKNOWN)
+        return 1;
+
+    if (version == CART_MINDSET_HD_ROM_X127) {
+        geoms = cart_mindset_hd_x127_geoms;
+        count = sizeof(cart_mindset_hd_x127_geoms) / sizeof(cart_mindset_hd_x127_geoms[0]);
+    } else {
+        geoms = cart_mindset_hd_v102_geoms;
+        count = sizeof(cart_mindset_hd_v102_geoms) / sizeof(cart_mindset_hd_v102_geoms[0]);
+    }
+
+    for (size_t i = 0; i < count; i++) {
+        if (cart_mindset_hd_geom_matches(&geoms[i], tracks, heads, spt))
+            return 1;
+    }
+    return 0;
+}
+
+static int
+cart_mindset_hd_geometry_ok(cart_mindset_hd_rom_t version)
+{
+    if (version == CART_MINDSET_HD_ROM_UNKNOWN)
+        return 1;
+
+    for (int i = 0; i < HDD_NUM; i++) {
+        const hard_disk_t *disk = &hdd[i];
+
+        if ((disk->bus_type != HDD_BUS_SASI) || (disk->sasi_channel >= PC98_SASI_MAX_UNITS))
+            continue;
+        if ((disk->tracks == 0) || (disk->hpc == 0) || (disk->spt == 0))
+            continue;
+        if (!cart_mindset_hd_geometry_supported(version, disk->tracks, disk->hpc, disk->spt))
+            return 0;
+    }
+    return 1;
+}
+
 static int
 cart_mindset_load_generic(int drive, const uint8_t *data, uint32_t size)
 {
@@ -287,6 +388,7 @@ cart_mindset_load_hd(int drive, const char *fn, const uint8_t *data, uint32_t si
     uint8_t    *result = NULL;
     char       **names = NULL;
     int         count;
+    int         version_mismatch = 0;
     char        path[MAX_IMAGE_PATH_LEN];
     const char *selected_name = cart_mindset_basename(fn);
 
@@ -326,12 +428,22 @@ cart_mindset_load_hd(int drive, const char *fn, const uint8_t *data, uint32_t si
                 image = NULL;
             }
         }
-        if (image != NULL)
-            result = image;
+        if (image != NULL) {
+            const cart_mindset_hd_rom_t version = cart_mindset_hd_rom_version(image, CART_MINDSET_ROM_16K);
+
+            if (!cart_mindset_hd_geometry_ok(version)) {
+                cart_mindset_log("cart_mindset_load_hd(): cartridge ROM version %d does not support the SASI disk geometry\n",
+                                 (int) version);
+                free(image);
+                image            = NULL;
+                version_mismatch = 1;
+            } else
+                result = image;
+        }
 
         free(candidate);
         candidate = NULL;
-        if (result != NULL)
+        if ((result != NULL) || version_mismatch)
             break;
     }
 
