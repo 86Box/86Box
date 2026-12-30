@@ -401,10 +401,8 @@ pattern_at(const upd7220_t *g, unsigned cycle)
 }
 
 static void
-next_pixel(upd7220_t *g, unsigned direction)
+step_dot(upd7220_t *g, unsigned direction, uint16_t p)
 {
-    /* GD also selects the graphics drawing pitch in bitmap display mode. */
-    uint16_t p = effective_pitch(g, true);
     switch (direction & 7) {
         case 0:
             g->ead += p;
@@ -448,6 +446,13 @@ next_pixel(upd7220_t *g, unsigned direction)
             break;
     }
     g->ead &= address_mask(g);
+}
+
+static void
+next_pixel(upd7220_t *g, unsigned direction)
+{
+    /* GD also selects the graphics drawing pitch in bitmap display mode. */
+    step_dot(g, direction, effective_pitch(g, true));
 }
 
 static void
@@ -856,6 +861,17 @@ queue_word_for_read(upd7220_t *g, uint16_t value, unsigned type)
 }
 
 static void
+next_rdat_address(upd7220_t *g)
+{
+    /* On the EC 1834 COL, graphics word reads advance the dot mask.
+     * Keep the transfer pitch even when GD halves the drawing pitch. */
+    if (g->model != upd72020 && g->transfer_type == 0 && (g->mode & 0x22) == 0x02)
+        step_dot(g, g->figs.dir, effective_pitch(g, false));
+    else
+        next_word(g, g->figs.dir);
+}
+
+static void
 rdat_fill(upd7220_t *g)
 {
     unsigned type = g->transfer_type;
@@ -863,7 +879,7 @@ rdat_fill(upd7220_t *g)
         queue_word_for_read(g, read_vram_type(g, type), type);
         g->transfer_words_left--;
         if (g->transfer_words_left)
-            next_word(g, g->figs.dir);
+            next_rdat_address(g);
     }
     fifo_status(g);
 }
@@ -871,9 +887,10 @@ rdat_fill(upd7220_t *g)
 static void
 start_read_transfer(upd7220_t *g)
 {
+    /* RDAT takes DC words or bytes. WDAT writes its first value DC + 1 times. */
     g->transfer_type       = (uint8_t) ((g->cr >> 3) & 3);
     g->bitmap_mod          = (uint8_t) (g->cr & 3);
-    g->transfer_words_left = (uint32_t) g->figs.dc + 1;
+    g->transfer_words_left = g->figs.dc;
     fifo_direction(g, FIFO_READ);
 }
 
