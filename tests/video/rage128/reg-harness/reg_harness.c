@@ -29393,10 +29393,9 @@ vectors_ov0_crop_start(rage128_t *dev)
 }
 
 /* The modeled DVD subpicture block latches SUBPIC_CNTL so a parser's
-   read-modify-write preserves display enable. NEW_FRAME reads back clear
-   as a consumed strobe; the index/data pair exposes palette RAM. A live
-   subpicture blends its 2bpp classes through COLOR_CONTRAST into the
-   overlay pixel pipe. */
+   read-modify-write preserves the display and highlight enables; the
+   index/data pair exposes palette RAM. A live subpicture blends its 2bpp
+   classes through COLOR_CONTRAST into the overlay pixel pipe. */
 static void
 vectors_subpic(rage128_t *dev)
 {
@@ -29405,12 +29404,12 @@ vectors_subpic(rage128_t *dev)
     bitmap_t *bm;
     uint32_t *p;
 
-    /* latch + strobe semantics */
+    /* latch semantics */
     wr(dev, RAGE128_SUBPIC_CNTL, 1);
     check32("subpic: CNTL display-en latches", rd(dev, RAGE128_SUBPIC_CNTL), 1);
     wr(dev, RAGE128_SUBPIC_CNTL, rd(dev, RAGE128_SUBPIC_CNTL) | 2);
-    check32("subpic: NEW_FRAME strobe reads back clear",
-            rd(dev, RAGE128_SUBPIC_CNTL), 1);
+    check32("subpic: CNTL highlight bit latches beside display-en",
+            rd(dev, RAGE128_SUBPIC_CNTL), 3);
     wr(dev, RAGE128_SUBPIC_COLOR_CONTRAST, 0x00230f00);
     check32("subpic: COLOR_CONTRAST latches",
             rd(dev, RAGE128_SUBPIC_COLOR_CONTRAST), 0x00230f00);
@@ -29525,8 +29524,9 @@ vectors_subpic(rage128_t *dev)
     check_true("subpic: display-en off is inert",
                p[0] == makecol32(255, 255, 255));
 
-    /* strobe latch: a shadow write without NEW_FRAME must not reach the
-       compositor (the driver flips PXD mid-scan; live sampling tears) */
+    /* frame latch: a register write inside a frame must not reach the
+       compositor before the next one (the driver flips PXD mid-scan;
+       live sampling tears) */
     wr(dev, RAGE128_SUBPIC_CNTL, 3);
     dev->frame_count = (dev->frame_count + 1) & 0x1fffff; /* vblank commit */
     rage128_overlay_draw(svga, 0);
@@ -43856,7 +43856,7 @@ run_lfb_marks(void)
 /* subpicture whose class pattern does not repeat, so a fetch that is   */
 /* off by any number of pixels or rows shows up. Palette entries 0 to 3 */
 /* serve the global color word and 4 to 7 the button highlight's, each  */
-/* an own gray at full contrast.                                        */
+/* a gray of its own at full contrast.                                  */
 /* ------------------------------------------------------------------ */
 #define SPIC_BUF   0x00600000u
 #define SPIC_PITCH 64u
@@ -44051,6 +44051,109 @@ run_subpic_x0(void)
     }
 }
 
+/* SUBPIC_CNTL bit 1 turns the button highlight on. It is a plain
+   read/write bit, and the highlight rectangle counts only while it is
+   set. The driver changes it by reading the register, and leaves the
+   last rectangle in place when it turns the highlight off. */
+static void
+run_subpic_hli(void)
+{
+    static const spic_t s = { 0, 50, 2, 11, 0, 0x10000, 0x18000, 0x18000, 0, 9, 38, 4, 7 };
+    static const spic_t none = { 0, 50, 2, 11, 0, 0x10000, 0x18000, 0x18000, 0, 9, 9, 4, 4 };
+
+    for (int gl = 0; gl < 2; gl++) {
+        rage128_t  *dev  = rage128_init(gl ? &ati_xpert128_pci_device : &ati_rage128_pro_device);
+        bitmap_t   *bm   = spic_open(dev);
+        const char *chip = gl ? "GL" : "Pro";
+        uint32_t    mmio = dev->mmio_base + RAGE128_SUBPIC_CNTL;
+        spic_t      on   = s;
+        char        row[128];
+
+        on.hl = 1;
+#define HLI_READ(what, want)                                                  \
+    do {                                                                      \
+        snprintf(row, sizeof(row), "subpic highlight: %s, %s", chip, what);   \
+        check32(row, rd(dev, RAGE128_SUBPIC_CNTL), want);                     \
+    } while (0)
+#define HLI_DRAW(what, pic, ecp, shown, frame)                                \
+    do {                                                                      \
+        snprintf(row, sizeof(row), "subpic highlight: %s, %s", chip, what);   \
+        spic_check(dev, bm, row, pic, ecp, shown, frame);                     \
+    } while (0)
+
+        /* read back */
+        wr(dev, RAGE128_SUBPIC_CNTL, 2);
+        HLI_READ("2 reads back", 2);
+        wr(dev, RAGE128_SUBPIC_CNTL, rd(dev, RAGE128_SUBPIC_CNTL) | 1);
+        HLI_READ("display on by read-modify-write keeps the highlight bit", 3);
+        wr(dev, RAGE128_SUBPIC_CNTL, rd(dev, RAGE128_SUBPIC_CNTL) & ~2u);
+        HLI_READ("highlight off by read-modify-write keeps the display bit", 1);
+        wr(dev, RAGE128_SUBPIC_CNTL, 0x733);
+        HLI_READ("all documented bits read back", 0x733);
+
+        /* byte and word writes */
+        wr(dev, RAGE128_SUBPIC_CNTL, 0x300);
+        rage128_mmio_writeb(mmio, 0x02, dev);
+        HLI_READ("byte 0 write of 2 keeps byte 1", 0x302);
+        rage128_mmio_writeb(mmio + 1, 0x00, dev);
+        HLI_READ("byte 1 write keeps the highlight bit", 0x002);
+        snprintf(row, sizeof(row), "subpic highlight: %s, byte 0 read", chip);
+        check32(row, rage128_mmio_readb(mmio, dev), 0x02);
+        rage128_mmio_writeb(mmio, (uint8_t) (rage128_mmio_readb(mmio, dev) | 1), dev);
+        HLI_READ("byte read-modify-write", 0x003);
+        rage128_mmio_writew(mmio + 2, 0x0000, dev);
+        HLI_READ("upper word write keeps the low bits", 0x003);
+        rage128_mmio_writew(mmio, 0x0001, dev);
+        HLI_READ("low word write clears the bit", 0x001);
+
+        /* the rectangle, through the driver's own order of writes */
+        for (int ecp = 0; ecp < 2; ecp++) {
+            char what[96];
+
+            spic_program(dev, &s, ecp);
+            wr(dev, RAGE128_SUBPIC_CNTL, 1);
+            snprintf(what, sizeof(what), "bit off, rectangle set, ECP_DIV %d", ecp);
+            HLI_DRAW(what, &s, ecp, 1, 1);
+            wr(dev, RAGE128_SUBPIC_CNTL, rd(dev, RAGE128_SUBPIC_CNTL) | 2);
+            snprintf(what, sizeof(what), "bit on in the frame being drawn, ECP_DIV %d", ecp);
+            HLI_DRAW(what, &s, ecp, 1, 0);
+            snprintf(what, sizeof(what), "bit on from the next frame, ECP_DIV %d", ecp);
+            HLI_DRAW(what, &on, ecp, 1, 1);
+            wr(dev, RAGE128_SUBPIC_CNTL, rd(dev, RAGE128_SUBPIC_CNTL) & ~2u);
+            snprintf(what, sizeof(what), "bit off again, old rectangle left, ECP_DIV %d", ecp);
+            HLI_DRAW(what, &s, ecp, 1, 1);
+            snprintf(row, sizeof(row), "subpic highlight: %s, the rectangle registers stay, ECP_DIV %d",
+                     chip, ecp);
+            check_true(row, rd(dev, RAGE128_SUBPIC_HL_TOP) == ((4u << 16) | 9u)
+                                && rd(dev, RAGE128_SUBPIC_HL_BOTTOM) == ((7u << 16) | 38u));
+        }
+
+        /* the display bit rules both */
+        spic_program(dev, &s, 0);
+        wr(dev, RAGE128_SUBPIC_CNTL, 2);
+        HLI_DRAW("highlight on, subpicture off: video only", &s, 0, 0, 1);
+        wr(dev, RAGE128_SUBPIC_CNTL, rd(dev, RAGE128_SUBPIC_CNTL) | 1);
+        HLI_DRAW("subpicture on again by read-modify-write", &on, 0, 1, 1);
+        spic_program(dev, &none, 0);
+        HLI_DRAW("bit on, empty rectangle", &none, 0, 1, 1);
+
+        /* reset turns both off */
+        spic_program(dev, &s, 0);
+        wr(dev, RAGE128_SUBPIC_CNTL, 3);
+        rage128_ov0_reset(dev);
+        HLI_READ("reset clears the register", 0);
+        target_free(&dev->svga, bm);
+        bm = spic_open(dev);
+        spic_program(dev, &s, 0);
+        HLI_DRAW("after reset: video only", &s, 0, 0, 1);
+        wr(dev, RAGE128_SUBPIC_CNTL, 1);
+        HLI_DRAW("after reset, display on: no highlight", &s, 0, 1, 1);
+#undef HLI_READ
+#undef HLI_DRAW
+        spic_close(dev, bm);
+    }
+}
+
 static const char *const shard_units[] = {
     "gpu-tuple-reload", "inline-pace", "agp-oracle",
     "agp-16mb", "pci-xpert128", "pci-aiw128", "pci-variant", "monid-mask", "amcgpio",
@@ -44063,7 +44166,7 @@ static const char *const shard_units[] = {
     "sec-persp", "sec-only", "dst-1555-4444", "plane-mask-alias", "zoff-tfog",
     "float-color",
     "stipple-fast", "lanegap-expectedfail", "gpu-carry", "gpu-r2d", "tex-keep",
-    "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks", "subpic-x0",
+    "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks", "subpic-x0", "subpic-hli",
     "maxx-secondary", "tex-keep-wrap", "tex-cache-wrap"
 };
 static char *selected_units;
@@ -44839,6 +44942,8 @@ main(int argc, char **argv)
         run_lfb_marks();
     if (unit_selected("subpic-x0"))
         run_subpic_x0();
+    if (unit_selected("subpic-hli"))
+        run_subpic_hli();
     if (getenv("R128_LANEGAP"))
         if (unit_selected("lanegap-expectedfail"))
             run_lanegap_expectedfail();

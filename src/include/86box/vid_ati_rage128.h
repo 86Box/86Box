@@ -354,10 +354,8 @@ typedef struct rage128_t {
                                    (bit 3) and OV0_VBLANK_DURING_LOCK (bit 1)
                                    are never stored, reads synthesize them */
     /* DVD subpicture block (vid_ati_rage128_ov0.c). Registers keep what
-       was written and read it back (only the new-frame strobe,
-       RAGE128_SUBPIC_CNTL_NEW_FRAME, reads as 0): the DVD driver's
-       subpicture parser
-       read-modify-writes them and would lose the display enable
+       was written and read it back: the DVD driver read-modify-writes
+       them and would lose the display or the highlight enable
        otherwise. The palette RAM sits behind the index / data pair at
        0x057c / 0x0580. */
     struct {
