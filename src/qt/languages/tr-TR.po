@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-30 13:04+0000\n"
+"PO-Revision-Date: 2026-12-30 13:07+0000\n"
 "Last-Translator: Hisuzu <185547947+sentogahara@users.noreply.github.com>\n"
 "Language-Team: Turkish <https://weblate.86box.net/projects/86box/86box/tr/>\n"
 "Language: tr-TR\n"
@@ -1305,14 +1305,18 @@ msgstr "Altağ:"
 
 msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
 msgstr ""
-"Bu SLiRP adaptörüne özel /24 altağı. Burada yalnızca ilk üç sekizliler "
+"Bu SLiRP aygıtına özel /24 altağı. Burada yalnızca ilk üç sekizliler "
 "(oktetler) belirlenebilir. Varsayılan değerler için boş bırakın."
 
 msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
 msgstr ""
+"Loopback (127.0.0.0/8), D/E sınıfı (224.0.0.0/3) ve bu ağ (0.0.0.0/24) "
+"öneklerine izin verilmemektedir."
 
 msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
 msgstr ""
+"Bu önek, özel aralıkların (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) "
+"dışındadır.  İnternet erişimi kısıtlanabilir."
 
 msgid "Ports (COM & LPT)"
 msgstr "Bağlantı noktaları (COM & LPT)"
@@ -1330,7 +1334,7 @@ msgid "Serial ports:"
 msgstr "Seri bağlantı noktaları:"
 
 msgid "Adapters"
-msgstr ""
+msgstr "Aygıtlar"
 
 msgid "Primary (COM1, COM2)"
 msgstr ""
