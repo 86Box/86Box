@@ -24,6 +24,7 @@ int             io_delay_multi;
 int             pci_flags;
 uint32_t        pci_base;
 uint32_t        pci_size;
+vga_window_t    vga_window;
 
 void
 fatal(const char *fmt, ...)
