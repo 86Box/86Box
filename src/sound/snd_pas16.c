@@ -278,6 +278,8 @@ typedef struct pas16_t {
 
     uint16_t ym3802_gen_timer;
     pc_timer_t ym3802_gentimer;
+    pc_timer_t midi_ts_timer;
+    uint8_t    midi_prescale;
 
     nsc_mixer_t   nsc_mixer;
     mv508_mixer_t mv508_mixer;
@@ -978,7 +980,7 @@ pas_scsi_timer_on_auto(void *ext_priv, double period)
 static void
 pas16_update_irq(pas16_t *pas16)
 {
-    if (pas16->midi_stat & pas16->midi_ctrl & 0x1c) {
+    if (pas16->midi_stat & pas16->midi_ctrl & 0x1d) {
         pas16->irq_stat |= PAS16_INT_MIDI;
         if ((pas16->irq != -1) && (pas16->irq_ena & PAS16_INT_MIDI))
             picint(1 << pas16->irq);
@@ -987,6 +989,19 @@ pas16_update_irq(pas16_t *pas16)
         if ((pas16->irq != -1) && !(pas16->irq_stat & 0x0f))
             picintc(1 << pas16->irq);
     }
+}
+
+static void
+pas16_midi_ts_poll(void *priv)
+{
+    pas16_t *pas16 = priv;
+
+    /* 1B88h D0, time stamp interrupt; the period is (N + 1) / 2 ms (1788h). */
+    pas16->midi_stat |= 0x01;
+    pas16_update_irq(pas16);
+
+    if (pas16->midi_ctrl & 0x01)
+        timer_on_auto(&pas16->midi_ts_timer, ((double) pas16->midi_prescale + 1.0) * 500.0);
 }
 
 static void
@@ -1669,7 +1684,8 @@ pas16_reset_regs(void *priv)
     pas16->dma8_ff = 0;
 
     midi_tx_reset(&pas16->midi_tx);
-    pas16->midi_stat &= ~0x58;
+    pas16->midi_stat &= ~0x59;
+    timer_disable(&pas16->midi_ts_timer);
     pas16->irq_ena = 0x00;
     pas16->irq_stat = 0x00;
 
@@ -2559,6 +2575,10 @@ pas16_out(uint16_t port, uint8_t val, void *priv)
             pas16_log("Now in: %s (%02X)\n", (pas16->pcm_ctrl & PAS16_PCM_MONO) ? "Mono" : "Stereo", val);
             break;
 
+        case 0x1400:
+            pas16->midi_prescale = val;
+            break;
+
         case 0x1401:
         case 0x1403:
             pas16->midi_ctrl = val;
@@ -2568,6 +2588,11 @@ pas16_out(uint16_t port, uint8_t val, void *priv)
             }
             pas16->midi_uart_out = !(val & 0x40);
             pas16->midi_uart_in = !(val & 0x20) && (val & 0x04);
+
+            if (!(val & 0x01))
+                timer_disable(&pas16->midi_ts_timer);
+            else if (!timer_is_enabled(&pas16->midi_ts_timer))
+                timer_on_auto(&pas16->midi_ts_timer, ((double) pas16->midi_prescale + 1.0) * 500.0);
 
             pas16_update_irq(pas16);
             break;
@@ -3806,6 +3831,7 @@ pas_init(UNUSED(const device_t *info))
 
     pas16->pit = device_add(&i8253_ext_io_fast_device);
     midi_tx_init(&pas16->midi_tx, NULL, 17, pas_tx_update, pas16);
+    timer_add(&pas16->midi_ts_timer, pas16_midi_ts_poll, pas16, 0);
     pas16_reset(pas16);
     pas16->pit->dev_priv = pas16;
     if (pas16->has_scsi) {
@@ -3907,6 +3933,7 @@ pas16_init(const device_t *info)
 
     pas16->pit = device_add(&i8253_ext_io_fast_device);
     midi_tx_init(&pas16->midi_tx, NULL, 16, pas16_tx_complete, pas16);
+    timer_add(&pas16->midi_ts_timer, pas16_midi_ts_poll, pas16, 0);
     pas16_reset(pas16);
     pas16->pit->dev_priv = pas16;
     pas16->irq = pas16->type ? 10 : 5;
