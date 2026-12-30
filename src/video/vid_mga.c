@@ -6212,10 +6212,13 @@ blit_bitblt(mystique_t *mystique)
                                 break;
                         }
 
-                        if (mystique->dwgreg.sgn.sdy)
+                        if (mystique->dwgreg.sgn.sdy) {
                             mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & PITCH_MASK);
-                        else
+                            mystique->dwgreg.selline = (mystique->dwgreg.selline - 1) & 7;
+                        } else {
                             mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
+                        }
                     }
                     break;
 
@@ -6325,10 +6328,13 @@ blit_bitblt(mystique_t *mystique)
                                 break;
                         }
 
-                        if (mystique->dwgreg.sgn.sdy)
+                        if (mystique->dwgreg.sgn.sdy) {
                             mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & PITCH_MASK);
-                        else
+                            mystique->dwgreg.selline = (mystique->dwgreg.selline - 1) & 7;
+                        } else {
                             mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
+                        }
                     }
                     break;
                 case DWGCTRL_BLTMOD_BMONOLEF:
@@ -6412,10 +6418,13 @@ blit_bitblt(mystique_t *mystique)
                                 break;
                         }
 
-                        if (mystique->dwgreg.sgn.sdy)
+                        if (mystique->dwgreg.sgn.sdy) {
                             mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & PITCH_MASK);
-                        else
+                            mystique->dwgreg.selline = (mystique->dwgreg.selline - 1) & 7;
+                        } else {
                             mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
+                        }
                     }
                     break;
 
@@ -6517,10 +6526,13 @@ blit_bitblt(mystique_t *mystique)
                                 src_addr = ((src_addr + 32) & 0xe0) | (src_addr & ~0xe0);
                         }
 
-                        if (mystique->dwgreg.sgn.sdy)
+                        if (mystique->dwgreg.sgn.sdy) {
                             mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & PITCH_MASK);
-                        else
+                            mystique->dwgreg.selline = (mystique->dwgreg.selline - 1) & 7;
+                        } else {
                             mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
+                        }
                     }
                     break;
 
