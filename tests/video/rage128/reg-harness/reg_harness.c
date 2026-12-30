@@ -33811,6 +33811,216 @@ vectors_reg_scale_906(rage128_t *dev)
     wr(dev, RAGE128_SCALE_3D_DATATYPE, 0);
 }
 
+/* The scaler's YUV to RGB converter, reached by a stretch from a packed
+   YUV 4:2:2 source to an RGB destination. The expected pixels are the
+   measured rule worked out here: Y held to 16..235, U and V to 16..240,
+   y = (74 * (Y - 16) + 32) >> 6, red y + (100 * V' >> 6), green
+   y - (25 * U' >> 6) - (52 * V' >> 6), blue y + 2 * U', with
+   U' = U - 128 and V' = V - 128. With the filter on, Y, U and V are
+   blended first and converted after. */
+#define YCV_W 32u
+#define YCV_H 16u
+
+static uint32_t
+ycv_rgb(int y, int u, int v)
+{
+    int c[3];
+
+    y    = y < 16 ? 16 : y > 235 ? 235 : y;
+    u    = (u < 16 ? 16 : u > 240 ? 240 : u) - 128;
+    v    = (v < 16 ? 16 : v > 240 ? 240 : v) - 128;
+    y    = (74 * (y - 16) + 32) >> 6;
+    c[0] = y + ((100 * v) >> 6);
+    c[1] = y - ((25 * u) >> 6) - ((52 * v) >> 6);
+    c[2] = y + 2 * u;
+    for (int i = 0; i < 3; i++)
+        c[i] = c[i] < 0 ? 0 : c[i] > 255 ? 255 : c[i];
+    return 0xff000000u | ((uint32_t) c[0] << 16) | ((uint32_t) c[1] << 8) | (uint32_t) c[2];
+}
+
+/* Channel k (0 = Y, 1 = U, 2 = V) of source pixel (x, y). */
+static int
+ycv_chan(rage128_t *dev, int sdt, uint32_t x, uint32_t y, int k)
+{
+    const uint8_t *p = &dev->svga.vram[S906_SRC + y * YCV_W * 2 + (x & ~1u) * 2];
+
+    if (sdt == 11)
+        return k == 0 ? p[(x & 1) * 2] : p[k == 1 ? 1 : 3];
+    return k == 0 ? p[(x & 1) * 2 + 1] : p[k == 1 ? 0 : 2];
+}
+
+static uint32_t
+ycv_pack(uint32_t c, uint32_t ddt)
+{
+    uint32_t r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, b = c & 0xff;
+
+    switch (ddt) {
+        case 3:
+            return 0x8000u | ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+        case 4:
+            return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+        case 15:
+            return 0xf000u | ((r >> 4) << 8) | (g & 0xf0) | (b >> 4);
+        default:
+            return c;
+    }
+}
+
+/* Send the stretch as a 0x96 packet and count the pixels of the w x h
+   rect at (0, 0) that differ from the model. inc is both increments,
+   filt the bilinear filter, warm GMC_CONVERSION_TEMP. When late is not
+   NULL it gets the number of pixels that a conversion before the filter
+   would draw differently. */
+static int
+ycv_run(rage128_t *dev, int sdt, uint32_t ddt, uint32_t w, uint32_t h, uint32_t inc,
+        int filt, int warm, int *late)
+{
+    uint32_t pl[13];
+    int      bad = 0;
+
+    memset(&dev->svga.vram[S906_DPKT], S906_FILL, S906_DPX * 4 * h);
+    wr(dev, RAGE128_SCALE_SCR_HEIGHT_WIDTH, (YCV_H << 16) | YCV_W);
+    flush_sync(dev);
+    pl[0]  = 0x00000002u | (15u << 4) | (ddt << 8) | (3u << 12) | ((uint32_t) warm << 15)
+           | (0xccu << 16) | (2u << 24);
+    pl[1]  = ((S906_DPX / 8) << 21) | (S906_DPKT >> 5);
+    pl[2]  = filt ? 0x100u : 0x500u;
+    pl[3]  = 0x00800000u;
+    pl[4]  = 0x02180840u;
+    pl[5]  = (uint32_t) sdt;
+    pl[6]  = S906_SRC;
+    pl[7]  = YCV_W / 8;
+    pl[8]  = 0;
+    pl[9]  = inc;
+    pl[10] = inc;
+    pl[11] = 0;
+    pl[12] = (h << 16) | w;
+    rage128_2d_packet3(dev, 0x96u << 8, pl, 13);
+    flush_sync(dev);
+    if (late)
+        *late = 0;
+    for (uint32_t y = 0; y < h; y++)
+        for (uint32_t x = 0; x < w; x++) {
+            uint32_t sx = (x * inc) >> 16, sy = (y * inc) >> 16;
+            uint32_t sx1 = sx + 1 < YCV_W ? sx + 1 : sx, sy1 = sy + 1 < YCV_H ? sy + 1 : sy;
+            int      wx = filt ? (int) ((x * inc >> 8) & 0xff) : 0;
+            int      wy = filt ? (int) ((y * inc >> 8) & 0xff) : 0;
+            uint32_t want, first = 0xff000000u, corner[4], got;
+            int      c[3];
+
+            for (int k = 0; k < 3; k++) {
+                int t = (ycv_chan(dev, sdt, sx, sy, k) * (256 - wx)
+                         + ycv_chan(dev, sdt, sx1, sy, k) * wx) >> 8;
+                int b = (ycv_chan(dev, sdt, sx, sy1, k) * (256 - wx)
+                         + ycv_chan(dev, sdt, sx1, sy1, k) * wx) >> 8;
+
+                c[k] = (t * (256 - wy) + b * wy) >> 8;
+            }
+            want = ycv_pack(ycv_rgb(c[0], c[1], c[2]), ddt);
+            for (int i = 0; i < 4; i++) {
+                uint32_t cx = (i & 1) ? sx1 : sx, cy = (i & 2) ? sy1 : sy;
+
+                corner[i] = ycv_rgb(ycv_chan(dev, sdt, cx, cy, 0), ycv_chan(dev, sdt, cx, cy, 1),
+                                    ycv_chan(dev, sdt, cx, cy, 2));
+            }
+            for (int sh = 0; sh < 24; sh += 8) {
+                int t = ((int) ((corner[0] >> sh) & 0xff) * (256 - wx)
+                         + (int) ((corner[1] >> sh) & 0xff) * wx) >> 8;
+                int b = ((int) ((corner[2] >> sh) & 0xff) * (256 - wx)
+                         + (int) ((corner[3] >> sh) & 0xff) * wx) >> 8;
+
+                first |= (uint32_t) ((t * (256 - wy) + b * wy) >> 8) << sh;
+            }
+            if (late && ycv_pack(first, ddt) != want)
+                ++*late;
+            if (ddt == 6)
+                got = *(uint32_t *) &dev->svga.vram[S906_DPKT + (y * S906_DPX + x) * 4];
+            else
+                got = *(uint16_t *) &dev->svga.vram[S906_DPKT + (y * S906_DPX + x) * 2];
+            bad += got != want;
+        }
+    return bad;
+}
+
+static void
+vectors_yuv_convert(rage128_t *dev)
+{
+    static const uint32_t ddts[4] = { 6, 4, 3, 15 };
+    static const struct {
+        uint8_t     y, u, v;
+        uint32_t    want;
+        const char *name;
+    } known[] = {
+        { 128, 128, 160, 0xffb46882u, "128,128,160 is 180,104,130" },
+        { 235, 128, 128, 0xfffdfdfdu, "235,128,128 is 253 gray"    },
+        { 16,  128, 128, 0xff000000u, "16,128,128 is black"        },
+        { 255, 128, 128, 0xfffdfdfdu, "Y 255 is held to 235"       },
+        { 0,   128, 128, 0xff000000u, "Y 0 is held to 16"          },
+        { 128, 255, 128, 0xff8257ffu, "U 255 is held to 240"       },
+        { 128, 128, 0,   0xff00dd82u, "V 0 is held to 16"          },
+    };
+    uint64_t q0 = 0, q1 = 0, b0 = 0, b1 = 0;
+    int      gpu = dev->gpu && rage128_gpu_2d_verifying(dev);
+    int      nq = 0, late = 0;
+    char     what[128];
+    uint8_t *src = &dev->svga.vram[S906_SRC];
+
+    flush_sync(dev);
+    wr(dev, RAGE128_DP_WRITE_MASK, 0xffffffff);
+    wr(dev, RAGE128_DEFAULT_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_SC_TOP_LEFT, 0);
+    wr(dev, RAGE128_SC_BOTTOM_RIGHT, 0x1fff1fff);
+    wr(dev, RAGE128_AUX_SC_CNTL, 0);
+    wr(dev, RAGE128_CLR_CMP_CNTL, 0);
+    if (gpu) {
+        harness_gpu_fab_q2d(dev->gpu, 5, &q0, NULL, NULL, NULL);
+        b0 = harness_gpu_q2d_bad(dev->gpu, 5);
+    }
+
+    for (unsigned i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+        for (uint32_t n = 0; n < YCV_W * YCV_H * 2; n += 4) {
+            src[n] = src[n + 2] = known[i].y;
+            src[n + 1]          = known[i].u;
+            src[n + 3]          = known[i].v;
+        }
+        (void) ycv_run(dev, 11, 6, YCV_W, YCV_H, 0x10000u, 0, 0, NULL);
+        nq++;
+        snprintf(what, sizeof(what), "2d yuv: Y,U,V %s", known[i].name);
+        check32(what, *(uint32_t *) &dev->svga.vram[S906_DPKT], known[i].want);
+    }
+
+    /* every byte value in every channel */
+    s906_src(dev, YCV_W * YCV_H * 2);
+    for (int sdt = 11; sdt <= 12; sdt++) {
+        const char *order = sdt == 11 ? "VYUY" : "YVYU";
+
+        for (int d = 0; d < 4; d++) {
+            snprintf(what, sizeof(what), "2d yuv: %s 1:1 into datatype %u, wrong pixels", order, ddts[d]);
+            check32(what, (uint32_t) ycv_run(dev, sdt, ddts[d], YCV_W, YCV_H, 0x10000u, 0, 0, NULL), 0);
+            nq++;
+        }
+        snprintf(what, sizeof(what), "2d yuv: %s with GMC_CONVERSION_TEMP set, wrong pixels", order);
+        check32(what, (uint32_t) ycv_run(dev, sdt, 6, YCV_W, YCV_H, 0x10000u, 0, 1, NULL), 0);
+        snprintf(what, sizeof(what), "2d yuv: %s 2x filtered into 8888, wrong pixels", order);
+        check32(what, (uint32_t) ycv_run(dev, sdt, 6, YCV_W * 2, YCV_H, 0x8000u, 1, 0, &late), 0);
+        snprintf(what, sizeof(what), "2d yuv: control: %s converting before the filter differs", order);
+        check_true(what, late > 100);
+        snprintf(what, sizeof(what), "2d yuv: %s filtered by 0x6b30 into 565, wrong pixels", order);
+        check32(what, (uint32_t) ycv_run(dev, sdt, 4, YCV_W * 2, YCV_H, 0x6b30u, 1, 0, NULL), 0);
+        nq += 3;
+    }
+
+    if (gpu) {
+        harness_gpu_fab_q2d(dev->gpu, 5, &q1, NULL, NULL, NULL);
+        b1 = harness_gpu_q2d_bad(dev->gpu, 5);
+        check32("2d yuv: GPU: every stretch queued on table 5", (uint32_t) (q1 - q0), (uint32_t) nq);
+        check32("2d yuv: GPU: the table-5 oracle finds the queue equal to the walk",
+                (uint32_t) (b1 - b0), 0);
+    }
+    wr(dev, RAGE128_SCALE_SCR_HEIGHT_WIDTH, 0);
+    wr(dev, RAGE128_DP_GUI_MASTER_CNTL, 0x00000002u | (15u << 4) | (6u << 8) | (3u << 12) | (0xccu << 16) | (2u << 24));
+}
+
 /* 939: the scaler alpha blend in the shape the Windows 2000 display
    driver's AlphaBlend sends it (Explorer's translucent selection
    rectangle): the interpolator alpha at 0x1a88-0x1a90 set to (0, 0,
@@ -36958,6 +37168,7 @@ run_gpu2d_verify(void)
     vectors_scale_inc_412(dev);
     vectors_scale_pitch_bit9(dev);
     vectors_reg_scale_906(dev);
+    vectors_yuv_convert(dev);
     vectors_stretch_rows_921(dev);
     vectors_stretch_rows_930(dev);
     vectors_scale_alpha_939(dev);

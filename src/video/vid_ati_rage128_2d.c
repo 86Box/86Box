@@ -3761,21 +3761,16 @@ rage128_2d_val_argb(uint32_t v, int dt)
     }
 }
 
-/* A packed YUV 4:2:2 texel (datatype 11 or 12) through the YUV to RGB
-   converter, ARGB8888 out. The chroma comes from the aligned pair of
+/* A packed YUV 4:2:2 texel (datatype 11 or 12) as 0xff, Y, U and V, one
+   byte each from the top, so that the scaler filter can blend it like an
+   ARGB8888 value. The chroma comes from the aligned pair of
    pixels that share it (this assumes the source lines are a whole
    number of qwords, as SECONDARY_SCALE_PITCH requires; RRG:
    SECONDARY_SCALE_PITCH, p. 3-160 / PDF 178). The bytes of a pair are
    Y0 U Y1 V for datatype 11 (VYUY) and U Y0 V Y1 for datatype 12 (YVYU)
-   (Rage Pro guide, sec. 8.5, the packed pixel table). The equations are
-   the CCIR-601 ones of the Rage Pro guide, sec. 8.4.5, scaled by 128.
-   DP_CONVERSION_TEMP picks the red equation: 0 = red at 6500 K, green
-   and blue at 9300 K; 1 = all at 9300 K (RRG: DP_DATATYPE, p. 3-170 /
-   PDF 188). The result is clamped to 0..255. The rounding (here
-   rounding down) is not documented. */
+   (Rage Pro guide, sec. 8.5, the packed pixel table). */
 static uint32_t
-rage128_2d_yuv_texel_argb(const rage128_t *dev, const r128_surf_t *s,
-                          uint32_t addr, int sdt)
+rage128_2d_yuv_texel(const r128_surf_t *s, uint32_t addr, int sdt)
 {
     uint32_t pa  = addr & ~3u;
     int      odd = (int) (addr >> 1) & 1;
@@ -3783,7 +3778,7 @@ rage128_2d_yuv_texel_argb(const rage128_t *dev, const r128_surf_t *s,
     uint8_t  p1  = *r128_surf_at((r128_surf_t *) s, pa + 1);
     uint8_t  p2  = *r128_surf_at((r128_surf_t *) s, pa + 2);
     uint8_t  p3  = *r128_surf_at((r128_surf_t *) s, pa + 3);
-    int      y, u, v, r, g, b;
+    uint32_t y, u, v;
 
     if (sdt == 11) {
         y = odd ? p2 : p0;
@@ -3794,26 +3789,50 @@ rage128_2d_yuv_texel_argb(const rage128_t *dev, const r128_surf_t *s,
         u = p0;
         v = p2;
     }
-    if (dev->dp_datatype & 0x80000000u)
-        r = (144 * y + 200 * v - 27904) >> 7;
-    else
-        r = (144 * y + 400 * v - 53504) >> 7;
-    g = (144 * y - 104 * v - 50 * u + 17408) >> 7;
-    b = (144 * y + 256 * u - 35072) >> 7;
-    if (r < 0)
-        r = 0;
-    else if (r > 255)
-        r = 255;
-    if (g < 0)
-        g = 0;
-    else if (g > 255)
-        g = 255;
-    if (b < 0)
-        b = 0;
-    else if (b > 255)
-        b = 255;
-    return 0xff000000u | ((uint32_t) r << 16) | ((uint32_t) g << 8)
+    return 0xff000000u | (y << 16) | (u << 8) | v;
+}
+
+static inline int
+rage128_2d_clampi(int v, int lo, int hi)
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+/* The scaler's YUV to RGB converter: Y, U and V as rage128_2d_yuv_texel
+   packs them in, ARGB8888 out. Y is held to 16..235 and U and V to
+   16..240 first, the range the Rage Pro guide asks for (sec. 8.4.5). The
+   Rage 128 guides give no equations; the gains in 64ths and the rounding
+   are modeled for every chip from a measured Rage 128 GL.
+   DP_CONVERSION_TEMP (DP_DATATYPE bit 31) is not used. The guide gives
+   it two settings, 0 = red at 6500 K, green and blue at 9300 K, and
+   1 = all at 9300 K (RRG: DP_DATATYPE, p. 3-170 / PDF 188). The measured
+   red gain, 100/64, belongs to setting 0, the reset value, and equals
+   the 25/16 that the Rage Pro guide gives for red at 9300 K, so setting
+   1 has no other gain to select. That both settings convert alike is
+   modeled. */
+static uint32_t
+rage128_2d_yuv_argb(uint32_t yuv)
+{
+    int y = rage128_2d_clampi((int) ((yuv >> 16) & 0xff), 16, 235) - 16;
+    int u = rage128_2d_clampi((int) ((yuv >> 8) & 0xff), 16, 240) - 128;
+    int v = rage128_2d_clampi((int) (yuv & 0xff), 16, 240) - 128;
+    int r, g, b;
+
+    y = (74 * y + 32) >> 6;
+    r = rage128_2d_clampi(y + ((100 * v) >> 6), 0, 255);
+    g = rage128_2d_clampi(y - ((25 * u) >> 6) - ((52 * v) >> 6), 0, 255);
+    b = rage128_2d_clampi(y + 2 * u, 0, 255);
+    return (yuv & 0xff000000u) | ((uint32_t) r << 16) | ((uint32_t) g << 8)
         | (uint32_t) b;
+}
+
+/* 1 = the stretch goes through the YUV to RGB converter: a packed YUV
+   4:2:2 source and a destination of another format, which
+   rage128_2d_scale_pair_ok limits to RGB. */
+static inline int
+rage128_2d_yuv_converts(int sdt, int ddt)
+{
+    return (sdt == 11 || sdt == 12) && sdt != ddt;
 }
 
 /* One stretch-source texel. An 8 bpp palette-index source going to a
@@ -3821,11 +3840,11 @@ rage128_2d_yuv_texel_argb(const rage128_t *dev, const r128_surf_t *s,
    LOAD_PALETTE packet stores its entries there as RGB565; reading them
    in that format, whatever loaded the palette, is modeled. They widen
    to 8 bits a channel, and the pack converts them to the destination
-   format. A packed YUV 4:2:2 source going to an
-   RGB destination goes through the YUV to RGB converter. Everything
-   else converts directly (a YUV source going to the same YUV format
-   stays a raw unit, through the 11, 12 and 14 cases of the texel and
-   pack helpers). */
+   format. A packed YUV 4:2:2 source going to an RGB destination comes
+   back as Y, U and V, which the caller converts after its filter.
+   Everything else converts directly (a YUV source going to the same YUV
+   format stays a raw unit, through the 11, 12 and 14 cases of the texel
+   and pack helpers). */
 static uint32_t
 rage128_2d_stretch_texel(const rage128_t *dev, const r128_surf_t *s,
                          uint32_t addr, int sdt, int ddt, int usepal)
@@ -3835,8 +3854,8 @@ rage128_2d_stretch_texel(const rage128_t *dev, const r128_surf_t *s,
 
         return rage128_2d_val_argb(dev->tex_pal16[idx], 4);
     }
-    if ((sdt == 11 || sdt == 12) && sdt != ddt)
-        return rage128_2d_yuv_texel_argb(dev, s, addr, sdt);
+    if (rage128_2d_yuv_converts(sdt, ddt))
+        return rage128_2d_yuv_texel(s, addr, sdt);
     return rage128_2d_texel_argb(s, addr, sdt);
 }
 
@@ -3853,7 +3872,8 @@ rage128_2d_lerp_argb(uint32_t c0, uint32_t c1, uint32_t w)
 
 /* Work out one destination pixel of the stretch walk (the row values
    are computed by the caller): key test on the raw texel, texel fetch,
-   optional bilinear blend, pack to the destination format. Returns 1 =
+   optional bilinear blend, YUV to RGB conversion of a packed YUV 4:2:2
+   source, pack to the destination format. Returns 1 =
    store *out, 0 = keyed out. The CPU walk and the queue path both use
    it, so the two cannot differ. xph is the 16.16 fraction the
    accumulator starts at. argb, when not NULL, also gets the texel as
@@ -3895,6 +3915,11 @@ rage128_2d_stretch_resolve(rage128_t *dev, const r128_surf_t *ssrc,
 
         c = rage128_2d_lerp_argb(top, bot, wy);
     }
+    /* The filter blends Y, U and V, each texel with its own pair's
+       chroma, and the converter comes after it (modeled for every chip
+       from a measured Rage 128 GL). */
+    if (rage128_2d_yuv_converts(sdt, ddt))
+        c = rage128_2d_yuv_argb(c);
     if (argb)
         *argb = c;
     *out = rage128_2d_argb_pack(c, ddt);
