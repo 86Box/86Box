@@ -531,9 +531,9 @@ aha1740_run_ecb(aha1740_t *dev, uint32_t addr, uint8_t target)
     sd = &scsi_devices[dev->bus][dev->target];
 
     if (!scsi_device_lun_present(sd, dev->lun)) {
-        /* Nothing there: selection timed out, which the decoder reads as
-           a bad target. */
-        aha1740_status(dev, dev->statusptr, 0x00, 0x18, 0x0a, 0x00, sizeof(dev->sense), dev->senselen, dev->cdb);
+        /* Nothing there: selection timeout, reported as a major error with
+           the interrupt issued flag set. */
+        aha1740_status(dev, dev->statusptr, 0x80, 0x10, 0x11, 0x00, sizeof(dev->sense), dev->senselen, dev->cdb);
         aha1740_interrupt(dev, G2INTST_CCBERROR, dev->ecb_addr);
         dev->callback_sub_phase = 3;
         return;
