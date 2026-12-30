@@ -59,6 +59,10 @@ static int   test_samples;
 static uint64_t test_frame_time;
 static uint64_t test_source_time;
 static int32_t  test_out[2];
+/* the left side of the source's samples, when a test wants them all */
+static int32_t *test_capture;
+static int      test_capture_size;
+static int      test_captured;
 static double   test_rate_min = 1e9;
 static double   test_rate_max;
 
@@ -374,6 +378,8 @@ count_frame(void *priv)
         test_clock  = 0;
         test_out[0] = buffer[0];
         test_out[1] = buffer[1];
+        if (test_captured < test_capture_size)
+            test_capture[test_captured++] = buffer[0];
         test_samples++;
     }
 }
@@ -982,6 +988,100 @@ output_lowcut(void)
     gus->dac_direct = 1;
 }
 
+/* The level of the component at hz in what the source got, under a Hann
+   window. */
+static double
+component(const int32_t *x, const int n, const double hz)
+{
+    double re  = 0.0;
+    double im  = 0.0;
+    double sum = 0.0;
+
+    for (int i = 0; i < n; i++) {
+        const double w = 0.5 - (0.5 * cos((2.0 * M_PI * (double) i) / (double) (n - 1)));
+
+        re += w * (double) x[i] * cos((2.0 * M_PI * hz * (double) i) / 44100.0);
+        im -= w * (double) x[i] * sin((2.0 * M_PI * hz * (double) i) / 44100.0);
+        sum += w;
+    }
+    return (2.0 * sqrt((re * re) + (im * im))) / sum;
+}
+
+/* A sine of 64 samples a period on voice 0, at a number of them a frame;
+   the source's samples of a tenth of a second go to out. */
+static void
+sine_at(const int step, int32_t *out, const int n)
+{
+    for (int i = 0; i < 66; i++)
+        poke(0x3000 + i, (uint8_t) lrint(100.0 * sin((2.0 * M_PI * (double) i) / 64.0)));
+    voice(0);
+    address(0x02, 0x3000, 0);
+    address(0x04, 0x3040, 0);
+    address(0x0a, 0x3000, 0);
+    reg16(0x01, step * 0x400);
+    reg8(0x0c, 0);
+    reg16(0x09, 0xfff0);
+    reg8(0x00, 0x08);
+    run_frames(2000);
+    test_capture      = out;
+    test_capture_size = n;
+    test_captured     = 0;
+    while (test_captured < n)
+        run_frames(16);
+    test_capture_size = 0;
+    reg16(0x09, 0);
+    reg8(0x00, 0x03);
+}
+
+/* What the card puts out behind its DAC: each word held for its frame,
+   through a low-pass that stays where it is. The figures are a real
+   UltraSound's (board 3.7). */
+static void
+card_output(void)
+{
+    enum { N = 4410 };
+    static int32_t x[N];
+    double         low;
+    double         high;
+    double         tone;
+    double         image;
+
+    card_reset();
+    run_frames(4 * SOUND_RESAMPLE_TAPS);
+    gus->dac_direct = 0;
+
+    /* 14 voices: 689 Hz comes out at the DAC's level (a sine of 100 in the
+       upper byte, at full volume on one side, is 25,550), 5.5 kHz is 1.0 dB
+       under it: 0.2 dB for the held word, 0.8 dB for the low-pass. */
+    sine_at(1, x, N);
+    low = component(x, N, 44100.0 / 64.0);
+    CHECK((low > (25550.0 * 0.98)) && (low < (25550.0 * 1.01)));
+    sine_at(8, x, N);
+    high = component(x, N, 44100.0 / 8.0);
+    CHECK((20.0 * log10(high / low)) < -0.8);
+    CHECK((20.0 * log10(high / low)) > -1.2);
+
+    /* 32 voices: a 1.2 kHz tone has its image at 18.1 kHz, 29 dB under it */
+    voices(32);
+    sine_at(4, x, N);
+    tone  = component(x, N, (617400.0 / 32.0) * (4.0 / 64.0));
+    image = component(x, N, (617400.0 / 32.0) * (60.0 / 64.0));
+    CHECK((20.0 * log10(image / tone)) < -27.5);
+    CHECK((20.0 * log10(image / tone)) > -30.5);
+    if (failures && failures <= 20)
+        fprintf(stderr, "   card output: 689 Hz %.1f, 5.5 kHz %+.2f dB, image %+.2f dB\n", low, 20.0 * log10(high / low), 20.0 * log10(image / tone));
+
+    /* the DAC's words without the card's output: no image */
+    gus->dac_direct = 1;
+    sine_at(4, x, N);
+    tone  = component(x, N, (617400.0 / 32.0) * (4.0 / 64.0));
+    image = component(x, N, (617400.0 / 32.0) * (60.0 / 64.0));
+    CHECK((20.0 * log10(image / tone)) < -45.0);
+
+    voices(14);
+    run_frames(4 * SOUND_RESAMPLE_TAPS);
+}
+
 /* A voice beyond the active count does not move and is not heard. */
 static void
 beyond_the_count(void)
@@ -1044,6 +1144,7 @@ main(void)
     ramp_steps();
     stopped_voices();
     output_lowcut();
+    card_output();
     beyond_the_count();
     single_voices();
     mixes();

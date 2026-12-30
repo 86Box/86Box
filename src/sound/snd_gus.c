@@ -222,11 +222,34 @@ typedef struct gus_t {
     int      frame_same;  /* consecutive frames like the one before them */
     double   frame_phase; /* where the source is between two frames */
 
-    /* The low-cut of the output on the cards with a GF1: its last input and
-       output per side. */
+    /* The output of the cards with a GF1 (gus_out_get()): what the steps
+       between the DAC's words add to the source's next samples, the steps
+       that have settled by each of them, the level of the settled ones, the
+       word that stands now and the time to the next one. */
+#define GUS_OUT_LEN 56 /* source samples until a step has settled */
+    float  out_add[2][2 * GUS_OUT_LEN];
+    float  out_settle[2][2 * GUS_OUT_LEN];
+    int    out_at;
+    int    out_live; /* source samples until the last step has settled */
+    double out_base[2];
+    float  out_word[2];
+    double out_next;
+
+    /* Its low-cut: the last input and output per side. */
     double lowcut_in[2];
     double lowcut_out[2];
-    int    dac_direct; /* no low-cut: the source gets the DAC's words (the unit test reads them) */
+    double lowcut_keep;
+
+    /* What gus_update() keeps between calls: the source's rate and the timer's
+       unit, one source sample in timer units, and in out_ratio the frame of
+       out_latch timer units in source samples. */
+    double   src_rate;
+    uint64_t src_usec;
+    uint64_t src_latch;
+    uint64_t out_latch;
+    double   out_ratio;
+
+    int dac_direct; /* the source gets the DAC's words as they are (the unit test reads them) */
 
     uint8_t *ram;
     uint8_t *rom;
@@ -2448,6 +2471,164 @@ gus_frame_get(gus_t *gus, const uint64_t src_latch, double *l, double *r)
     }
 }
 
+/* What a card with a GF1 puts out between its DAC and its mixer, as a real
+   UltraSound (board 3.7) does it: the DAC holds each word for the length of
+   its frame, and a low-pass follows that does not move with the frame rate.
+   Measured with sines at 14, 20, 28 and 32 voices, it is 0.6 dB down at
+   4.8 kHz, 2.2 dB at 9.6 kHz, 5.0 dB at 15.2 kHz and 7.2 dB at 19.3 kHz, which
+   a second-order low-pass at 16.1 kHz with a Q of 0.53 follows to 0.1 dB. So
+   above 14 voices the card puts the images of the held words out, a 1.2 kHz
+   tone at 32 voices with images 30 dB under it at 18.1 and 20.5 kHz.
+
+   The source gets that signal at its own rate: every step from one word to
+   the next adds the step response of the low-pass, limited to half the
+   source's rate, at the time the step happened. */
+#define GUS_OUT_HZ    16100.0
+#define GUS_OUT_Q     0.53
+#define GUS_OUT_AHEAD 24 /* source samples the band limit reaches ahead of a step */
+#define GUS_OUT_STEPS 64 /* table entries to the source sample */
+
+/* One row per place of the step between two source samples: the response at
+   the GUS_OUT_LEN samples from there on. The last row is the first one a
+   sample later. */
+static float gus_out_step[GUS_OUT_STEPS + 1][GUS_OUT_LEN];
+static int   gus_out_step_ready;
+
+static void
+gus_out_init(const double rate)
+{
+    const int    count = GUS_OUT_LEN * GUS_OUT_STEPS;
+    const int    half  = GUS_OUT_AHEAD * GUS_OUT_STEPS;
+    const double dt    = 1.0 / (rate * (double) GUS_OUT_STEPS);
+    const double w0    = 2.0 * M_PI * GUS_OUT_HZ;
+    const double zeta  = 1.0 / (2.0 * GUS_OUT_Q);
+    const double wd    = w0 * sqrt(1.0 - (zeta * zeta));
+    double      *low   = (double *) calloc(count + 1, sizeof(double));
+    double      *band  = (double *) calloc((2 * half) + 1, sizeof(double));
+    double       sum   = 0.0;
+
+    if (gus_out_step_ready || (low == NULL) || (band == NULL)) {
+        free(low);
+        free(band);
+        return;
+    }
+
+    /* the low-pass's answer to a step at time 0 */
+    for (int i = 0; i <= count; i++) {
+        const double t = (double) i * dt;
+
+        low[i] = 1.0 - (exp(-zeta * w0 * t) * (cos(wd * t) + ((zeta * w0 / wd) * sin(wd * t))));
+    }
+    /* the band limit: a sinc at half the source's rate under a Blackman window */
+    for (int i = 0; i <= (2 * half); i++) {
+        const double x = (double) (i - half) / (double) GUS_OUT_STEPS;
+        const double w = 0.42 + (0.5 * cos((M_PI * x) / (double) GUS_OUT_AHEAD)) + (0.08 * cos((2.0 * M_PI * x) / (double) GUS_OUT_AHEAD));
+
+        band[i] = ((x == 0.0) ? 1.0 : (sin(M_PI * x) / (M_PI * x))) * w;
+        sum += band[i];
+    }
+    for (int i = 0; i <= count; i++) {
+        double acc = 0.0;
+
+        /* the step happened GUS_OUT_AHEAD samples after the table begins */
+        for (int j = 0; j <= (2 * half); j++) {
+            const int k = i - j;
+
+            if (k >= 0)
+                acc += band[j] * low[k];
+        }
+        if (i < count)
+            gus_out_step[i % GUS_OUT_STEPS][i / GUS_OUT_STEPS] = (float) (acc / sum);
+        if (!(i % GUS_OUT_STEPS) && (i > 0))
+            gus_out_step[GUS_OUT_STEPS][(i / GUS_OUT_STEPS) - 1] = (float) (acc / sum);
+    }
+    gus_out_step_ready = 1;
+
+    free(low);
+    free(band);
+}
+
+/* The source's next sample from the frames, one period of src_latch timer
+   units after the last one. */
+static void
+gus_out_get(gus_t *gus, const uint64_t src_latch, double *l, double *r)
+{
+    /* A frame whose time has come is a step from the word before it: it adds
+       its response to the samples from this one on, and belongs to the level
+       after them. One that is not made yet starts when it comes. */
+    gus->out_next -= 1.0;
+    while ((gus->out_next <= 0.0) && (gus->frame_rd != gus->frame_wr)) {
+        const float    in_l  = gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].l;
+        const float    in_r  = gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].r;
+        const uint64_t latch = gus->frame_fifo[gus->frame_rd % GUS_FRAME_FIFO].latch;
+
+        gus->frame_rd++;
+        if ((in_l != gus->out_word[0]) || (in_r != gus->out_word[1])) {
+            /* how long ago the step was, in table entries */
+            const double pos    = -gus->out_next * (double) GUS_OUT_STEPS;
+            const int    at     = (int) pos;
+            const int    first  = at / GUS_OUT_STEPS;
+            const float  part   = (float) (pos - (double) at);
+            const float  step_l = in_l - gus->out_word[0];
+            const float  step_r = in_r - gus->out_word[1];
+
+            if (first >= GUS_OUT_LEN) {
+                gus->out_base[0] += (double) step_l;
+                gus->out_base[1] += (double) step_r;
+            } else {
+                const int count            = GUS_OUT_LEN - first;
+                const float *restrict row  = &gus_out_step[at % GUS_OUT_STEPS][first];
+                const float *restrict next = &gus_out_step[(at % GUS_OUT_STEPS) + 1][first];
+                float *restrict add_l      = &gus->out_add[0][gus->out_at];
+                float *restrict add_r      = &gus->out_add[1][gus->out_at];
+
+                for (int i = 0; i < count; i++) {
+                    const float step = row[i] + ((next[i] - row[i]) * part);
+
+                    add_l[i] += step_l * step;
+                    add_r[i] += step_r * step;
+                }
+                gus->out_settle[0][gus->out_at + count] += step_l;
+                gus->out_settle[1][gus->out_at + count] += step_r;
+                if (gus->out_live <= count)
+                    gus->out_live = count + 1;
+            }
+            gus->out_word[0] = in_l;
+            gus->out_word[1] = in_r;
+        }
+        if (latch != gus->out_latch) {
+            gus->out_latch = latch;
+            gus->out_ratio = (double) latch / (double) src_latch;
+        }
+        gus->out_next += gus->out_ratio;
+    }
+    if (gus->out_next < 0.0)
+        gus->out_next = 0.0;
+
+    /* no step is on its way: the level is all there is */
+    if (!gus->out_live) {
+        *l = gus->out_base[0];
+        *r = gus->out_base[1];
+        return;
+    }
+    gus->out_live--;
+
+    gus->out_base[0] += (double) gus->out_settle[0][gus->out_at];
+    gus->out_base[1] += (double) gus->out_settle[1][gus->out_at];
+    *l = gus->out_base[0] + (double) gus->out_add[0][gus->out_at];
+    *r = gus->out_base[1] + (double) gus->out_add[1][gus->out_at];
+
+    if (++gus->out_at == GUS_OUT_LEN) {
+        for (int side = 0; side < 2; side++) {
+            memcpy(gus->out_add[side], &gus->out_add[side][GUS_OUT_LEN], GUS_OUT_LEN * sizeof(float));
+            memset(&gus->out_add[side][GUS_OUT_LEN], 0x00, GUS_OUT_LEN * sizeof(float));
+            memcpy(gus->out_settle[side], &gus->out_settle[side][GUS_OUT_LEN], GUS_OUT_LEN * sizeof(float));
+            memset(&gus->out_settle[side][GUS_OUT_LEN], 0x00, GUS_OUT_LEN * sizeof(float));
+        }
+        gus->out_at = 0;
+    }
+}
+
 /* The output of a card with a GF1 is coupled through capacitors, which take
    a standing level away: a real UltraSound (board 3.7) into a line input is
    0.9 dB down at 20 Hz, 2.2 dB at 13 Hz and 4.4 dB at 9 Hz. A first-order
@@ -2473,20 +2654,36 @@ gus_lowcut(gus_t *gus, const int side, const double in, const double keep)
 static void
 gus_update(gus_t *gus)
 {
-    const double   rate      = (double) sound_source_get_rate(gus->src_snd);
-    const uint64_t src_latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / rate));
-    const int      lowcut    = (gus->type != GUS_INTERWAVE) && !gus->dac_direct;
-    const double   keep      = exp((-2.0 * M_PI * GUS_LOWCUT_HZ) / rate);
+    const double rate = (double) sound_source_get_rate(gus->src_snd);
+    const int    card = (gus->type != GUS_INTERWAVE) && !gus->dac_direct;
+
+    if (card && !gus_out_step_ready)
+        gus_out_init(rate);
+    /* what follows from the source's rate and the timer's unit is kept between calls */
+    if ((rate != gus->src_rate) || (TIMER_USEC != gus->src_usec)) {
+        gus->src_rate    = rate;
+        gus->src_usec    = TIMER_USEC;
+        gus->src_latch   = (uint64_t) ((double) TIMER_USEC * (1000000.0 / rate));
+        gus->lowcut_keep = exp((-2.0 * M_PI * GUS_LOWCUT_HZ) / rate);
+        gus->out_latch   = 0;
+    }
 
     for (; gus->pos < SOUND_CLOCK(gus->clock, sound_pos_global); gus->pos++) {
         double l;
         double r;
 
-        gus_frame_get(gus, src_latch, &l, &r);
-        if (lowcut) {
-            l = gus_lowcut(gus, 0, l, keep);
-            r = gus_lowcut(gus, 1, r, keep);
-        }
+        if (card) {
+            gus_out_get(gus, gus->src_latch, &l, &r);
+            /* at rest: the level stands and the low-cut has let it go */
+            if ((l == gus->lowcut_in[0]) && (r == gus->lowcut_in[1]) && (gus->lowcut_out[0] == 0.0) && (gus->lowcut_out[1] == 0.0)) {
+                gus->buffer[0][gus->pos] = 0;
+                gus->buffer[1][gus->pos] = 0;
+                continue;
+            }
+            l = gus_lowcut(gus, 0, l, gus->lowcut_keep);
+            r = gus_lowcut(gus, 1, r, gus->lowcut_keep);
+        } else
+            gus_frame_get(gus, gus->src_latch, &l, &r);
 
         if (l < -32768.0)
             gus->buffer[0][gus->pos] = -32768;
@@ -4023,6 +4220,13 @@ gus_reset(void *priv)
     gus->frame_hpos  = 0;
     gus->frame_same  = 0;
     gus->frame_phase = 0.0;
+    gus->out_at      = 0;
+    gus->out_live    = 0;
+    gus->out_next    = 0.0;
+    memset(gus->out_add, 0x00, sizeof(gus->out_add));
+    memset(gus->out_settle, 0x00, sizeof(gus->out_settle));
+    memset(gus->out_base, 0x00, sizeof(gus->out_base));
+    memset(gus->out_word, 0x00, sizeof(gus->out_word));
     memset(gus->lowcut_in, 0x00, sizeof(gus->lowcut_in));
     memset(gus->lowcut_out, 0x00, sizeof(gus->lowcut_out));
     memset(gus->frame_hist, 0x00, sizeof(gus->frame_hist));

@@ -476,8 +476,12 @@ high byte, and its low byte counts. It also compares what the card plays
 (samples of 8 and 16 bits, address fractions, volumes, pan positions,
 fourteen voices at once) with the words the GF1 sends to its DAC. Those come
 from nukeykt's `gf1.v` (LPC-GUS), a model of the chip traced from a die shot,
-run under Verilator (`tests/sound/snd_gus_gf1_vectors.h`). The rest of the
-emulator is stubbed; it does not boot a machine.
+run under Verilator (`tests/sound/snd_gus_gf1_vectors.h`). Where voices and
+ramps come to rest, loop ends, ramp steps, voices beyond the active count and
+stopped voices are checked against what a real UltraSound read back, and the
+cards' output (its low-cut, and the held DAC words through the card's
+low-pass) against that card's recordings. The rest of the emulator is
+stubbed; it does not boot a machine.
 
 ## Networking and modems
 
