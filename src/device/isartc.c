@@ -391,7 +391,7 @@ mm67_time_set(nvr_t *nvr, struct tm *tm)
         else
             regs[dev->year] = year % 100;
 
-        if (!(dev->flags & FLAG_YEAR80)) {
+        if ((dev->century != -1) && !(dev->flags & FLAG_YEAR80)) {
             if (dev->flags & FLAG_YEARBCD)
                 regs[dev->century] = RTC_BCD((year + 1900) / 100);
             else
