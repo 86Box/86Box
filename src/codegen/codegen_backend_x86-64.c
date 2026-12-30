@@ -2308,8 +2308,8 @@ _Static_assert(offsetof(codegen_link_slot_t, exit_pc) == 0 && offsetof(codegen_l
 _Static_assert((uint32_t) (13u * 0xc4ec4ec5u) == 1 && (uint64_t) sizeof(codegen_link_slots) < 0x100000000ull,
                "the set lookup finds a slot's site from its 32-bit offset with the inverse of 13");
 _Static_assert(CODEGEN_LINK_SET_ONE >= CODEGEN_LINK_SETS, "the set lookup takes CODEGEN_LINK_SET_ONE for no set");
-_Static_assert(offsetof(codeblock_t, runs_left) == offsetof(codeblock_t, used) + 1,
-               "used and runs_left are loaded as one word");
+_Static_assert(sizeof(((codeblock_t *) 0)->used) == 1 && sizeof(((codeblock_t *) 0)->runs_left) == 8,
+               "used is loaded as a byte and runs_left as a qword");
 _Static_assert(offsetof(cpu_events_t, flush_pending) == offsetof(cpu_events_t, was_reset) + 4
                    && offsetof(cpu_events_t, ne) == offsetof(cpu_events_t, init) + 4
                    && offsetof(cpu_events_t, override_dynarec) == offsetof(cpu_events_t, force_interpreter) + 4
@@ -2478,6 +2478,7 @@ build_link_routine(codeblock_t *block, int is_short)
     int32_t *two_page;
     int32_t *one_page;
     int32_t *byte_mask;
+    int32_t *pc_2_done;
     int32_t *no_paging_2;
     int32_t *chk_none;
     void    *nmi_done = NULL;
@@ -2521,7 +2522,6 @@ build_link_routine(codeblock_t *block, int is_short)
     rx_rm(block, 0, 0, 0x8b, REG_R9, REG_RDI, LINK_BLOCK(link_gen));
     rx_rm(block, 0, 0, 0x3b, REG_R9, REG_RBX, LINK_SLOT(gen));
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
-
     if (!is_short) {
         /*Nothing pending for the loop, and the loop would pick the recompiler.
           An armed debug breakpoint is a miss, so the loop makes its per-block
@@ -2786,13 +2786,20 @@ build_link_routine(codeblock_t *block, int is_short)
     rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RDX, 0);
     rx_rr(block, 0, 1, 0x85, REG_RCX, REG_RDX);
     miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
+    /*codeblock_pc_2(): pc + 0x40 for a byte-mask block, else the page
+      page2_delta pages on from pc's*/
     rx_rm(block, 0, 0, 0x8b, REG_RCX, REG_RDI, LINK_BLOCK(pc));
     rx_rm(block, 0, 0, 0x0fb7, REG_RDX, REG_RDI, LINK_BLOCK(flags));
-    rx_alu_ri(block, 0, 0, REG_RCX, 0x400);
     rx_test_ri(block, REG_RDX, CODEBLOCK_BYTE_MASK);
     byte_mask = rx_jcc(block, RX_CC_Z);
-    rx_alu_ri(block, 0, 5, REG_RCX, 0x400 - 0x40);
+    rx_alu_ri(block, 0, 0, REG_RCX, 0x40);
+    pc_2_done = rx_jmp(block);
     rx_patch(byte_mask, rx_here());
+    rx_rm(block, 0, 0, 0x0fbf, REG_RDX, REG_RDI, LINK_BLOCK(page2_delta)); /*MOVSX EDX, word*/
+    rx_alu_ri(block, 0, 4, REG_RCX, 0xfffff000);
+    rx_shift_ri(block, 4, REG_RDX, 12);
+    rx_rr(block, 0, 0, 0x01, REG_RDX, REG_RCX); /*ADD ECX, EDX*/
+    rx_patch(pc_2_done, rx_here());
     rx_rr(block, 0, 0, 0x85, REG_R9, REG_R9);
     no_paging_2 = rx_jcc(block, RX_CC_NS);
     rx_rr(block, 0, 0, 0x89, REG_RCX, REG_RDX); /*MOV EDX, ECX*/
