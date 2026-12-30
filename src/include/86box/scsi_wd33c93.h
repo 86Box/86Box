@@ -226,6 +226,15 @@ typedef struct wd33c93_t {
     int (*dma_read)(void *priv, uint8_t *val);
     int (*dma_write)(void *priv, uint8_t val);
 
+    /* Transfer pacing. The board's timer grants a burst of bytes once the time
+       they take has passed, and the chip moves only granted bytes, so a register
+       access cannot make a transfer run ahead of time. */
+    double   pace_byte_us;  /* time per byte; 0 = no pacing */
+    double   pace_burst_us; /* length of a burst */
+    double   pace_start_us; /* least time before the first burst */
+    uint32_t pace_granted;  /* bytes the chip may still move */
+    uint8_t  pace_started;  /* the target's own delay has been counted */
+
     scsi_bus_t scsibus;
 } wd33c93_t;
 
@@ -237,5 +246,12 @@ uint8_t wd33c93_port_read(wd33c93_t *wd, uint16_t off);
 void    wd33c93_port_write(wd33c93_t *wd, uint16_t off, uint8_t val);
 void    wd33c93_service_dma(wd33c93_t *wd);
 void    wd33c93_reset(wd33c93_t *wd);
+
+/* For the board: set the pacing up, get the time in microseconds until the first
+   or the next burst, and grant that burst. */
+void   wd33c93_pace_init(wd33c93_t *wd, double byte_us, double burst_us, double start_us);
+double wd33c93_pace_start(wd33c93_t *wd);
+double wd33c93_pace_next(wd33c93_t *wd);
+void   wd33c93_pace_grant(wd33c93_t *wd);
 
 #endif /*EMU_SCSI_WD33C93_H*/
