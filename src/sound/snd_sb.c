@@ -2357,7 +2357,7 @@ sb_ct1745_mixer_read(uint16_t addr, void *priv)
                 /* If QEMU is any indication, then the values are actually 0x20, 0x40, and 0x80. */
                 /* http://the.earth.li/~tfm/oldpage/sb_mixer.html - 0x10, 0x20, 0x80. */
                 const uint8_t temp = ((sb->dsp.sb_irq8) ? 1 : 0) | ((sb->dsp.sb_irq16) ? 2 : 0) |
-                                     ((sb->dsp.sb_irq401) ? 4 : 0);
+                                     ((sb->dsp.sb_irq401) ? 4 : 0) | ((sb->dsp.sb_irqtmr) ? 8 : 0);
                 if (sb->dsp.sb_type >= SB16_DSP_411)
                     ret = temp | 0x80;
                 else if (sb->dsp.sb_type == SB16_DSP_405)
