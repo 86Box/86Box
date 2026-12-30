@@ -935,6 +935,12 @@ mystique_in(uint16_t addr, void *priv)
         case 0x3D5:
             if ((svga->crtcreg >= 0x19 && svga->crtcreg <= 0x21) || svga->crtcreg == 0x23 || svga->crtcreg == 0x25 || svga->crtcreg >= 0x27)
                 temp = 0;
+            else if (svga->crtcreg == 0x24)
+                /* CRTC24: bit 7 is set while the attribute controller expects a data value. */
+                temp = svga->attrff ? 0x80 : 0x00;
+            else if (svga->crtcreg == 0x26)
+                /* CRTC26: the attribute controller's index with its palette enable bit. */
+                temp = (svga->attraddr & 0x1f) | (svga->attr_palette_enable ? 0x20 : 0x00);
             else
                 temp = svga->crtc[svga->crtcreg & 0x3f];
             break;
