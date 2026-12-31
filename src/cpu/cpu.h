@@ -351,6 +351,9 @@ typedef struct {
 #    if defined __amd64__ || defined _M_X64
     uint64_t round_rc_mask; /*the bits a value keeps at first (codegen_round_rc_s())*/
 #    endif
+    /* What the next x87 instruction pays for the change from MMX, 0 behind
+       another x87 one (x87_to_mmx) */
+    int32_t mmx_to_x87;
 } cpu_state_t;
 
 #define in_smm   cpu_state._in_smm
@@ -780,6 +783,7 @@ extern int timing_mov_cr3_paging;
 extern int timing_misaligned;
 extern int timing_misaligned_x87_state;
 extern int timing_lock;
+extern int timing_x87_to_mmx;
 
 extern int      in_sys;
 extern int      unmask_a20_in_smm;

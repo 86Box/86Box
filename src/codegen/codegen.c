@@ -645,6 +645,20 @@ codegen_fpu_emit_record(ir_data_t *ir, x86seg *seg)
     return seg != NULL;
 }
 
+/* The clocks of the change from MMX, as the interpreter's FP_ENTER charges
+   them. Only the running block knows what ran before it. An MMX instruction
+   further on in the block makes the change again, so it enters again */
+void
+codegen_mmx_to_x87(ir_data_t *ir)
+{
+    if (!timing_x87_to_mmx)
+        return;
+    uop_MOV_REG_PTR(ir, IREG_temp3, &cpu_state.mmx_to_x87);
+    uop_SUB(ir, IREG_cycles, IREG_cycles, IREG_temp3);
+    uop_STORE_PTR_IMM(ir, &cpu_state.mmx_to_x87, 0);
+    codegen_mmx_entered = 0;
+}
+
 /* An undefined escape on the 486 and later: past FP_ENTER it is always #UD,
    which leaves it unexecuted (FPU_ILLEGAL), so it records nothing */
 static int
@@ -1994,6 +2008,9 @@ generate_call:
         }
     }
 
+    if (is_fpu && !fpu_softfloat && !codegen_fpu_entered)
+        codegen_mmx_to_x87(ir);
+
     /* A pending exception is taken only with ES set: the call only then. Once
        the block has entered the FPU it is left out, unless a compiled
        instruction since the last check can have set ES and gone on */
@@ -2208,6 +2225,9 @@ codegen_skip:
           control word's classes checks them (codegen_fpu_rc_nearest).*/
         codegen_fpu_class_dirty = 1;
     }
+    /*opWAIT made the change from MMX, as codegen_mmx_to_x87 does*/
+    if (timing_x87_to_mmx && (op_table == x86_dynarec_opcodes) && (opcode == 0x9b))
+        codegen_mmx_entered = 0;
     /*No softfloat exception check after the instruction: a pending #MF is
       raised by the next waiting FPU instruction (or WAIT), as the book says,
       and the no-wait ones (FNSTSW, FNSTCW, FNCLEX...) don't raise it*/

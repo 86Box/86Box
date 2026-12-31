@@ -322,6 +322,7 @@ int timing_mov_cr3_paging;
 int timing_misaligned;
 int timing_misaligned_x87_state;
 int timing_lock; /* what a locked access costs more than a plain one */
+int timing_x87_to_mmx; /* 0: the change is free. The way back is in x87_to_mmx() */
 
 uint32_t cpu_features;
 uint32_t cpu_fast_off_flags;
@@ -1598,13 +1599,15 @@ cpu_set(void)
     timing_mov_cr3        = 0;
     timing_mov_cr3_paging = 0;
 
-    timing_misaligned   = 0;
-    timing_lock         = 0;
-    cpu_cyrix_alignment = 0;
-    cpu_cpurst_on_sr    = 0;
-    cpu_CR4_mask        = 0;
-    cpu_CR4_ignore      = 0;
-    cpu_features        = 0;
+    timing_misaligned    = 0;
+    timing_lock          = 0;
+    timing_x87_to_mmx    = 0;
+    cpu_state.mmx_to_x87 = 0;
+    cpu_cyrix_alignment  = 0;
+    cpu_cpurst_on_sr     = 0;
+    cpu_CR4_mask         = 0;
+    cpu_CR4_ignore       = 0;
+    cpu_features         = 0;
 
     switch (cpu_s->cpu_type) {
         case CPU_8088:
@@ -2289,8 +2292,10 @@ cpu_set(void)
                 timing_lock = (int) ceil(4.5 * cpu_s->multi);
 
             cpu_features = CPU_FEATURE_RDTSC | CPU_FEATURE_MSR | CPU_FEATURE_CR4 | CPU_FEATURE_VME;
-            if (cpu_s->cpu_type == CPU_PENTIUMMMX)
+            if (cpu_s->cpu_type == CPU_PENTIUMMMX) {
                 cpu_features |= CPU_FEATURE_MMX;
+                timing_x87_to_mmx = 38;
+            }
             cpu_CR4_mask = CR4_VME | CR4_PVI | CR4_TSD | CR4_DE | CR4_PSE | CR4_MCE;
             /* The Pentium OverDrive has no machine check: CR4.MCE is forced
                to 0, and setting it is no #GP (290436-006) */

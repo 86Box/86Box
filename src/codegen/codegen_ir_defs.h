@@ -1280,11 +1280,12 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
         codegen_mmx_entered = 0;                            \
     } while (0)
 /*The softfloat FPU's entry is the interpreter's (MMX_ENTER): UOP_MMX_ENTER
-  sets the double-based FPU's tags and TOP, not fpu_state's*/
+  sets the double-based FPU's tags and TOP, not fpu_state's. Nor does it
+  charge the change from x87*/
 #define uop_MMX_ENTER(ir)                                                    \
     do {                                                                     \
         if (!codegen_mmx_entered) {                                          \
-            if (fpu_softfloat) {                                             \
+            if (fpu_softfloat || timing_x87_to_mmx) {                        \
                 uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);                \
                 uop_CALL_FUNC_RESULT(ir, IREG_temp0, codegen_mmx_enter);     \
                 codegen_exit_on_one(ir, IREG_temp0);                         \

@@ -620,6 +620,7 @@ extern int codegen_in_recompile;
 
 void codegen_generate_reset(void);
 extern void codegen_fpu_sf_reset(void);
+extern void codegen_mmx_to_x87(struct ir_data_t *ir);
 
 int  codegen_get_instruction_uop(codeblock_t *block, uint32_t pc, int *first_instruction, int *TOP);
 void codegen_get_instruction_entered(int ins, int *fpu_entered, int *fpu_es_check, int *mmx_entered);

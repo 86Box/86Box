@@ -377,6 +377,7 @@ codegen_femms(void)
     } else if (x87_legacy_pending())
         return 1;
 
+    x87_to_mmx(1);
     x87_emms();
     return 0;
 }
