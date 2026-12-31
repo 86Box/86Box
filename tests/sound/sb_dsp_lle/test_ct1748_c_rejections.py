@@ -114,6 +114,29 @@ def build_cases():
     add('short_product_pipeline', 'OPIM immediately before the product read',
         words, 'multiplier pipeline separation')
 
+    pipeline = json.loads((FIXTURES / 'ct3990-csp-multiplier-pipeline-reference.json').read_text(encoding='utf-8'))
+    case = pipeline['groups'][0]['cases'][0]
+    original = [int(word, 16) for word in case['words']]
+    replacement = case['settings']['replacement_pc']
+    for kind in ('nonzero_bsc', 'control_write', 'other_opim', 'other_instruction', 'other_product'):
+        words = list(original)
+        if kind == 'nonzero_bsc':
+            words[words.index(0x63020000) - 1] = 0x742b0001
+        elif kind == 'control_write':
+            words.insert(replacement, 0x6821d8ff)
+        elif kind == 'other_opim':
+            words[replacement] = 0x74290004
+        elif kind == 'other_instruction':
+            words.insert(replacement + 1, 0x04002001)
+        else:
+            words[replacement + 1] = 0x74a90001
+        add('short_replacement_' + kind, 'unmeasured short-delay replacement history',
+            words, 'multiplier pipeline separation')
+    words = list(original)
+    words.insert(replacement + 2, 0x63400001)
+    add('short_product_flags', 'short-delay product flags were not sampled',
+        words, 'uninitialized status flags')
+
     words = _output_words()
     words[words.index(0x688e80ff)] = 0x688e10ff
     add('peripheral_interrupt_not_modeled', 'enabled peripheral interrupt source',

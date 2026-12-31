@@ -16,7 +16,9 @@ return-order programs, followed by sixteen pending-command programs, bring the
 reference to 1011 programs. Sixteen command-return programs extend the combined
 reference to 1027 programs. Twelve signed fractional-feedback controls bring
 the combined reference to 1039 programs. Sixteen feedback condition-code programs
-and forty-eight overflow and reversal programs bring the total to 1103 programs
+and forty-eight overflow and reversal programs bring the total to 1103 programs.
+The BSC product fixture adds 176 programs, and the foreground multiplier
+replacement fixture adds 144, bringing the combined reference to 1423 programs
 and their physical output bytes. Capture and
 native-source hashes identify each group. The second group preserves an
 unsuccessful immediate restoration; a separate follow-up restored and compared
@@ -27,7 +29,7 @@ the later probes.
 
 A separate [peripheral timing fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-peripheral-timing.json)
 contains 20 host-timed counter observations. They are not additional passes
-of the untimed evaluator and do not increase its 1103-program comparison count.
+of the untimed evaluator and do not increase its 1423-program comparison count.
 
 ## Instruction sources and limits
 
@@ -299,12 +301,12 @@ ALU operations implemented by the subset. For example, with M=N=4000h,
 changing only T to 2000h and then issuing an immediate 4000h transfer changes
 the stable product from 2000h to 1000h. Separately changing the immediate
 to 2000h with T held at 4000h gives the same result through N. The native
-probes also isolate M-only, N-only and combined OPIN loads. Short-delay
-observations are retained outside the evaluated subset: changing the
-rounding control takes effect with two intervening NOPs in the measured
-sequence. The evaluator conservatively requires eight intervening
-instructions after an input/control load before reading P. This is an
-observation boundary, not a claimed processor latency. OPDI, unmeasured
+probes also isolate M-only, N-only and combined OPIN loads. Changing the
+rounding control takes effect with two intervening NOPs in the sampled
+sequence. Initial operand loads, control writes and other load forms retain
+the evaluator's conservative eight-instruction separation before reading P.
+The foreground replacement observations below extend specific instruction
+sequences after this initial settling interval. OPDI, unmeasured
 OPIM input forms and the limited Y0-right-bus NOP/store forms invalidate
 both tracked multiplier inputs. Their input effects have not been isolated.
 They cannot silently retain usable old inputs for a later product read.
@@ -325,7 +327,7 @@ rounded products at BSC=31 for both words. Condition-code reads at BSC=0 and
 31 distinguish a zero visible high word with a nonzero full product from an
 actually zero product and cover negative and clipped signed products. These
 observations extend settled register transfers and sampled flags. Full-width
-product feedback, other ALU operations and pipeline timing remain unresolved.
+product feedback, other ALU operations and complete pipeline timing remain unresolved.
 
 Every accepted batch verified the complete uploaded program window, restored
 all 2048 saved program-RAM bytes and passed a second restoration in the host
@@ -335,6 +337,38 @@ throughout. One format batch stopped during DSP preparation before its second
 upload. Its original failure and successful restoration are retained, and the
 same frozen packets completed under bounded STOP/reset preparation. Every
 program in that retry was ready on its first preparation attempt.
+
+### Foreground operand replacement
+
+On 2027-01-01, eighteen register-only batches executed 144 programs and 576
+host reads on the CT3990. The
+[replacement reference](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-multiplier-pipeline-reference.json)
+preserves the instruction words, pre-execution predictions, captured bytes
+and hashes of each native source and capture. Every batch verified the
+uploaded program window, restored all 2048 saved bytes in both cleanup paths
+on the first attempt, and recovered CSP 1.0, EMU8000 PCM and the saved mixer.
+
+The initial 48 programs set BSC to zero and control to D8h, load M=6000h and
+N=2002h, then wait eight NOPs. An OPIM immediate replaces N with 4004h while
+T retains M. With zero intervening NOPs, both 04A90000h and 74A90000h return
+the previous visible product 1801h. With one through eleven NOPs they return
+the replacement product 3003h. Separate low/high-byte programs each perform
+four host reads.
+
+Ninety-six confirmation programs cover M-only loading through 04000800h,
+simultaneous OPIM M/N replacement, consecutive N replacements, unsigned and
+mixed-sign formats, negative results and the rounding control. Gaps of zero,
+one and two NOPs preserve the same boundary. In the consecutive sequence,
+the adjacent product read exposes the immediately preceding operand pair.
+
+The evaluator retains the pair sampled before the preceding instruction.
+Short-separation reads accept the measured product words in foreground code
+with initialized BSC zero and unchanged format controls. Measured replacement
+forms are 742Bxxxxh and 04000800h, with NOP separation. Initial or unsupported
+load histories, nonzero BSC, interrupt-context replacements and other
+intervening instructions retain the conservative rejection boundary.
+Short-separation product condition flags remain unknown until a supported
+instruction establishes them. Complete clock timing and codec audio remain open.
 
 ## Initializer stores and unresolved transfer
 

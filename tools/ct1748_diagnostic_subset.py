@@ -39,6 +39,8 @@ class ObservedSubset:
         self.bsc = None
         self.m = self.n = None
         self.mul_control = self.mul_control_known = self.mul_delay = 0
+        self.mul_pipeline_ready = False
+        self.mul_history = [None, None]
         self.fifo = []
         self.x0 = self.y0 = None
         self.xram = [None] * 192
@@ -112,14 +114,16 @@ class ObservedSubset:
             self.fail(word, 'FIFO pipeline separation is outside measured scope')
         return self.fifo.pop(0)[0]
 
-    def load_multiplier(self, register, value):
+    def load_multiplier(self, register, value, measured_replacement=False):
         if self.return_pc is not None:
             if not self.mul_control_known & 1:
                 value = None
             elif not self.mul_control & 1:
                 return
+        if (not measured_replacement or value is None or self.return_pc is not None or self.bsc != 0):
+            self.mul_pipeline_ready = False
         setattr(self, register, value)
-        # Measured stable-value boundary, not a hardware pipeline model.
+        # Initial/control and other load forms retain the stable-value boundary.
         self.mul_delay = 9
 
     def product(self, word):
@@ -127,13 +131,17 @@ class ObservedSubset:
             self.fail(word, 'uninitialized multiplier input/control fields')
         if self.mul_control & 0x24:
             self.fail(word, 'unmeasured multiplier control combination')
+        m, n = self.m, self.n
         if self.mul_delay:
-            self.fail(word, 'multiplier pipeline separation is outside measured scope')
+            if (not self.mul_pipeline_ready or self.mul_history[1] is None or
+                    self.return_pc is not None or self.bsc != 0 or word not in (0x04a90000, 0x74a90000)):
+                self.fail(word, 'multiplier pipeline separation is outside measured scope')
+            m, n = self.mul_history[1]
         if self.bsc is None:
             self.fail(word, 'uninitialized shift control')
         # Measured settled product transfers preserve BSC without applying it.
-        m = sign16(self.m) if self.mul_control & 0x10 else self.m
-        n = sign16(self.n) if self.mul_control & 8 else self.n
+        m = sign16(m) if self.mul_control & 0x10 else m
+        n = sign16(n) if self.mul_control & 8 else n
         value = m * n
         if self.mul_control & 2:
             value += 0x4000
@@ -146,6 +154,8 @@ class ObservedSubset:
         result = self.alu(20, value >> 16, 0, word)
         # Like the measured ADDS/SUBS results, Z sees intermediate low bits.
         self.ccr = self.ccr & ~0x0800 | (0x0800 if value == 0 else 0)
+        if self.mul_delay:
+            self.ccr_known &= 0x5280  # Short-delay product flags were not sampled.
         return result
 
     def legacy_status(self, word):
@@ -300,6 +310,17 @@ class ObservedSubset:
             raise Unsupported(f'PC={self.pc:03x}: outside uploaded code')
         word = int.from_bytes(bytes((unwire(b) for b in self.code[offset:offset + 4])), 'little')
         next_pc = self.pc + 1
+        # Sample the pair from before the preceding instruction at measured
+        # foreground replacements; startup/control loads still settle first.
+        self.mul_history[1] = self.mul_history[0]
+        if (not self.mul_delay and self.m is not None and self.n is not None and
+                self.mul_control_known == 0x3f and not self.mul_control & 0x24):
+            self.mul_pipeline_ready = True
+        if (self.return_pc is not None or (self.mul_delay and
+                word not in (0x04000000, 0x04000800, 0x04a90000, 0x74a90000) and word >> 16 != 0x742b)):
+            self.mul_pipeline_ready = False
+        self.mul_history[0] = ((self.m, self.n) if self.mul_pipeline_ready and
+                               self.m is not None and self.n is not None and self.bsc == 0 else None)
         if word >> 30 == 3:
             jdst = word >> 27 & 7
             kdst = word >> 24 & 7
@@ -355,10 +376,11 @@ class ObservedSubset:
             # other L sources have not isolated that side effect.
             observed = source == 4 and not word & 0x00c00000
             if observed:
-                self.load_multiplier('m', self.t)
-                self.load_multiplier('n', word & 65535)
+                self.load_multiplier('m', self.t, word >> 16 == 0x742b)
+                self.load_multiplier('n', word & 65535, word >> 16 == 0x742b)
             else:
                 self.m = self.n = None
+                self.mul_pipeline_ready = False
         elif word == 0x04a90000:
             self.a = self.transfer_product(word)
             self.a_full = None
@@ -397,12 +419,13 @@ class ObservedSubset:
             if word & 1 << 29:
                 self.t = left
             if ldm:
-                self.load_multiplier('m', left)
+                self.load_multiplier('m', left, word == 0x04000800)
             if ldn:
                 self.load_multiplier('n', right)
             elif rsrc:
                 # These NOP/store forms were measured without reading P.
                 self.m = self.n = None
+                self.mul_pipeline_ready = False
             if zt:
                 self.t = zvalue
             if zdst:
@@ -431,6 +454,7 @@ class ObservedSubset:
             self.a_full = self.alu_full
             # OPDI multiplier-input behavior has not been measured.
             self.m = self.n = None
+            self.mul_pipeline_ready = False
         elif word == 0x63400001:
             self.t = self.legacy_status(word)
         elif word in (0x62820000, 0x63020000, 0x63820000):
@@ -474,6 +498,7 @@ class ObservedSubset:
                 self.mul_control_known |= mask & 0x3f
                 if mask & 0x1a:
                     self.mul_delay = 9
+                    self.mul_pipeline_ready = False
             if mask & 0x40:
                 self.fifo.clear()
             if mask & 0x80:
@@ -557,6 +582,7 @@ class ObservedSubset:
                 raise Unsupported('extended interrupt control fields are outside measured subset')
             state = (self.pc, self.a, self.a_full, self.b, self.d, self.t, self.e1, self.bsc, self.x0, self.y0,
                      self.m, self.n, self.mul_control, self.mul_control_known, self.mul_delay,
+                     self.mul_pipeline_ready, tuple(self.mul_history),
                      tuple(self.xram), tuple(self.yram), tuple(self.fifo), self.sat, self.ccr, self.ccr_known,
                      self.output, self.irq_mask, self.irq_mask_known, self.irq_enabled, self.return_pc, self.irq_vector,
                      self.masked_command, self.masked_read, self.command_tail_steps)

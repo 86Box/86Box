@@ -2,7 +2,8 @@
  * Standalone untimed executor for the measured CT1748/CT3990 diagnostic
  * subset.  Ported field-for-field from tools/ct1748_diagnostic_subset.py
  * (class ObservedSubset). Its arithmetic view includes measured signed
- * 16.16 A-feedback additions. Pipeline timing, circular/external memory,
+ * 16.16 A-feedback additions and sampled foreground operand replacement.
+ * Complete pipeline timing, circular/external memory,
  * real-time interrupts and audio remain outside this diagnostic executor.
  * Unmeasured instructions or fields stop evaluation with a sticky error.
  */
@@ -26,6 +27,11 @@ typedef struct {
 } fifo_entry_t;
 
 typedef struct {
+    uint16_t m, n;
+    int      valid;
+} multiplier_sample_t;
+
+typedef struct {
     uint32_t *code;
     size_t    code_words;
     unsigned  pc;
@@ -43,6 +49,8 @@ typedef struct {
     int       has_m, has_n;
     uint16_t  m, n;
     uint8_t   mul_control, mul_control_known, mul_delay;
+    int       mul_pipeline_ready;
+    multiplier_sample_t mul_history[2];
     fifo_entry_t fifo[FIFO_DEPTH];
     unsigned  fifo_count;
     int       has_x0, has_y0;
@@ -225,7 +233,7 @@ exec_out(ct1748_exec_t *cpu, uint16_t value)
 }
 
 static void
-exec_load_multiplier(ct1748_exec_t *cpu, int which_m, int has_value, uint16_t value)
+exec_load_multiplier(ct1748_exec_t *cpu, int which_m, int has_value, uint16_t value, int measured_replacement)
 {
     if (cpu->has_return_pc) {
         if ((cpu->mul_control_known & 1u) == 0u)
@@ -233,6 +241,9 @@ exec_load_multiplier(ct1748_exec_t *cpu, int which_m, int has_value, uint16_t va
         else if ((cpu->mul_control & 1u) == 0u)
             return;
     }
+    if (!measured_replacement || !has_value || cpu->has_return_pc ||
+        !cpu->has_bsc_reg || cpu->bsc_reg != 0)
+        cpu->mul_pipeline_ready = 0;
     if (which_m) {
         cpu->has_m = has_value;
         cpu->m = has_value ? value : 0;
@@ -244,10 +255,11 @@ exec_load_multiplier(ct1748_exec_t *cpu, int which_m, int has_value, uint16_t va
 }
 
 static int
-exec_product(ct1748_exec_t *cpu, uint32_t *out, const char **reason)
+exec_product(ct1748_exec_t *cpu, uint32_t word, uint32_t *out, const char **reason)
 {
     int32_t m, n;
     int64_t value;
+    uint16_t m_word = cpu->m, n_word = cpu->n;
 
     if (!cpu->has_m || !cpu->has_n || cpu->mul_control_known != 0x3fu) {
         *reason = "uninitialized multiplier input/control fields";
@@ -258,19 +270,25 @@ exec_product(ct1748_exec_t *cpu, uint32_t *out, const char **reason)
         return 0;
     }
     if (cpu->mul_delay != 0u) {
-        *reason = "multiplier pipeline separation is outside measured scope";
-        return 0;
+        if (!cpu->mul_pipeline_ready || !cpu->mul_history[1].valid || cpu->has_return_pc ||
+            !cpu->has_bsc_reg || cpu->bsc_reg != 0 ||
+            (word != 0x04a90000u && word != 0x74a90000u)) {
+            *reason = "multiplier pipeline separation is outside measured scope";
+            return 0;
+        }
+        m_word = cpu->mul_history[1].m;
+        n_word = cpu->mul_history[1].n;
     }
     if (!cpu->has_bsc_reg) {
         *reason = "uninitialized shift control";
         return 0;
     }
     /* Measured settled product transfers preserve BSC without applying it. */
-    m = (int32_t)cpu->m;
-    n = (int32_t)cpu->n;
-    if ((cpu->mul_control & 0x10u) && (cpu->m & 0x8000u))
+    m = (int32_t)m_word;
+    n = (int32_t)n_word;
+    if ((cpu->mul_control & 0x10u) && (m_word & 0x8000u))
         m -= 65536;
-    if ((cpu->mul_control & 0x08u) && (cpu->n & 0x8000u))
+    if ((cpu->mul_control & 0x08u) && (n_word & 0x8000u))
         n -= 65536;
     value = (int64_t)m * (int64_t)n;
     if ((cpu->mul_control & 0x02u) != 0u)
@@ -329,13 +347,13 @@ exec_alu(ct1748_exec_t *cpu, unsigned code, uint16_t left, uint16_t right, int f
 }
 
 static int
-exec_transfer_product(ct1748_exec_t *cpu, uint16_t *out, const char **reason)
+exec_transfer_product(ct1748_exec_t *cpu, uint32_t word, uint16_t *out, const char **reason)
 {
     uint32_t value;
     uint16_t result;
     int has_result;
 
-    if (!exec_product(cpu, &value, reason))
+    if (!exec_product(cpu, word, &value, reason))
         return 0;
     if (!exec_alu(cpu, 20u, (uint16_t)(value >> 16), 0u, 0, &has_result, &result)) {
         *reason = "unimplemented ALU code";
@@ -343,6 +361,8 @@ exec_transfer_product(ct1748_exec_t *cpu, uint16_t *out, const char **reason)
     }
     /* Like measured ADDS/SUBS, Z sees intermediate low bits. */
     cpu->ccr = (uint16_t)((cpu->ccr & (uint16_t)~0x0800u) | (value == 0u ? 0x0800u : 0u));
+    if (cpu->mul_delay != 0u)
+        cpu->ccr_known &= 0x5280u; /* Short-delay product flags were not sampled. */
     *out = result;
     return 1;
 }
@@ -416,6 +436,21 @@ exec_step(ct1748_exec_t *cpu)
     word = cpu->code[cpu->pc];
     next_pc = cpu->pc + 1u;
 
+    /* Retain the sampled operand pair from before the preceding instruction.
+     * Initial/control loads still require the conservative eight separators. */
+    cpu->mul_history[1] = cpu->mul_history[0];
+    if (cpu->mul_delay == 0u && cpu->has_m && cpu->has_n &&
+        cpu->mul_control_known == 0x3fu && (cpu->mul_control & 0x24u) == 0u)
+        cpu->mul_pipeline_ready = 1;
+    if (cpu->has_return_pc || (cpu->mul_delay != 0u &&
+        word != 0x04000000u && word != 0x04000800u &&
+        (word >> 16) != 0x742bu && word != 0x04a90000u && word != 0x74a90000u))
+        cpu->mul_pipeline_ready = 0;
+    cpu->mul_history[0].m = cpu->m;
+    cpu->mul_history[0].n = cpu->n;
+    cpu->mul_history[0].valid = cpu->mul_pipeline_ready && cpu->has_m && cpu->has_n &&
+                                cpu->has_bsc_reg && cpu->bsc_reg == 0;
+
     if ((word >> 30) == 3u) {
         unsigned jdst = (word >> 27) & 7u;
         unsigned kdst = (word >> 24) & 7u;
@@ -472,7 +507,7 @@ exec_step(ct1748_exec_t *cpu)
                 FAIL("unimplemented product ALU operation");
             if (cpu->has_bsc_reg && cpu->bsc_reg != 0 && word != 0x74a90000u)
                 FAIL("unmeasured BSC product-transfer fields");
-            if (!exec_transfer_product(cpu, &result, &reason))
+            if (!exec_transfer_product(cpu, word, &result, &reason))
                 FAIL(reason);
             has_result = 1;
         } else {
@@ -502,15 +537,17 @@ exec_step(ct1748_exec_t *cpu)
         }
         /* Measured OPIM forms clock both multiplier inputs. */
         if (source == 4u && (word & 0x00c00000u) == 0u) {
-            exec_load_multiplier(cpu, 1, cpu->has_t, cpu->t);
-            exec_load_multiplier(cpu, 0, 1, (uint16_t)(word & 0xffffu));
+            int measured_replacement = (word >> 16) == 0x742bu;
+            exec_load_multiplier(cpu, 1, cpu->has_t, cpu->t, measured_replacement);
+            exec_load_multiplier(cpu, 0, 1, (uint16_t)(word & 0xffffu), measured_replacement);
         } else {
             cpu->has_m = 0;
             cpu->has_n = 0;
+            cpu->mul_pipeline_ready = 0;
         }
     } else if (word == 0x04a90000u) {
         uint16_t result;
-        if (!exec_transfer_product(cpu, &result, &reason))
+        if (!exec_transfer_product(cpu, word, &result, &reason))
             FAIL(reason);
         cpu->a = result;
         cpu->has_a = 1;
@@ -578,12 +615,13 @@ exec_step(ct1748_exec_t *cpu)
             cpu->has_t = 1;
         }
         if (ldm)
-            exec_load_multiplier(cpu, 1, 1, left);
+            exec_load_multiplier(cpu, 1, 1, left, word == 0x04000800u);
         if (ldn)
-            exec_load_multiplier(cpu, 0, 1, right);
+            exec_load_multiplier(cpu, 0, 1, right, 0);
         else if (rsrc != 0u) {
             cpu->has_m = 0;
             cpu->has_n = 0;
+            cpu->mul_pipeline_ready = 0;
         }
         if (zt) {
             cpu->t = zvalue;
@@ -658,6 +696,7 @@ exec_step(ct1748_exec_t *cpu)
         /* OPDI multiplier-input behavior has not been measured. */
         cpu->has_m = 0;
         cpu->has_n = 0;
+        cpu->mul_pipeline_ready = 0;
     } else if (word == 0x63400001u) {
         uint16_t value;
         if (!exec_legacy_status(cpu, &value, &reason))
@@ -731,8 +770,10 @@ exec_step(ct1748_exec_t *cpu)
             uint8_t field = (uint8_t)(mask & 0x3fu);
             cpu->mul_control = (uint8_t)((cpu->mul_control & (uint8_t)~field) | (value & field));
             cpu->mul_control_known |= field;
-            if ((mask & 0x1au) != 0u)
+            if ((mask & 0x1au) != 0u) {
                 cpu->mul_delay = 9;
+                cpu->mul_pipeline_ready = 0;
+            }
         }
         if ((mask & 0x40u) != 0u)
             cpu->fifo_count = 0;
@@ -840,7 +881,7 @@ typedef struct {
     size_t   index_plus_one;
 } seen_slot_t;
 
-#define STATE_WORDS (1u + 12u + 3u + XRAM_SIZE + YRAM_SIZE + 1u + FIFO_DEPTH * 2u + 12u)
+#define STATE_WORDS (1u + 12u + 3u + 5u + XRAM_SIZE + YRAM_SIZE + 1u + FIFO_DEPTH * 2u + 12u)
 
 /* Serialize the same state fields that the Python evaluator uses for its
  * stability check. Unknown values have a distinct representation, and stale
@@ -867,6 +908,11 @@ exec_state_snapshot(const ct1748_exec_t *cpu, uint32_t state[STATE_WORDS])
     state[index++] = cpu->mul_control;
     state[index++] = cpu->mul_control_known;
     state[index++] = cpu->mul_delay;
+    state[index++] = (uint32_t)cpu->mul_pipeline_ready;
+    for (i = 0; i < 2u; i++) {
+        state[index++] = cpu->mul_history[i].valid ? cpu->mul_history[i].m : UINT32_MAX;
+        state[index++] = cpu->mul_history[i].valid ? cpu->mul_history[i].n : UINT32_MAX;
+    }
     for (i = 0; i < XRAM_SIZE; i++)
         state[index++] = cpu->xram_valid[i] ? cpu->xram[i] : UINT32_MAX;
     for (i = 0; i < YRAM_SIZE; i++)

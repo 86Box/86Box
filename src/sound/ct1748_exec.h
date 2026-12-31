@@ -12,7 +12,8 @@ extern "C" {
 /* Standalone untimed executor for the measured CT1748/CT3990 diagnostic
  * subset.  It reproduces the observable state machine of
  * tools/ct1748_diagnostic_subset.py (ObservedSubset), including measured signed
- * 16.16 A-feedback additions. Pipeline timing, circular/external memory,
+ * 16.16 A-feedback additions and sampled foreground operand replacement.
+ * Complete pipeline timing, circular/external memory,
  * audio and a clock model remain outside this diagnostic executor.
  *
  * The opaque handle is created from decoded host-order instruction words.

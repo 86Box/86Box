@@ -48,7 +48,8 @@ class DiagnosticSubsetTests(unittest.TestCase):
                      'ct3990-csp-command-entry-reference.json', 'ct3990-csp-command-entry-control-reference.json',
                      'ct3990-csp-accumulator-reference.json', 'ct3990-csp-accumulator-flags-reference.json',
                      'ct3990-csp-accumulator-overflow-reference.json',
-                     'ct3990-csp-multiplier-bsc-reference.json'):
+                     'ct3990-csp-multiplier-bsc-reference.json',
+                     'ct3990-csp-multiplier-pipeline-reference.json'):
             with self.subTest(fixture=name):
                 compared = subset.compare_reference(FIXTURES / name)
                 self.assertTrue(compared)
@@ -219,6 +220,30 @@ class DiagnosticSubsetTests(unittest.TestCase):
         position = words.index(0x74a90000)
         words[position - 1] = 0x742b0000  # OPIM updates M/N immediately before the read.
         self.rejects(words, 'pipeline separation')
+
+    def test_short_product_replacement_scope_rejected(self):
+        fixture = json.loads((FIXTURES / 'ct3990-csp-multiplier-pipeline-reference.json').read_text(encoding='utf-8'))
+        case = fixture['groups'][0]['cases'][0]
+        original = [int(word, 16) for word in case['words']]
+        replacement = case['settings']['replacement_pc']
+        for kind in ('nonzero_bsc', 'control_write', 'other_opim', 'other_instruction', 'other_product'):
+            with self.subTest(kind=kind):
+                words = list(original)
+                if kind == 'nonzero_bsc':
+                    words[words.index(0x63020000) - 1] = 0x742b0001
+                elif kind == 'control_write':
+                    words.insert(replacement, 0x6821d8ff)
+                elif kind == 'other_opim':
+                    words[replacement] = 0x74290004
+                elif kind == 'other_instruction':
+                    words.insert(replacement + 1, 0x04002001)
+                else:
+                    words[replacement + 1] = 0x74a90001
+                self.rejects(words, 'pipeline separation')
+
+        words = list(original)
+        words.insert(replacement + 2, 0x63400001)
+        self.rejects(words, 'uninitialized status flags')
 
     def test_unmeasured_multiplier_control_rejected(self):
         words = self.words()
