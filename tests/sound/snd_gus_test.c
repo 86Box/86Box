@@ -159,6 +159,29 @@ midi_tx_write(midi_tx_t *tx, uint8_t val)
         tx->data[tx->count++] = val;
 }
 
+/* The DMA controller: the bytes a transfer hands the card, as words on a
+   16-bit channel. */
+static const uint8_t *test_dma_data;
+static int            test_dma_len;
+static int            test_dma_pos;
+static int            test_dma_wide;
+
+int
+dma_channel_read(UNUSED(int channel))
+{
+    int val;
+
+    if (test_dma_pos >= test_dma_len)
+        return DMA_NODATA;
+    val = test_dma_data[test_dma_pos++];
+    if (test_dma_wide)
+        val |= test_dma_data[test_dma_pos++] << 8;
+    if (test_dma_pos >= test_dma_len)
+        val |= DMA_OVER;
+
+    return val;
+}
+
 static void
 midi_byte_out(void)
 {
@@ -258,7 +281,6 @@ void ad1848_update(ad1848_t *ad1848) { abort(); }
 void ad1848_update_cd_vol(ad1848_t *ad1848) { abort(); }
 void ad1848_write(uint16_t addr, uint8_t val, void *priv) { abort(); }
 void *device_add(const device_t *dev) { abort(); }
-int dma_channel_read(int channel) { abort(); }
 int dma_channel_write(int channel, uint16_t val) { abort(); }
 void dma_set_drq(int channel, int set) { abort(); }
 void ess_calc_input_gains(void) { abort(); }
@@ -1113,6 +1135,82 @@ card_output(void)
     run_frames(4 * SOUND_RESAMPLE_TAPS);
 }
 
+static uint8_t
+peek(const uint32_t addr)
+{
+    reg16(0x43, addr & 0xffff);
+    reg8(0x44, (addr >> 16) & 0x0f);
+
+    return port_in(0x307);
+}
+
+/* A global register, read at 3x5. */
+static uint8_t
+global8(const uint8_t reg)
+{
+    port_out(0x303, reg);
+
+    return port_in(0x305);
+}
+
+/* Bytes put into the card's memory by DMA (register 41h: bit 0 go, bit 2
+   16-bit channel, bit 5 IRQ at the end, bit 6 16-bit data, bit 7 invert;
+   42h the address). The invert bit flips the top bit of every sample: of each
+   byte of 8-bit data, of the high byte of 16-bit data. On a 16-bit channel
+   the address counts words, and the registers afterwards read as on a real
+   UltraSound (board 3.7, DMA 7); the 8-bit channel follows gf1.v. */
+static void
+dma_upload(void)
+{
+    static const uint8_t data[8] = { 0x35, 0x32, 0x3b, 0x20, 0x29, 0x16, 0x1f, 0x04 };
+    static const struct {
+        uint8_t latch; /* the card's DMA latch: 45h DMA 7, 41h DMA 1 */
+        uint8_t ctrl;
+        uint8_t even; /* what the bytes at even and at odd addresses are flipped by */
+        uint8_t odd;
+    } cases[] = {
+        { 0x45, 0x25, 0x00, 0x00 },
+        { 0x45, 0xa5, 0x80, 0x80 },
+        { 0x45, 0x65, 0x00, 0x00 },
+        { 0x45, 0xe5, 0x00, 0x80 },
+        { 0x41, 0x21, 0x00, 0x00 },
+        { 0x41, 0xa1, 0x80, 0x80 },
+        { 0x41, 0xe1, 0x00, 0x80 }
+    };
+
+    card_reset();
+    for (unsigned c = 0; c < (sizeof(cases) / sizeof(cases[0])); c++) {
+        const int      wide = !!(cases[c].ctrl & 4);
+        const uint32_t at   = wide ? 0x2000 : 0x1000;
+
+        for (uint32_t a = at - 2; a < (at + sizeof(data) + 2); a++)
+            poke(a, 0xee);
+        test_dma_data = data;
+        test_dma_len  = sizeof(data);
+        test_dma_pos  = 0;
+        test_dma_wide = wide;
+        port_out(0x200, 0x0b);
+        port_out(0x20b, cases[c].latch);
+        reg16(0x42, 0x0100);
+        reg8(0x41, cases[c].ctrl);
+
+        for (unsigned i = 0; i < sizeof(data); i++)
+            CHECK(peek(at + i) == (data[i] ^ ((i & 1) ? cases[c].odd : cases[c].even)));
+        CHECK(peek(at - 1) == 0xee);
+        CHECK(peek(at + sizeof(data)) == 0xee);
+
+        /* the end: IRQ in 2x6, and 41h reads its bit 6 once, without the go bit */
+        run_frames(8);
+        CHECK(port_in(0x206) & 0x80);
+        CHECK(global8(0x41) == ((cases[c].ctrl & 0xbe) | 0x40));
+        CHECK(global8(0x41) == (cases[c].ctrl & 0xbe));
+        CHECK(!(port_in(0x206) & 0x80));
+    }
+    port_out(0x200, 0x0b);
+    port_out(0x20b, 0x00);
+    port_out(0x200, 0x08);
+}
+
 /* The MIDI port: what a real UltraSound (board 3.7) answers at its status
    port (3x0), its data port (3x1) and in the IRQ status (2x6, bit 0 transmit,
    bit 1 receive), with the card looping its MIDI output to its input (mix
@@ -1333,6 +1431,7 @@ main(void)
     output_lowcut();
     card_output();
     midi_port();
+    dma_upload();
     beyond_the_count();
     single_voices();
     mixes();

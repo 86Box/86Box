@@ -1285,8 +1285,13 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                                     else
                                         gus_addr = (gus->dmaaddr & 0xc0000) |
                                                    ((gus->dmaaddr & 0x1ffff) << 1);
+                                    /* The invert bit turns unsigned samples into
+                                       signed ones: the top bit of every byte
+                                       of 8-bit data, of the high byte only
+                                       of 16-bit data (bit 6). A real
+                                       UltraSound (board 3.7) on DMA 7. */
                                     if (val & 0x80)
-                                        d ^= 0x8080;
+                                        d ^= (val & 0x40) ? 0x8000 : 0x8080;
 
                                     if (gus_addr < gus->gus_end_ram)
                                         gus->ram[gus_addr]     = d & 0xff;
@@ -1294,7 +1299,10 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                                     if ((gus_addr + 1) < gus->gus_end_ram)
                                         gus->ram[gus_addr + 1] = (d >> 8) & 0xff;
                                 } else {
-                                    if (val & 0x80)
+                                    /* On an 8-bit channel the high byte of
+                                       16-bit data is the one at the odd
+                                       address (gf1.v: every other byte). */
+                                    if ((val & 0x80) && (!(val & 0x40) || (gus->dmaaddr & 1)))
                                         d ^= 0x80;
 
                                     if (gus->dmaaddr < gus->gus_end_ram)
