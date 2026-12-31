@@ -684,7 +684,7 @@ static uint64_t opcode_timings_p6_d9_mod3[64] = {
 /*      opFPREM                                                                                             opFSQRT                                           opFSINCOS*/
         PAIR_NP | FPU_CYCLES(64,2,2),                     INVALID,                                          PAIR_NP | FPU_CYCLES(70,69,2),                    PAIR_NP | FPU_CYCLES(89,2,2),
 /*      opFRNDINT                                         opFSCALE                                          opFSIN                                            opFCOS*/
-        PAIR_NP | FPU_CYCLES(9,0,0),                      PAIR_NP | FPU_CYCLES(20,5,0),                     PAIR_NP | FPU_CYCLES(65,2,2),                     PAIR_NP | FPU_CYCLES(65,2,2)
+        PAIR_NP | FPU_CYCLES(19,0,0),                     PAIR_NP | FPU_CYCLES(20,5,0),                     PAIR_NP | FPU_CYCLES(65,2,2),                     PAIR_NP | FPU_CYCLES(65,2,2)
     // clang-format on
 };
 
@@ -809,8 +809,8 @@ static uint64_t opcode_timings_p6_df[8] = {
     // clang-format off
 /*      FILDiw                                                      FISTiw                          FISTPiw*/
         PAIR_NP | FPU_CYCLES(3,2,2),  INVALID,                      PAIR_NP | FPU_CYCLES(6,0,0),    PAIR_NP | FPU_CYCLES(6,0,0),
-/*                                    FILDiq                        FBSTP                           FISTPiq*/
-        INVALID,                      PAIR_NP | FPU_CYCLES(3,2,2),  PAIR_NP | FPU_CYCLES(148,0,0),  PAIR_NP | FPU_CYCLES(6,0,0)
+/*      FBLD                          FILDiq                        FBSTP                           FISTPiq*/
+        PAIR_NP | FPU_CYCLES(49,0,0), PAIR_NP | FPU_CYCLES(3,2,2),  PAIR_NP | FPU_CYCLES(148,0,0),  PAIR_NP | FPU_CYCLES(6,0,0)
     // clang-format on
 };
 static uint64_t opcode_timings_p6_df_mod3[8] = {

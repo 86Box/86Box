@@ -82,7 +82,8 @@ add_test(NAME timing-pairs COMMAND timing_pairs_test)
 
 # --------------------------------------------------------------------------
 # The Pentium's divides, whose clocks depend on the x87 precision control,
-# held to the manual's figures. Pass or fail.
+# held to the manual's figures, and FBLD and FRNDINT to measured ones. Pass
+# or fail.
 # --------------------------------------------------------------------------
 add_executable(pentium_fdiv_test pentium_fdiv_test.c ${TIMING_COMMON_SOURCE}
                ${CMAKE_CURRENT_SOURCE_DIR}/../codegen_timing_pentium.c)

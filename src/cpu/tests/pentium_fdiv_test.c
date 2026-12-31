@@ -16,6 +16,9 @@
  *          an FLD behind it must not change what the precision saves. No
  *          other instruction may follow the precision, FSQRT neither.
  *
+ *          FBLD and FRNDINT, which the precision does not change, are held to
+ *          the clocks measured on a Pentium MMX.
+ *
  *          The precision is set by hand here. That codegen.c passes on the
  *          one of the guest is outside this test.
  *
@@ -84,6 +87,13 @@ static const form_t divides[] = {
 };
 
 #define NR_DIVIDES ((int) (sizeof(divides) / sizeof(divides[0])))
+
+/* The clocks depend on the value: FBLD 49 to 53 (the manual: 48 to 58),
+   FRNDINT 19, and 9 for a number too large to have a fraction (9 to 20) */
+static const form_t others[] = {
+    {  "FBLD",           0xdf, 0x26, 0, 49 },
+    {  "FRNDINT",        0xd9, 0xfc, 0, 19 }
+};
 
 /* Behind a divide: FXCH pairs with FDIV, and FLD can start before the divide
    ends, as it does not need the result */
@@ -168,6 +178,18 @@ main(void)
         }
     }
 
+    /* Integer work cannot run beside them, so one alone costs all its clocks */
+    for (int i = 0; i < 2; i++) {
+        int alone = run(&others[i], 0, 1, 3);
+        int next  = run(&others[i], 0, 9, 3) - run(&others[i], 0, 8, 3);
+
+        cases++;
+        if (alone != others[i].clocks || next != others[i].clocks) {
+            printf("FAIL %s = %i clocks alone and %i in a row, expected %i\n", others[i].text, alone, next, others[i].clocks);
+            failures++;
+        }
+    }
+
     /* Every other x87 form, the ones that are no instruction included */
     for (int escape = 0xd8; escape < 0xe0; escape++) {
         for (int modrm = 0; modrm < 256; modrm++) {
@@ -185,6 +207,6 @@ main(void)
         }
     }
 
-    printf("divides by precision: %i cases, %i failure(s)\n", cases, failures);
+    printf("x87 clocks: %i cases, %i failure(s)\n", cases, failures);
     return !!failures;
 }
