@@ -73,7 +73,7 @@ After building the regression set, run the PC-98 tests and shared controller
 tests from the top-level build.
 
 ```sh
-ctest --test-dir build --output-on-failure --no-tests=error -R '^(pc98_|PC98_118_DeviceConfig$|Upd7220$|sc98$|wd33c93b$)'
+ctest --test-dir build --output-on-failure --no-tests=error -R '^(pc98_|PC98_118_DeviceConfig$|Upd7220$|sc98$|wd33c9x$)'
 ```
 
 | Area | CTest names |
@@ -83,7 +83,7 @@ ctest --test-dir build --output-on-failure --no-tests=error -R '^(pc98_|PC98_118
 | [CPU bus](cpu/pc98/CMakeLists.txt), [DMA](dma/pc98/CMakeLists.txt) and [mouse](device/pc98/CMakeLists.txt) | `pc98_cpu_bus`, `pc98_dma`, `pc98_dma_rewrite`, `pc98_mouse` |
 | [Floppy controller](floppy/pc98/CMakeLists.txt), [drive lifecycle](floppy/lifecycle/CMakeLists.txt) and [D88](floppy/d88/CMakeLists.txt) | `pc98_floppy`, `pc98_floppy_dma`, `pc98_vx_external`, `pc98_floppy_lifecycle`, `pc98_d88` |
 | [SASI configuration](config/pc98/CMakeLists.txt), [disks and IDE](disk/pc98/CMakeLists.txt) | `pc98_sasi_config`, `pc98_disk`, `pc98_ide_channels` |
-| [PC-9801-55](scsi/pc98/CMakeLists.txt) and [SC-98II](#wd33c93b-controller-and-sc-98ii-adapter) | `pc98_scsi`, `sc98`, `wd33c93b` |
+| [PC-9801-55](scsi/pc98/CMakeLists.txt) and [SC-98II](#wd33c93b-controller-and-sc-98ii-adapter) | `pc98_scsi`, `sc98`, `wd33c9x` |
 | [Graphics and window accelerators](video/pc98/CMakeLists.txt) | `pc98_graphics`, `pc98_wab_cirrus`, `pc98_ga1280a` |
 | [Sound](sound/pc98/CMakeLists.txt), [PC-9801-118](sound/pc98_118/CMakeLists.txt) and [MPU](sound/mpu_pc98/CMakeLists.txt) | `pc98_sound`, `pc98_118`, `PC98_118_DeviceConfig` (Qt), `pc98_mpu` |
 
@@ -222,12 +222,12 @@ The tests replay the port sequences of the EC 1834 BIOS of 9 December 1988 on th
 
 ### WD33C93B controller and SC-98II adapter
 
-Build `wd33c93b_tests` and `sc98_tests` from the top-level project or
-configure their [controller](scsi/wd33c93b/CMakeLists.txt) and
+Build `wd33c9x_tests` and `sc98_tests` from the top-level project or
+configure their [controller](scsi/wd33c9x/CMakeLists.txt) and
 [board](scsi/sc98/CMakeLists.txt) directories separately. In the top-level
-build, run both with `ctest --test-dir build -R '^(wd33c93b|sc98)$' --output-on-failure`.
+build, run both with `ctest --test-dir build -R '^(wd33c9x|sc98)$' --output-on-failure`.
 
-The [WD33C93B tests](scsi/wd33c93b_test.c) check fast synchronous transfer
+The [WD33C93B tests](scsi/wd33c9x_test.c) check fast synchronous transfer
 timing, the latched RAF and revision values, protocol errors, FFE direction
 and 12-byte FIFO draining. They also check Set IDI, Identify/tag/tag-ID
 wire order and the Select-without-ATN command-phase status (`8Ah`).

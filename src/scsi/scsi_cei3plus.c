@@ -29,7 +29,7 @@
 #include <86box/rom.h>
 #include <86box/scsi.h>
 #include <86box/scsi_device.h>
-#include <86box/scsi_wd33c93.h>
+#include <86box/scsi_wd33c9x.h>
 #include <86box/scsi_cei3plus.h>
 #include <86box/timer.h>
 

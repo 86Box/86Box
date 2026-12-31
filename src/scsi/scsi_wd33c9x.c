@@ -26,7 +26,7 @@
 #include <86box/timer.h>
 #include <86box/scsi.h>
 #include <86box/scsi_device.h>
-#include <86box/scsi_wd33c93.h>
+#include <86box/scsi_wd33c9x.h>
 
 #ifdef ENABLE_WD33C9X_LOG
 int wd33c9x_do_log = ENABLE_WD33C9X_LOG;

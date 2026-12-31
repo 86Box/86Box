@@ -1,6 +1,6 @@
 # I-O DATA SC-98II SCSI
 
-The PC-98 C-BUS SCSI adapter is available as **I-O DATA SC-98II SCSI** (`iodata_sc98`). It uses the shared WD33C93 controller model (`wd33c9x_t` in [`src/scsi/scsi_wd33c93.c`](../../src/scsi/scsi_wd33c93.c)) in the B variant; the same core runs in A-compatible mode for the PC-9801-55 and Maynard adapters. The adapter keeps its existing internal identifier for saved-configuration compatibility.
+The PC-98 C-BUS SCSI adapter is available as **I-O DATA SC-98II SCSI** (`iodata_sc98`). It uses the shared WD33C93 controller model (`wd33c9x_t` in [`src/scsi/scsi_wd33c9x.c`](../../src/scsi/scsi_wd33c9x.c)) in the B variant; the same core runs in A-compatible mode for the PC-9801-55 and Maynard adapters. The adapter keeps its existing internal identifier for saved-configuration compatibility.
 
 The board layer models indirect register decoding, ROM paging, IRQ routing, the C-BUS DMA gate, and the base+6 protected-mode byte FIFO. The controller layer remains a register/protocol model, not a circuit-level or cycle-accurate WD33C93B. Its implemented scope and limits are listed below.
 
@@ -29,7 +29,7 @@ With BIOS address set to None, the board still initializes its controller regist
 
 ## WD33C93B controller model
 
-The register model is based on the Western Digital *WD33C93B* data manual (1993 databook, chapter 24), rather than treating the B as an alias for the A. Its public contract is in [`src/include/86box/scsi_wd33c93.h`](../../src/include/86box/scsi_wd33c93.h).
+The register model is based on the Western Digital *WD33C93B* data manual (1993 databook, chapter 24), rather than treating the B as an alias for the A. Its public contract is in [`src/include/86box/scsi_wd33c9x.h`](../../src/include/86box/scsi_wd33c9x.h).
 
 ### Advanced operating mode and RAF
 
@@ -80,9 +80,9 @@ For a boot-disk fixture the DOS test disk was reprovisioned to this geometry by 
 Native controller tests cover the B contract independently of the board. Board tests compile the adapter against the new core and exercise register windows, reset/ROM banking, IRQ, DMA routing and FIFO ordering/defer/discard. From the repository root:
 
 ```sh
-cmake -S tests/scsi/wd33c93b -B build/wd33c93b-tests -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build/wd33c93b-tests
-ctest --test-dir build/wd33c93b-tests --output-on-failure
+cmake -S tests/scsi/wd33c9x -B build/wd33c9x-tests -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/wd33c9x-tests
+ctest --test-dir build/wd33c9x-tests --output-on-failure
 cmake -S tests/scsi/sc98 -B build/sc98-tests -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/sc98-tests
 ctest --test-dir build/sc98-tests --output-on-failure

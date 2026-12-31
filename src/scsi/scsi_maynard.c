@@ -26,7 +26,7 @@
 #include <86box/pic.h>
 #include <86box/scsi.h>
 #include <86box/scsi_maynard.h>
-#include <86box/scsi_wd33c93.h>
+#include <86box/scsi_wd33c9x.h>
 
 #ifdef ENABLE_MAYNARD_LOG
 static int maynard_do_log = ENABLE_MAYNARD_LOG;

@@ -10,7 +10,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <86box/hdc_ide.h>
-#include "../../src/scsi/scsi_wd33c93.c"
+#include "../../src/scsi/scsi_wd33c9x.c"
 
 void pclog_ex(const char *fmt, va_list ap) { (void) fmt; (void) ap; }
 
