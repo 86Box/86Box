@@ -12,6 +12,7 @@
 add_library(osd OBJECT
     osd_core.cpp
     osd_explorer.cpp
+    osd_media.cpp
     imgui/imgui.cpp
     imgui/misc/freetype/imgui_freetype.cpp
     imgui/imgui_draw.cpp
