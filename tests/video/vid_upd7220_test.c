@@ -923,6 +923,120 @@ area_state_models(void)
     }
 }
 
+/* Parameter loads from the 7220/7220A control ROM (CRC32 b984efea).
+ * Test the HLE through the command port without requiring a ROM file. */
+static void
+partial_registers(upd7220_model_t model)
+{
+    const uint8_t addr[] = { 0x76, 0x54, 0x32 };
+    const uint8_t edit[] = { 0xa5, 0x6a, 0x50 };
+    const uint8_t geom[] = { 0x0a, 6, 0x40, 0xc0, 0xca, 0, 0x13, 2, 0, 3, 0 };
+
+    upd7220_init(&g, model, NULL, rd, wr);
+    param(0x0e, 2);
+    cmd(0x49, addr, 3);
+    param(0x49, edit[0]);
+    check_readback(0xe0, 0x254a5, 8);
+    cmd(0x49, edit, 2);
+    check_readback(0xe0, 0x26aa5, 8);
+    cmd(0x49, edit, 3);
+    check_readback(0xe0, 0x06aa5, 0x20);
+    mask(0xa55a);
+    param(0x4a, 0xcc);
+    check_readback(0xe0, 0x06aa5, 0xa5cc);
+
+    /* Optional P3 in character mode. Keep each chip's address width. */
+    param(0x0e, 0x20);
+    cmd(0x49, addr, 2);
+    CHECK(g.mask == 0xa5cc);
+    cmd(0x49, addr, 3);
+    check_readback(0xe0, model == upd7220 ? 0x25476 : 0x1476, 8);
+
+    cmd(0x4c, geom, 4);
+    CHECK(g.figs.gd && g.figs.d == 0xc0 && g.figs.d2 == 0xc0);
+    cmd(0x4c, geom, 5);
+    CHECK(g.figs.d == 0xac0 && g.figs.d2 == 0xac0);
+    cmd(0x4c, geom, 6);
+    CHECK(g.figs.d == 0xac0 && g.figs.d2 == 0xa00);
+    cmd(0x4c, geom, 8);
+    CHECK(g.figs.d2 == 0x1300 && g.figs.d1 == 0x3f02);
+    cmd(0x4c, geom, 10);
+    CHECK(g.figs.d1 == 2 && g.figs.dm == 0x3f03);
+    cmd(0x7f, addr, sizeof(addr));
+    CHECK(g.ra[15] == 0x76 && g.ra[0] == 0x54 && g.ra[1] == 0x32 && g.ra_addr == 2);
+}
+
+static void
+partial_timing(upd7220_model_t model)
+{
+    const uint8_t full[] = { 2, 0x26, 0x82, 0x0e, 0x44, 1, 0xe0, 0x55 };
+    const uint8_t edit[] = { 0x20, 0x35, 0x26, 0x1d, 9, 0x47, 0x70, 0x46 };
+
+    upd7220_init(&g, model, NULL, rd, wr);
+    for (unsigned reset = 0; reset < 2; reset++) {
+        for (unsigned n = 1; n <= 8; n++) {
+            cmd(0x0e, full, sizeof(full));
+            param(0x47, 0x50);
+            cmd(reset ? 0x00 : 0x0e, edit, n);
+            unsigned ph = model == upd7220a && n < 5 ? 0x100 : 0;
+            CHECK(g.mode == 0x20 && g.aw == (n >= 2 ? 54 : 40));
+            CHECK(g.pitch == (ph | (n >= 2 ? 54 : 0x50)));
+            CHECK(g.hs == (n >= 3 ? 7 : 3) && g.vs == (n >= 4 ? 9 : n >= 3 ? 17 : 20));
+            CHECK(g.hfp == (n >= 4 ? 8 : 4) && g.hbp == (n >= 5 ? 10 : 5));
+            CHECK(g.vfp == (n >= 6 ? 7 : 1));
+            CHECK(g.al == (n >= 8 ? 0x270 : n >= 7 ? 0x170 : 0x1e0));
+            CHECK(g.vbp == (n >= 8 ? 17 : 21));
+        }
+    }
+    /* A direct entry at ROM 2Bh only writes VBP and the two high AL bits. */
+    cmd(0x0e, full, sizeof(full));
+    param(0x47, 0x50);
+    param(0x55, 0x46);
+    CHECK(g.mode == 2 && g.aw == 40 && g.pitch == (model == upd7220a ? 0x150 : 0x50));
+    CHECK(g.hs == 3 && g.vs == 20 && g.hfp == 4 && g.hbp == 5 && g.vfp == 1);
+    CHECK(g.al == 0x2e0 && g.vbp == 17);
+}
+
+static void
+pio_word_aliases(upd7220_model_t model)
+{
+    const uint8_t data[] = { 0x3c, 0xa5 };
+    const uint8_t pat[]  = { 0x12, 0x34 };
+
+    upd7220_init(&g, model, NULL, rd, wr);
+    cmd(0x78, pat, 2);
+    cursor(0x100, 0);
+    mask(0xffff);
+    figs(2, 1, 8);
+    writes = 0;
+    param(0x28, data[0]);
+    CHECK(!writes && g.pattern == 0x343c);
+    upd7220_write(&g, 0, data[1]);
+    upd7220_advance(&g, 128);
+    CHECK(writes == 2 && ram[0x100] == 0xa53c && ram[0x101] == 0xa53c);
+    cursor(0x100, 0);
+    mask(0xffff);
+    cmd(0x29, data, 2);
+    CHECK(ram[0x100] == 0); /* MOD = complement survives alias decoding. */
+    rdat_count(0xa8, 19);
+
+    /* Sample the latch while DRAW is active, before the PRAM reload. */
+    for (unsigned high = 0; high <= 1; high++) {
+        cursor(0x100, 0);
+        mask(0xffff);
+        figs(2, 1, 8);
+        ram[0x100] = 0x5a5a;
+        send(high ? 0x38 : 0x30, data, 1);
+        for (unsigned i = 0; i < 64 && !(g.sr & UPD7220_SR_DRAW); i++)
+            upd7220_advance(&g, 1);
+        CHECK(g.sr & UPD7220_SR_DRAW);
+        CHECK(g.pattern == (high ? 0x3c00 : 0x003c));
+        upd7220_advance(&g, 128);
+        CHECK(ram[0x100] == (high ? 0x3c5a : 0x5a3c));
+        CHECK(g.pattern == 0x3412);
+    }
+}
+
 /* V200, RDAT98 1.4 page 3. M5 omits D2, M6 supplies only its low
  * byte. The two error terms cross bit 13 on different vector steps. */
 static void
@@ -1054,6 +1168,12 @@ v200_timing_and_cursor(void)
         }
     }
 
+    /* RDAT98 V: 55h did not reproduce the effect of SYNC P8. */
+    cmd(0x0e, timing, sizeof(timing));
+    param(0x47, 0x50);
+    param(0x55, 0x64);
+    CHECK(g.al == 0x190 && g.vbp == 0x19 && g.pitch == 0x50);
+
     param(0x0e, 0x20);
     cursor(0x12734, 3);
     mask(0x5aa5);
@@ -1143,6 +1263,12 @@ v200_interrupt_figure(void)
 int
 main(void)
 {
+    partial_registers(upd7220);
+    partial_registers(upd7220a);
+    partial_timing(upd7220);
+    partial_timing(upd7220a);
+    pio_word_aliases(upd7220);
+    pio_word_aliases(upd7220a);
     v200_figs();
     v200_interrupt_figure();
     v200_transfers();

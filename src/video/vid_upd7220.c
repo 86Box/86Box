@@ -317,13 +317,12 @@ timing_byte(upd7220_t *g, unsigned p, uint8_t data)
     switch (p) {
         case 1:
             g->mode = data;
-            if (g->model == upd72020)
-                mask_addresses(g);
+            mask_addresses(g);
             break;
         case 2:
             g->aw = (data & 0xfe) + 2;
             /* V200: 25h/26h/27h give three distinct RDAT strides. */
-            g->pitch = (g->model == upd72020) ? (g->pitch & 0x100) | data : g->aw & 0xff;
+            g->pitch = (g->pitch & 0x100) | (g->model == upd72020 ? data : g->aw & 0xff);
             break;
         case 3:
             g->hs = (data & 0x1f) + 1;
@@ -982,6 +981,10 @@ begin_command(upd7220_t *g, uint8_t cr)
             cr = CMD_WDAT;
         else if (cr == 0xa8)
             cr = CMD_RDAT;
+    } else if ((cr & 0x7c) == 0x28) {
+        /* The 7220 ROM dispatches PIO B/W = 01 to the word loops.
+         * Preserve MOD and leave DMA commands alone. */
+        cr &= ~0x08;
     }
     g->cr             = cr;
     g->param_ptr      = 0;
@@ -1143,28 +1146,19 @@ accept_param(upd7220_t *g, uint8_t data)
     if (g->param_ptr < sizeof(g->pr))
         g->param_ptr++;
 
-    const bool sync = (cr & 0xfe) == CMD_SYNC;
     /* RDAT98 X: these forms accept the mode and stride, without the
      * horizontal timing change seen after SYNC or RESET. */
     const bool short_form = g->model == upd72020 &&
                             (cr == CMD_BLANK || cr == CMD_BLANK2 || cr == 0x08);
-    if (is_reset(g, cr) || sync || short_form) {
-        if (g->model == upd72020) {
-            if (short_form && g->param_ptr == 2)
-                g->pitch = (g->pitch & 0x100) | data;
-            else
-                timing_byte(g, g->param_ptr, data);
-            if (g->param_ptr == (short_form ? 2 : 8))
-                param_complete(g);
-        } else if (sync && g->param_ptr == 1 && g->mode != data) {
-            g->mode = data;
-            mask_addresses(g);
-        } else if (g->param_ptr == 8) {
-            for (unsigned i = 0; i < 8; i++)
-                timing_byte(g, i + 1, g->pr[i]);
+    /* 55h enters the 7220 control ROM at 2Bh, the last SYNC parameter. */
+    const bool timing_tail = g->model != upd72020 && cr == 0x55;
+    if (is_reset(g, cr) || (cr & 0xfe) == CMD_SYNC || short_form || timing_tail) {
+        if (short_form && g->param_ptr == 2)
+            g->pitch = (g->pitch & 0x100) | data;
+        else
+            timing_byte(g, timing_tail ? 8 : g->param_ptr, data);
+        if (timing_tail || g->param_ptr == (short_form ? 2 : 8))
             param_complete(g);
-        } else
-            return;
         if (g->timing_changed)
             g->timing_changed(g->opaque);
         return;
@@ -1197,17 +1191,13 @@ accept_param(upd7220_t *g, uint8_t data)
         /* CSRW in the 72020 manual. With PN set, A18/A19 occupy the
          * remaining low bits of P3 and WG moves to P4 bit 7. */
         const bool pn = (g->wmask_control & WMASK_PN) != 0;
-        if (g->param_ptr == 1 && g->model == upd72020)
+        /* EADH and EADH' have separate strobes. ROM 12h goes on to
+         * 30h even in character mode, where software may omit P3. */
+        if (g->param_ptr == 1)
             g->ead = (g->ead & ~0xffu) | data;
-        else if (g->param_ptr == 2) {
-            if (g->model == upd72020)
-                g->ead = (g->ead & ~0xff00u) | ((uint32_t) data << 8);
-            else {
-                g->ead = (g->pr[0] | ((uint32_t) data << 8)) & address_mask(g);
-                if (g->model == upd7220a && (g->mode & 0x22) == 0x20)
-                    param_complete(g);
-            }
-        } else if (g->param_ptr == 3) {
+        else if (g->param_ptr == 2)
+            g->ead = ((g->ead & ~0xff00u) | ((uint32_t) data << 8)) & execution_mask(g);
+        else if (g->param_ptr == 3) {
             const uint32_t high = (uint32_t) (data & 15) << 16;
             g->ead = (g->ead & 0xffff) | (high & execution_mask(g));
             /* CURD also returns the non-address bits of P3 (including WG). */
@@ -1234,10 +1224,8 @@ accept_param(upd7220_t *g, uint8_t data)
         return;
     }
     if ((cr & 0xf0) == CMD_PRAM) {
-        if (g->ra_addr < 16)
-            g->ra[g->ra_addr++] = data;
-        if (g->model == upd72020)
-            g->ra_addr &= 15;
+        g->ra[g->ra_addr] = data;
+        g->ra_addr        = (g->ra_addr + 1) & 15;
         /* PRAM accepts a stream. A new command terminates it. */
         g->pattern = (uint16_t) (g->ra[8] | ((uint16_t) g->ra[9] << 8));
         return;
@@ -1250,10 +1238,10 @@ accept_param(upd7220_t *g, uint8_t data)
         return;
     }
     if (cr == CMD_MASK) {
-        if (g->model == upd72020 && g->param_ptr == 1)
+        if (g->param_ptr == 1)
             g->mask = (g->mask & 0xff00) | data;
-        if (g->param_ptr == 2) {
-            g->mask = (uint16_t) (g->pr[0] | ((uint16_t) g->pr[1] << 8));
+        else if (g->param_ptr == 2) {
+            g->mask = (g->mask & 0xff) | ((uint16_t) data << 8);
             param_complete(g);
         }
         return;
@@ -1271,18 +1259,14 @@ accept_param(upd7220_t *g, uint8_t data)
             uint16_t *fields[] = { &g->figs.dc, &g->figs.d, &g->figs.d2, &g->figs.d1, &g->figs.dm };
             uint16_t *field    = fields[(p - 2) >> 1];
 
-            if (g->model == upd72020) {
-                /* P4/P5 also write the corresponding byte of D2. P6 can
-                 * replace the low byte alone (V200, RDAT98 1.4 M5/M6). */
-                const uint16_t keep = (p & 1) ? 0x00ff : 0x3f00;
-                const uint16_t part = (p & 1) ? (data & 0x3f) << 8 : data;
-                *field = (*field & keep) | part;
-                if (field == &g->figs.d)
-                    g->figs.d2 = (g->figs.d2 & keep) | part;
-            } else if (p & 1)
-                *field = (uint16_t) (g->pr[p - 2] | ((data & 0x3f) << 8));
-            else if (p == 2)
-                g->figs.dc = (g->figs.dc & 0x3f00) | data;
+            /* The 7220 ROM reuses P4/P5 at 02h -> 62h and 22h -> 4Fh
+             * to load D2 a byte at a time. P6/P7 overwrite it in turn.
+             * The V200 gives the same result (RDAT98 1.4 M5/M6). */
+            const uint16_t keep = (p & 1) ? 0x00ff : 0x3f00;
+            const uint16_t part = (p & 1) ? (data & 0x3f) << 8 : data;
+            *field = (*field & keep) | part;
+            if (p == 4 || p == 5)
+                g->figs.d2 = (g->figs.d2 & keep) | part;
             if (p == 3)
                 g->figs.gd = !!(data & 0x40);
         }
@@ -1292,7 +1276,9 @@ accept_param(upd7220_t *g, uint8_t data)
         unsigned type = (cr >> 3) & 3;
         unsigned need = (cr & 0x10) ? 1u : 2u;
         if (type == 1)
-            return; /* reserved transfer type */
+            return; /* Untested 72020 B/W = 01 forms with MOD set. */
+        if (g->model != upd72020 && type == 0 && g->param_ptr == 1)
+            g->pattern = (g->pattern & 0xff00) | data;
         if (g->param_ptr == need) {
             uint16_t w;
             if (type == 0)
@@ -1301,6 +1287,13 @@ accept_param(upd7220_t *g, uint8_t data)
                 w = (uint16_t) g->pr[0] << 8;
             else
                 w = g->pr[0];
+
+            /* The 7220 word loop assembles PATL/PATH before drawing.
+             * A byte transfer loads zero into the unused half. */
+            if (g->model == upd72020 && need == 1)
+                g->pattern = (g->pattern & 0xff00) | g->pr[0];
+            else
+                g->pattern = w;
 
             /* A uPD7220 in graphics mode expands data bit 0 over the
              * selected transfer lane.  The uPD7220A CURS write-gate bit
@@ -1311,10 +1304,6 @@ accept_param(upd7220_t *g, uint8_t data)
                 else
                     w = (g->pr[0] & 1) ? transfer_mask(type, 0xffff) : 0;
             }
-
-            g->pattern = (uint16_t) ((g->pattern & 0xff00) | g->pr[0]);
-            if (need == 2)
-                g->pattern = (uint16_t) ((g->pattern & 0x00ff) | ((uint16_t) g->pr[1] << 8));
 
             g->work_data = w;
             start_figure(g, WORK_WDAT);
