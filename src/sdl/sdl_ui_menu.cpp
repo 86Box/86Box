@@ -45,6 +45,7 @@ extern "C" {
 #include "sdl_cmd.h"
 #include "sdl_hotkey.h"
 #include "sdl_ui.h"
+#include "sdl_ui_media.h"
 #include "sdl_ui_menu.h"
 
 extern "C" void sdl_open_osd(void);
@@ -202,10 +203,11 @@ sdl_ui_menu_draw(void)
         const char *label;
         void (*draw)(void);
     } menus[] = {
-        { "Action", menu_draw_action },
-        { "View",   menu_draw_view   },
-        { "Tools",  menu_draw_tools  },
-        { "Help",   menu_draw_help   }
+        { "Action", menu_draw_action       },
+        { "View",   menu_draw_view         },
+        { "Media",  sdl_ui_media_draw_menu },
+        { "Tools",  menu_draw_tools        },
+        { "Help",   menu_draw_help         }
     };
 
     if (menu_cancelled) {

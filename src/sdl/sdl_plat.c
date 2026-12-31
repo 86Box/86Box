@@ -28,6 +28,7 @@
 
 #include "sdl_render.h"
 #ifdef USE_SDL_IMGUI_UI
+#    include "sdl_ui_media.h"
 #    include "sdl_ui_sbar.h"
 #endif
 
@@ -525,9 +526,13 @@ ui_notify(int what)
         return;
     }
     if (what == UI_NOTIFY_MEDIA) {
+#ifdef USE_SDL_IMGUI_UI
+        sdl_ui_media_changed();
+#else
         /* No menus or status bar to refresh: media.c has done the rest. */
         for (int k = 0; k < MEDIA_KIND_MAX; k++)
             (void) media_take_changed((media_kind_t) k);
+#endif
         return;
     }
     if (what != UI_NOTIFY_RUN_STATE)
