@@ -42,7 +42,9 @@ joystick_state_t   joystick_state[GAMEPORT_MAX][MAX_JOYSTICKS];
 int                joystick_type[GAMEPORT_MAX];
 enum { TEST_DUAL_JOYSTICK = 100, TEST_PADDLE };
 static int         config_base = 1, config_irq = 3;
-static int         config_switches = 8, config_music_rom;
+static int         config_switches = 8, config_music_rom, config_cd_line_in;
+static void (*cd_filter)(int, double *, void *);
+static void *cd_priv;
 static void (*first_mix)(int32_t *, uint16_t, void *); /* An -86's OPNA stream. */
 static rom_t      *mapped_music_rom;
 static uint16_t    irq_lines;
@@ -75,6 +77,8 @@ device_get_config_int(const char *name)
         return config_irq;
     if (!strcmp(name, "switches"))
         return config_switches;
+    if (!strcmp(name, "cd_line_in"))
+        return config_cd_line_in;
     if (!strcmp(name, "foot16") || !strcmp(name, "center_left") || !strcmp(name, "center_right"))
         return 100;
     if (!strncmp(name, "foot", 4) || !strcmp(name, "mono") || !strcmp(name, "adpcm_ram") || !strcmp(name, "rom"))
@@ -116,6 +120,7 @@ sound_source_remove(void *src)
         mix_priv = NULL;
     }
 }
+void       sound_set_cd_audio_filter(void (*fn)(int, double *, void *), void *priv) { cd_filter = fn; cd_priv = priv; }
 void       sound_source_set_rate(void *src, double rate) { (void) src; (void) rate; }
 void       sound_source_set_label(void *src, const char *label) { (void) src; (void) label; }
 int        joystick_get_pov_count(int type) { return type == JS_TYPE_THRUSTMASTER_FCS; }
@@ -737,6 +742,49 @@ test_86_internal(void)
     pc98_86_internal_device.close(dev);
     CHECK(!ports[0x188].priv && !ports[0xa460].priv);
     CHECK(active_count == 0);
+}
+
+/* A CD drive cabled to the line-in follows A466h select 010 and no other. */
+static void
+test_86_cd_line_in(const device_t *board)
+{
+    config_base       = 0;
+    config_irq        = 0;
+    config_cd_line_in = 0;
+    void *dev         = board->init(board);
+    CHECK(dev != NULL && cd_filter == NULL);
+    board->close(dev);
+
+    config_cd_line_in = 1;
+    dev               = board->init(board);
+    CHECK(dev != NULL && cd_filter != NULL && cd_priv == dev);
+    if (cd_filter) {
+        double full = 10000.0;
+        double half = 10000.0;
+        double low  = -10000.0;
+
+        for (unsigned sel = 0; sel < 8; sel++)
+            if (sel != 2)
+                outb(0xa466, (uint8_t) (sel << 5 | 0x0f));
+        cd_filter(0, &full, cd_priv);
+        CHECK(full == 10000.0);
+
+        outb(0xa466, 0x45);
+        cd_filter(1, &half, cd_priv);
+        CHECK(half > 4270.0 && half < 4285.0); /* -7.376 dB */
+
+        outb(0xa466, 0x4f);
+        cd_filter(0, &low, cd_priv);
+        CHECK(low <= 0.0 && low > -1.0);
+
+        board->reset(dev);
+        full = 10000.0;
+        cd_filter(0, &full, cd_priv);
+        CHECK(full == 10000.0);
+    }
+    board->close(dev);
+    CHECK(cd_filter == NULL);
+    config_cd_line_in = 0;
 }
 
 static void
@@ -2014,6 +2062,8 @@ main(void)
     test_86_pcm_irq();
     test_86_pcm_reset_hold();
     test_86_internal();
+    test_86_cd_line_in(&pc98_86_device);
+    test_86_cd_line_in(&pc98_86_internal_device);
     test_pcm_internal_86_id();
     test_86_opna_mask();
     test_86_ssg_levels();
