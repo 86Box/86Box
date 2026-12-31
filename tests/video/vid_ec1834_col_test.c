@@ -463,8 +463,19 @@ test_init(void)
     set_mode(3, 0x00);
     CHECK(!(port_in(0x3da) & 0xf6), "status %02X", port_in(0x3da));
     load_palette();
+    /* Bits 0 to 3 of 3DEh are the line then, but select planes as well: the
+       words read go to planes 2 and 3 with line 7, and back with line 15. */
+    memset(col->vram[2], 0xa5, 256);
+    memset(col->vram[3], 0x5a, 256);
     load_font();
     CHECK(!memcmp(col->chargen, font, sizeof(font)), "character generator contents");
+    for (int code = 0; code < 256; code++) {
+        for (int p = 0; p < 4; p++) {
+            const uint8_t expect = (p & 1) ? 7 : code;
+
+            CHECK(col->vram[p][code] == expect, "plane %d, code %02X after loading: %02X", p, code, col->vram[p][code]);
+        }
+    }
 
     /* The BIOS's power-on test: with the display off, both blanking bits must
        come and go within 65536 polls. */
@@ -816,6 +827,14 @@ test_plane_select(void)
             data[i] = port_in(0x3d2);
         }
         CHECK((data[0] == (0x10 + group)) && (data[1] == (0x11 + group)), "read with %d: %02X %02X", sel, data[0], data[1]);
+
+        /* The board writes the word back into the selected planes. */
+        for (int p = 0; p < 4; p++) {
+            const uint8_t expect = 0x10 + ((written[sel] & (1 << p)) ? (group + (p & 1)) : p);
+
+            CHECK(col->vram[p][0x9abc] == expect, "read with %d, plane %d after it: %02X", sel, p, col->vram[p][0x9abc]);
+            col->vram[p][0x9abc] = 0x10 + p;
+        }
 
         gdc_cmd(0x49, 3, 0xbc, 0x9a, 0);
         gdc_cmd(0x4a, 2, 0xff, 0xff);
