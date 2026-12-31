@@ -2832,8 +2832,11 @@ gus_out_get(gus_t *gus, const uint64_t src_latch, double *l, double *r)
    a standing level away: a real UltraSound (board 3.7) into a line input is
    0.9 dB down at 20 Hz, 2.2 dB at 13 Hz and 4.4 dB at 9 Hz. A first-order
    low-cut at 10 Hz stands for that here. What stopped voices hold fades
-   within a tenth of a second, as it does at the card's output. */
-#define GUS_LOWCUT_HZ 10.0
+   within a tenth of a second, as it does at the card's output. A real
+   UltraSound PnP reaches lower: 0.1 dB down at 20 Hz, 0.4 dB at 13 Hz,
+   1.1 dB at 9 Hz and 3.4 dB at 5 Hz, for which a low-cut at 5 Hz stands. */
+#define GUS_LOWCUT_HZ    10.0
+#define GUS_LOWCUT_IW_HZ 5.0
 
 static double
 gus_lowcut(gus_t *gus, const int side, const double in, const double keep)
@@ -2863,7 +2866,7 @@ gus_update(gus_t *gus)
         gus->src_rate    = rate;
         gus->src_usec    = TIMER_USEC;
         gus->src_latch   = (uint64_t) ((double) TIMER_USEC * (1000000.0 / rate));
-        gus->lowcut_keep = exp((-2.0 * M_PI * GUS_LOWCUT_HZ) / rate);
+        gus->lowcut_keep = exp((-2.0 * M_PI * ((gus->type == GUS_INTERWAVE) ? GUS_LOWCUT_IW_HZ : GUS_LOWCUT_HZ)) / rate);
         gus->out_latch   = 0;
     }
 
@@ -2881,8 +2884,13 @@ gus_update(gus_t *gus)
             }
             l = gus_lowcut(gus, 0, l, gus->lowcut_keep);
             r = gus_lowcut(gus, 1, r, gus->lowcut_keep);
-        } else
+        } else {
             gus_frame_get(gus, gus->src_latch, &l, &r);
+            if (gus->type == GUS_INTERWAVE) {
+                l = gus_lowcut(gus, 0, l, gus->lowcut_keep);
+                r = gus_lowcut(gus, 1, r, gus->lowcut_keep);
+            }
+        }
 
         if (l < -32768.0)
             gus->buffer[0][gus->pos] = -32768;
