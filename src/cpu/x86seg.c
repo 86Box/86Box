@@ -1639,18 +1639,16 @@ loadcscall(uint16_t seg, uint32_t old_pc, int is32)
                                     if (count) {
                                         while (count--) {
                                             uint16_t temp_val;
-                                            switch (oldss_limit_high - (oldsp & 0xffff) - (count << 1)) {
+                                            switch (oldss_limit_high - oldsp - (count << 1)) {
                                                 default:
                                                 case 1:
                                                     /* We are at least an entire WORD away from the limit,
                                                        read word. */
-                                                    temp_val = readmemw(oldssbase, (oldsp & 0xffff) +
-                                                                        (count << 1));
+                                                    temp_val = readmemw(oldssbase, oldsp + (count << 1));
                                                     break;
                                                 case 0:
                                                     /* We are a BYTE away from the limit, read byte. */
-                                                    temp_val = readmemb(oldssbase, (oldsp & 0xffff) +
-                                                                        (count << 1));
+                                                    temp_val = readmemb(oldssbase, oldsp + (count << 1));
                                                     break;
                                             }
                                             if (!cpu_state.abrt)
