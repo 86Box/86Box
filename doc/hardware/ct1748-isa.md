@@ -652,6 +652,23 @@ These samples do not identify the destination or behavior of the extended bit.
 The tested programs modified internal data RAM. Its prior contents were not
 saved, and program-RAM restoration does not restore those data words.
 
+## Current-source diagnostic-core regression (2026-12-31)
+
+The current source was rebuilt with the Windows CMake/Ninja test project while
+the configure, build and CTest processes were each restricted to logical
+processors 12 and 13 (affinity mask 0x3000). CTest ran the four registered
+CT1748 Python tests: ALU vectors, hardware fixtures, supported-subset limits
+and rejected encodings. All 4 passed. The test DLL
+`build/current-csp-check-20261231/cmake/libct1748_diag_core.dll` was 51,910
+bytes with SHA-256
+`85eb243e9ae7ea95a57ad11b5055c5ac53d01d9cfa1cd27430c411781478595a`. A
+separate direct-GCC build was 46,529 bytes with SHA-256
+`50fddab9cc3faca3029b0e3b066f0c61a6086646785b8bf5b3312a95184225f3`; these
+are distinct build outputs. The CTest log is retained under the ignored build
+directory at `build/current-csp-check-20261231/affinity-build-and-tests.log`.
+This validates the measured, untimed diagnostic subset only. It does not add
+CSP execution to the live sound-card path or validate codec audio.
+
 Two incomplete attempts (a missing command reply and an initialization
 failure before rate commands) were recovered and excluded from the timing
 fixture. Final checks verified restored program RAM, saved mixer bytes and
