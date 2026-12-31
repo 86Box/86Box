@@ -213,7 +213,7 @@ opCMPXCHG8B_a16(uint32_t fetchdat)
         mmutranslatereal(easeg + cpu_state.eaaddr, 1);
         if (cpu_state.abrt)
             return 1;
-        mmutranslatereal(easeg + cpu_state.eaaddr + 7, 1);
+        mmutranslatereal((easeg + cpu_state.eaaddr + 7) & ~0xfff, 1);
         if (cpu_state.abrt)
             return 1;
     }
@@ -277,7 +277,7 @@ opCMPXCHG8B_a32(uint32_t fetchdat)
         mmutranslatereal(easeg + cpu_state.eaaddr, 1);
         if (cpu_state.abrt)
             return 1;
-        mmutranslatereal(easeg + cpu_state.eaaddr + 7, 1);
+        mmutranslatereal((easeg + cpu_state.eaaddr + 7) & ~0xfff, 1);
         if (cpu_state.abrt)
             return 1;
     }

@@ -180,14 +180,15 @@ mem_writel_map(uint32_t addr, uint32_t val)
 #define mmutranslate_read_2386(addr) mmutranslatereal_2386(addr,0)
 #define mmutranslate_write_2386(addr) mmutranslatereal_2386(addr,1)
 
-/* Raise the page fault; `present` is the P bit of the entry that stopped the walk. */
+/* Raise the page fault; `present` is the P bit of the entry that stopped the walk.
+   Descriptor tables, the TSS and inner stacks are accessed as ring 0 at any CPL. */
 static __attribute__((noinline, cold)) uint64_t
 mmu_walk_fault_2386(uint32_t addr, int rw, uint32_t present)
 {
     uint32_t error = present & 1;
 
     cr2 = addr;
-    if (CPL == 3)
+    if ((CPL == 3) && !cpl_override)
         error |= 4;
     if (rw)
         error |= 2;
@@ -223,6 +224,10 @@ mmutranslatereal_2386(uint32_t addr, int rw)
         return (temp & ~0x3fffff) + (addr & 0x3fffff);
     }
 
+    /* Accessed even if the page is then missing or refused. */
+    if (!(temp2 & 0x20))
+        mem_writel_map(addr2, temp2 | 0x20);
+
     temp = mem_readl_map((temp & ~0xfff) + ((addr >> 10) & 0xffc));
     temp3 = temp & temp2;
     if (!(temp & 1))
@@ -232,11 +237,9 @@ mmutranslatereal_2386(uint32_t addr, int rw)
 
     /* Accessed and Dirty, nearly always set already */
     temp3 = rw ? 0x60 : 0x20;
-    if (!(temp2 & 0x20) || ((temp & temp3) != temp3)) {
-        mem_writel_map(addr2, mem_readl_map(addr2) | 0x20);
+    if ((temp & temp3) != temp3)
         mem_writel_map((temp2 & ~0xfff) + ((addr >> 10) & 0xffc),
                        mem_readl_map((temp2 & ~0xfff) + ((addr >> 10) & 0xffc)) | temp3);
-    }
 
     return (uint64_t) ((temp & ~0xfff) + (addr & 0xfff));
 }
@@ -637,16 +640,9 @@ readmemll_2386(uint32_t addr)
         if ((addr & 0xfff) > 0xffc) {
             if (temp_cr0 >> 31) {
                 for (i = 0; i < 4; i++) {
-                    if (i == 0) {
+                    if ((i == 0) || !((addr + i) & 0xfff)) {
                         a          = mmutranslate_read_2386(addr + i);
                         addr64a[i] = (uint32_t) a;
-                    } else if (!((addr + i) & 0xfff)) {
-                        a          = mmutranslate_read_2386(addr + 3);
-                        addr64a[i] = (uint32_t) a;
-                        if (!cpu_state.abrt) {
-                            a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                            addr64a[i] = (uint32_t) a;
-                        }
                     } else {
                         a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
                         addr64a[i] = (uint32_t) a;
@@ -716,16 +712,9 @@ writememll_2386(uint32_t addr, uint32_t val)
                     /* Do not translate a page that has a valid lookup, as that is by definition valid
                        and the whole purpose of the lookup is to avoid repeat identical translations. */
                     if (!mem_page_lookup((addr + i) >> 12) || !mem_page_lookup((addr + i) >> 12)->write_b) {
-                        if (i == 0) {
+                        if ((i == 0) || !((addr + i) & 0xfff)) {
                             a          = mmutranslate_write_2386(addr + i);
                             addr64a[i] = (uint32_t) a;
-                        } else if (!((addr + i) & 0xfff)) {
-                            a          = mmutranslate_write_2386(addr + 3);
-                            addr64a[i] = (uint32_t) a;
-                            if (!cpu_state.abrt) {
-                                a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                                addr64a[i] = (uint32_t) a;
-                            }
                         } else {
                             a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
                             addr64a[i] = (uint32_t) a;
@@ -902,16 +891,9 @@ readmemql_2386(uint32_t addr)
         if ((addr & 0xfff) > 0xff8) {
             if (temp_cr0 >> 31) {
                 for (i = 0; i < 8; i++) {
-                    if (i == 0) {
+                    if ((i == 0) || !((addr + i) & 0xfff)) {
                         a          = mmutranslate_read_2386(addr + i);
                         addr64a[i] = (uint32_t) a;
-                    } else if (!((addr + i) & 0xfff)) {
-                        a          = mmutranslate_read_2386(addr + 7);
-                        addr64a[i] = (uint32_t) a;
-                        if (!cpu_state.abrt) {
-                            a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                            addr64a[i] = (uint32_t) a;
-                        }
                     } else {
                         a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
                         addr64a[i] = (uint32_t) a;
@@ -991,16 +973,9 @@ writememql_2386(uint32_t addr, uint64_t val)
                     /* Do not translate a page that has a valid lookup, as that is by definition valid
                        and the whole purpose of the lookup is to avoid repeat identical translations. */
                     if (!mem_page_lookup((addr + i) >> 12) || !mem_page_lookup((addr + i) >> 12)->write_b) {
-                        if (i == 0) {
+                        if ((i == 0) || !((addr + i) & 0xfff)) {
                             a          = mmutranslate_write_2386(addr + i);
                             addr64a[i] = (uint32_t) a;
-                        } else if (!((addr + i) & 0xfff)) {
-                            a          = mmutranslate_write_2386(addr + 7);
-                            addr64a[i] = (uint32_t) a;
-                            if (!cpu_state.abrt) {
-                                a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                                addr64a[i] = (uint32_t) a;
-                            }
                         } else {
                             a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
                             addr64a[i] = (uint32_t) a;
@@ -1061,7 +1036,6 @@ void
 do_mmutranslate_2386(uint32_t addr, uint32_t *a64, int num, int write)
 {
     int      i;
-    uint32_t last_addr = addr + (num - 1);
     uint64_t a         = 0x0000000000000000ULL;
     uint32_t       temp_cr0 = cpu_old_paging ? (cr0 ^ 0x80000000) : cr0;
 
@@ -1077,21 +1051,11 @@ do_mmutranslate_2386(uint32_t addr, uint32_t *a64, int num, int write)
              a64[i] = a64[i - 1];
         /* If we are on the same page, there is no need to translate again, as we can just
             reuse the previous result. */
-        else if (i == 0) {
+        else if ((i == 0) || !(addr & 0xfff)) {
             a      = mmutranslatereal_2386(addr, write);
             a64[i] = (uint32_t) a;
 
             high_page = high_page || (!cpu_state.abrt && (a > 0xffffffffULL));
-        } else if (!(addr & 0xfff)) {
-            a      = mmutranslatereal_2386(last_addr, write);
-            a64[i] = (uint32_t) a;
-
-            high_page = high_page || (!cpu_state.abrt && (a > 0xffffffffULL));
-
-            if (!cpu_state.abrt) {
-                a      = (a & 0xfffffffffffff000ULL) | ((uint64_t) (addr & 0xfff));
-                a64[i] = (uint32_t) a;
-            }
         } else {
             a      = (a & 0xfffffffffffff000ULL) | ((uint64_t) (addr & 0xfff));
             a64[i] = (uint32_t) a;
