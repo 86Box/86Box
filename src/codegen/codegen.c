@@ -35,7 +35,7 @@ static struct {
     int      mmx_entered;  /*codegen_mmx_entered as the instruction was compiled*/
     uint8_t  tag_valid;    /*codegen_fpu_tag_valid as the instruction was compiled*/
     uint8_t  tag_empty;    /*codegen_fpu_tag_empty as the instruction was compiled*/
-} codegen_instructions[MAX_INSTRUCTION_COUNT];
+} codegen_instructions[MAX_INSTRUCTION_COUNT + 1];
 
 int
 codegen_get_instruction_uop(codeblock_t *block, uint32_t pc, int *first_instruction, int *TOP)
@@ -2051,9 +2051,6 @@ generate_call:
 
             block->ins++;
 
-            if (block->ins >= MAX_INSTRUCTION_COUNT)
-                CPU_BLOCK_END();
-
             return;
         }
     }
@@ -2262,9 +2259,6 @@ codegen_skip:
 #endif
 
     block->ins++;
-
-    if (block->ins >= MAX_INSTRUCTION_COUNT)
-        CPU_BLOCK_END();
 
     /*MOV CR0 can switch protected mode, which the block is keyed on, change
       the address translation, or set CD, which the loop tests before it runs
