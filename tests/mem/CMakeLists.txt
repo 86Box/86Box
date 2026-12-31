@@ -32,6 +32,8 @@ if(BUILD_TESTING)
 
     find_package(Threads REQUIRED)
     add_executable(phys_read_thread_test phys_read_thread_test.c)
+    # The _hi lookup tables exist only with the recompiler.
+    target_compile_definitions(phys_read_thread_test PRIVATE USE_DYNAREC)
     target_include_directories(phys_read_thread_test PRIVATE
         ${PROJECT_SOURCE_DIR}/src/include
         ${PROJECT_SOURCE_DIR}/src/cpu
