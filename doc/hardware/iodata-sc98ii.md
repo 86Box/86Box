@@ -1,6 +1,6 @@
 # I-O DATA SC-98II SCSI
 
-The PC-98 C-BUS SCSI adapter is available as **I-O DATA SC-98II SCSI** (`iodata_sc98`). It has its own WD33C93B controller model (`wd33c93b_t` in [`src/scsi/scsi_wd33c93b.c`](../../src/scsi/scsi_wd33c93b.c)); it does not use the legacy WD33C93/WD33C93A model retained by the other SCSI adapters. The adapter keeps its existing internal identifier for saved-configuration compatibility. The separate legacy controller source and header are unchanged.
+The PC-98 C-BUS SCSI adapter is available as **I-O DATA SC-98II SCSI** (`iodata_sc98`). It uses the shared WD33C93 controller model (`wd33c9x_t` in [`src/scsi/scsi_wd33c9x.c`](../../src/scsi/scsi_wd33c9x.c)) in the B variant; the same core runs in A-compatible mode for the PC-9801-55 and Maynard adapters. The adapter keeps its existing internal identifier for saved-configuration compatibility.
 
 The board layer models indirect register decoding, ROM paging, IRQ routing, the C-BUS DMA gate, and the base+6 protected-mode byte FIFO. The controller layer remains a register/protocol model, not a circuit-level or cycle-accurate WD33C93B. Its implemented scope and limits are listed below.
 
@@ -29,26 +29,26 @@ With BIOS address set to None, the board still initializes its controller regist
 
 ## WD33C93B controller model
 
-The register model is based on the Western Digital *WD33C93B* data manual (1993 databook, chapter 24), rather than treating the B as an alias for the A. Its public contract is in [`src/include/86box/scsi_wd33c93b.h`](../../src/include/86box/scsi_wd33c93b.h).
+The register model is based on the Western Digital *WD33C93B* data manual (1993 databook, chapter 24), rather than treating the B as an alias for the A. Its public contract is in [`src/include/86box/scsi_wd33c9x.h`](../../src/include/86box/scsi_wd33c9x.h).
 
 ### Advanced operating mode and RAF
 
-- Writing Own ID (address 00h) supplies configuration; the soft reset command (00h) latches it. EAF (`08h`) selects the advanced feature set shared with the A. RAF (`20h`) is tracked separately and makes `wd33c93b_really_advanced()` true only after it is latched; it is not inferred merely from using the B class. A-level and reserved use does not acquire the B-only fault behavior.
+- Writing Own ID (address 00h) supplies configuration; the soft reset command (00h) latches it. EAF (`08h`) selects the advanced feature set shared with the A. RAF (`20h`) is tracked separately and makes `wd33c9x_really_advanced()` true only after it is latched; it is not inferred merely from using the B class. A-level and reserved use does not acquire the B-only fault behavior.
 - In latched RAF mode, a soft reset exposes a microcode revision in CDB1. The value is the model constant `01h`, explicitly **not** a value measured from a physical chip; the manual does not publish it. Without RAF this CDB1 write is omitted. Reset reports CSR 01h when advanced features are enabled and 00h otherwise.
-- `wd33c93b_wire_fault(wd, WD33C93B_FAULT_PROTOCOL)` is a deterministic protocol-fault stimulus for an active data transfer. In latched RAF mode it aborts the transfer, drops the internal FIFO, releases the bus and reports CSR 25h (`PROTOCOL_ERROR`), retaining the count of bytes not yet transferred over SCSI. It returns zero without changing state when RAF is off or no DATA IN/OUT transfer is active. Noise is injected explicitly; ordinary transfers do not invent REQ/ACK errors, and this is not a probabilistic physical-bus error model.
+- `wd33c9x_wire_fault(wd, WD33C9X_FAULT_PROTOCOL)` is a deterministic protocol-fault stimulus for an active data transfer. In latched RAF mode it aborts the transfer, drops the internal FIFO, releases the bus and reports CSR 25h (`PROTOCOL_ERROR`), retaining the count of bytes not yet transferred over SCSI. It returns zero without changing state when RAF is off or no DATA IN/OUT transfer is active. Noise is injected explicitly; ordinary transfers do not invent REQ/ACK errors, and this is not a probabilistic physical-bus error model.
 - A and B both share advanced features such as unknown-group CDB sizing; those are not presented as B-only additions.
 
 ### Fast synchronous timing
 
 - Synchronous Transfer (register 11h) selects asynchronous data for offset 0, synchronous offsets 1–12, and leaves offsets 13–15 inactive as undefined/reserved encodings. TP (`bits 6:4`) yields 8 cycles for encodings 0 and 1 and 2–7 cycles for encodings 2–7.
-- FSS (`bit 7`) doubles the timing rate only for synchronous transfers with a 16–20 MHz input clock and the FS divide-by-four selection latched from Own ID. `wd33c93b_fast_sync_active()` reports that conjunction. The core computes internal cycle time, byte time and programmed rate with `wd33c93b_transfer_cycle_ps()`, `wd33c93b_transfer_byte_ps()` and `wd33c93b_transfer_rate_kbps()` (decimal kB/s). For example, 20 MHz with FS÷4, TP=2 and FSS=1 gives 50 ns per internal cycle, 100 ns per byte and 10000 kB/s; with FSS clear it gives 5 MB/s.
+- FSS (`bit 7`) doubles the timing rate only for synchronous transfers with a 16–20 MHz input clock and the FS divide-by-four selection latched from Own ID. `wd33c9x_fast_sync_active()` reports that conjunction. The core computes internal cycle time, byte time and programmed rate with `wd33c9x_transfer_cycle_ps()`, `wd33c9x_transfer_byte_ps()` and `wd33c9x_transfer_rate_kbps()` (decimal kB/s). For example, 20 MHz with FS÷4, TP=2 and FSS=1 gives 50 ns per internal cycle, 100 ns per byte and 10000 kB/s; with FSS clear it gives 5 MB/s.
 - These timing properties describe the programmed synchronous transfer capability. The shared bus backend remains a synchronous functional protocol engine; this is not a nanosecond-accurate REQ/ACK waveform scheduler or a wall-clock throughput benchmark. FSS does not speed up asynchronous transfers.
 
 ### Queue tags
 
 - Queue Tag (register 1Ah) is read/write on the B model. The previous A model treats it as read-only. Destination ID `bits 4:3` select no tag, simple (`20h`), head-of-queue (`21h`), or ordered (`22h`).
 - A Select-And-Transfer with ATN sends Identify followed, when tagging is selected, by the tag message type and then the Queue Tag register byte. The transfer is paced across actual message-out REQ/ACK phases on the shared bus, not placed into the CDB or copied directly into a device buffer. For the tag case the bus helper holds message-out open long enough for all three bytes. `scsi_bus_t.msgout_expected` is opt-in and zero for every other controller, preserving their existing message length behavior.
-- `wd33c93b_expected_identify()` and `wd33c93b_queue_tag_message()` expose the Identify XOR and message encoding. `wd33c93b_tag_matches()` compares a tag with the register; the model does not itself fabricate an inbound queued transaction. The scope is outbound tagged selection on this single-command bus: there is no concurrent queued-I/O scheduler, target-role RAT/WFSR receive path, or full tag-mismatch/reselection state machine.
+- `wd33c9x_expected_identify()` and `wd33c9x_queue_tag_message()` expose the Identify XOR and message encoding. `wd33c9x_tag_matches()` compares a tag with the register; the model does not itself fabricate an inbound queued transaction. The scope is outbound tagged selection on this single-command bus: there is no concurrent queued-I/O scheduler, target-role RAT/WFSR receive path, or full tag-mismatch/reselection state machine.
 
 ### Internal FIFO status and Set IDI
 
@@ -80,15 +80,15 @@ For a boot-disk fixture the DOS test disk was reprovisioned to this geometry by 
 Native controller tests cover the B contract independently of the board. Board tests compile the adapter against the new core and exercise register windows, reset/ROM banking, IRQ, DMA routing and FIFO ordering/defer/discard. From the repository root:
 
 ```sh
-cmake -S tests/scsi/wd33c93b -B build/wd33c93b-tests -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build/wd33c93b-tests
-ctest --test-dir build/wd33c93b-tests --output-on-failure
+cmake -S tests/scsi/wd33c9x -B build/wd33c9x-tests -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/wd33c9x-tests
+ctest --test-dir build/wd33c9x-tests --output-on-failure
 cmake -S tests/scsi/sc98 -B build/sc98-tests -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/sc98-tests
 ctest --test-dir build/sc98-tests --output-on-failure
 ```
 
-Both configurations are run in Debug and Release. Controller tests report `WD33C93B: 3524 checks, 0 failures`; board tests report `SC-98II: 1081 checks, 0 failures`. The controller suite includes timing vectors at boundary clocks/divisors, FSS only in its valid mode, revision gating, Set IDI with pending DMA/IRQ, FFE direction transitions and 12-byte PIO drain, genuine shared-bus tag message traces (`Identify`, type, tag), RAF fault abort and non-RAF no-op, hard-reset preservation and invalid commands. It also checks the status after Select without ATN: success (`11h`), followed by service required for the command phase (`8Ah`, the `88h` base with MCI=010b). The base is not `80h`; the `80h`–`87h` range contains distinct reselection and disconnect events. The board suite includes routing a real controller DATA IN transfer into the board ring without altering programmed DMA mode bits. It also checks the three BIOS selections and their filenames, missing-file behavior, the None choices, and reset/ROM-bank writes with no mapping installed.
+Both configurations are run in Debug and Release. Controller tests report `WD33C9X: 3605 checks, 0 failures`; board tests report `SC-98II: 1084 checks, 0 failures`. The controller suite includes timing vectors at boundary clocks/divisors, FSS only in its valid mode, revision gating, Set IDI with pending DMA/IRQ, FFE direction transitions and 12-byte PIO drain, genuine shared-bus tag message traces (`Identify`, type, tag), RAF fault abort and non-RAF no-op, hard-reset preservation and invalid commands. It also checks the status after Select without ATN: success (`11h`), followed by service required for the command phase (`8Ah`, the `88h` base with MCI=010b). The base is not `80h`; the `80h`–`87h` range contains distinct reselection and disconnect events. The board suite includes routing a real controller DATA IN transfer into the board ring without altering programmed DMA mode bits. It also checks the three BIOS selections and their filenames, missing-file behavior, the None choices, and reset/ROM-bank writes with no mapping installed.
 
 ### End-to-end regression
 
