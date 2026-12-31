@@ -115,6 +115,24 @@ class ExecutorAPI:
         ]
         self.advance.restype = ctypes.c_int
 
+        self.begin_host_exchange = library.ct1748_exec_begin_host_exchange
+        self.begin_host_exchange.argtypes = [
+            ctypes.c_void_p, ctypes.c_uint8, ctypes.c_uint8,
+        ]
+        self.begin_host_exchange.restype = ctypes.c_int
+
+        self.begin_host_read = library.ct1748_exec_begin_host_read
+        self.begin_host_read.argtypes = [
+            ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint8),
+        ]
+        self.begin_host_read.restype = ctypes.c_int
+
+        self.handler_active = library.ct1748_exec_handler_active
+        self.handler_active.argtypes = [
+            ctypes.c_void_p, ctypes.POINTER(ctypes.c_int),
+        ]
+        self.handler_active.restype = ctypes.c_int
+
         self.host_exchange = library.ct1748_exec_host_exchange
         self.host_exchange.argtypes = [
             ctypes.c_void_p,
@@ -280,7 +298,8 @@ def expect_equal(cpu: CpuInstance, field_name: str, actual: int, expected: int) 
         )
 
 
-def replay_case(api: ExecutorAPI, inactive_sources: int, case: dict) -> None:
+def replay_case(api: ExecutorAPI, inactive_sources: int, case: dict,
+                *, cpu_factory=CpuInstance) -> None:
     """Mirror compare_cases for one case, including its instance replacement rules."""
     name = case["name"]
     observed = case["observed"]
@@ -293,7 +312,7 @@ def replay_case(api: ExecutorAPI, inactive_sources: int, case: dict) -> None:
 
     cpu: Optional[CpuInstance] = None
     try:
-        cpu = CpuInstance(api, words, 0, 0, inactive_sources)
+        cpu = cpu_factory(api, words, 0, 0, inactive_sources)
         cpu.run()
         cpu.peek_output()  # Must be initialized before any initial host read.
 
@@ -306,7 +325,7 @@ def replay_case(api: ExecutorAPI, inactive_sources: int, case: dict) -> None:
         for index, row in enumerate(observed.get("inputs", [])):
             actual = cpu.peek_output()
             expect_equal(cpu, f"inputs[{index}].before_run", actual, row["before_run"])
-            replacement = CpuInstance(
+            replacement = cpu_factory(
                 api, words, row["data"], row["command"], inactive_sources
             )
             old, cpu = cpu, replacement

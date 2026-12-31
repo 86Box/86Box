@@ -39,6 +39,23 @@ int ct1748_exec_run(void *exec, unsigned limit);
  * an instruction budget, with no assigned clock duration or host-event timing. */
 int ct1748_exec_advance(void *exec, unsigned budget, unsigned *executed);
 
+/* Begin an exchange at the same stable boundary as host_exchange(), without
+ * executing instructions. An enabled command source enters vector 4; otherwise
+ * the latest data/command bytes are retained as one coalesced pending event.
+ * A handler already in progress is rejected with the existing nested error. */
+int ct1748_exec_begin_host_exchange(void *exec, uint8_t data, uint8_t command);
+
+/* Capture the old output latch and begin its vector-5 event without executing
+ * instructions. A masked source becomes pending. On success, value is written
+ * immediately; advance() can subsequently resume the handler in bounded slices.
+ * Both pointers are required, and a read during a handler remains unsupported. */
+int ct1748_exec_begin_host_read(void *exec, uint8_t *value);
+
+/* Query whether a measured host-event handler still owns the return address.
+ * Writes 0 or 1 to active on success. Pending masked events alone are inactive.
+ * Both pointers are required; sticky failures return an error without writing. */
+int ct1748_exec_handler_active(void *exec, int *active);
+
 /* Inject one host data/command exchange at a stable boundary.  If the
  * command interrupt is enabled and unmasked, vector 4 is serviced and its
  * handler run is bounded by limit.  Masked writes coalesce into one pending

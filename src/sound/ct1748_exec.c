@@ -1165,7 +1165,7 @@ ct1748_exec_advance(void *exec, unsigned budget, unsigned *executed)
 }
 
 int
-ct1748_exec_host_exchange(void *exec, uint8_t data, uint8_t command, unsigned limit)
+ct1748_exec_begin_host_exchange(void *exec, uint8_t data, uint8_t command)
 {
     ct1748_exec_t *cpu = as_cpu(exec);
     if (cpu == NULL)
@@ -1184,17 +1184,16 @@ ct1748_exec_host_exchange(void *exec, uint8_t data, uint8_t command, unsigned li
         cpu->irq_vector = 4;
         cpu->has_irq_vector = 1;
         cpu->pc = 4;
-        return exec_run_internal(cpu, limit);
+    } else {
+        cpu->masked_command = 1;
     }
-    cpu->masked_command = 1;
     return 0;
 }
 
 int
-ct1748_exec_host_read(void *exec, uint8_t *value, unsigned limit)
+ct1748_exec_begin_host_read(void *exec, uint8_t *value)
 {
     ct1748_exec_t *cpu = as_cpu(exec);
-    uint8_t old;
 
     if (cpu == NULL || value == NULL)
         return 1;
@@ -1208,18 +1207,52 @@ ct1748_exec_host_read(void *exec, uint8_t *value, unsigned limit)
         exec_set_error(cpu, cpu->pc, "uninitialized output latch");
         return 1;
     }
-    old = cpu->output;
+    *value = cpu->output;
     if (cpu->irq_enabled && (cpu->irq_mask & 0x80u) != 0u) {
         cpu->return_pc = cpu->pc;
         cpu->has_return_pc = 1;
         cpu->irq_vector = 5;
         cpu->has_irq_vector = 1;
         cpu->pc = 5;
-        if (exec_run_internal(cpu, limit) != 0)
-            return 1;
     } else {
         cpu->masked_read = 1;
     }
+    return 0;
+}
+
+int
+ct1748_exec_handler_active(void *exec, int *active)
+{
+    ct1748_exec_t *cpu = as_cpu(exec);
+    if (cpu == NULL || active == NULL || cpu->failed)
+        return 1;
+    *active = cpu->has_return_pc;
+    return 0;
+}
+
+int
+ct1748_exec_host_exchange(void *exec, uint8_t data, uint8_t command, unsigned limit)
+{
+    ct1748_exec_t *cpu = as_cpu(exec);
+    if (ct1748_exec_begin_host_exchange(exec, data, command) != 0)
+        return 1;
+    if (cpu->has_return_pc)
+        return exec_run_internal(cpu, limit);
+    return 0;
+}
+
+int
+ct1748_exec_host_read(void *exec, uint8_t *value, unsigned limit)
+{
+    ct1748_exec_t *cpu = as_cpu(exec);
+    uint8_t old;
+
+    if (value == NULL)
+        return 1;
+    if (ct1748_exec_begin_host_read(exec, &old) != 0)
+        return 1;
+    if (cpu->has_return_pc && exec_run_internal(cpu, limit) != 0)
+        return 1;
     *value = old;
     return 0;
 }

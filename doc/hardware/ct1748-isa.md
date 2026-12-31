@@ -780,6 +780,34 @@ and interrupt validation after a pause. This entry establishes instruction-level
 continuation. Hardware clock timing, live-device scheduling and codec audio
 remain open work.
 
+## Deferred host-event execution (2027-01-01)
+
+`ct1748_exec_begin_host_exchange` and `ct1748_exec_begin_host_read` apply the
+existing stable-boundary mailbox transitions and return before executing an
+instruction. An enabled exchange selects vector 4, and an enabled output read
+selects vector 5. A successful begin-read returns the captured old output latch.
+Masked events retain their existing coalescing and measured return-sequence
+rules. A new host event during an active handler retains the nested-event error.
+
+`ct1748_exec_handler_active` reports whether the handler still owns the saved
+foreground return address. Callers can inspect this state and the output latch
+between calls to `ct1748_exec_advance`. Returning through a measured RTI sequence
+clears the active state after any supported pending event has completed. The
+query reports masked pending events as inactive, since they have not entered a
+handler. Zero instruction budgets preserve a paused handler.
+
+The existing synchronous host functions use the same begin transitions and run
+the enabled handler with their original instruction limit. A synchronous read
+writes its caller's output only after successful execution, including when a
+zero limit or unsupported handler instruction causes failure.
+
+`ct1748_c_host_events_py` replays the complete captured reads, commands, data-only
+events and host sequences through single-instruction and mixed-budget handlers.
+It compares PC, initialized output and active-handler state against the Python
+reference at each slice boundary. Pointer, masked-event, nested-event, zero-budget
+and failed synchronous-read cases exercise the API boundary. These are untimed
+execution-interface checks using the existing hardware observations.
+
 ## Current-source diagnostic-core regression (2026-12-31)
 
 The current source was rebuilt with the Windows CMake/Ninja test project while
