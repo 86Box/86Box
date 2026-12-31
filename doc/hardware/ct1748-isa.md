@@ -686,3 +686,12 @@ failure before rate commands) were recovered and excluded from the timing
 fixture. Final checks verified restored program RAM, saved mixer bytes and
 loaded SBAWE/EMU8000/CSP drivers. These observations do not add a runtime
 CSP execution core or validate codec audio.
+
+The same CMake project was then configured with the eight staged original DSP
+ROM files and the three original CSP packets. All 38 registered CTest cases
+passed under the same 0x3000 affinity: six core/diagnostic tests, 29 DSP and
+firmware cases, and three CSP upload, checksum/program-ID and code-window
+readback cases. The CSP packet cases verify transport and host-memory behavior
+through the original DSP/8052 path. They do not execute the signal-processing
+programs or validate mu-law, A-law or IMA audio decoding. The complete test log
+is retained at `build/current-csp-check-20261231/affinity-build-and-tests.log`.
