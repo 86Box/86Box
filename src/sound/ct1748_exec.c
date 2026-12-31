@@ -1114,6 +1114,30 @@ ct1748_exec_create(const uint32_t *words, size_t count, uint8_t data,
     return cpu;
 }
 
+static uint8_t
+exec_unwire_byte(uint8_t value)
+{
+    static const unsigned sources[8] = {5u, 4u, 7u, 6u, 1u, 0u, 3u, 2u};
+    uint8_t decoded = 0;
+
+    for (unsigned bit = 0u; bit < 8u; bit++)
+        decoded |= (uint8_t)(((value >> sources[bit]) & 1u) << bit);
+    return decoded;
+}
+
+void *
+ct1748_exec_create_encoded(const uint8_t *code, size_t bytes, uint8_t data,
+                           uint8_t command, uint8_t inactive_sources)
+{
+    uint32_t words[512] = {0};
+
+    if (code == NULL || bytes < 4u || bytes > 2048u || (bytes & 3u) != 0u)
+        return NULL;
+    for (size_t i = 0u; i < bytes; i++)
+        words[i / 4u] |= (uint32_t)exec_unwire_byte(code[i]) << ((i % 4u) * 8u);
+    return ct1748_exec_create(words, bytes / 4u, data, command, inactive_sources);
+}
+
 void
 ct1748_exec_destroy(void *exec)
 {

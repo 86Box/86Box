@@ -101,6 +101,13 @@ class ExecutorAPI:
         ]
         self.create.restype = ctypes.c_void_p
 
+        self.create_encoded = library.ct1748_exec_create_encoded
+        self.create_encoded.argtypes = [
+            ctypes.POINTER(ctypes.c_uint8), ctypes.c_size_t, ctypes.c_uint8,
+            ctypes.c_uint8, ctypes.c_uint8,
+        ]
+        self.create_encoded.restype = ctypes.c_void_p
+
         self.destroy = library.ct1748_exec_destroy
         self.destroy.argtypes = [ctypes.c_void_p]
         self.destroy.restype = None

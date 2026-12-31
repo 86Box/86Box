@@ -16,13 +16,22 @@ extern "C" {
  * Complete pipeline timing, circular/external memory,
  * audio and a clock model remain outside this diagnostic executor.
  *
- * The opaque handle is created from decoded host-order instruction words.
+ * The opaque handle is created from decoded words or encoded program RAM bytes.
  * Return convention: the execution and host-access functions return 0 on
  * success and nonzero on failure; an execution failure is sticky and the
  * original reason remains available through ct1748_exec_error(). */
 
 void *ct1748_exec_create(const uint32_t *words, size_t count, uint8_t data,
                          uint8_t command, uint8_t inactive_sources);
+
+/* Create from 4..2048 encoded program RAM bytes, with a four-byte-aligned length.
+ * The caller strips packet checksum/program-ID trailers and container metadata.
+ * Each byte uses the measured input-wire permutation; groups of four form
+ * little-endian instruction words. The input address may be unaligned. A private
+ * decoded copy is retained, so the caller can release or change the input after
+ * creation. Returns NULL for invalid input or allocation failure. */
+void *ct1748_exec_create_encoded(const uint8_t *code, size_t bytes, uint8_t data,
+                                 uint8_t command, uint8_t inactive_sources);
 void  ct1748_exec_destroy(void *exec);
 
 /* Run until the full machine state repeats or a taken-in-place branch

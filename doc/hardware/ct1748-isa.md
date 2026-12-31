@@ -808,6 +808,21 @@ reference at each slice boundary. Pointer, masked-event, nested-event, zero-budg
 and failed synchronous-read cases exercise the API boundary. These are untimed
 execution-interface checks using the existing hardware observations.
 
+## Encoded program RAM input (2027-01-01)
+
+`ct1748_exec_create_encoded` accepts 4 through 2048 program RAM bytes in
+four-byte-aligned lengths. The caller supplies the code after stripping any
+container and the packet's four-byte checksum/program-ID trailer. Destination
+bits 0 through 7 take encoded bits 5, 4, 7, 6, 1, 0, 3, 2. Four decoded bytes
+form a little-endian instruction word. Creation retains a private decoded copy
+and accepts an unaligned input address. The decoded-word constructor keeps its
+existing contract.
+
+`ct1748_c_encoded_py` exercises all 256 input-byte values, both RAM-length
+boundaries, invalid pointers and lengths, source-buffer lifetime and the complete
+captured host traffic for all 1,535 reference programs. The new entry feeds the
+same measured diagnostic executor and its execution, host-event and error APIs.
+
 ## Current-source diagnostic-core regression (2026-12-31)
 
 The current source was rebuilt with the Windows CMake/Ninja test project while
