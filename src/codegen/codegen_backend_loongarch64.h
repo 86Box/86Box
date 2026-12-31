@@ -84,10 +84,11 @@ void codegen_link_store(codeblock_t *block, int offset, int size);
 #define LOONG64_STACKOFF_INT(reg) (56 + ((reg) - REG_S0) * 8)
 #define LOONG64_STACKOFF_FP(freg) (128 + ((freg) - REG_F24) * 8)
 
-/*Runtime-detected LoongArch64 host extensions (probed via AT_HWCAP in
-  codegen_backend_init()).*/
-extern int loong64_has_lasx;
-extern int loong64_has_lbt_x86;
+/*Runtime-detected LoongArch64 host extensions (defined and probed via
+  AT_HWCAP in src/cpu/x87.c).*/
+extern int  loong64_has_lasx;
+extern int  loong64_has_lbt_x86;
+extern void loong64_probe_hwcaps(void);
 
 /*Branch/jump.*/
 

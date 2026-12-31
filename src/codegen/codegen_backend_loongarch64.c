@@ -18,15 +18,6 @@
 #    include <stdint.h>
 #    include <stdlib.h>
 #    include <string.h>
-#    if defined(__linux__)
-#        include <sys/auxv.h>
-#        ifndef HWCAP_LOONGARCH_LASX
-#            define HWCAP_LOONGARCH_LASX (1UL << 5)
-#        endif
-#        ifndef HWCAP_LOONGARCH_LBT_X86
-#            define HWCAP_LOONGARCH_LBT_X86 (1UL << 10)
-#        endif
-#    endif
 #    include <86box/86box.h>
 #    include "cpu.h"
 #    include <86box/mem.h>
@@ -79,37 +70,6 @@ void *codegen_rep_rout[2][3][2];
 void *codegen_load_seg_rout[5];
 void *codegen_retf_rout[2][2];
 void *codegen_call_far_rout[2][2];
-
-/*Runtime-detected host extensions (probed via AT_HWCAP so we only emit
-  LASX/LBT when the kernel has enabled EUEN and saves/restores state).*/
-int loong64_has_lasx    = 0;
-int loong64_has_lbt_x86 = 0;
-
-static int
-loong64_env_disabled(const char *name)
-{
-    const char *v = getenv(name);
-
-    return (v != NULL) && (v[0] == '0') && (v[1] == '\0');
-}
-
-static void
-loong64_probe_hwcaps(void)
-{
-    loong64_has_lasx    = 0;
-    loong64_has_lbt_x86 = 0;
-
-#    if defined(__linux__)
-    const unsigned long hwcap = getauxval(AT_HWCAP);
-
-    if ((hwcap & HWCAP_LOONGARCH_LASX) && !loong64_env_disabled("EMU86BOX_LOONG64_LASX"))
-        loong64_has_lasx = 1;
-    if ((hwcap & HWCAP_LOONGARCH_LBT_X86) && !loong64_env_disabled("EMU86BOX_LOONG64_LBT"))
-        loong64_has_lbt_x86 = 1;
-#    endif
-    pclog("LoongArch64 dynarec host extensions: LASX=%d LBT_X86=%d\n",
-          loong64_has_lasx, loong64_has_lbt_x86);
-}
 
 /*Entries to the exit routines that take 1..n cycles off cycles first, one
   per routine and count, so an exit that charges them keeps its single
@@ -2912,6 +2872,8 @@ codegen_backend_init(void)
     uint64_t     fcsr0;
 
     loong64_probe_hwcaps();
+    pclog("LoongArch64 dynarec host extensions: LASX=%d LBT_X86=%d\n",
+          loong64_has_lasx, loong64_has_lbt_x86);
 
     codeblock      = plat_mmap(BLOCK_SIZE * sizeof(codeblock_t), 0, &large_block);
     codeblock_hash = plat_mmap(HASH_SIZE * sizeof(codeblock_t *), 0, &large_hash);

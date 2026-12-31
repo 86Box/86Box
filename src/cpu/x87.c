@@ -6,6 +6,18 @@
 #define fplog 0
 #include <math.h>
 #include <float.h>
+#if defined(__loongarch_lp64)
+#    include <stdlib.h>
+#    if defined(__linux__)
+#        include <sys/auxv.h>
+#        ifndef HWCAP_LOONGARCH_LASX
+#            define HWCAP_LOONGARCH_LASX (1UL << 5)
+#        endif
+#        ifndef HWCAP_LOONGARCH_LBT_X86
+#            define HWCAP_LOONGARCH_LBT_X86 (1UL << 10)
+#        endif
+#    endif
+#endif
 #define HAVE_STDARG_H
 #include <86box/86box.h>
 #include "cpu.h"
@@ -22,6 +34,39 @@
 #include "softfloat3e/fpu_trans.h"
 #include "softfloat3e/specialize.h"
 #include <86box/plat_unused.h>
+
+#if defined(__loongarch_lp64)
+/* Runtime-detected LoongArch64 host extensions (probed via AT_HWCAP so we
+   only execute LASX/LBT when the kernel has enabled EUEN and saves/restores
+   state across context switches and signals). Defined here so non-dynarec
+   builds (x87_ops_conv.h in interpreter, gdbstub, automation) also link. */
+int loong64_has_lasx    = 0;
+int loong64_has_lbt_x86 = 0;
+
+static int
+loong64_env_disabled(const char *name)
+{
+    const char *v = getenv(name);
+
+    return (v != NULL) && (v[0] == '0') && (v[1] == '\0');
+}
+
+__attribute__((constructor)) void
+loong64_probe_hwcaps(void)
+{
+    loong64_has_lasx    = 0;
+    loong64_has_lbt_x86 = 0;
+
+#    if defined(__linux__)
+    const unsigned long hwcap = getauxval(AT_HWCAP);
+
+    if ((hwcap & HWCAP_LOONGARCH_LASX) && !loong64_env_disabled("EMU86BOX_LOONG64_LASX"))
+        loong64_has_lasx = 1;
+    if ((hwcap & HWCAP_LOONGARCH_LBT_X86) && !loong64_env_disabled("EMU86BOX_LOONG64_LBT"))
+        loong64_has_lbt_x86 = 1;
+#    endif
+}
+#endif
 
 /* Bit 7 masks interrupts on the 8087 and is reserved on later coprocessors.
    Intel 8087 Numerics Supplement, Fig. S-7; 80C187 datasheet, Fig. 5. */
