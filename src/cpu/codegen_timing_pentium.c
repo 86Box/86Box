@@ -1309,7 +1309,7 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
     }
 
     if (u_pipe_full) {
-        uint8_t  regmask = get_srcdep_mask(deps[opcode], fetchdat, bit8, u_pipe_op_32);
+        uint8_t  regmask = get_srcdep_mask(deps[opcode], fetchdat, bit8, op_32);
         uint32_t written = get_dstdep_mask(deps[opcode], fetchdat, bit8);
 
         /*Two instructions that write the same register do not pair. ESP does

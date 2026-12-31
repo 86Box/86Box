@@ -318,6 +318,47 @@ check_priced(const char *what, const priced_t *cases, int count)
     printf("Pentium, %s: %i cases\n", what, count);
 }
 
+/* Two instructions pair or not by the registers each one uses, read with its own
+   address size: r/m 3 is EBX with 32 bits, BP and DI with 16. MUL is 9 clocks and
+   hides the one of the prefix 67h. */
+static void
+check_pentium_address_sizes(void)
+{
+    static const struct {
+        const char *text;
+        insn_t      ins[2];
+        int         op_32[2];
+        int         clocks;
+    } rows[] = {
+        { "MOV EBX,[SI] ; MOV ECX,[EBX]",  { { 2, { 0x8b, 0x1c } }, { 2, { 0x8b, 0x0b } } }, { 0x100, 0x300 }, 12 },
+        { "MOV EBP,[SI] ; MOV ECX,[EBX]",  { { 2, { 0x8b, 0x2c } }, { 2, { 0x8b, 0x0b } } }, { 0x100, 0x300 }, 10 },
+        { "MOV EBX,EDX ; MOV ECX,[BP+DI]", { { 2, { 0x8b, 0xda } }, { 2, { 0x8b, 0x0b } } }, { 0x300, 0x100 }, 10 }
+    };
+    const codegen_timing_t *timing = &codegen_timing_pentium;
+
+    harness_cpu.cpu_type = CPU_PENTIUM;
+    for (int i = 0; i < (int) (sizeof(rows) / sizeof(rows[0])); i++) {
+        codegen_block_cycles = 0;
+        timing->load(NULL);
+        timing->block_start();
+        timing->start();
+        timing->opcode(0xf7, 0xe1, OP_32, 0); /* MUL ECX */
+        for (int c = 0; c < 2; c++) {
+            timing->start();
+            if (rows[i].op_32[c] != OP_32)
+                timing->prefix(0x67, rows[i].ins[c].bytes[0]);
+            timing->opcode(rows[i].ins[c].bytes[0], rows[i].ins[c].bytes[1], rows[i].op_32[c], 0);
+        }
+        timing->block_end();
+
+        if (codegen_block_cycles != rows[i].clocks)
+            fail("FAIL pentium: MUL ECX ; %s = %i cycles, expected %i\n", rows[i].text,
+                 codegen_block_cycles, rows[i].clocks);
+    }
+
+    printf("Pentium, address size of each: %i cases\n", (int) (sizeof(rows) / sizeof(rows[0])));
+}
+
 /* Measured on a Pentium MMX, unless marked. Intel's manual has the same
    figures, but 10 for the 32-bit multiply and 4 for a shift or rotate of
    memory by CL. */
@@ -1009,6 +1050,7 @@ main(void)
 {
     check_pentium_clocks();
     check_pentium_locks();
+    check_pentium_address_sizes();
     check_pentium_groups();
     check_pentium_writes();
     check_pentium_targets_0f();
