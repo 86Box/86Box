@@ -179,8 +179,10 @@ static void mystique_start_blit(mystique_t *mystique);
 static void mystique_update_irqs(mystique_t *mystique);
 
 static void wake_fifo_thread(mystique_t *mystique);
+static void wake_fifo_thread_now(mystique_t *mystique);
 static void wait_fifo_idle(mystique_t *mystique);
 static void mystique_queue(mystique_t *mystique, uint32_t addr, uint32_t val, uint32_t type);
+static void run_dma_locked(mystique_t *mystique);
 
 static uint8_t  mystique_readb_linear(uint32_t addr, void *priv);
 static uint16_t mystique_readw_linear(uint32_t addr, void *priv);
@@ -191,6 +193,7 @@ static void     mystique_writel_linear(uint32_t addr, uint32_t val, void *priv);
 
 static void mystique_recalc_mapping(mystique_t *mystique);
 static int  mystique_line_compare(svga_t *svga);
+static void mystique_line_callback(svga_t *svga);
 
 static uint8_t  mystique_iload_read_b(uint32_t addr, void *priv);
 static uint32_t mystique_iload_read_l(uint32_t addr, void *priv);
@@ -417,7 +420,23 @@ mystique_line_compare(svga_t *svga)
     mystique->status |= STATUS_VLINEPEN;
     mystique_update_irqs(mystique);
 
+    if (mystique->type >= MGA_G200 && !(mystique->crtcext_regs[3] & CRTCX_R3_MGAMODE))
+        return 1;
+
     return 0;
+}
+
+static void
+mystique_line_callback(svga_t *svga)
+{
+    mystique_t *mystique = (mystique_t *) svga->priv;
+
+    /* svga_poll() increments svga->vc before checking svga->vc == svga->split and
+       wraps vc back to 0 at vtotal afterward, so split == 0 never matches line_compare. */
+    if (svga->split == 0 && svga->vc == svga->vtotal) {
+        mystique->status |= STATUS_VLINEPEN;
+        mystique_update_irqs(mystique);
+    }
 }
 
 static void
@@ -632,11 +651,15 @@ mystique_recalctimings(svga_t *svga)
         }
         svga->packed_chain4 = 1;
         svga->line_compare = mystique_line_compare;
+        if (mystique->type >= MGA_G200)
+            svga->line_callback = mystique_line_callback;
         if (mystique->type < MGA_1064SG)
             svga->vblank_start = mystique_vblank_start;
     } else {
         svga->packed_chain4 = 0;
-        svga->line_compare  = NULL;
+        svga->line_compare  = (mystique->type >= MGA_G200) ? mystique_line_compare : NULL;
+        if (mystique->type >= MGA_G200)
+            svga->line_callback = mystique_line_callback;
         svga->lut_map       = 0;
         if (mystique->type >= MGA_1064SG)
             svga->bpp = 8;
@@ -1128,12 +1151,16 @@ mystique_write_xreg(mystique_t *mystique, int reg, uint8_t val)
             break;
 
         case XREG_XPIXPLLAM:
-            if (mystique->type >= MGA_G200)
+            if (mystique->type >= MGA_G200) {
                 mystique->xpixpll[0].m = val & 0x1f;
+                svga_recalctimings(svga);
+            }
             break;
         case XREG_XPIXPLLAN:
-            if (mystique->type >= MGA_G200)
+            if (mystique->type >= MGA_G200) {
                 mystique->xpixpll[0].n = val & 0x7f;
+                svga_recalctimings(svga);
+            }
             break;
         case XREG_XPIXPLLAP:
             if (mystique->type >= MGA_G200) {
@@ -1144,12 +1171,16 @@ mystique_write_xreg(mystique_t *mystique, int reg, uint8_t val)
             break;
 
         case XREG_XPIXPLLBM:
-            if (mystique->type >= MGA_G200)
+            if (mystique->type >= MGA_G200) {
                 mystique->xpixpll[1].m = val & 0x1f;
+                svga_recalctimings(svga);
+            }
             break;
         case XREG_XPIXPLLBN:
-            if (mystique->type >= MGA_G200)
+            if (mystique->type >= MGA_G200) {
                 mystique->xpixpll[1].n = val & 0x7f;
+                svga_recalctimings(svga);
+            }
             break;
         case XREG_XPIXPLLBP:
             if (mystique->type >= MGA_G200) {
@@ -1161,9 +1192,13 @@ mystique_write_xreg(mystique_t *mystique, int reg, uint8_t val)
 
         case XREG_XPIXPLLCM:
             mystique->xpixpll[2].m = (mystique->type >= MGA_G200) ? (val & 0x1f) : val;
+            if (mystique->type >= MGA_G200)
+                svga_recalctimings(svga);
             break;
         case XREG_XPIXPLLCN:
             mystique->xpixpll[2].n = (mystique->type >= MGA_G200) ? (val & 0x7f) : val;
+            if (mystique->type >= MGA_G200)
+                svga_recalctimings(svga);
             break;
         case XREG_XPIXPLLCP:
             mystique->xpixpll[2].p = val & 7;
@@ -1276,6 +1311,7 @@ mystique_ctrl_read_b(uint32_t addr, void *priv)
                 ret = fifocount;
                 break;
             case REG_FIFOSTATUS + 1:
+                ret = 0;
                 if (FIFO_EMPTY)
                     ret |= 2;
                 else if (FIFO_ENTRIES >= (mystique->type <= MGA_1064SG ? 32 : 64))
@@ -1319,6 +1355,14 @@ mystique_ctrl_read_b(uint32_t addr, void *priv)
             case REG_IEN + 2:
             case REG_IEN + 3:
                 ret = 0;
+                break;
+
+            case REG_RST:
+            case REG_RST + 1:
+            case REG_RST + 2:
+            case REG_RST + 3:
+                if (mystique->type >= MGA_G200)
+                    ret = 0;
                 break;
 
             case REG_MEMRDBK:
@@ -1386,6 +1430,26 @@ mystique_ctrl_read_b(uint32_t addr, void *priv)
             case REG_SECADDRESS + 2:
             case REG_SECADDRESS + 3:
                 READ8(addr, mystique->dma.secaddress);
+                break;
+
+            case REG_SECEND:
+            case REG_SECEND + 1:
+            case REG_SECEND + 2:
+            case REG_SECEND + 3:
+                if (mystique->type >= MGA_G200) {
+                    uint32_t secend = mystique->dma.secend & ~1u;
+                    READ8(addr, secend);
+                }
+                break;
+
+            case REG_SOFTRAP:
+            case REG_SOFTRAP + 1:
+            case REG_SOFTRAP + 2:
+            case REG_SOFTRAP + 3:
+                if (mystique->type >= MGA_G200) {
+                    uint32_t softrap = mystique->dma.secaddress & ~3u;
+                    READ8(addr, softrap);
+                }
                 break;
 
             case REG_VCOUNT:
@@ -1486,8 +1550,11 @@ mystique_ctrl_read_b(uint32_t addr, void *priv)
             default:
                 if ((addr & 0x3fff) >= 0x2c00 && (addr & 0x3fff) < 0x2c40)
                     break;
-                if ((addr & 0x3fff) >= 0x3e00)
+                if ((addr & 0x3fff) >= 0x3e00) {
+                    if (mystique->type >= MGA_G200)
+                        ret = 0;
                     break;
+                }
                 break;
         }
 
@@ -1974,6 +2041,8 @@ mystique_ctrl_write_b(uint32_t addr, uint8_t val, void *priv)
             if (val & ICLEAR_SOFTRAPICLR) {
                 //pclog("softrapiclr\n");
                 mystique->status &= ~STATUS_SOFTRAPEN;
+                if (mystique->type >= MGA_G200)
+                    mystique->softrap_status_read = 1;
                 mystique_update_irqs(mystique);
             }
             if (val & ICLEAR_PICKICLR) {
@@ -2060,7 +2129,8 @@ mystique_ctrl_write_b(uint32_t addr, uint8_t val, void *priv)
             thread_wait_mutex(mystique->dma.lock);
             WRITE8(addr, mystique->dma.primaddress, val);
             mystique->dma.pri_state = 0;
-            if (mystique->dma.state == MGA_DMA_STATE_IDLE && !(mystique->softrap_pending || mystique->endprdmasts_pending || !mystique->softrap_status_read)) {
+            if (mystique->type >= MGA_G200 ||
+                (mystique->dma.state == MGA_DMA_STATE_IDLE && !(mystique->softrap_pending || mystique->endprdmasts_pending || !mystique->softrap_status_read))) {
                 mystique->dma.words_expected = 0;
             }
             mystique->dma.state = MGA_DMA_STATE_IDLE;
@@ -2097,13 +2167,19 @@ mystique_ctrl_write_b(uint32_t addr, uint8_t val, void *priv)
             mystique->blitter_complete_refcount   = 0;
             mystique->dwgreg.iload_rem_count      = 0;
             mystique->status                      = STATUS_ENDPRDMASTS;
+            if (mystique->type >= MGA_G200) {
+                mystique->softrap_pending     = 0;
+                mystique->endprdmasts_pending = 0;
+                mystique->softrap_status_read = 1;
+                mystique_update_irqs(mystique);
+            }
             thread_wait_mutex(mystique->dma.lock);
             mystique->dma.pri_state               = 0;
             mystique->dma.sec_state               = 0;
             mystique->dma.state                   = MGA_DMA_STATE_IDLE;
             mystique->dma.words_expected          = 0;
             thread_release_mutex(mystique->dma.lock);
-            if (mystique->type >= MGA_G200) {
+            if (mystique->type >= MGA_G200 && (addr & 3) == 0 && (val & 1)) {
                 atomic_store(&mystique->dwgsync, 0);
                 mga_bes_reset(mystique);
                 mga_warp_reset(mystique);
@@ -2198,10 +2274,18 @@ mystique_ctrl_write_b(uint32_t addr, uint8_t val, void *priv)
 static uint32_t
 mystique_ctrl_read_l(uint32_t addr, void *priv)
 {
-    uint32_t ret;
+    mystique_t *mystique = (mystique_t *) priv;
+    uint32_t    ret;
 
     if ((addr & 0x3fff) < 0x1c00)
         return mystique_iload_read_l(addr, priv);
+
+    if (mystique->type >= MGA_G200) {
+        if ((addr & 0x3fff) == REG_DWGSYNC)
+            return atomic_load(&mystique->dwgsync);
+        if ((addr & 0x3fff) == REG_PRIMADDRESS)
+            return atomic_load(&mystique->dma.primaddress);
+    }
 
     ret = mystique_ctrl_read_b(addr, priv);
     ret |= mystique_ctrl_read_b(addr + 1, priv) << 8;
@@ -2468,6 +2552,8 @@ mystique_accel_ctrl_write_l(uint32_t addr, uint32_t val, void *priv)
 
         case REG_SECEND:
             mystique->dma.secend = val;
+            if (mystique->type >= MGA_G200 && (mystique->primptr & 1))
+                mga_primptr_writeback(mystique);
             if (mystique->dma.state != MGA_DMA_STATE_SEC && (mystique->dma.secaddress & DMA_ADDR_MASK) != (mystique->dma.secend & DMA_ADDR_MASK))
                 mystique->dma.state = MGA_DMA_STATE_SEC;
             break;
@@ -2642,8 +2728,9 @@ mystique_ctrl_write_l(uint32_t addr, uint32_t val, void *priv)
         case REG_PRIMEND:
             thread_wait_mutex(mystique->dma.lock);
             mystique->dma.primend = val;
-            if (mystique->type >= MGA_G200 && (val & 1)) {
-                /* primnostart: update PRIMEND without starting DMA */
+            if (mystique->type >= MGA_G200 && (val & 1) &&
+                ((mystique->status & STATUS_SOFTRAPEN) || mystique->softrap_pending || !mystique->softrap_status_read)) {
+                /* primnostart: update PRIMEND without restarting DMA while a Softrap interrupt is pending */
                 thread_release_mutex(mystique->dma.lock);
                 break;
             }
@@ -2654,13 +2741,24 @@ mystique_ctrl_write_l(uint32_t addr, uint32_t val, void *priv)
 
                 mystique->dma.state     = MGA_DMA_STATE_PRI;
                 //mystique->dma.pri_state = 0;
-                wake_fifo_thread(mystique);
+                if (mystique->type >= MGA_G200) {
+                    if (FIFO_EMPTY && !mystique->softrap_pending && mystique->softrap_status_read) {
+                        run_dma_locked(mystique);
+                        if (mystique->dma.state != MGA_DMA_STATE_IDLE)
+                            wake_fifo_thread_now(mystique);
+                    } else
+                        wake_fifo_thread_now(mystique);
+                } else
+                    wake_fifo_thread(mystique);
             } else if (mystique->dma.state == MGA_DMA_STATE_PRI && (mystique->dma.primaddress & DMA_ADDR_MASK) == (mystique->dma.primend & DMA_ADDR_MASK)) {
                 /* The list has been taken back before any of it was fetched: it is finished. */
                 mystique->dma.state          = MGA_DMA_STATE_IDLE;
                 mystique->dma.pri_state      = 0;
                 mystique->dma.words_expected = 0;
-                mystique->endprdmasts_pending = 1;
+                if (mystique->type >= MGA_G200 && !mystique->softrap_pending)
+                    mystique->status |= STATUS_ENDPRDMASTS;
+                else
+                    mystique->endprdmasts_pending = 1;
             }
             /* HACK: For DirectX 9.0b Direct3D testing on Windows 98 SE.
 
@@ -2669,7 +2767,10 @@ mystique_ctrl_write_l(uint32_t addr, uint32_t val, void *priv)
             if ((mystique->dma.primend & DMA_ADDR_MASK) < (mystique->dma.primaddress & DMA_ADDR_MASK) && ((mystique->dma.primaddress & DMA_ADDR_MASK) - (mystique->dma.primend & DMA_ADDR_MASK)) == 0x4000)
             {
                 mystique->dma.primaddress = mystique->dma.primend;
-                mystique->endprdmasts_pending = 1;
+                if (mystique->type >= MGA_G200 && !mystique->softrap_pending)
+                    mystique->status |= STATUS_ENDPRDMASTS;
+                else
+                    mystique->endprdmasts_pending = 1;
                 mystique->dma.state = MGA_DMA_STATE_IDLE;
             }
             thread_release_mutex(mystique->dma.lock);
@@ -3029,26 +3130,26 @@ mystique_writel(uint32_t addr, uint32_t val, void *priv)
         mystique_writel_linear(addr, val, svga);
 }
 
+static inline void
+mga_dma_signal_end(mystique_t *mystique)
+{
+    if (mystique->type >= MGA_G200 && !mystique->softrap_pending)
+        mystique->status |= STATUS_ENDPRDMASTS;
+    else
+        mystique->endprdmasts_pending = 1;
+}
+
 static void
-run_dma(mystique_t *mystique)
+run_dma_locked(mystique_t *mystique)
 {
     int words_transferred = 0;
 
-    thread_wait_mutex(mystique->dma.lock);
-
     if (mystique->softrap_pending || mystique->endprdmasts_pending || !mystique->softrap_status_read)
-    {
-        thread_release_mutex(mystique->dma.lock);
         return;
-    }
 
     if (mystique->dma.state == MGA_DMA_STATE_IDLE) {
         if (!(mystique->status & STATUS_ENDPRDMASTS))
-        {
-            /* Force this to appear. */
-            mystique->endprdmasts_pending = 1;
-        }
-        thread_release_mutex(mystique->dma.lock);
+            mga_dma_signal_end(mystique);
         return;
     }
 
@@ -3058,8 +3159,8 @@ run_dma(mystique_t *mystique)
                 switch (mystique->dma.primaddress & DMA_MODE_MASK) {
                     case DMA_MODE_REG:
                         if ((mystique->dma.primaddress & DMA_ADDR_MASK) == (mystique->dma.primend & DMA_ADDR_MASK)) {
-                            mystique->endprdmasts_pending = 1;
-                            mystique->dma.state           = MGA_DMA_STATE_IDLE;
+                            mga_dma_signal_end(mystique);
+                            mystique->dma.state = MGA_DMA_STATE_IDLE;
                             break;
                         }
                         if (mystique->dma.pri_state == 0 && !mystique->dma.words_expected) {
@@ -3071,8 +3172,8 @@ run_dma(mystique_t *mystique)
                         }
 
                         if ((mystique->dma.primaddress & DMA_ADDR_MASK) == (mystique->dma.primend & DMA_ADDR_MASK)) {
-                            mystique->endprdmasts_pending = 1;
-                            mystique->dma.state           = MGA_DMA_STATE_IDLE;
+                            mga_dma_signal_end(mystique);
+                            mystique->dma.state = MGA_DMA_STATE_IDLE;
                             break;
                         }
 
@@ -3081,6 +3182,7 @@ run_dma(mystique_t *mystique)
                             uint32_t reg_addr;
 
                             dma_bm_read(mystique->dma.primaddress & DMA_ADDR_MASK, (uint8_t *) &val, 4, 4);
+                            mystique->dma.primaddress += 4;
                             words_transferred++;
 
                             reg_addr = (mystique->dma.pri_header & 0x7f) << 2;
@@ -3097,32 +3199,28 @@ run_dma(mystique_t *mystique)
 
                             //pclog("DMA value: 0x%08X to reg 0x%04X\n", val, reg_addr);
                             mystique_accel_ctrl_write_l(reg_addr, val, mystique);
-                            if (reg_addr == REG_SOFTRAP) {
-                                mystique->dma.primaddress += 4;
+                            if (reg_addr == REG_SOFTRAP)
                                 break;
-                            }
                         }
 
                         if (mystique->dma.words_expected)
                             mystique->dma.words_expected--;
-                        mystique->dma.primaddress += 4;
 
                         mystique->dma.pri_header >>= 8;
                         mystique->dma.pri_state = (mystique->dma.pri_state + 1) & 3;
 
                         if (mystique->dma.state == MGA_DMA_STATE_SEC) {
                             mystique->dma.sec_state = 0;
-                        }
-                        else if ((mystique->dma.primaddress & DMA_ADDR_MASK) == (mystique->dma.primend & DMA_ADDR_MASK)) {
-                            mystique->endprdmasts_pending = 1;
-                            mystique->dma.state           = MGA_DMA_STATE_IDLE;
+                        } else if ((mystique->dma.primaddress & DMA_ADDR_MASK) == (mystique->dma.primend & DMA_ADDR_MASK)) {
+                            mga_dma_signal_end(mystique);
+                            mystique->dma.state = MGA_DMA_STATE_IDLE;
                         }
                         break;
 
                     default:
                         mystique_unsupported("MGA_DMA_STATE_PRI: mode %i\n", mystique->dma.primaddress & DMA_MODE_MASK);
-                        mystique->endprdmasts_pending = 1;
-                        mystique->dma.state           = MGA_DMA_STATE_IDLE;
+                        mga_dma_signal_end(mystique);
+                        mystique->dma.state = MGA_DMA_STATE_IDLE;
                         break;
                 }
                 break;
@@ -3132,15 +3230,16 @@ run_dma(mystique_t *mystique)
                     case DMA_MODE_REG:
                         if ((mystique->dma.secaddress & DMA_ADDR_MASK) >= (mystique->dma.secend & DMA_ADDR_MASK)) {
                             if ((mystique->dma.primaddress & DMA_ADDR_MASK) == (mystique->dma.primend & DMA_ADDR_MASK)) {
-                                mystique->endprdmasts_pending = 1;
-                                mystique->dma.state           = MGA_DMA_STATE_IDLE;
-                                mystique->dma.pri_state       = 0;
-                                mystique->dma.words_expected  = 0;
-                            } else {
-                                mystique->dma.state = MGA_DMA_STATE_PRI;
+                                mga_dma_signal_end(mystique);
+                                mystique->dma.state          = MGA_DMA_STATE_IDLE;
+                                mystique->dma.pri_state      = 0;
                                 mystique->dma.words_expected = 0;
-                                mystique->dma.pri_state = 0;
+                            } else {
+                                mystique->dma.state          = MGA_DMA_STATE_PRI;
+                                mystique->dma.words_expected = 0;
+                                mystique->dma.pri_state      = 0;
                             }
+                            break;
                         }
                         if (mystique->dma.sec_state == 0) {
                             dma_bm_read(mystique->dma.secaddress & DMA_ADDR_MASK, (uint8_t *) &mystique->dma.sec_header, 4, 4);
@@ -3151,36 +3250,41 @@ run_dma(mystique_t *mystique)
 
                         if ((mystique->dma.secaddress & DMA_ADDR_MASK) >= (mystique->dma.secend & DMA_ADDR_MASK)) {
                             if ((mystique->dma.primaddress & DMA_ADDR_MASK) == (mystique->dma.primend & DMA_ADDR_MASK)) {
-                                mystique->endprdmasts_pending = 1;
-                                mystique->dma.state           = MGA_DMA_STATE_IDLE;
-                                mystique->dma.pri_state       = 0;
-                                mystique->dma.words_expected  = 0;
-                            } else {
-                                mystique->dma.state = MGA_DMA_STATE_PRI;
+                                mga_dma_signal_end(mystique);
+                                mystique->dma.state          = MGA_DMA_STATE_IDLE;
+                                mystique->dma.pri_state      = 0;
                                 mystique->dma.words_expected = 0;
-                                mystique->dma.pri_state = 0;
+                            } else {
+                                mystique->dma.state          = MGA_DMA_STATE_PRI;
+                                mystique->dma.words_expected = 0;
+                                mystique->dma.pri_state      = 0;
                             }
+                            break;
                         }
 
-                        uint32_t val;
-                        uint32_t reg_addr;
+                        {
+                            uint32_t val;
+                            uint32_t reg_addr;
 
-                        dma_bm_read(mystique->dma.secaddress & DMA_ADDR_MASK, (uint8_t *) &val, 4, 4);
-                        mystique->dma.secaddress += 4;
+                            dma_bm_read(mystique->dma.secaddress & DMA_ADDR_MASK, (uint8_t *) &val, 4, 4);
+                            mystique->dma.secaddress += 4;
 
-                        reg_addr = (mystique->dma.sec_header & 0x7f) << 2;
-                        if (mystique->dma.sec_header & 0x80)
-                            reg_addr += 0x2c00;
-                        else
-                            reg_addr += 0x1c00;
+                            reg_addr = (mystique->dma.sec_header & 0x7f) << 2;
+                            if (mystique->dma.sec_header & 0x80)
+                                reg_addr += 0x2c00;
+                            else
+                                reg_addr += 0x1c00;
 
-                        if (!((mystique->type >= MGA_G200) &&
-                              ((reg_addr >= REG_WIADDR && reg_addr <= REG_WVRTXSZ) ||
-                               (reg_addr >= REG_WR0 && reg_addr <= REG_WR63))) &&
-                            (reg_addr & 0x300) == 0x100)
-                            mystique->blitter_submit_dma_refcount++;
+                            if (!((mystique->type >= MGA_G200) &&
+                                  ((reg_addr >= REG_WIADDR && reg_addr <= REG_WVRTXSZ) ||
+                                   (reg_addr >= REG_WR0 && reg_addr <= REG_WR63))) &&
+                                (reg_addr & 0x300) == 0x100)
+                                mystique->blitter_submit_dma_refcount++;
 
-                        mystique_accel_ctrl_write_l(reg_addr, val, mystique);
+                            mystique_accel_ctrl_write_l(reg_addr, val, mystique);
+                            if (reg_addr == REG_SOFTRAP)
+                                break;
+                        }
                         //pclog("DMA value (secondary): 0x%08X\n", val);
                         mystique->dma.sec_header >>= 8;
                         mystique->dma.sec_state = (mystique->dma.sec_state + 1) & 3;
@@ -3188,14 +3292,14 @@ run_dma(mystique_t *mystique)
                         words_transferred++;
                         if ((mystique->dma.secaddress & DMA_ADDR_MASK) >= (mystique->dma.secend & DMA_ADDR_MASK)) {
                             if ((mystique->dma.primaddress & DMA_ADDR_MASK) == (mystique->dma.primend & DMA_ADDR_MASK)) {
-                                mystique->endprdmasts_pending = 1;
-                                mystique->dma.state           = MGA_DMA_STATE_IDLE;
-                                mystique->dma.pri_state       = 0;
-                                mystique->dma.words_expected  = 0;
-                            } else {
-                                mystique->dma.state = MGA_DMA_STATE_PRI;
+                                mga_dma_signal_end(mystique);
+                                mystique->dma.state          = MGA_DMA_STATE_IDLE;
+                                mystique->dma.pri_state      = 0;
                                 mystique->dma.words_expected = 0;
-                                mystique->dma.pri_state = 0;
+                            } else {
+                                mystique->dma.state          = MGA_DMA_STATE_PRI;
+                                mystique->dma.words_expected = 0;
+                                mystique->dma.pri_state      = 0;
                             }
                         }
                         break;
@@ -3205,15 +3309,16 @@ run_dma(mystique_t *mystique)
                             uint32_t val;
                             if ((mystique->dma.secaddress & DMA_ADDR_MASK) >= (mystique->dma.secend & DMA_ADDR_MASK)) {
                                 if ((mystique->dma.primaddress & DMA_ADDR_MASK) == (mystique->dma.primend & DMA_ADDR_MASK)) {
-                                    mystique->endprdmasts_pending = 1;
-                                    mystique->dma.state           = MGA_DMA_STATE_IDLE;
+                                    mga_dma_signal_end(mystique);
+                                    mystique->dma.state          = MGA_DMA_STATE_IDLE;
                                     mystique->dma.words_expected = 0;
-                                    mystique->dma.pri_state = 0;
+                                    mystique->dma.pri_state      = 0;
                                 } else {
-                                    mystique->dma.state = MGA_DMA_STATE_PRI;
+                                    mystique->dma.state          = MGA_DMA_STATE_PRI;
                                     mystique->dma.words_expected = 0;
-                                    mystique->dma.pri_state = 0;
+                                    mystique->dma.pri_state      = 0;
                                 }
+                                break;
                             }
 
                             dma_bm_read(mystique->dma.secaddress & DMA_ADDR_MASK, (uint8_t *) &val, 4, 4);
@@ -3225,14 +3330,14 @@ run_dma(mystique_t *mystique)
                             words_transferred++;
                             if ((mystique->dma.secaddress & DMA_ADDR_MASK) >= (mystique->dma.secend & DMA_ADDR_MASK)) {
                                 if ((mystique->dma.primaddress & DMA_ADDR_MASK) == (mystique->dma.primend & DMA_ADDR_MASK)) {
-                                    mystique->endprdmasts_pending = 1;
-                                    mystique->dma.state           = MGA_DMA_STATE_IDLE;
+                                    mga_dma_signal_end(mystique);
+                                    mystique->dma.state          = MGA_DMA_STATE_IDLE;
                                     mystique->dma.words_expected = 0;
-                                    mystique->dma.pri_state = 0;
+                                    mystique->dma.pri_state      = 0;
                                 } else {
-                                    mystique->dma.state = MGA_DMA_STATE_PRI;
+                                    mystique->dma.state          = MGA_DMA_STATE_PRI;
                                     mystique->dma.words_expected = 0;
-                                    mystique->dma.pri_state = 0;
+                                    mystique->dma.pri_state      = 0;
                                 }
                             }
                         }
@@ -3244,8 +3349,8 @@ run_dma(mystique_t *mystique)
                         mystique->dma.pri_state      = 0;
                         mystique->dma.words_expected = 0;
                         if ((mystique->dma.primaddress & DMA_ADDR_MASK) == (mystique->dma.primend & DMA_ADDR_MASK)) {
-                            mystique->endprdmasts_pending = 1;
-                            mystique->dma.state           = MGA_DMA_STATE_IDLE;
+                            mga_dma_signal_end(mystique);
+                            mystique->dma.state = MGA_DMA_STATE_IDLE;
                         } else {
                             mystique->dma.state = MGA_DMA_STATE_PRI;
                         }
@@ -3253,8 +3358,8 @@ run_dma(mystique_t *mystique)
 
                     default:
                         mystique_unsupported("MGA_DMA_STATE_SEC: mode %i\n", mystique->dma.secaddress & DMA_MODE_MASK);
-                        mystique->endprdmasts_pending = 1;
-                        mystique->dma.state           = MGA_DMA_STATE_IDLE;
+                        mga_dma_signal_end(mystique);
+                        mystique->dma.state = MGA_DMA_STATE_IDLE;
                         break;
                 }
                 break;
@@ -3263,7 +3368,13 @@ run_dma(mystique_t *mystique)
                 break;
         }
     }
+}
 
+static void
+run_dma(mystique_t *mystique)
+{
+    thread_wait_mutex(mystique->dma.lock);
+    run_dma_locked(mystique);
     thread_release_mutex(mystique->dma.lock);
 }
 
