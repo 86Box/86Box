@@ -3178,7 +3178,14 @@ gus_poll_wave(void *priv)
     gus->frame_latch = gus->samp_latch;
     timer_advance_u64(&gus->samp_timer, gus->samp_latch);
 
-    gus->out_l = gus->out_r = 0;
+    /* A GF1 that is reset or has its DAC enable off (4Ch bits 0 and 1) leaves
+       the word its DAC got last standing: the output keeps that level, and
+       the card's output coupling lets it go (gus_lowcut()). A real UltraSound
+       (board 3.7) stopped in the middle of a 200 Hz square wave by 4Ch = 05h,
+       00h, or 00h and 01h goes on from the level it was at, without a step.
+       So a program that resets the GF1 on its way out does not click. */
+    if ((gus->type == GUS_INTERWAVE) || ((gus->reset & 3) == 3))
+        gus->out_l = gus->out_r = 0;
 
     if (gus->type == GUS_INTERWAVE && gus->iw_enhanced && (gus->synth_global & 0x02)) {
         /* Process LFOs */

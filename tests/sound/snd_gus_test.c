@@ -1302,6 +1302,45 @@ timers(void)
     reg8(0x45, 0x00);
 }
 
+/* A GF1 that is reset or has its DAC enable off (4Ch bits 0 and 1) leaves the
+   word its DAC got last standing, as a real UltraSound (board 3.7) does: its
+   output goes on from the level it was at. */
+static void
+dac_holds(void)
+{
+    const int32_t level = level_of(0, 0x40, 0x400);
+    int32_t       l;
+    int32_t       r;
+
+    card_reset();
+    for (int i = 0; i < 16; i++)
+        poke(0x1000 + i, 0x40);
+    voice(3);
+    address(0x0a, 0x1004, 0);
+    reg16(0x09, 0xfff0);
+    reg8(0x0c, 0);
+    playing(&l, &r);
+    CHECK(l == level);
+
+    /* DAC enable off, then the reset as well */
+    reg8(0x4c, 0x01);
+    playing(&l, &r);
+    CHECK(l == level);
+    CHECK(r == 0);
+    reg8(0x4c, 0x00);
+    playing(&l, &r);
+    CHECK(l == level);
+    /* what is written meanwhile shows once the GF1 runs again */
+    reg8(0x4c, 0x01);
+    voice(3);
+    reg16(0x09, 0);
+    playing(&l, &r);
+    CHECK(l == level);
+    reg8(0x4c, 0x03);
+    playing(&l, &r);
+    CHECK(l == 0);
+}
+
 /* A voice on 20 samples at one sample a frame, with its wave IRQ enabled. */
 static void
 irq_voice(const int v, const uint8_t ctrl, const uint32_t at)
@@ -1696,6 +1735,7 @@ main(void)
     dma_upload();
     timers();
     voice_irqs();
+    dac_holds();
     beyond_the_count();
     single_voices();
     mixes();
