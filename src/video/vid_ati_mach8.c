@@ -1544,7 +1544,7 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                            position at its end: TEST.COM's next host-data blit starts there. */
                         if (mach->accel.dp_config != 0x6011) {
                             if ((mono_src == 2) || (mono_src == 3) || (mach->accel.dp_config & 0x02) ||
-                                (frgd_sel == 3) || (bkgd_sel == 3))
+                                (!ATI_GRAPHICS_ULTRA && ((frgd_sel == 3) || (bkgd_sel == 3))))
                                 return;
                         }
                         if ((mono_src == 1) && (frgd_sel == 5) && (dev->accel_bpp == 24))
@@ -2221,7 +2221,7 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                every pixel. Take the data path, the pitch and the offset from the
                8514/A side whenever the extended one has no draw enabled. */
             /* Graphics Ultra (measured on a real card): only the order of the DP_CONFIG and FRGD_MIX writes decides. */
-            compat_scan = mach->accel.dp_compat && !(mach->accel.dp_config & 0x10);
+            compat_scan = mach->accel.dp_compat && (ATI_GRAPHICS_ULTRA || !(mach->accel.dp_config & 0x10));
             if (compat_scan) {
                 frgd_sel    = dev->accel.frgd_sel;
                 bkgd_sel    = dev->accel.bkgd_sel;
