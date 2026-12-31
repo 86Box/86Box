@@ -1521,8 +1521,9 @@ interwave_voices(void)
     card_reset();
     timer_set_callback(&gus->samp_timer, count_frame_interwave);
     gus->type = GUS_INTERWAVE;
-    /* its GF1 mode, which a real one is in after its reset */
-    reg8(0x19, 0x00);
+    /* as after power-on: in its GF1 mode, every voice's mode register at
+       its default */
+    gus_iw_power_on(gus);
 
     /* A one-shot voice from 10h at a rate of 1.5: 11.5, 13, and the step to
        14.5 would pass the end at 14h, so it stops on 13h. Backwards from 14h
@@ -1664,6 +1665,18 @@ interwave_voices(void)
     rd8(0x0f);
     reg8(0x19, 0x00);
     CHECK(rd8(0x15) == 0x02);
+    /* what the enhanced mode wrote to 15h is back when it is entered again */
+    reg8(0x19, 0x01);
+    CHECK(rd8(0x15) == 0x00);
+    voice(6);
+    CHECK(rd8(0x15) == 0x02);
+    voice(5);
+    reg8(0x19, 0x00);
+    /* unless it was written in the GF1 mode: that puts the default back */
+    reg8(0x15, 0x20);
+    reg8(0x19, 0x01);
+    CHECK(rd8(0x15) == 0x02);
+    reg8(0x19, 0x00);
     irq_voice(5, 0x20, 0x100);
     run_us(550);
     CHECK(!(port_in(0x206) & 0x60));

@@ -428,6 +428,8 @@ typedef struct gus_t {
     uint16_t effects_vol_final[32];
     uint8_t  effects_accum[32];
     uint8_t  synth_mode[32];
+    uint8_t  synth_mode_set[32];  /* what the enhanced mode wrote to 15h and 10h */
+    uint8_t  synth_upper_set[32];
     uint8_t  lmc_dma_high;
     uint16_t lmc_dma_conf;
     uint8_t  gus_avoice;
@@ -504,8 +506,11 @@ uint8_t gus_read(uint16_t addr, void *priv);
 /* The InterWave without its enhanced mode (19h bit 0): it is a GF1 with 14
    to 32 voices, the voices' mode and upper address registers are held at
    their defaults (02h and 00h) and the addresses have their GF1 width
-   (InterWave programmer's guide, "SMSI", "SUAI"; a real UltraSound PnP
-   reads 02h and 00h there whatever was written). */
+   (InterWave programmer's guide, "SMSI", "SUAI"). On a real UltraSound PnP
+   the two registers read 02h and 00h there. What was written to them in the
+   enhanced mode is back when that mode is entered again, also after a reset
+   of the synthesizer (4Ch), unless the register was written in the GF1
+   mode: such a write puts the default back. */
 static void
 gus_iw_gf1_mode(gus_t *gus)
 {
@@ -517,6 +522,28 @@ gus_iw_gf1_mode(gus_t *gus)
         gus->end[d] &= 0x1fffffff;
         gus->cur[d] &= 0x1fffffff;
     }
+}
+
+static void
+gus_iw_enhanced_mode(gus_t *gus)
+{
+    gus->iw_enhanced = 1;
+    memcpy(gus->synth_mode, gus->synth_mode_set, sizeof(gus->synth_mode));
+    memcpy(gus->synth_upper, gus->synth_upper_set, sizeof(gus->synth_upper));
+    for (int d = 0; d < 32; d++) {
+        gus->start[d] = (gus->start[d] & 0x7fffffff) | ((uint64_t) (gus->synth_upper[d] & 0x03) << 31);
+        gus->end[d]   = (gus->end[d] & 0x7fffffff) | ((uint64_t) (gus->synth_upper[d] & 0x03) << 31);
+        gus->cur[d]   = (gus->cur[d] & 0x7fffffff) | ((uint64_t) (gus->synth_upper[d] & 0x03) << 31);
+    }
+}
+
+/* The two registers as they are after power-on. */
+static void
+gus_iw_power_on(gus_t *gus)
+{
+    memset(gus->synth_mode_set, 0x02, sizeof(gus->synth_mode_set));
+    memset(gus->synth_upper_set, 0x00, sizeof(gus->synth_upper_set));
+    gus_iw_gf1_mode(gus);
 }
 
 /* A read of 8Fh: the IRQ the chip held is gone. The chip carries the
@@ -1138,8 +1165,11 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     break;
 
                 case 0x10: /* Synthesizer Upper Address */
+                    /* in the GF1 mode a write puts the default back */
+                    if (gus->type == GUS_INTERWAVE && !gus->iw_enhanced)
+                        gus->synth_upper_set[gus->voice] = 0x00;
                     if (gus->type == GUS_INTERWAVE && gus->iw_enhanced) {
-                        gus->synth_upper[gus->voice] = val;
+                        gus->synth_upper[gus->voice] = gus->synth_upper_set[gus->voice] = val;
                         gus->start[gus->voice]  = (gus->start[gus->voice] & 0x7FFFFFFF) | ((uint64_t) (val & 0x03) << 31);
                         gus->end[gus->voice]  = (gus->end[gus->voice] & 0x7FFFFFFF) | ((uint64_t) (val & 0x03) << 31);
                         gus->cur[gus->voice]  = (gus->cur[gus->voice] & 0x7FFFFFFF) | ((uint64_t) (val & 0x03) << 31);
@@ -1167,8 +1197,11 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                         gus->effects_accum[gus->voice] = 0;
                     break;
                 case 0x15: /* Synthesizer Mode */
+                    /* in the GF1 mode a write puts the default back */
+                    if (gus->type == GUS_INTERWAVE && !gus->iw_enhanced)
+                        gus->synth_mode_set[gus->voice] = 0x02;
                     if (gus->type == GUS_INTERWAVE && gus->iw_enhanced) {
-                        gus->synth_mode[gus->voice] = val;
+                        gus->synth_mode[gus->voice] = gus->synth_mode_set[gus->voice] = val;
                         gus_log(gus->log, "Synth mode set for voice %i, now using %s for samples, enhanced offset %sabled\n", gus->voice, (val & 0x80) ? "ROM" : "DRAM", (val & 0x20) ? "En" : "Dis");
                     }
                     break;
@@ -1187,8 +1220,9 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                 case 0x19: /* Synthesizer Global Mode */
                     if (gus->type == GUS_INTERWAVE) {
                         gus->synth_global = val;
-                        gus->iw_enhanced  = val & 0x01;
-                        if (!gus->iw_enhanced)
+                        if (val & 0x01)
+                            gus_iw_enhanced_mode(gus);
+                        else
                             gus_iw_gf1_mode(gus);
                         if (val & 0x02) {
                             gus_log(gus->log, "Synth mode changed, LFOs Enabled\n");
@@ -4551,7 +4585,7 @@ gus_reset(void *priv)
     memset(gus->ram, 0x00, (gus->gus_end_ram));
 
     gus->synth_global = 0;
-    gus_iw_gf1_mode(gus);
+    gus_iw_power_on(gus);
 
     for (c = 0; c < 32; c++) {
         gus->ctrl[c]  = 1;
@@ -5110,7 +5144,7 @@ gus_pnp_init(const device_t *info)
     gus->uart_out = 1;
 
     gus->type = GUS_INTERWAVE;
-    gus_iw_gf1_mode(gus);
+    gus_iw_power_on(gus);
 
     gus->jumper = 0x06;
 
