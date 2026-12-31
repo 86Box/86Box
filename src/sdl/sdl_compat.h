@@ -269,6 +269,16 @@ SDLCompat_GetShiftedKeycode(const SDL_Event *event)
 }
 
 static inline bool
+SDLCompat_OpenURL(const char *url)
+{
+#ifdef USE_SDL2_LIB
+    return SDL_OpenURL(url) == 0;
+#else
+    return SDL_OpenURL(url);
+#endif
+}
+
+static inline bool
 SDLCompat_IsKeyDown(const SDL_Event *event)
 {
 #ifdef USE_SDL2_LIB

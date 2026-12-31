@@ -29,20 +29,28 @@
 #undef HAVE_STDARG_H
 #define HAVE_STDARG_H
 #include <86box/86box.h>
+#include <86box/config.h>
+#include <86box/keyboard.h>
+#include <86box/mouse.h>
 #include <86box/plat.h>
+#include <86box/video.h>
 
 #include "sdl_imgui.h"
+#include "sdl_render.h"
 #include "sdl_ui.h"
+#include "sdl_ui_menu.h"
 #include "sdl_ui_modal.h"
 #include "sdl_ui_sbar.h"
 
 extern "C" {
 extern SDL_Window *sdl_win;
+extern SDL_Mutex  *mousemutex;
 extern int         mouse_capture;
 }
 
-/* Bar height, in window coordinates. The UI uses ImGui's default style and
+/* Bar heights, in window coordinates. The UI uses ImGui's default style and
    font. */
+#define SDL_UI_MENU_BAR_H   22
 #define SDL_UI_STATUS_BAR_H 24
 
 /* At most one extra present per this many milliseconds. */
@@ -51,6 +59,9 @@ extern int         mouse_capture;
 static ImGuiContext     *sdl_ui_ctx            = nullptr;
 static bool              sdl_ui_fullscreen     = false;
 static bool              sdl_ui_bar_pressed    = false;
+static bool              sdl_ui_bar_hovered    = false;
+static bool              sdl_ui_menu_opened    = false; /* as of the last frame */
+static bool              sdl_ui_menu_keys[512];         /* pressed while a menu was open */
 static bool              sdl_ui_drawing        = false;
 static std::atomic<bool> sdl_ui_redraw_pending { false };
 static Uint32            sdl_ui_last_present   = 0;
@@ -80,7 +91,9 @@ sdl_ui_deinit(void)
     sdl_ui_sbar_deinit();
     sdl_imgui_destroy(sdl_ui_ctx);
     sdl_ui_ctx         = nullptr;
-    sdl_ui_bar_pressed = false;
+    /* sdl_ui_bar_pressed stays: the release is still not for the guest. */
+    sdl_ui_bar_hovered = false;
+    sdl_ui_menu_opened = false;
 }
 
 int
@@ -121,43 +134,147 @@ sdl_ui_reset_input(void)
 void
 sdl_ui_set_fullscreen(int fullscreen)
 {
-    sdl_ui_fullscreen = !!fullscreen;
+    sdl_ui_fullscreen     = !!fullscreen;
+    fullscreen_ui_visible = 0;
     sdl_ui_request_redraw();
+}
+
+void
+sdl_ui_toggle_fullscreen_ui(void)
+{
+    if (!sdl_ui_fullscreen)
+        return;
+
+    sdl_ui_close_menus();
+    fullscreen_ui_visible = !fullscreen_ui_visible;
+    plat_mouse_capture(!fullscreen_ui_visible);
+    if (fullscreen_ui_visible) {
+        /* The guest won't see its buttons being released. */
+        SDL_LockMutex(mousemutex);
+        mouse_set_buttons_ex(0);
+        SDL_UnlockMutex(mousemutex);
+    }
+    sdl_ui_request_redraw();
+}
+
+int
+sdl_ui_menu_bar_height(void)
+{
+    if (sdl_ui_fullscreen && !fullscreen_ui_visible)
+        return 0;
+
+    return SDL_UI_MENU_BAR_H;
 }
 
 int
 sdl_ui_status_bar_height(void)
 {
-    if (sdl_ui_fullscreen || hide_status_bar)
+    if ((sdl_ui_fullscreen && !fullscreen_ui_visible) || hide_status_bar)
         return 0;
 
     return SDL_UI_STATUS_BAR_H;
 }
 
-/* Is the point, in window coordinates, on the status bar? */
-static bool
-sdl_ui_on_status_bar(float y)
+void
+sdl_ui_toggle_status_bar(void)
 {
-    const int bar_h = sdl_ui_status_bar_height();
-    int       win_w = 0;
-    int       win_h = 0;
+    const int before = sdl_ui_status_bar_height();
 
-    if (bar_h == 0)
-        return false;
+    hide_status_bar = !hide_status_bar;
+    sdl_adjust_window_height(sdl_ui_status_bar_height() - before);
+    sdl_ui_request_redraw();
+    config_save();
+}
+
+void
+sdl_ui_close_menus(void)
+{
+    if (!sdl_ui_menu_opened)
+        return;
+
+    sdl_ui_menu_opened = false;
+    sdl_ui_menu_cancel();
+    sdl_ui_reset_input();
+    sdl_ui_request_redraw();
+}
+
+int
+sdl_ui_menu_is_open(void)
+{
+    return sdl_ui_menu_opened;
+}
+
+/* Is the point, in window coordinates, on one of the bars? */
+static bool
+sdl_ui_on_bar(float y)
+{
+    int win_w = 0;
+    int win_h = 0;
 
     SDL_GetWindowSize(sdl_win, &win_w, &win_h);
-    return y >= (float) (win_h - bar_h);
+    return (y < (float) sdl_ui_menu_bar_height()) || (y >= (float) (win_h - sdl_ui_status_bar_height()));
+}
+
+/* The repeats and the release of a key pressed in a menu are the menu's even
+   once it has closed, whoever has the keyboard now. */
+static bool
+sdl_ui_handle_held_key(const SDL_Event *event)
+{
+    const unsigned scancode = (unsigned) SDLCompat_GetKeyScancode(event);
+
+    if ((scancode >= SDL_arraysize(sdl_ui_menu_keys)) || !sdl_ui_menu_keys[scancode])
+        return false;
+    if (SDLCompat_IsKeyDown(event) && event->key.repeat)
+        return true;
+
+    /* Pressed anew, its release must have been missed. */
+    sdl_ui_menu_keys[scancode] = false;
+    if (SDLCompat_IsKeyDown(event))
+        return false;
+
+    sdl_ui_feed_event(event);
+    return true;
+}
+
+/* Keys go to an open menu. The guest gets the release of those it had seen
+   pressed. */
+static int
+sdl_ui_handle_key(const SDL_Event *event)
+{
+    const unsigned scancode = (unsigned) SDLCompat_GetKeyScancode(event);
+
+    if (scancode >= SDL_arraysize(sdl_ui_menu_keys))
+        return sdl_ui_menu_opened;
+
+    const bool down = SDLCompat_IsKeyDown(event);
+
+    if (down && event->key.repeat)
+        return sdl_ui_menu_opened;
+
+    sdl_ui_menu_keys[scancode] = sdl_ui_menu_opened && down;
+    if (sdl_ui_menu_opened)
+        sdl_ui_feed_event(event);
+
+    return down && sdl_ui_menu_opened;
 }
 
 int
 sdl_ui_handle_event(const SDL_Event *event, int osd_open)
 {
+    const Uint32 type = SDLCompat_GetEventType(event);
+
     if (sdl_ui_modal_handle_event(event)) {
+        /* It has the same context, so the release was seen there. */
+        if ((type == SDL_EVENT_KEY_UP) && ((unsigned) SDLCompat_GetKeyScancode(event) < SDL_arraysize(sdl_ui_menu_keys)))
+            sdl_ui_menu_keys[(unsigned) SDLCompat_GetKeyScancode(event)] = false;
         sdl_ui_bar_pressed = false;
         return 1;
     }
 
-    switch (SDLCompat_GetEventType(event)) {
+    if (((type == SDL_EVENT_KEY_DOWN) || (type == SDL_EVENT_KEY_UP)) && sdl_ui_handle_held_key(event))
+        return 1;
+
+    switch (type) {
         /* Keep the context's idea of the focus and the mouse right. */
         case SDL_EVENT_WINDOW_MOUSE_ENTER:
         case SDL_EVENT_WINDOW_MOUSE_LEAVE:
@@ -176,8 +293,13 @@ sdl_ui_handle_event(const SDL_Event *event, int osd_open)
             sdl_ui_request_redraw();
             return 0;
 
+        case SDL_EVENT_MOUSE_MOTION:
+        case SDL_EVENT_MOUSE_WHEEL:
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP:
+        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP:
+        case SDL_EVENT_TEXT_INPUT:
             break;
 
         default:
@@ -193,15 +315,41 @@ sdl_ui_handle_event(const SDL_Event *event, int osd_open)
     if (mouse_capture)
         return 0;
 
-    /* Clicks on the bar never capture the mouse or reach the guest. A button
-       pressed on the bar keeps its release, wherever that happens. */
-    const bool down = SDLCompat_IsButtonDown(event);
-    if (down) {
-        if (!sdl_ui_on_status_bar((float) event->button.y))
+    switch (type) {
+        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP:
+            return sdl_ui_handle_key(event);
+
+        case SDL_EVENT_MOUSE_WHEEL:
+        case SDL_EVENT_TEXT_INPUT:
+            if (sdl_ui_menu_opened)
+                sdl_ui_feed_event(event);
+            return sdl_ui_menu_opened;
+
+        case SDL_EVENT_MOUSE_MOTION:
+            {
+                /* The UI has to see the mouse leave its bars too. */
+                const bool over = sdl_ui_menu_opened || sdl_ui_bar_pressed || sdl_ui_on_bar((float) event->motion.y);
+                if (over || sdl_ui_bar_hovered)
+                    sdl_ui_feed_event(event);
+                sdl_ui_bar_hovered = over;
+                return over;
+            }
+
+        default:
+            break;
+    }
+
+    /* Clicks on the bars never capture the mouse or reach the guest, and
+       neither does one that closes a menu. A button pressed there keeps its
+       release, wherever that happens. */
+    const bool ours = sdl_ui_menu_opened || sdl_ui_on_bar((float) event->button.y);
+    if (SDLCompat_IsButtonDown(event)) {
+        if (!ours)
             return 0;
         sdl_ui_bar_pressed = true;
     } else {
-        if (!sdl_ui_bar_pressed && !sdl_ui_on_status_bar((float) event->button.y))
+        if (!sdl_ui_bar_pressed && !ours)
             return 0;
         sdl_ui_bar_pressed = false;
     }
@@ -223,13 +371,24 @@ sdl_ui_present(void)
     if (sdl_ui_ctx == nullptr)
         return;
 
-    /* No bar in fullscreen, or when it is hidden. */
-    if ((sdl_ui_status_bar_height() == 0) && !sdl_ui_modal_active())
+    /* No bars in fullscreen unless asked for. */
+    if ((sdl_ui_menu_bar_height() == 0) && (sdl_ui_status_bar_height() == 0) && !sdl_ui_modal_active()) {
+        sdl_ui_close_menus();
         return;
+    }
 
     if (!sdl_imgui_begin_frame(sdl_ui_ctx))
         return;
     sdl_ui_drawing = true;
+    const bool opened = sdl_ui_menu_draw() && !sdl_ui_modal_active();
+    if (opened && !sdl_ui_menu_opened) {
+        /* The guest won't see its keys being released. */
+        keyboard_all_up();
+    } else if (!opened && sdl_ui_menu_opened) {
+        /* What waited for the menu to close is done with the next frame. */
+        sdl_ui_request_redraw();
+    }
+    sdl_ui_menu_opened = opened;
     sdl_ui_sbar_draw();
     sdl_ui_modal_draw();
     sdl_ui_drawing = false;
@@ -249,8 +408,8 @@ sdl_ui_redraw_due(void)
     if (sdl_ui_ctx != nullptr)
         sdl_ui_sbar_poll();
 
-    /* A modal window is redrawn all the time, like the OSD. */
-    if (!sdl_ui_redraw_pending && !sdl_ui_modal_active())
+    /* A menu or a modal window is redrawn all the time, like the OSD. */
+    if (!sdl_ui_redraw_pending && !sdl_ui_modal_active() && !sdl_ui_menu_opened)
         return 0;
 
     if ((Uint32) ((Uint32) SDL_GetTicks() - sdl_ui_last_present) < SDL_UI_REDRAW_INTERVAL)

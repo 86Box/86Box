@@ -36,12 +36,24 @@ extern void sdl_ui_deinit(void);
 extern int sdl_ui_ready(void);
 extern int sdl_ui_in_frame(void);
 
-/* The bars are only shown in windowed mode. */
+/* In fullscreen the bars are hidden until they are asked for, and then cover
+ * the emulator image; the guest doesn't have the mouse meanwhile. */
 extern void sdl_ui_set_fullscreen(int fullscreen);
+extern void sdl_ui_toggle_fullscreen_ui(void);
 
-/* Height in window coordinates reserved below the emulator image for the
- * status bar; 0 when it is hidden. */
+/* Heights in window coordinates of the menu bar above and the status bar
+ * below the emulator image; 0 when hidden. */
+extern int sdl_ui_menu_bar_height(void);
 extern int sdl_ui_status_bar_height(void);
+
+/* Show or hide the status bar. Event thread only, outside of a frame. */
+extern void sdl_ui_toggle_status_bar(void);
+
+/* Close any open menu. Event thread only, outside of a frame. */
+extern void sdl_ui_close_menus(void);
+
+/* Was a menu open as of the last frame? Event thread only. */
+extern int sdl_ui_menu_is_open(void);
 
 /* Look at an event before the emulator does. Returns 1 when the UI consumed
  * it. With the OSD open only a modal window takes input. Event thread only. */
