@@ -354,10 +354,8 @@ typedef struct rage128_t {
                                    (bit 3) and OV0_VBLANK_DURING_LOCK (bit 1)
                                    are never stored, reads synthesize them */
     /* DVD subpicture block (vid_ati_rage128_ov0.c). Registers keep what
-       was written and read it back (only the new-frame strobe,
-       RAGE128_SUBPIC_CNTL_NEW_FRAME, reads as 0): the DVD driver's
-       subpicture parser
-       read-modify-writes them and would lose the display enable
+       was written and read it back: the DVD driver read-modify-writes
+       them and would lose the display or the highlight enable
        otherwise. The palette RAM sits behind the index / data pair at
        0x057c / 0x0580. */
     struct {
@@ -1113,11 +1111,17 @@ typedef struct rage128_t {
                                          the texture state, and a raster worker
                                          never reads it while a later draw
                                          changes it. */
-        uint8_t fog_table[256];    /* 8-bit fog factors (255 = no fog), used
+        uint8_t fog_table[257];    /* 8-bit fog factors (255 = no fog), used
                                       while FOG_TABLE_EN (bit 14 of
                                       MISC_3D_STATE_CNTL_REG; RRG:
                                       MISC_3D_STATE_CNTL_REG, p. 3-257 / PDF 275)
-                                      is set. In t3d so each draw copies it. */
+                                      is set. In t3d so each draw copies it.
+                                      The chip has 256 entries. Entry 256
+                                      repeats the one that the last entry is
+                                      blended with, which depends on the chip
+                                      (see the FOG_TABLE_DATA write), so the
+                                      draw code reads entry i + 1 for every i
+                                      and needs no chip test. */
     } t3d;
     uint32_t fog_table_wr_index; /* FOG_TABLE_DATA write pointer, which
                                     advances on each write; only used while
@@ -2336,13 +2340,32 @@ r128_zfx_quant(uint64_t zc, uint32_t zmax)
     return (uint32_t) ((zc * zmax + (1ull << (R128_ZFX_BITS - 1))) >> R128_ZFX_BITS);
 }
 
-/* Table-fog position of a clamped plane value: z * 255 with 32 fraction
-   bits, so the entry index is the high word (0..255) and the blend
-   fraction the low word. */
-static inline uint64_t
+/* Table-fog position of a clamped plane value: z * 256 with four fraction
+   bits, the rest cut, so bits [11:4] are the table entry and [3:0] the
+   place between it and its neighbor. The chip holds a vertex depth of 1.0
+   as the largest 24-bit fraction, so 1.0 is the last position, 0xfff.
+   The guides say only that z indexes the 256 entries; this and the
+   blend in r128_fog_level are modeled on measurements of a Rage 128
+   GL. */
+static inline uint32_t
 r128_zfx_fogpos(uint64_t zc)
 {
-    return (zc * 255u) >> (R128_ZFX_BITS - 32);
+    uint32_t pos = (uint32_t) (zc >> (R128_ZFX_BITS - 12)); /* 0..0x1000 */
+
+    return pos - (pos >> 12);
+}
+
+/* Table-fog factor (0-255, 255 = unfogged) at a position from
+   r128_zfx_fogpos: entry i and the next one blended in sixteenths and
+   rounded to a whole level. For the last entry the next one is
+   fog_table[256], which is not an entry of the chip's table. */
+static inline uint32_t
+r128_fog_level(const uint8_t *table, uint32_t pos)
+{
+    uint32_t i  = pos >> 4;
+    uint32_t fr = pos & 15;
+
+    return (table[i] * (16 - fr) + table[i + 1] * fr + 8) >> 4;
 }
 
 /* ---- Span JIT (vid_ati_rage128_jit.c; per-architecture backends in
@@ -2374,7 +2397,7 @@ typedef struct r128_jit_tri_t {
     void          *texctx;
     float          fog[4];                 /* vertex fog factors fga/fgb/fgc, [3] unused  */
     float          spa[4], spb[4], spc[4]; /* vertex specular RGB, [3] unused   */
-    const uint8_t *fog_table;              /* -> rs->t3d.fog_table[256], table-fog only */
+    const uint8_t *fog_table;              /* -> rs->t3d.fog_table[257], table-fog only */
     /* 1 for each edge whose row seed carries the fill-rule bias, else 0.
        The bias decides coverage only: after winding normalization a
        biased edge value is one less than the true one, so compiled code

@@ -10523,14 +10523,18 @@ vectors_zfx_helpers(void)
     check32("zfx quant: 0.75 at 16 bits", r128_zfx_quant(3ull << 37, 0xffffu), 0xbfffu);
     check32("zfx quant: 0.75 at 24 bits", r128_zfx_quant(3ull << 37, 0xffffffu), 0xbfffffu);
 
-    /* zc * 255 >> 7: 1.0 gives index 255, fraction 0; 0.5 gives 127.5,
-       index 127 and fraction 2^31; one unit gives 255 >> 7 = 1 and 2^7
-       units give 255 in the low word. */
-    check64("zfx fog: 1.0 is entry 255", r128_zfx_fogpos((uint64_t) one), 255ull << 32);
-    check64("zfx fog: 0.5 is entry 127, fraction 2^31",
-            r128_zfx_fogpos(1ull << 38), (127ull << 32) | 0x80000000ull);
-    check64("zfx fog: one unit is fraction 1", r128_zfx_fogpos(1), 1);
-    check64("zfx fog: 2^7 units is fraction 255", r128_zfx_fogpos(1ull << 7), 255);
+    /* z * 256 with four fraction bits, cut: 0.5 is 128.0 = 0x800, one unit
+       below it is 0x7ff, 255/256 is 0xff0, and 1.0 is the last position. */
+    check32("zfx fog: 0 is position 0", r128_zfx_fogpos(0), 0);
+    check32("zfx fog: 0.5 is entry 128", r128_zfx_fogpos(1ull << 38), 0x800);
+    check32("zfx fog: just below 0.5 is entry 127 and 15/16",
+            r128_zfx_fogpos((1ull << 38) - 1), 0x7ff);
+    check32("zfx fog: 1/4096 is one sixteenth", r128_zfx_fogpos(1ull << 27), 1);
+    check32("zfx fog: just below 1/4096 is cut to 0", r128_zfx_fogpos((1ull << 27) - 1), 0);
+    check32("zfx fog: 255/256 is entry 255", r128_zfx_fogpos(255ull << 31), 0xff0);
+    check32("zfx fog: just below 1.0 is the last position",
+            r128_zfx_fogpos((uint64_t) one - 1), 0xfff);
+    check32("zfx fog: 1.0 is the last position", r128_zfx_fogpos((uint64_t) one), 0xfff);
 }
 
 /* Seeds of rows whose coverage starts and ends inside the triangle's
@@ -29393,10 +29397,9 @@ vectors_ov0_crop_start(rage128_t *dev)
 }
 
 /* The modeled DVD subpicture block latches SUBPIC_CNTL so a parser's
-   read-modify-write preserves display enable. NEW_FRAME reads back clear
-   as a consumed strobe; the index/data pair exposes palette RAM. A live
-   subpicture blends its 2bpp classes through COLOR_CONTRAST into the
-   overlay pixel pipe. */
+   read-modify-write preserves the display and highlight enables; the
+   index/data pair exposes palette RAM. A live subpicture blends its 2bpp
+   classes through COLOR_CONTRAST into the overlay pixel pipe. */
 static void
 vectors_subpic(rage128_t *dev)
 {
@@ -29405,12 +29408,12 @@ vectors_subpic(rage128_t *dev)
     bitmap_t *bm;
     uint32_t *p;
 
-    /* latch + strobe semantics */
+    /* latch semantics */
     wr(dev, RAGE128_SUBPIC_CNTL, 1);
     check32("subpic: CNTL display-en latches", rd(dev, RAGE128_SUBPIC_CNTL), 1);
     wr(dev, RAGE128_SUBPIC_CNTL, rd(dev, RAGE128_SUBPIC_CNTL) | 2);
-    check32("subpic: NEW_FRAME strobe reads back clear",
-            rd(dev, RAGE128_SUBPIC_CNTL), 1);
+    check32("subpic: CNTL highlight bit latches beside display-en",
+            rd(dev, RAGE128_SUBPIC_CNTL), 3);
     wr(dev, RAGE128_SUBPIC_COLOR_CONTRAST, 0x00230f00);
     check32("subpic: COLOR_CONTRAST latches",
             rd(dev, RAGE128_SUBPIC_COLOR_CONTRAST), 0x00230f00);
@@ -29525,8 +29528,9 @@ vectors_subpic(rage128_t *dev)
     check_true("subpic: display-en off is inert",
                p[0] == makecol32(255, 255, 255));
 
-    /* strobe latch: a shadow write without NEW_FRAME must not reach the
-       compositor (the driver flips PXD mid-scan; live sampling tears) */
+    /* frame latch: a register write inside a frame must not reach the
+       compositor before the next one (the driver flips PXD mid-scan;
+       live sampling tears) */
     wr(dev, RAGE128_SUBPIC_CNTL, 3);
     dev->frame_count = (dev->frame_count + 1) & 0x1fffff; /* vblank commit */
     rage128_overlay_draw(svga, 0);
@@ -41296,16 +41300,349 @@ run_plane_mask_alias(int verbose)
     harness_log_quiet = quiet;
 }
 
+/* The table-fog rule, pixel by pixel, on both chips. White pixels under
+   black fog show the factor itself. A draw runs z over 1/64, so that pixel
+   x sits half a step past position base * 16 + x of the 4096 (z * 256 with
+   four fraction bits), and each pixel must be the blend of its two entries
+   in sixteenths. The last entry has no next one: a Rage 128 GL blends it
+   with entry 254 (measured on a card), and the Pro is modeled with the
+   last entry alone (inferred from a screenshot). The table holds a ramp
+   nine entries long, the shape a Direct3D driver loads for a short fog
+   range, a sawtooth at the start, and 0 and 255 in entries 254 and 255.
+   The last entry is also drawn flat at each of its 16 fractions and at
+   z = 1, with those two values and with 200 and 40, and again after entry
+   254 or entry 255 alone is rewritten. Legs: no depth cell, stencil only,
+   a 16-bit and a 24-bit depth cell, and a texture with no depth cell and
+   with a 24-bit one. Under R128_JIT=verify and R128_GPU=verify every leg
+   must reach the compiled rows and the GPU segments and match the
+   interpreter. */
+static uint8_t
+tfr_entry(int i)
+{
+    if (i >= 254)
+        return i == 255 ? 255 : 0;
+    if (i < 4)
+        return (i & 1) ? 0 : 255;
+    if (i <= 60)
+        return 255;
+    return i >= 68 ? 0 : (uint8_t) (255 - 255 * (i - 60) / 8);
+}
+
+/* The gray pixel at one of the 4096 positions of a table. */
+static uint32_t
+tfr_want(const uint8_t *t, int gl, int pos)
+{
+    int i = pos / 16, f = pos % 16;
+    int n = i < 255 ? i + 1 : gl ? 254 : 255;
+    int c = (t[i] * (16 - f) + t[n] * f + 8) / 16;
+
+    return 0xff000000u | ((uint32_t) c * 0x010101u);
+}
+
+/* Upload count entries from first on, through the index register. */
+static void
+tfr_load(rage128_t *dev, const uint8_t *t, int first, int count)
+{
+    wr(dev, RAGE128_FOG_TABLE_INDEX, (uint32_t) first);
+    for (int e = first; e < first + count; e++)
+        wr(dev, RAGE128_FOG_TABLE_DATA, t[e & 255]);
+}
+
+/* One triangle over the 64x32 target's upper left half, z from zl at
+   x = 0 to zr at x = 64. */
+static void
+tfr_draw(rage128_t *dev, double zl, double zr)
+{
+    static rage128_raster_state_t rs;
+    r3d_vtx_t                     v[3];
+
+    for (int i = 0; i < 64 * 32; i++)
+        *(uint32_t *) &dev->svga.vram[X64L_A + i * 4] = 0x11223344u;
+    memset(v, 0, sizeof(v));
+    for (int k = 0; k < 3; k++) {
+        v[k].z       = (float) zl;
+        v[k].rhw     = 1.0f;
+        v[k].diffuse = 0xffffffffu;
+        v[k].spec    = 0x40000000u; /* a vertex factor the table replaces */
+    }
+    v[1].z = (float) zr;
+    v[1].x = 64.0f;
+    v[2].y = 64.0f;
+    rage128_raster_state_capture(dev, &rs);
+    rage128_raster_submit_tri(dev, &rs, &v[0], &v[1], &v[2]);
+    flush_sync(dev);
+}
+
+/* Pixels that miss the table's factor over the 16 fractions of the last
+   entry, each drawn flat half a step past its position, and at z = 1,
+   which is the last position. */
+static uint32_t
+tfr_last_entry(rage128_t *dev, const uint32_t *px, const uint8_t *t, int gl)
+{
+    uint32_t wrong = 0;
+
+    for (int f = 0; f <= 16; f++) {
+        double   z    = f < 16 ? (4080.5 + f) / 4096.0 : 1.0;
+        uint32_t want = tfr_want(t, gl, f < 16 ? 4080 + f : 4095);
+
+        tfr_draw(dev, z, z);
+        for (int x = 0; x < 62; x++)
+            wrong += (px[x] != want) + (px[64 + x] != want);
+    }
+    return wrong;
+}
+
+/* The draws of a fog table test that was run on a Rage 128 GL: a 64x64
+   square of two triangles whose z rises by 1/4096 of a range from pixel
+   to pixel, down each column and on to the next. The card's pictures of
+   these eight cases equal the expected values of the GL here in every
+   pixel. The chip limits a vertex's z to 0 to 1 and cuts it to 24 bits, so
+   the corners are passed that way, in 1/2^24, and the plane through three
+   of them is worked out in integers. Returns the pixels that miss. */
+static uint32_t
+tfr_card_case(rage128_t *dev, const uint32_t *px, const uint8_t *t, int gl,
+              double lo, double hi, uint32_t spec)
+{
+    static rage128_raster_state_t rs;
+    static const int              cx[4] = { 0, 0, 64, 64 }, cy[4] = { 0, 64, 0, 64 };
+    r3d_vtx_t                     v[4];
+    int64_t                       c[4];
+    uint32_t                      wrong = 0;
+
+    memset(v, 0, sizeof(v));
+    for (int k = 0; k < 4; k++) {
+        double z = lo + (hi - lo) * (((cx[k] - 0.5) + (cy[k] - 0.5) / 64.0 + 1.0 / 128.0) / 64.0);
+        float  q = (float) z;
+
+        c[k] = q <= 0.0f ? 0 : q >= 1.0f ? 0xffffff : (int64_t) (q * 16777216.0f);
+        v[k].x       = (float) cx[k];
+        v[k].y       = (float) cy[k];
+        v[k].z       = (float) c[k] / 16777216.0f;
+        v[k].rhw     = 1.0f;
+        v[k].diffuse = 0xffffffffu;
+        v[k].spec    = spec;
+    }
+    for (int i = 0; i < 64 * 64; i++)
+        *(uint32_t *) &dev->svga.vram[X64L_A + i * 4] = 0x11223344u;
+    rage128_raster_state_capture(dev, &rs);
+    rage128_raster_submit_tri(dev, &rs, &v[0], &v[1], &v[2]);
+    rage128_raster_submit_tri(dev, &rs, &v[2], &v[1], &v[3]);
+    flush_sync(dev);
+    for (int y = 0; y < 64; y++)
+        for (int x = 0; x < 64; x++) {
+            /* 128 times z at the pixel's center, from the corner that
+               the triangle's two axis-parallel edges share */
+            int64_t z = (x + y < 63)
+                ? 128 * c[0] + (c[2] - c[0]) * (2 * x + 1) + (c[1] - c[0]) * (2 * y + 1)
+                : 128 * c[3] - (c[3] - c[1]) * (127 - 2 * x) - (c[3] - c[2]) * (127 - 2 * y);
+
+            wrong += px[y * 64 + x] != tfr_want(t, gl, (int) (z / (128 * 4096)));
+        }
+    return wrong;
+}
+
+static void
+vectors_tfog_rule(rage128_t *dev, int gl)
+{
+    static const struct {
+        const char *name;
+        uint32_t    tex_cntl, zsten;
+    } legs[6] = {
+        { "no depth cell", 0x80, 0x70 },
+        { "stencil only", 0x80 | 0x8, 0x72 | (7u << 12) },
+        { "16-bit depth", 0x80 | 0x3, 0x70 },
+        { "24-bit depth", 0x80 | 0x3, 0x72 },
+        { "textured, no depth cell", 0x80 | 0x10, 0x70 },
+        { "textured, 24-bit depth", 0x80 | 0x13, 0x72 }
+    };
+    /* table 0: entry i is i; 1: 0 and 255 in turn; 2: 0, the last 255 */
+    static const struct {
+        const char *name;
+        double      lo, hi;
+        int         table;
+        uint32_t    tex_cntl, spec;
+    } card[8] = {
+        { "last", 254.0 / 256, 1.0, 2, 0x80, 0xff000000u },
+        { "high", 254.0 / 256, 1.0, 0, 0x80, 0xff000000u },
+        { "low", 0.0, 2.0 / 256, 0, 0x80, 0xff000000u },
+        { "fine", 64.0 / 256, 68.0 / 256, 0, 0x80, 0xff000000u },
+        { "sharp", 64.0 / 256, 68.0 / 256, 1, 0x80, 0xff000000u },
+        { "ramp", 0.0, 1.0, 0, 0x80, 0xff000000u },
+        { "with z", 64.0 / 256, 68.0 / 256, 0, 0x81, 0xff000000u },
+        { "with a vertex factor", 0.0, 1.0, 0, 0x80, 0x40000000u }
+    };
+    static const int bases[4] = { 0, 60, 64, 252 };
+    const char      *chip     = gl ? "GL" : "Pro";
+    uint64_t         jr0, jr1, jt, js, jm0, jm1;
+    uint64_t         gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+    uint32_t        *px;
+    uint32_t         z0;
+    uint8_t          t[256];
+    char             row[128];
+
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    /* The first accelerator register touch attaches the GPU backend,
+       which moves the framebuffer, so the pixel pointer comes after. */
+    x64l_context(dev);
+    px = (uint32_t *) &dev->svga.vram[X64L_A];
+    memset(&dev->svga.vram[X64L_TEX], 0xff, 256 * 256 * 4);
+    wr(dev, RAGE128_FOG_COLOR_C, 0);
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 1u << 14);
+
+    /* A reset leaves every entry alike, the last one's partner included. */
+    wr(dev, RAGE128_TEX_CNTL_C, 0x80);
+    tfr_draw(dev, 0.0, 0.0);
+    z0 = px[5];
+    tfr_draw(dev, 1.0, 1.0);
+    snprintf(row, sizeof(row), "tfog-rule %s: before an upload z = 1 equals z = 0", chip);
+    check32(row, px[5], z0);
+
+    for (int e = 0; e < 256; e++)
+        t[e] = tfr_entry(e);
+    tfr_load(dev, t, 0, 256);
+
+    for (int l = 0; l < 6; l++) {
+        rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+        memset(&dev->svga.vram[X64L_Z], 0, 64 * 32 * 4);
+        wr(dev, RAGE128_TEX_CNTL_C, legs[l].tex_cntl);
+        wr(dev, RAGE128_Z_STEN_CNTL_C, legs[l].zsten);
+        wr(dev, RAGE128_STEN_REF_MASK_C, 0xffff0000u);
+        for (int b = 0; b < 4; b++) {
+            int wrong = 0;
+
+            tfr_draw(dev, bases[b] / 256.0, (bases[b] + 4) / 256.0);
+            for (int x = 0; x < 62; x++)
+                for (int y = 0; y < 2; y++) {
+                    uint32_t want = tfr_want(t, gl, bases[b] * 16 + x);
+
+                    if (px[y * 64 + x] != want) {
+                        if (!wrong)
+                            printf("tfog-rule %s, %s: entry %d + %d/16: got %08x want %08x\n",
+                                   chip, legs[l].name, bases[b] + x / 16, x % 16,
+                                   px[y * 64 + x], want);
+                        wrong++;
+                    }
+                }
+            snprintf(row, sizeof(row), "tfog-rule %s, %s: entries %d to %d, wrong pixels",
+                     chip, legs[l].name, bases[b], bases[b] + 3);
+            check32(row, (uint32_t) wrong, 0);
+        }
+        tfr_draw(dev, 0.0, 0.0);
+        snprintf(row, sizeof(row), "tfog-rule %s, %s: z = 0 is entry 0", chip, legs[l].name);
+        check32(row, px[5], 0xffffffffu);
+        tfr_draw(dev, 255.0 / 256.0, 255.0 / 256.0);
+        snprintf(row, sizeof(row), "tfog-rule %s, %s: z = 255/256 is entry 255", chip, legs[l].name);
+        check32(row, px[5], 0xffffffffu);
+        /* z = 1 is 15/16 into the last entry, so these literals are
+           (255 * 1 + 0 * 15 + 8) >> 4 and (40 * 1 + 200 * 15 + 8) >> 4
+           on the GL and entry 255 on the Pro. */
+        for (int p = 0; p < 2; p++) {
+            const char *what = p ? "40 after 200" : "255 after 0";
+
+            if (p) {
+                t[254] = 200;
+                t[255] = 40;
+                tfr_load(dev, t, 254, 2);
+            }
+            snprintf(row, sizeof(row), "tfog-rule %s, %s: %s, last entry, wrong pixels",
+                     chip, legs[l].name, what);
+            check32(row, tfr_last_entry(dev, px, t, gl), 0);
+            tfr_draw(dev, 1.0, 1.0);
+            snprintf(row, sizeof(row), "tfog-rule %s, %s: %s, z = 1", chip, legs[l].name, what);
+            check32(row, px[5], p ? (gl ? 0xffbebebeu : 0xff282828u)
+                                  : (gl ? 0xff101010u : 0xffffffffu));
+        }
+        t[254] = 100;
+        tfr_load(dev, t, 254, 1);
+        snprintf(row, sizeof(row), "tfog-rule %s, %s: entry 254 rewritten after 255, wrong pixels",
+                 chip, legs[l].name);
+        check32(row, tfr_last_entry(dev, px, t, gl), 0);
+        t[255] = 90;
+        tfr_load(dev, t, 255, 1);
+        snprintf(row, sizeof(row), "tfog-rule %s, %s: entry 255 rewritten alone, wrong pixels",
+                 chip, legs[l].name);
+        check32(row, tfr_last_entry(dev, px, t, gl), 0);
+        t[254] = tfr_entry(254);
+        t[255] = tfr_entry(255);
+        tfr_load(dev, t, 254, 2);
+        rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+        if (rage128_jit_verify_mode(dev)) {
+            snprintf(row, sizeof(row), "tfog-rule %s, %s: compiled rows, none mismatched",
+                     chip, legs[l].name);
+            check_true(row, jr1 > jr0 && jm1 == jm0);
+        }
+    }
+
+    /* Three writes from index 254 on wrap to entry 0, which must not
+       reach the last entry's partner. */
+    wr(dev, RAGE128_TEX_CNTL_C, 0x80);
+    wr(dev, RAGE128_Z_STEN_CNTL_C, 0x70);
+    t[254] = 200;
+    t[255] = 40;
+    t[0]   = 77;
+    tfr_load(dev, t, 254, 3);
+    tfr_draw(dev, 0.0, 0.0);
+    snprintf(row, sizeof(row), "tfog-rule %s: the index wraps to entry 0, wrong pixels", chip);
+    check32(row, (px[5] != 0xff4d4d4du) + tfr_last_entry(dev, px, t, gl), 0);
+
+    wr(dev, 0x16f0, 0x003f003f);
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+    for (int k = 0; k < 8; k++) {
+        for (int e = 0; e < 256; e++)
+            t[e] = (uint8_t) (card[k].table == 0 ? e
+                                  : card[k].table == 1 ? 255 * (e & 1)
+                                                       : (e == 255 ? 255 : 0));
+        tfr_load(dev, t, 0, 256);
+        memset(&dev->svga.vram[X64L_Z], 0, 64 * 64 * 2);
+        wr(dev, RAGE128_TEX_CNTL_C, card[k].tex_cntl);
+        snprintf(row, sizeof(row), "tfog-rule %s: card test %s, wrong pixels of 4096", chip, card[k].name);
+        check32(row, tfr_card_case(dev, px, t, gl, card[k].lo, card[k].hi, card[k].spec), 0);
+    }
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (rage128_jit_verify_mode(dev)) {
+        snprintf(row, sizeof(row), "tfog-rule %s: card tests, compiled rows, none mismatched", chip);
+        check_true(row, jr1 > jr0 && jm1 == jm0);
+    }
+    wr(dev, 0x16f0, 0x001f003f);
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 0);
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        printf("tfog-rule %s GPU: segments=%llu mismatched=%llu\n", chip,
+               (unsigned long long) (gs1 - gs0), (unsigned long long) (gb1 - gb0));
+        snprintf(row, sizeof(row), "tfog-rule %s: legs reach GPU segments", chip);
+        check_true(row, gs1 > gs0);
+        snprintf(row, sizeof(row), "tfog-rule %s: GPU matches", chip);
+        check_true(row, gb1 == gb0);
+    }
+}
+
+static void
+run_tfog_rule(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    for (int gl = 0; gl < 2; gl++) {
+        rage128_t *dev = rage128_init(gl ? &ati_xpert128_pci_device : &ati_rage128_pro_device);
+
+        vectors_tfog_rule(dev, gl);
+        close_dev(dev);
+    }
+    harness_log_quiet = quiet;
+}
+
 /* Table fog with the depth test off. MISC_3D_STATE_CNTL_REG FOG_TABLE_EN
    (bit 14) under TEX_CNTL_C FOG_EN (bit 7) takes the fog factor from the
    256-entry table indexed by the pixel's interpolated z (SDK: Setting
    3D Render States, p. 6-51 / PDF 163), and z is interpolated whether or
    not the depth test is on. The table is loaded through FOG_TABLE_INDEX
-   and FOG_TABLE_DATA with entry i = 255 - i. The emulator models entry
-   i as the factor at depth i / 255 and blends adjacent entries by the
-   depth bits below the index (not documented), so at z = 0.25 the index
-   is 63 with fraction 0.75 and the factor (192 - 0.75) / 255 = 0.75. A
-   white triangle under black fog then reads 0.75 * 255 rounded. Legs:
+   and FOG_TABLE_DATA with entry i = 255 - i. The position is z * 256
+   with four fraction bits and the two entries around it are blended in
+   sixteenths (modeled), so at z = 1036/4096 the entry is 64, the fraction
+   12/16 and the factor (191 * 4 + 190 * 12 + 8) >> 4 = 190. A white
+   triangle under black fog then reads that factor. Legs:
    no depth cell at all, a stencil-only cell (STENCIL_EN, bit 3, with a
    24-bit Z and stencil ALWAYS, KEEP), a z ramp across the strip, and an
    ARGB1555 target. Under R128_JIT=verify and R128_GPU=verify every leg
@@ -41337,12 +41674,8 @@ zfog_draw(rage128_t *dev, float zl, float zr)
 static void
 vectors_zoff_tfog(rage128_t *dev)
 {
-    const double z   = 0.25;
-    const double q   = z * 255.0;
-    const int    i   = (int) q;
-    const double fr  = q - i;
-    const double f   = ((255 - i) + ((255 - (i + 1)) - (255 - i)) * fr) / 255.0;
-    const uint32_t c = (uint32_t) (f * 255.0 + 0.5);
+    const double   z    = 1036.0 / 4096.0;
+    const uint32_t c    = 190;
     const uint32_t want = 0xff000000u | (c << 16) | (c << 8) | c;
     uint64_t jr0, jr1, jt, js, jm0, jm1;
     uint64_t gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
@@ -41364,11 +41697,9 @@ vectors_zoff_tfog(rage128_t *dev)
     /* no depth cell */
     wr(dev, RAGE128_TEX_CNTL_C, 0x80);
     zfog_draw(dev, (float) z, (float) z);
-    printf("zoff-tfog no depth cell: (0,0)=%08x (3,0)=%08x want %08x (index %d, fraction %.2f)\n",
-           px[0], px[3], want, i, fr);
+    printf("zoff-tfog no depth cell: (0,0)=%08x (3,0)=%08x want %08x\n", px[0], px[3], want);
     check32("zoff-tfog no depth cell: pixel (0,0)", px[0], want);
     check32("zoff-tfog no depth cell: pixel (3,0)", px[3], want);
-    check_true("zoff-tfog: the factor is a blend of two entries", fr > 0.0 && fr < 1.0);
 
     /* stencil only: 24-bit Z with stencil, Z ALWAYS, stencil ALWAYS, KEEP */
     for (int k = 0; k < 64 * 4; k++)
@@ -41422,6 +41753,172 @@ run_zoff_tfog(int verbose)
     harness_cfg_memory_mb = 32;
     rage128_t *dev = rage128_init(&ati_rage128_pro_device);
     vectors_zoff_tfog(dev);
+    close_dev(dev);
+    harness_log_quiet = quiet;
+}
+
+/* Float vertex colors. A vertex's float color components (VC_FORMAT
+   DIFFUSE_BGR, DIFFUSE_A and SPEC_BGR) and its float fog factor (SPEC_F)
+   run from 0 to 1 (SDK: Table F-45, p. F-52 / PDF 342). Each becomes an
+   8-bit level: multiplied by 256, cut and clamped to 0-255 (modeled).
+   Every value below is sent in every field of an inline triangle whose
+   three vertices are equal, and one pixel shows the level: the diffuse
+   color itself, the specular color added to black, or white under black
+   fog, where the pixel is the fog factor. The packed forms carry 8-bit
+   levels already and must arrive unchanged. */
+#define FLC_NUM 24
+
+struct flc_val {
+    uint32_t bits;  /* the IEEE single */
+    uint32_t level;
+};
+
+static void
+flc_draw(rage128_t *dev, uint32_t fmt, const uint32_t *fields, int nf)
+{
+    static const float xy[3][2] = { { 0.0f, 0.0f }, { 0.0f, 16.0f }, { 16.0f, 0.0f } };
+    uint32_t          *ring     = (uint32_t *) (ram + RING_PHYS);
+    uint32_t           n;
+
+    memset(&dev->svga.vram[0x00300000u], 0x11, 64 * 16 * 4);
+    wr(dev, RAGE128_PM4_BUFFER_CNTL, 0);
+    wr(dev, RAGE128_PM4_BUFFER_OFFSET, RING_CARD_ADDR);
+    wr(dev, RAGE128_PM4_BUFFER_DL_RPTR, 0);
+    wr(dev, RAGE128_PM4_BUFFER_DL_WPTR, 0);
+    wr(dev, RAGE128_PM4_BUFFER_CNTL, 0x8000000a);
+    n         = 0;
+    ring[n++] = 0xc0002500u | ((uint32_t) (3 * (3 + nf) + 1) << 16);
+    ring[n++] = fmt;
+    ring[n++] = 0x00030034; /* three vertices, ring walk, triangle list */
+    for (int i = 0; i < 3; i++) {
+        ring[n++] = f2u(xy[i][0]);
+        ring[n++] = f2u(xy[i][1]);
+        ring[n++] = 0x3e800000; /* z 0.25 */
+        for (int k = 0; k < nf; k++)
+            ring[n++] = fields[k];
+    }
+    wr(dev, RAGE128_PM4_BUFFER_DL_WPTR, n);
+    drain_sync(dev);
+    flush_sync(dev);
+}
+
+static void
+vectors_float_color(rage128_t *dev)
+{
+    const struct flc_val val[FLC_NUM] = {
+        { f2u(0.0f), 0 },            { f2u(1.0f), 255 },
+        { f2u(0.003f), 0 },          { f2u(0.998f), 255 },
+        { f2u(1.0f / 256.0f), 1 },   { 0x3b7fffffu, 0 },          /* just below 1/256 */
+        { f2u(127.0f / 256.0f), 127 }, { f2u(128.0f / 256.0f), 128 },
+        { 0x3effffffu, 127 },          /* just below 128/256 */
+        { f2u(129.0f / 256.0f), 129 }, { f2u(200.5f / 256.0f), 200 },
+        { f2u(254.0f / 256.0f), 254 }, { f2u(255.0f / 256.0f), 255 },
+        { 0x3f7fffffu, 255 },          /* just below 1.0 */
+        { f2u(100.0f / 255.0f), 100 }, { f2u(254.0f / 255.0f), 254 },
+        { f2u(2.0f), 255 },          { f2u(1e30f), 255 },
+        { 0x7f800000u, 255 },        { 0xff800000u, 0 },          /* +inf, -inf */
+        { f2u(-0.5f), 0 },           { f2u(-1e30f), 0 },
+        { 0x7fc00000u, 0 },          { 0x80000001u, 0 }           /* NaN, -denormal */
+    };
+    const uint32_t *px;
+    uint32_t       *tbl;
+    uint64_t        jr0, jr1, jt, js, jm0, jm1;
+    uint64_t        gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+    char            row[96];
+
+    harness_ram_alloc();
+    memset(ram + GART_TABLE_PHYS, 0, 0x2000);
+    tbl = (uint32_t *) (ram + GART_TABLE_PHYS);
+    tbl[RING_CARD_ADDR >> 12] = RING_PHYS;
+    pci_wr8(0x04, 0x07);
+    wr(dev, RAGE128_BUS_CNTL,
+       rd(dev, RAGE128_BUS_CNTL) & ~RAGE128_BUS_CNTL_BUS_MASTER_DIS);
+    gart_table_on(dev, GART_TABLE_PHYS);
+    wr(dev, RAGE128_AGP_BASE, 0);
+
+    /* 8888 target 64 px wide at 0x300000, no texture, Z or blend */
+    x64l_context(dev);
+    wr(dev, 0x16f0, 0x1fff1fff);
+    wr(dev, RAGE128_DST_PITCH_OFFSET_C, 0x01000000 | (0x00300000u >> 5));
+    wr(dev, RAGE128_FOG_COLOR_C, 0);
+    px = (const uint32_t *) &dev->svga.vram[0x00300000u + (2 * 64 + 2) * 4];
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+
+    for (int i = 0; i < FLC_NUM; i++) {
+        const struct flc_val *b = &val[i];
+        const struct flc_val *g = &val[(i + 1) % FLC_NUM];
+        const struct flc_val *r = &val[(i + 2) % FLC_NUM];
+        const struct flc_val *a = &val[(i + 3) % FLC_NUM];
+        uint32_t              f[4];
+
+        f[0] = b->bits;
+        f[1] = g->bits;
+        f[2] = r->bits;
+        f[3] = a->bits;
+        wr(dev, RAGE128_TEX_CNTL_C, 0);
+        flc_draw(dev, RAGE128_VCF_DIFFUSE_BGR | RAGE128_VCF_DIFFUSE_A, f, 4);
+        snprintf(row, sizeof(row), "float color: diffuse, blue %08x", b->bits);
+        check32(row, *px, (a->level << 24) | (r->level << 16) | (g->level << 8) | b->level);
+
+        /* opaque black plus the specular color */
+        f[0] = 0xff000000u;
+        f[1] = b->bits;
+        f[2] = g->bits;
+        f[3] = r->bits;
+        wr(dev, RAGE128_TEX_CNTL_C, 0x800);
+        flc_draw(dev, RAGE128_VCF_DIFFUSE_ARGB | RAGE128_VCF_SPEC_BGR, f, 4);
+        snprintf(row, sizeof(row), "float color: specular, blue %08x", b->bits);
+        check32(row, *px, 0xff000000u | (r->level << 16) | (g->level << 8) | b->level);
+
+        f[0] = 0xffffffffu;
+        f[1] = b->bits;
+        wr(dev, RAGE128_TEX_CNTL_C, 0x80);
+        flc_draw(dev, RAGE128_VCF_DIFFUSE_ARGB | RAGE128_VCF_SPEC_F, f, 2);
+        snprintf(row, sizeof(row), "float color: fog factor %08x", b->bits);
+        check32(row, *px, 0xff000000u | (b->level * 0x010101u));
+    }
+
+    {
+        uint32_t f[2] = { 0x7f80fe01u, 0 };
+
+        wr(dev, RAGE128_TEX_CNTL_C, 0);
+        flc_draw(dev, RAGE128_VCF_DIFFUSE_ARGB, f, 1);
+        check32("float color: packed diffuse is unchanged", *px, 0x7f80fe01u);
+        f[0] = 0xff000000u;
+        f[1] = 0xff80fe01u;
+        wr(dev, RAGE128_TEX_CNTL_C, 0x800);
+        flc_draw(dev, RAGE128_VCF_DIFFUSE_ARGB | RAGE128_VCF_SPEC_FRGB, f, 2);
+        check32("float color: packed specular is unchanged", *px, 0xff80fe01u);
+        f[0] = 0xffffffffu;
+        f[1] = 0x80000000u;
+        wr(dev, RAGE128_TEX_CNTL_C, 0x80);
+        flc_draw(dev, RAGE128_VCF_DIFFUSE_ARGB | RAGE128_VCF_SPEC_FRGB, f, 2);
+        check32("float color: packed fog factor is unchanged", *px, 0xff808080u);
+    }
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (rage128_jit_verify_mode(dev)) {
+        check_true("float color: draws reach compiled rows", jr1 > jr0);
+        check_true("float color: JIT matches", jm1 == jm0);
+    }
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        check_true("float color: draws reach GPU segments", gs1 > gs0);
+        check_true("float color: GPU matches", gb1 == gb0);
+    }
+}
+
+static void
+run_float_color(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    rage128_t *dev = rage128_init(&ati_rage128_pro_device);
+    vectors_float_color(dev);
     close_dev(dev);
     harness_log_quiet = quiet;
 }
@@ -43685,6 +44182,309 @@ run_lfb_marks(void)
 #undef CS_LEN
 #undef CS_A
 
+/* ------------------------------------------------------------------ */
+/* DVD subpicture pictures. The scene is a gray video under a 2 bpp     */
+/* subpicture whose class pattern does not repeat, so a fetch that is   */
+/* off by any number of pixels or rows shows up. Palette entries 0 to 3 */
+/* serve the global color word and 4 to 7 the button highlight's, each  */
+/* a gray of its own at full contrast.                                  */
+/* ------------------------------------------------------------------ */
+#define SPIC_BUF   0x00600000u
+#define SPIC_PITCH 64u
+
+typedef struct {
+    int      x0, x1, y0, y1;             /* display area, inclusive */
+    uint32_t hacc, hstep, vacc, vstep;   /* 16.16; hstep at ECP_DIV 0 */
+    int      hl;                         /* highlight rectangle expected */
+    int      hx0, hx1, hy0, hy1;
+} spic_t;
+
+static const int spic_grey[8] = { 0x30, 0x48, 0x60, 0x78, 0xa0, 0xb8, 0xd0, 0xe8 };
+
+/* class of buffer column c, buffer row r */
+static int
+spic_class(int c, int r)
+{
+    uint32_t h = ((uint32_t) c + 1u) * 2654435761u ^ ((uint32_t) r + 1u) * 40503u * 65599u;
+
+    h ^= h >> 15;
+    return (int) (h >> 9) & 3;
+}
+
+static bitmap_t *
+spic_open(rage128_t *dev)
+{
+    svga_t *svga = &dev->svga;
+
+    wr(dev, RAGE128_CRTC_H_TOTAL_DISP, (7u << 16) | 20u);
+    wr(dev, RAGE128_CRTC_PITCH, 8);
+    wr(dev, RAGE128_CRTC_GEN_CNTL,
+       (rd(dev, RAGE128_CRTC_GEN_CNTL)
+        & ~((7u << RAGE128_CRTC_PIX_WIDTH_SHIFT) | RAGE128_CRTC_DISP_REQ_EN_B))
+           | (4u << RAGE128_CRTC_PIX_WIDTH_SHIFT)
+           | RAGE128_CRTC_EXT_DISP_EN | RAGE128_CRTC_EN);
+    memset(&svga->vram[0x500000], 0x80, 256 * 16);
+    ov0_src_stored(dev, 0x500000, 256 * 16);
+    wr(dev, RAGE128_OV0_REG_LOAD_CNTL, 0);
+    wr(dev, RAGE128_OV0_AUTO_FLIP_CNTL, 0);
+    wr(dev, RAGE128_OV0_VID_BUF0_BASE_ADRS, 0x00500000);
+    wr(dev, RAGE128_OV0_VID_BUF_PITCH0_VALUE, 256);
+    wr(dev, RAGE128_OV0_Y_X_START, 0);
+    wr(dev, RAGE128_OV0_Y_X_END, (7u << 16) | 63u);
+    wr(dev, RAGE128_OV0_H_INC, (0x0800u << 16) | 0x1000u);
+    wr(dev, RAGE128_OV0_STEP_BY, 0x0101);
+    wr(dev, RAGE128_OV0_V_INC, 0x100000);
+    ov0_driver_starts(dev);
+    wr(dev, RAGE128_OV0_P1_BLANK_LINES_AT_TOP, 7u << 16);
+    wr(dev, RAGE128_OV0_P23_BLANK_LINES_AT_TOP, 7u << 16);
+    wr(dev, RAGE128_OV0_P1_X_START_END, 63);
+    wr(dev, RAGE128_OV0_P2_X_START_END, 31);
+    wr(dev, RAGE128_OV0_P3_X_START_END, 31);
+    wr(dev, RAGE128_OV0_COLOUR_CNTL, 0x00101000);
+    wr(dev, RAGE128_OV0_KEY_CNTL, 0x11); /* video everywhere */
+    wr(dev, RAGE128_OV0_SCALE_CNTL,
+       RAGE128_OV0_SCALER_ENABLE
+           | (RAGE128_OV0_SCALER_SOURCE_VYUY422 << RAGE128_OV0_SCALER_FORMAT_SHIFT));
+
+    for (int r = 0; r < 16; r++)
+        for (int c = 0; c < (int) SPIC_PITCH * 4; c++) {
+            uint8_t *b = &svga->vram[SPIC_BUF + (uint32_t) r * SPIC_PITCH + ((uint32_t) c >> 2)];
+
+            *b = (uint8_t) ((*b & ~(3u << ((c & 3) * 2)))
+                            | ((uint32_t) spic_class(c, r) << ((c & 3) * 2)));
+        }
+    for (int c = 0; c < 8; c++) {
+        wr(dev, RAGE128_SUBPIC_PALETTE_INDEX, (uint32_t) c);
+        wr(dev, RAGE128_SUBPIC_PALETTE_DATA, ((uint32_t) spic_grey[c] << 16) | 0x8080);
+    }
+    wr(dev, RAGE128_SUBPIC_COLOR_CONTRAST, 0x3210ffff);
+    wr(dev, RAGE128_SUBPIC_HL_COLOR_CONTRAST, 0x7654ffff);
+    wr(dev, RAGE128_SUBPIC_PXD_A, SPIC_BUF);
+    wr(dev, RAGE128_SUBPIC_PITCH_LENGTH, SPIC_PITCH);
+
+    svga->y_add = svga->x_add = 0;
+    svga->overlay_latch   = svga->overlay;
+    svga->overlay_latch.y = 0;
+    return target_alloc(svga, 2048, 8);
+}
+
+static void
+spic_program(rage128_t *dev, const spic_t *s, int ecp)
+{
+    dev->pll_regs[RAGE128_PLL_VCLK_ECP_CNTL] =
+        (dev->pll_regs[RAGE128_PLL_VCLK_ECP_CNTL] & ~(3u << RAGE128_ECP_DIV_SHIFT))
+        | ((uint32_t) ecp << RAGE128_ECP_DIV_SHIFT);
+    wr(dev, RAGE128_SUBPIC_DAREA_START, ((uint32_t) s->y0 << 16) | (uint32_t) s->x0);
+    wr(dev, RAGE128_SUBPIC_DAREA_END, ((uint32_t) s->y1 << 16) | (uint32_t) s->x1);
+    wr(dev, RAGE128_SUBPIC_H_ACC, s->hacc);
+    wr(dev, RAGE128_SUBPIC_H_STEP, s->hstep << ecp);
+    wr(dev, RAGE128_SUBPIC_V_ACC, s->vacc);
+    wr(dev, RAGE128_SUBPIC_V_STEP, s->vstep);
+    wr(dev, RAGE128_SUBPIC_HL_TOP, ((uint32_t) s->hy0 << 16) | (uint32_t) s->hx0);
+    wr(dev, RAGE128_SUBPIC_HL_BOTTOM, ((uint32_t) s->hy1 << 16) | (uint32_t) s->hx1);
+}
+
+/* Draw the 8 lines and compare each pixel with the formula. shown = 0
+   expects plain video. new_frame = 0 draws within the same scanout
+   frame, so the registers the compositor holds are the earlier ones. */
+static void
+spic_check(rage128_t *dev, bitmap_t *bm, const char *row, const spic_t *s, int ecp, int shown,
+           int new_frame)
+{
+    svga_t *svga = &dev->svga;
+    int     bad = 0, seen = 0, inside = 0;
+
+    if (new_frame)
+        dev->frame_count = (dev->frame_count + 1) & 0x1fffff;
+    for (int n = 0; n < 8; n++) {
+        uint32_t *p = bm->line[n];
+        int       v = (int) ((s->vacc + (uint32_t) n * s->vstep) >> 16);
+
+        memset(p, 0, 64 * sizeof(uint32_t));
+        svga->displine = n;
+        rage128_overlay_draw(svga, n);
+        for (int x = 0; x < 64; x++) {
+            int u = (int) ((s->hacc + (uint32_t) (x >> ecp) * (s->hstep << ecp)) >> 16);
+            int g = 0x80;
+
+            if (shown && u >= s->x0 && u <= s->x1 && v >= s->y0 && v <= s->y1) {
+                int in = s->hl && u >= s->hx0 && u <= s->hx1 && v >= s->hy0 && v <= s->hy1;
+
+                g = spic_grey[spic_class(u - s->x0, v - s->y0) + (in ? 4 : 0)];
+                seen++;
+                inside += in;
+            }
+            if (p[x] != ov0f_grey(g)) {
+                if (!bad)
+                    printf("  %s: line %d x=%d (column %d, row %d) got %08x want %08x\n", row, n,
+                           x, u, v, p[x], ov0f_grey(g));
+                bad++;
+            }
+        }
+    }
+    svga->displine = 0;
+    printf("subpicture rows: %s: %d pixels in the area, %d highlighted, %d wrong\n", row, seen,
+           inside, bad);
+    check_true(row, !bad && (!shown || seen) && (!s->hl || !shown || inside));
+}
+
+static void
+spic_close(rage128_t *dev, bitmap_t *bm)
+{
+    wr(dev, RAGE128_SUBPIC_CNTL, 0);
+    wr(dev, RAGE128_OV0_SCALE_CNTL, 0);
+    target_free(&dev->svga, bm);
+    close_dev(dev);
+}
+
+/* The pixel data starts with the pixel at the display area's corner,
+   (x0, y0): display column u is buffer column u - x0, and the pixel's
+   place in its byte follows the buffer column. The highlight rectangle
+   stays in display coordinates. */
+static void
+run_subpic_x0(void)
+{
+    static const struct {
+        const char *what;
+        spic_t      s;
+    } leg[] = {
+        { "x0 0", { 0, 40, 2, 11, 0, 0x10000, 0x18000, 0x18000, 0, 0, 0, 0, 0 } },
+        { "x0 4", { 4, 44, 2, 11, 0, 0x10000, 0x18000, 0x18000, 0, 0, 0, 0, 0 } },
+        { "x0 5", { 5, 45, 2, 11, 0, 0x10000, 0x18000, 0x18000, 0, 0, 0, 0, 0 } },
+        { "x0 6", { 6, 46, 2, 11, 0, 0x10000, 0x18000, 0x18000, 0, 0, 0, 0, 0 } },
+        { "x0 7", { 7, 47, 2, 11, 0, 0x10000, 0x18000, 0x18000, 0, 0, 0, 0, 0 } },
+        { "x0 8", { 8, 48, 2, 11, 0, 0x10000, 0x18000, 0x18000, 0, 0, 0, 0, 0 } },
+        { "x0 8, y0 0, V_ACC 0", { 8, 48, 0, 7, 0, 0x10000, 0, 0x10000, 0, 0, 0, 0, 0 } },
+        { "x0 134, start column 120", { 134, 559, 184, 393, 0x00780000, 0x10000, 0x00b68000, 0x18000,
+                                        0, 0, 0, 0, 0 } },
+        { "x0 134, step 1.25", { 134, 559, 184, 393, 0x00788000, 0x14000, 0x00b68000, 0x14000,
+                                 0, 0, 0, 0, 0 } },
+        { "x0 133, step 0.75", { 133, 160, 184, 393, 0x00780000, 0x0c000, 0x00b68000, 0x0c000,
+                                 0, 0, 0, 0, 0 } },
+        { "x0 5 with a highlight", { 5, 45, 2, 11, 0, 0x10000, 0x18000, 0x18000, 1, 11, 30, 4, 7 } },
+    };
+
+    for (int gl = 0; gl < 2; gl++) {
+        rage128_t *dev = rage128_init(gl ? &ati_xpert128_pci_device : &ati_rage128_pro_device);
+        bitmap_t  *bm  = spic_open(dev);
+
+        wr(dev, RAGE128_SUBPIC_CNTL, 3);
+        for (size_t l = 0; l < sizeof(leg) / sizeof(leg[0]); l++)
+            for (int ecp = 0; ecp < 2; ecp++) {
+                char row[128];
+
+                snprintf(row, sizeof(row), "subpic x0: %s, %s, ECP_DIV %d", gl ? "GL" : "Pro",
+                         leg[l].what, ecp);
+                spic_program(dev, &leg[l].s, ecp);
+                spic_check(dev, bm, row, &leg[l].s, ecp, 1, 1);
+            }
+        spic_close(dev, bm);
+    }
+}
+
+/* SUBPIC_CNTL bit 1 turns the button highlight on. It is a plain
+   read/write bit, and the highlight rectangle counts only while it is
+   set. The driver changes it by reading the register, and leaves the
+   last rectangle in place when it turns the highlight off. */
+static void
+run_subpic_hli(void)
+{
+    static const spic_t s = { 0, 50, 2, 11, 0, 0x10000, 0x18000, 0x18000, 0, 9, 38, 4, 7 };
+    static const spic_t none = { 0, 50, 2, 11, 0, 0x10000, 0x18000, 0x18000, 0, 9, 9, 4, 4 };
+
+    for (int gl = 0; gl < 2; gl++) {
+        rage128_t  *dev  = rage128_init(gl ? &ati_xpert128_pci_device : &ati_rage128_pro_device);
+        bitmap_t   *bm   = spic_open(dev);
+        const char *chip = gl ? "GL" : "Pro";
+        uint32_t    mmio = dev->mmio_base + RAGE128_SUBPIC_CNTL;
+        spic_t      on   = s;
+        char        row[128];
+
+        on.hl = 1;
+#define HLI_READ(what, want)                                                  \
+    do {                                                                      \
+        snprintf(row, sizeof(row), "subpic highlight: %s, %s", chip, what);   \
+        check32(row, rd(dev, RAGE128_SUBPIC_CNTL), want);                     \
+    } while (0)
+#define HLI_DRAW(what, pic, ecp, shown, frame)                                \
+    do {                                                                      \
+        snprintf(row, sizeof(row), "subpic highlight: %s, %s", chip, what);   \
+        spic_check(dev, bm, row, pic, ecp, shown, frame);                     \
+    } while (0)
+
+        /* read back */
+        wr(dev, RAGE128_SUBPIC_CNTL, 2);
+        HLI_READ("2 reads back", 2);
+        wr(dev, RAGE128_SUBPIC_CNTL, rd(dev, RAGE128_SUBPIC_CNTL) | 1);
+        HLI_READ("display on by read-modify-write keeps the highlight bit", 3);
+        wr(dev, RAGE128_SUBPIC_CNTL, rd(dev, RAGE128_SUBPIC_CNTL) & ~2u);
+        HLI_READ("highlight off by read-modify-write keeps the display bit", 1);
+        wr(dev, RAGE128_SUBPIC_CNTL, 0x733);
+        HLI_READ("all documented bits read back", 0x733);
+
+        /* byte and word writes */
+        wr(dev, RAGE128_SUBPIC_CNTL, 0x300);
+        rage128_mmio_writeb(mmio, 0x02, dev);
+        HLI_READ("byte 0 write of 2 keeps byte 1", 0x302);
+        rage128_mmio_writeb(mmio + 1, 0x00, dev);
+        HLI_READ("byte 1 write keeps the highlight bit", 0x002);
+        snprintf(row, sizeof(row), "subpic highlight: %s, byte 0 read", chip);
+        check32(row, rage128_mmio_readb(mmio, dev), 0x02);
+        rage128_mmio_writeb(mmio, (uint8_t) (rage128_mmio_readb(mmio, dev) | 1), dev);
+        HLI_READ("byte read-modify-write", 0x003);
+        rage128_mmio_writew(mmio + 2, 0x0000, dev);
+        HLI_READ("upper word write keeps the low bits", 0x003);
+        rage128_mmio_writew(mmio, 0x0001, dev);
+        HLI_READ("low word write clears the bit", 0x001);
+
+        /* the rectangle, through the driver's own order of writes */
+        for (int ecp = 0; ecp < 2; ecp++) {
+            char what[96];
+
+            spic_program(dev, &s, ecp);
+            wr(dev, RAGE128_SUBPIC_CNTL, 1);
+            snprintf(what, sizeof(what), "bit off, rectangle set, ECP_DIV %d", ecp);
+            HLI_DRAW(what, &s, ecp, 1, 1);
+            wr(dev, RAGE128_SUBPIC_CNTL, rd(dev, RAGE128_SUBPIC_CNTL) | 2);
+            snprintf(what, sizeof(what), "bit on in the frame being drawn, ECP_DIV %d", ecp);
+            HLI_DRAW(what, &s, ecp, 1, 0);
+            snprintf(what, sizeof(what), "bit on from the next frame, ECP_DIV %d", ecp);
+            HLI_DRAW(what, &on, ecp, 1, 1);
+            wr(dev, RAGE128_SUBPIC_CNTL, rd(dev, RAGE128_SUBPIC_CNTL) & ~2u);
+            snprintf(what, sizeof(what), "bit off again, old rectangle left, ECP_DIV %d", ecp);
+            HLI_DRAW(what, &s, ecp, 1, 1);
+            snprintf(row, sizeof(row), "subpic highlight: %s, the rectangle registers stay, ECP_DIV %d",
+                     chip, ecp);
+            check_true(row, rd(dev, RAGE128_SUBPIC_HL_TOP) == ((4u << 16) | 9u)
+                                && rd(dev, RAGE128_SUBPIC_HL_BOTTOM) == ((7u << 16) | 38u));
+        }
+
+        /* the display bit rules both */
+        spic_program(dev, &s, 0);
+        wr(dev, RAGE128_SUBPIC_CNTL, 2);
+        HLI_DRAW("highlight on, subpicture off: video only", &s, 0, 0, 1);
+        wr(dev, RAGE128_SUBPIC_CNTL, rd(dev, RAGE128_SUBPIC_CNTL) | 1);
+        HLI_DRAW("subpicture on again by read-modify-write", &on, 0, 1, 1);
+        spic_program(dev, &none, 0);
+        HLI_DRAW("bit on, empty rectangle", &none, 0, 1, 1);
+
+        /* reset turns both off */
+        spic_program(dev, &s, 0);
+        wr(dev, RAGE128_SUBPIC_CNTL, 3);
+        rage128_ov0_reset(dev);
+        HLI_READ("reset clears the register", 0);
+        target_free(&dev->svga, bm);
+        bm = spic_open(dev);
+        spic_program(dev, &s, 0);
+        HLI_DRAW("after reset: video only", &s, 0, 0, 1);
+        wr(dev, RAGE128_SUBPIC_CNTL, 1);
+        HLI_DRAW("after reset, display on: no highlight", &s, 0, 1, 1);
+#undef HLI_READ
+#undef HLI_DRAW
+        spic_close(dev, bm);
+    }
+}
+
 static const char *const shard_units[] = {
     "gpu-tuple-reload", "inline-pace", "agp-oracle",
     "agp-16mb", "pci-xpert128", "pci-aiw128", "pci-variant", "monid-mask", "amcgpio",
@@ -43695,9 +44495,11 @@ static const char *const shard_units[] = {
     "palette16",
     "mip-level", "corner-cut", "point-rule", "line-rule",
     "sec-persp", "sec-only", "dst-1555-4444", "plane-mask-alias", "zoff-tfog",
+    "float-color",
     "stipple-fast", "lanegap-expectedfail", "gpu-carry", "gpu-r2d", "tex-keep",
-    "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks",
-    "maxx-secondary", "tex-keep-wrap", "tex-cache-wrap"
+    "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks", "subpic-x0", "subpic-hli",
+    "maxx-secondary", "tex-keep-wrap", "tex-cache-wrap",
+    "tfog-rule"
 };
 static char *selected_units;
 
@@ -44454,6 +45256,8 @@ main(int argc, char **argv)
         run_plane_mask_alias(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("zoff-tfog"))
         run_zoff_tfog(argc > 1 && !strcmp(argv[1], "-v"));
+    if (unit_selected("float-color"))
+        run_float_color(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("stipple-fast"))
         run_stipple_fast(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("tex-keep"))
@@ -44466,8 +45270,14 @@ main(int argc, char **argv)
         run_tex_cache_store();
     if (unit_selected("tex-cache-wrap"))
         run_tex_cache_wrap();
+    if (unit_selected("tfog-rule"))
+        run_tfog_rule(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("lfb-marks"))
         run_lfb_marks();
+    if (unit_selected("subpic-x0"))
+        run_subpic_x0();
+    if (unit_selected("subpic-hli"))
+        run_subpic_hli();
     if (getenv("R128_LANEGAP"))
         if (unit_selected("lanegap-expectedfail"))
             run_lanegap_expectedfail();

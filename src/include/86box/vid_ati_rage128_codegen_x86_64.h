@@ -356,12 +356,12 @@ r128_x64_ldzx16(r128_x64_emit_t *e, int rd, int base, int32_t disp)
 }
 
 static void
-r128_x64_ldzx8_sib(r128_x64_emit_t *e, int rd, int base, int idx)
+r128_x64_ldzx8(r128_x64_emit_t *e, int rd, int base, int32_t disp)
 {
-    r128_x64_rex(e, 0, rd, idx, base);
+    r128_x64_rex(e, 0, rd, 0, base);
     r128_x64_e8(e, 0x0F);
     r128_x64_e8(e, 0xB6);
-    r128_x64_modrm_sib(e, rd, base, idx, 0, 0);
+    r128_x64_modrm_mem(e, rd, base, disp);
 }
 
 /* lea rd, [base + idx] (64-bit) */
@@ -1941,45 +1941,38 @@ r128_x64_gen_fog(r128_x64_gen_t *g)
         r128_x64_movaps_rr(&g->e, 15, 1); /* f>1 -> 1         */
         r128_x64_patch32(&g->e, b1, r128_x64_here(&g->e));
     } else {
-        /* Table fog, split between entries as the interpreter splits
-           it. q = (zc * 255) >> 7 (r128_zfx_fogpos) gives the entry i
-           in the high dword and a 32-bit fraction fr in the low dword.
-           f = (T[i] + (T[i1] - T[i]) * t) / 255.0f, with
-           t = (float)fr * 2^-32 and i1 = min(i + 1, 255). zc is
-           recomputed from zline (xmm2) as in the Z block; table fog
-           keeps the fixed-point depth live even with the Z test off.
-           The interpreter's factor clamp is not emitted here: the
-           blend lies between two table bytes, so f is already in
-           range. */
-        float f2m32 = 1.0f / 4294967296.0f;
-        int   c2m32 = r128_x64_pool_add(&g->e, &f2m32, 4, 4);
-
+        /* Table fog, in the interpreter's integer steps. The position
+           pos = zc >> 27, with 0x1000 (zc = 1.0) lowered to 0xfff
+           (r128_zfx_fogpos), holds the entry i in [11:4] and the
+           sixteenths fr in [3:0]. The factor is
+           (T[i] * 16 + (T[i+1] - T[i]) * fr + 8) >> 4, which equals
+           r128_fog_level's sum; T[256] is what the last entry is blended
+           with. zc is recomputed from zline (xmm2) as in the Z block;
+           table fog keeps the fixed-point depth live even with the Z
+           test off. The interpreter's factor clamp is not emitted here,
+           since the factor lies in 0-255. r10 still holds the Z cell for
+           the Z write-back, so the scratch registers are rax, rcx, rdx
+           and r11. */
         r128_x64_zfx_clamp(&g->e, X64_RCX, X64_RAX, 2);
-        r128_x64_mov_r_r(&g->e, 1, X64_RAX, X64_RCX);
-        r128_x64_shift_imm(&g->e, 4, 1, X64_RAX, 8);
-        r128_x64_alu_r_r(&g->e, 0x29, 1, X64_RAX, X64_RCX);  /* zc * 255 */
-        r128_x64_shift_imm(&g->e, 5, 1, X64_RAX, R128_ZFX_BITS - 32);
-        r128_x64_mov_r_r(&g->e, 1, X64_RCX, X64_RAX);        /* q       */
-        r128_x64_mov_r_r(&g->e, 0, X64_RAX, X64_RCX);        /* fr      */
-        r128_x64_cvtsi2ss_r64(&g->e, 15, X64_RAX);      /* (float) */
-        r128_x64_shift_imm(&g->e, 5, 1, X64_RCX, 32);   /* i       */
-        r128_x64_ld(&g->e, 1, X64_RAX, X64_RBX,
+        r128_x64_shift_imm(&g->e, 5, 1, X64_RCX, R128_ZFX_BITS - 12);
+        r128_x64_mov_r_r(&g->e, 0, X64_RAX, X64_RCX);
+        r128_x64_shift_imm(&g->e, 5, 0, X64_RAX, 12);
+        r128_x64_alu_r_r(&g->e, 0x29, 0, X64_RCX, X64_RAX); /* pos     */
+        r128_x64_mov_r_r(&g->e, 0, X64_RAX, X64_RCX);
+        r128_x64_alu_r_imm(&g->e, 4, 0, X64_RAX, 15);   /* fr      */
+        r128_x64_shift_imm(&g->e, 5, 0, X64_RCX, 4);    /* i       */
+        r128_x64_ld(&g->e, 1, X64_R11, X64_RBX,
                     (int) offsetof(r128_jit_tri_t, fog_table));
-        r128_x64_mov_r_r(&g->e, 1, X64_RDX, X64_RCX);
-        r128_x64_alu_r_imm(&g->e, 0, 1, X64_RDX, 1);
-        r128_x64_alu_r_imm(&g->e, 7, 1, X64_RCX, 255);
-        r128_x64_cmov(&g->e, X64_CC_AE, 1, X64_RDX, X64_RCX); /* i1  */
-        /* r10 still holds the Z cell for the Z write-back, so the
-           table bytes go through r11 and rcx */
-        r128_x64_ldzx8_sib(&g->e, X64_R11, X64_RAX, X64_RDX); /* T[i1] */
-        r128_x64_ldzx8_sib(&g->e, X64_RCX, X64_RAX, X64_RCX); /* T[i]  */
-        r128_x64_alu_r_r(&g->e, 0x29, 0, X64_R11, X64_RCX);
-        r128_x64_cvtsi2ss_r32(&g->e, 14, X64_R11);      /* fd      */
-        r128_x64_cvtsi2ss_r32(&g->e, 13, X64_RCX);      /* fa      */
-        r128_x64_sse_rip(&g->e, 0xF3, 0x59, 15, c2m32); /* t       */
-        r128_x64_mulss(&g->e, 14, 15);                  /* fd*t    */
-        r128_x64_addss(&g->e, 14, 13);                  /* +fa     */
-        r128_x64_movaps_rr(&g->e, 15, 14);
+        r128_x64_alu_r_r(&g->e, 0x01, 1, X64_R11, X64_RCX); /* &T[i]   */
+        r128_x64_ldzx8(&g->e, X64_RDX, X64_R11, 1);         /* T[i+1]  */
+        r128_x64_ldzx8(&g->e, X64_RCX, X64_R11, 0);         /* T[i]    */
+        r128_x64_alu_r_r(&g->e, 0x29, 0, X64_RDX, X64_RCX);
+        r128_x64_imul_r_r(&g->e, X64_RDX, X64_RAX);     /* * fr    */
+        r128_x64_shift_imm(&g->e, 4, 0, X64_RCX, 4);
+        r128_x64_alu_r_r(&g->e, 0x01, 0, X64_RDX, X64_RCX); /* + T[i]*16 */
+        r128_x64_alu_r_imm(&g->e, 0, 0, X64_RDX, 8);
+        r128_x64_shift_imm(&g->e, 5, 0, X64_RDX, 4);    /* factor  */
+        r128_x64_cvtsi2ss_r32(&g->e, 15, X64_RDX);
         r128_x64_sse_rip(&g->e, 0xF3, 0x5E, 15, R128_X64_CP_255F);
     }
     /* the blend runs on all four lanes; the original alpha is put back */
