@@ -63,6 +63,7 @@ option(USE_SDL_SHADER "Build SDL GLES2 shader pipeline" OFF)
 
 add_library(ui OBJECT
     sdl_render.c
+    sdl_cmd.c
     sdl_monitor.c
     sdl_ui_glue.c
 )
