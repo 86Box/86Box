@@ -116,6 +116,7 @@ add_library(dev OBJECT
     serial_board_common.c
     serial_board_generic.c
     serial_board_ibm.c
+    serial_board_mca.c
     serial_board_pc98.c
     serial_device_pc98.c
     serial_host.c
