@@ -132,6 +132,29 @@ TEST(DriveTableTest, InternalNamesAreUnique)
     }
 }
 
+TEST(DriveTableTest, Nec260ConfigMigration)
+{
+    const int drive = cdrom_get_from_internal_name("nec_260");
+    ASSERT_GE(drive, 0);
+    EXPECT_EQ(cdrom_get_from_internal_name("nec_260_early"), -1);
+    EXPECT_STREQ(cdrom_get_revision(drive), "1.01");
+    EXPECT_EQ(cdrom_get_speed(drive), 2);
+
+    for (const char *name : { "nec_260_early", "nec_260", "NEC_CD-ROM_DRIVE260_1.00", "NEC_CD-ROM_DRIVE260_1.01" }) {
+        SCOPED_TRACE(name);
+        for (int speed : { 2, 4, 8 }) {
+            const int type = cdrom_get_from_config(name, &speed);
+            ASSERT_EQ(type, drive);
+            EXPECT_STREQ(cdrom_get_internal_name(type), "nec_260");
+            EXPECT_EQ(speed, 2);
+        }
+    }
+
+    int speed = 4;
+    EXPECT_EQ(cdrom_get_from_config("86cd", &speed), typeOf("86cd"));
+    EXPECT_EQ(speed, 4);
+}
+
 TEST(DriveTableTest, GenericHdDrivesTakeTheirOwnFormats)
 {
     EXPECT_TRUE(cdrom_is_hd_dvd(typeOf("86hddvd")));
@@ -369,6 +392,74 @@ protected:
     }
 };
 
+TEST_F(MediaTest, Nec260ModeSense)
+{
+    ide_t    ide{};
+    ide_tf_t tf{};
+    ide.tf        = &tf;
+    ide_drives[0] = &ide;
+    attach("nec_260", 1, CDROM_BUS_ATAPI);
+    ide_drives[0] = nullptr;
+
+    auto sense = [&](uint8_t page, uint8_t length = 64) {
+        const uint8_t cdb[12] = { 0x5a, 0, page, 0, 0, 0, 0, 0, length };
+        tf.request_length     = 2048;
+        ide_drives[0]         = &ide;
+        ide.packet_command(ide.sc, cdb);
+        ide_drives[0] = nullptr;
+    };
+
+    // M16A 1.01 MODE SENSE(10) responses after the eight-byte header.
+    const uint8_t defaults[] = {
+        0x01, 6, 0, 0x0f, 0, 0, 0, 0,
+        0x0d, 6, 0, 9, 0, 0x3c, 0, 0x4b,
+        0x0e, 14, 4, 0, 0, 0, 0, 0, 1, 0xff, 2, 0xff, 0, 0, 0, 0,
+        0x0f, 14, 0, 0, 0xe7, 0x3f, 0, 0, 1, 0x61, 0, 0x28, 1, 0, 1, 0x61
+    };
+    const uint8_t changeable[sizeof(defaults)] = {
+        0x01, 6, 1, 0xff, 0, 0, 0, 0,
+        0x0d, 6, 0, 0x0f, 0, 0, 0, 0,
+        0x0e, 14, 0, 0, 0, 0, 0, 0, 3, 0xff, 3, 0xff, 0, 0, 0, 0,
+        0x0f, 14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    };
+
+    // Both firmware revisions accept the same 15 page/control combinations.
+    for (int code = 0; code <= 0xff; code++) {
+        SCOPED_TRACE(code);
+        sense(code);
+        const int   page = code & 0x3f;
+        const int   pc   = code >> 6;
+        const auto *data = pc == 1 ? changeable : defaults;
+        size_t      pos  = 0;
+        while (page != 0x3f && pos < sizeof(defaults) && data[pos] != page)
+            pos += data[pos + 1] + 2;
+        if (pc == 3 || pos == sizeof(defaults)) {
+            EXPECT_EQ(dev->packet_status, PHASE_ERROR);
+            EXPECT_EQ(dev->sense[2] & 0x0f, SENSE_ILLEGAL_REQUEST);
+            EXPECT_EQ(dev->sense[12], ASC_INV_FIELD_IN_CMD_PACKET);
+            continue;
+        }
+
+        const int len = page == 0x3f ? sizeof(defaults) : data[pos + 1] + 2;
+        ASSERT_EQ(dev->packet_status, PHASE_DATA_IN);
+        ASSERT_EQ(dev->packet_len, 8 + len);
+        EXPECT_EQ((dev->buffer[0] << 8) | dev->buffer[1], 6 + len);
+        EXPECT_EQ(std::memcmp(dev->buffer + 8, data + pos, len), 0);
+    }
+
+    sense(0x0f, 8);
+    ASSERT_EQ(dev->packet_status, PHASE_DATA_IN);
+    EXPECT_EQ(dev->packet_len, 8);
+    EXPECT_EQ(dev->buffer[1], 22);
+
+    ide_drives[0] = &ide;
+    attach("nec_289", 1, CDROM_BUS_ATAPI);
+    ide_drives[0] = nullptr;
+    sense(0x2a);
+    ASSERT_EQ(dev->packet_status, PHASE_DATA_IN);
+    EXPECT_EQ(dev->buffer[8], 0x2a);
+}
+
 TEST_F(MediaTest, NecAtapiDeviceReset)
 {
     const struct {
@@ -376,7 +467,6 @@ TEST_F(MediaTest, NecAtapiDeviceReset)
         uint8_t     status;
         uint16_t    cylinder;
     } cases[] = {
-        { "nec_260_early", 0x50, 0x0000 },
         { "nec_260", 0x50, 0x0000 },
         { "nec_289", 0x00, 0xeb14 },
     };
@@ -409,7 +499,6 @@ TEST_F(MediaTest, NecAtapiRead10PhaseSize)
         const char *drive;
         int         bytes;
     } cases[] = {
-        { "nec_260_early", 2048 },
         { "nec_260", 2048 },
         { "nec_289", 6144 },
     };

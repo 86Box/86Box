@@ -880,23 +880,20 @@ VMManagerSystem::setupVars()
             auto cdrom_internal_name = QString(floppy_cdrom_config[cdrom_type_key]);
             if (cdrom_internal_name.isEmpty())
                 cdrom_internal_name = "86cd";
-            auto cdrom_type = cdrom_get_from_internal_name(cdrom_internal_name.toUtf8().data());
 
             auto cdrom_speed_key = QString("cdrom_%1_speed").arg(device_number);
-            auto cdrom_speed     = QString(floppy_cdrom_config[cdrom_speed_key]);
+            auto saved_speed     = QString(floppy_cdrom_config[cdrom_speed_key]);
+            int  speed           = saved_speed.isEmpty() ? 8 : saved_speed.toInt();
+            int  cdrom_type      = cdrom_get_from_config(cdrom_internal_name.toUtf8().constData(), &speed);
             if (cdrom_bus == "MITSUMI") {
                 if (cdrom_type < 0 || cdrom_drive_types[cdrom_type].bus_type != BUS_TYPE_MITSUMI)
                     cdrom_type = cdrom_get_from_internal_name(CDROM_MITSUMI_DEFAULT);
-                cdrom_speed = QString::number(cdrom_get_speed(cdrom_type));
-            } else if (cdrom_speed.isEmpty())
-                cdrom_speed = "8";
+                speed = cdrom_get_speed(cdrom_type);
+            }
 
             if ((cdrom_bus != "NONE") && (cdrom_type != -1)) {
-                if (cdrom_speed.toInt() > 72)
-                    cdrom_speed = QString("%1 ").arg(tr("Turbo"));
-                else
-                    cdrom_speed = QString("%1x ").arg(cdrom_speed);
-                cdrom_bus   = QString(" (%1)").arg(cdrom_bus);
+                const auto cdrom_speed = speed > 72 ? QString("%1 ").arg(tr("Turbo")) : QString("%1x ").arg(speed);
+                cdrom_bus              = QString(" (%1)").arg(cdrom_bus);
                 cdromDevices.append(QString("%1%2 %3 %4%5").arg(cdrom_speed, cdrom_drive_types[cdrom_type].vendor, cdrom_drive_types[cdrom_type].model, cdrom_drive_types[cdrom_type].revision, cdrom_bus));
             }
         }
