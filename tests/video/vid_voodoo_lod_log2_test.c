@@ -262,7 +262,6 @@ slope(double max)
    - The recompiler does not subtract the dither before it blends.
    - The recompiler rounds all fog but the constant one differently, and the x86-64 one clamps the W for it, of
      which the interpreter takes 8 bits.
-   - The interpreter does not compare the depth from the register, it only tests it for zero.
    - The x86-64 recompiler does not take the linear frame buffer colour as black.
    - The x86-64 recompiler still uses the texture for the chroma key and as a colour factor when the texture units
      return their configuration (bit 18 of trexInit1).
@@ -291,7 +290,6 @@ random_modes(voodoo_params_t *params)
     params->fbzMode &= ~FBZ_DITHER_SUB;
     if (params->fogMode & FOG_ENABLE)
         params->fogMode |= FOG_CONSTANT;
-    params->fbzMode &= ~FBZ_DEPTH_SOURCE;
     if (_rgb_sel == CC_LOCALSELECT_LFB)
         params->fbzColorPath ^= CC_LOCALSELECT_LFB ^ CC_LOCALSELECT_COLOR1;
     if (depth_op == DEPTHOP_NEVER)
@@ -396,6 +394,8 @@ random_triangle(voodoo_params_t *params)
     params->color0      = rnd32();
     params->color1      = rnd32();
     params->zaColor     = rnd32();
+    if (!pick(4)) /* the lowest depth, if it comes from the register */
+        params->zaColor &= 0xffff0000;
     params->stipple     = rnd32();
     params->fogColor.r  = pick(256);
     params->fogColor.g  = pick(256);
