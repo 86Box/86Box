@@ -1684,7 +1684,7 @@ nic_init(const device_t *info)
         params.filename        = filename;
         int inst               = device_get_instance();
         snprintf(filename, sizeof(filename), "nmc93cxx_eeprom_%s_%d.nvr", info->internal_name, inst);
-        s->eeprom = device_add_inst_params(&nmc93cxx_device, inst, &params);
+        s->eeprom = device_add_inst_params(&nmc93cxx_device, inst + 4, &params);
     }
 
     s->tulip_pci_bar[0].addr_regs[0] = 1;

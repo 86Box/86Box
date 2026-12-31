@@ -1667,29 +1667,30 @@ pixel(int si, int ti, uint i)
        interpolates the per-vertex factor and clamps it, since it can
        leave [0, 1] near the edges. Table fog, as the interpreter models
        it, blends the table entry the pixel's depth selects with the
-       next one by the 32-bit fraction, in the interpreter's float
-       operations:
-       t = float(fr) * 2^-32, f = (T[i] + (T[i1] - T[i]) * t) / 255,
-       with the divide correctly rounded. */
+       next one in sixteenths to a whole 8-bit factor, all in integers
+       (r128_zfx_fogpos and r128_fog_level); the factor is then divided
+       by 255, correctly rounded. */
     if (!cdead && DS(ti).fog_en != 0u) {
         precise float f;
 
         if (DS(ti).ftab_en != 0u) {
-            /* Index and fraction from the pixel's depth
-               (r128_zfx_fogpos), computed here, without a live depth
-               cell, so the texture stages do not keep the operands
-               live, as with Z writeback. */
-            uint64_t q  = (zfx_at(ti, px, py) * 255UL) >> 7;
-            uint     fi = uint(q >> 32);
-            uint     fr = uint(q);
-            uint i1 = min(fi + 1u, 255u);
-            precise float t  = float(fr) * (1.0 / 4294967296.0);
-            precise float fa = float((DS(ti).fog_table[fi >> 2] >> ((fi & 3u) * 8u)) & 0xffu);
-            precise float fd = float(int((DS(ti).fog_table[i1 >> 2] >> ((i1 & 3u) * 8u)) & 0xffu)
-                                     - int((DS(ti).fog_table[fi >> 2] >> ((fi & 3u) * 8u)) & 0xffu));
-            precise float fn = fa + fd * t;
+            /* The position comes from the pixel's depth, computed here
+               without a live depth cell, so the texture stages do not
+               keep the operands live, as with Z writeback. It is 12
+               bits, entry and sixteenths; depth 1.0 is lowered to the
+               last position. Byte 256 of the table is what entry 255 is
+               blended with. */
+            uint pos = uint(zfx_at(ti, px, py) >> 27);
 
-            f = fdiv_cr(fn, 255.0);
+            pos -= pos >> 12;
+
+            uint fi = pos >> 4;
+            uint fr = pos & 15u;
+            uint fn = fi + 1u;
+            uint ta = (DS(ti).fog_table[fi >> 2] >> ((fi & 3u) * 8u)) & 0xffu;
+            uint tn = (DS(ti).fog_table[fn >> 2] >> ((fn & 3u) * 8u)) & 0xffu;
+
+            f = fdiv_cr(float((ta * (16u - fr) + tn * fr + 8u) >> 4), 255.0);
         } else {
             f = w0 * tris[ti].fga + w1 * tris[ti].fgb + w2 * tris[ti].fgc;
             if (f < 0.0) f = 0.0;

@@ -1746,7 +1746,7 @@ mul(uint16_t a, uint16_t b)
 
         size_mask = (1 << bit_count) - 1;
 
-        if ((rmdat & 0x38) == 0x28) {
+        if ((rmdat & 0x38) == 0x28 || opcode == 0x69 || opcode == 0x6b) {
             if (!top_bit(a, bit_count)) {
                 if (top_bit(b, bit_count)) {
                     wait_cycs(1, 0);
@@ -2208,7 +2208,7 @@ execx86_instruction(void)
                 immediate = pfq_fetchw();
                 mul(cpu_data & 0xFFFF, immediate);
                 set_reg(cpu_reg, cpu_data);
-                set_co_mul(16, cpu_dest != 0);
+                set_co_mul(16, cpu_dest != ((cpu_data & 0x8000) ? 0xffff : 0));
                 handled = 1;
                 break;
 
@@ -2223,10 +2223,10 @@ execx86_instruction(void)
                 bits      = 16;
                 do_mod_rm();
                 read_ea(0, 16);
-                immediate = pfq_fetchb();
+                immediate = sign_extend(pfq_fetchb());
                 mul(cpu_data & 0xFFFF, immediate);
                 set_reg(cpu_reg, cpu_data);
-                set_co_mul(16, cpu_dest != 0);
+                set_co_mul(16, cpu_dest != ((cpu_data & 0x8000) ? 0xffff : 0));
                 handled = 1;
                 break;
 

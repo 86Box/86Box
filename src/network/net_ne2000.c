@@ -1820,7 +1820,7 @@ nic_init(const device_t *info)
         snprintf(filename, sizeof(filename), "nmc93cxx_eeprom_%s_%d.nvr", info->internal_name, inst);
         if (dev->board == NE2K_LGY98)
             lgy98_eeprom_migrate(dev, filename, info, inst);
-        dev->eeprom            = device_add_inst_params(&nmc93cxx_device, inst, &params);
+        dev->eeprom            = device_add_inst_params(&nmc93cxx_device, inst + 4, &params);
 
         if (info->local == NE2K_RTL8019AS_PNP) {
             const uint8_t *data = (const uint8_t *) nmc93cxx_eeprom_data(dev->eeprom);

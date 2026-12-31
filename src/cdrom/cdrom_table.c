@@ -25,6 +25,16 @@
 #include <86box/version.h>
 #include <86box/cdrom.h>
 
+/* CDR-260 M16A, 5692h: 256 settings select 40 attenuator words at 56A8h.
+ * Approximate the unmeasured analogue gain linearly between mute and full. */
+static double
+nec260_volume_gain(uint8_t volume)
+{
+    const unsigned step = (volume * 16u) / 103u;
+
+    return step / 39.0;
+}
+
 /**
  * @name Row speed macros
  *
@@ -200,7 +210,8 @@ const struct cdrom_drive_types_s cdrom_drive_types[] = {
     { "NEC",             "CD-ROM DRIVE 5",    "1.02", "",          "nec_5",            BUS_TYPE_SCSI,    1, 36, 0, { -1, -1, -1, -1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 1,  0,  0) } }, /* NEC CDR-52 SCSI-1 for PC-98x1 */
     { "NEC",             "CD-ROM DRIVE:211",  "1.00", "",          "nec_211",          BUS_TYPE_SCSI,    2, 36, 0, { -1, -1, -1, -1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 3,  0,  0) } },
     { "NEC",             "CD-ROM DRIVE:25",   "1.0a", "",          "nec_25",           BUS_TYPE_SCSI,    1, 36, 0, { -1, -1, -1, -1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 2,  0,  0) } },
-    { "NEC",             "CD-ROM DRIVE:260",  "1.01", "",          "nec_260",          BUS_TYPE_IDE,     1, 36, 1, {  0, -1, -1,  1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 2,  0,  0) }, .single_sector_pio = 1, .audio_hold = 1, .legacy_atapi = 1 },
+    { "NEC",             "CD-ROM DRIVE:260",  "1.01", "",          "nec_260",          BUS_TYPE_IDE,     1, 36, 1, {  0, -1, -1,  1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 2,  0,  0) }, .single_sector_pio = 1, .audio_hold = 1, .legacy_atapi = 1, .volume_gain = nec260_volume_gain },
+    { "NEC",             "CD-ROM DRIVE:260",  "1.06", "",          "nec_260_106",      BUS_TYPE_IDE,     1, 36, 1, {  0, -1, -1,  1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 2,  0,  0) }, .single_sector_pio = 1, .audio_hold = 1, .legacy_atapi = 1 },
     { "NEC",             "CD-ROM DRIVE:272",  "3.02", "",          "nec_272",          BUS_TYPE_IDE,     0, 36, 0, {  0, -1, -1,  4 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 4,  0,  0) } },
     { "NEC",             "CD-ROM DRIVE:273",  "4.20", "",          "nec_273_early",    BUS_TYPE_IDE,     0, 36, 0, {  2, -1, -1,  4 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 4,  0,  0) } },
     { "NEC",             "CD-ROM DRIVE:273",  "4.25", "",          "nec_273",          BUS_TYPE_IDE,     0, 36, 0, {  3, -1, -1,  4 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 4,  0,  0) } },

@@ -352,7 +352,7 @@ typedef struct seg_draw_t {
     uint32_t fog_en, ftab_en;
     uint32_t ck3d_clr, ck3d_msk, ckc_clr, ckc_msk;
     uint32_t ck_ctl, pal_base;
-    uint32_t fog_table[64];
+    uint32_t fog_table[65];
     uint32_t stipple[32];
 } seg_draw_t;
 
@@ -360,11 +360,11 @@ _Static_assert(sizeof(seg_span_t) == 16, "span layout drift");
 _Static_assert(sizeof(seg_tri_t) == 320, "tri layout drift");
 _Static_assert(offsetof(seg_tri_t, vca) == 104, "tri layout drift");
 _Static_assert(offsetof(seg_tri_t, spa) == 272, "tri layout drift");
-_Static_assert(sizeof(seg_draw_t) == 1092, "draw layout drift");
+_Static_assert(sizeof(seg_draw_t) == 1096, "draw layout drift");
 _Static_assert(offsetof(seg_draw_t, cc) == 104, "draw layout drift");
 _Static_assert(offsetof(seg_draw_t, st_cfg) == 148, "draw layout drift");
 _Static_assert(offsetof(seg_draw_t, slot0) == 276, "draw layout drift");
-_Static_assert(offsetof(seg_draw_t, stipple) == 964, "draw layout drift");
+_Static_assert(offsetof(seg_draw_t, stipple) == 968, "draw layout drift");
 
 /* The device's fixed-point depth (vid_ati_rage128.h r128_zfx and its
    helpers), copied as this file copies the records above: normalized
@@ -406,12 +406,6 @@ static inline uint32_t
 r128_zfx_quant(uint64_t zc, uint32_t zmax)
 {
     return (uint32_t) ((zc * zmax + (1ull << (R128_ZFX_BITS - 1))) >> R128_ZFX_BITS);
-}
-
-static inline uint64_t
-r128_zfx_fogpos(uint64_t zc)
-{
-    return (zc * 255u) >> (R128_ZFX_BITS - 32);
 }
 
 #include <86box/vid_ati_rage128_gpu_spv.h>
@@ -1365,15 +1359,14 @@ ref_span(const r128_jit_tri_t *t, const rage128_draw_state_t *d,
             float f;
 
             if (d->fog_table_en) {
-                /* sub-entry blend, same split as the interpreter */
-                uint64_t q  = r128_zfx_fogpos(zc);
-                uint32_t i  = (uint32_t) (q >> 32);
-                uint32_t i1 = i < 255 ? i + 1 : i;
-                float    tf = (float) (uint32_t) q * (1.0f / 4294967296.0f);
-                float    fa = (float) t->fog_table[i];
-                float    fd = (float) ((int) t->fog_table[i1] - (int) t->fog_table[i]);
+                /* the interpreter's rule, written out: z * 256 with four
+                   fraction bits, two entries blended in sixteenths; entry
+                   256 is the last one's partner */
+                uint32_t pos = zc >= (uint64_t) R128_ZFX_ONE ? 4095 : (uint32_t) (zc >> 27);
+                uint32_t i   = pos / 16;
+                uint32_t i1  = i + 1;
 
-                f = (fa + fd * tf) / 255.0f;
+                f = (float) ((t->fog_table[i] * (16 - pos % 16) + t->fog_table[i1] * (pos % 16) + 8) / 16) / 255.0f;
                 fogt_px++;
             } else
                 f = w0 * t->fog[0] + w1 * t->fog[1] + w2 * t->fog[2];
@@ -2452,7 +2445,7 @@ typedef struct fz_draw_t {
     float                vca[4], vcb[4], vcc[4];
     float                spa[4], spb[4], spc[4];
     float                fog[4];
-    uint8_t              fog_table[256];
+    uint8_t              fog_table[257];
     uint32_t             stipple[32];
     uint32_t             pal_idx;
     int                  nrows;
@@ -2930,7 +2923,7 @@ mk_draw(fz_draw_t *dr, int kern, int py_lim)
         for (int k = 0; k < 3; k++)
             dr->fog[k] = (float) (rng() & 0x1ff) / 255.0f - 0.5f;
         if (dr->d.fog_table_en)
-            for (int k = 0; k < 256; k++)
+            for (int k = 0; k < 257; k++)
                 dr->fog_table[k] = (uint8_t) rng();
     }
     {
@@ -3121,7 +3114,7 @@ fill_tri(seg_tri_t *tt, seg_draw_t *dd, const fz_draw_t *dr)
     dd->fog_en    = d->fog_en ? 1 : 0;
     dd->ftab_en   = (d->fog_en && d->fog_table_en) ? 1 : 0;
     if (dd->ftab_en)
-        memcpy(dd->fog_table, dr->fog_table, 256);
+        memcpy(dd->fog_table, dr->fog_table, sizeof(dr->fog_table));
     tt->fga       = dr->fog[0];
     tt->fgb       = dr->fog[1];
     tt->fgc       = dr->fog[2];

@@ -3884,7 +3884,7 @@ pcnet_init(const device_t *info)
         params.default_content = dev->eeprom_default;
         params.filename        = filename;
         snprintf(filename, sizeof(filename), "nmc93cxx_eeprom_%s_%d.nvr", info->internal_name, device_get_instance());
-        dev->eeprom = device_add_inst_params(&nmc93cxx_device, device_get_instance(), &params);
+        dev->eeprom = device_add_inst_params(&nmc93cxx_device, device_get_instance() + 4, &params);
 
         /* The MAC address (and the PCnet-32's IRQ byte) in Settings win over the stored ones. */
         words = (uint16_t *) nmc93cxx_eeprom_data(dev->eeprom);

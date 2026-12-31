@@ -529,7 +529,7 @@ everex_init(const device_t *info)
             params.type            = NMC_93C46_x16_64;
             params.default_content = NULL;
             params.filename        = filename;
-            dev->eeprom = device_add_inst_params(&nmc93cxx_device, device_get_instance(), &params);
+            dev->eeprom = device_add_inst_params(&nmc93cxx_device, device_get_instance() + 12, &params);
 
             /* The setup utility reads its defaults from the EEPROM. Word 1 mirrors AD/AE
                (bit 8 marks it as programmed), word 2 is the product number (2, 4, 6 or

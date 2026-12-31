@@ -81,6 +81,14 @@ add_executable(timing_pairs_test timing_pairs_test.c
 add_test(NAME timing-pairs COMMAND timing_pairs_test)
 
 # --------------------------------------------------------------------------
+# The Pentium's divides, whose clocks depend on the x87 precision control,
+# held to the manual's figures. Pass or fail.
+# --------------------------------------------------------------------------
+add_executable(pentium_fdiv_test pentium_fdiv_test.c ${TIMING_COMMON_SOURCE}
+               ${CMAKE_CURRENT_SOURCE_DIR}/../codegen_timing_pentium.c)
+add_test(NAME pentium-fdiv COMMAND pentium_fdiv_test)
+
+# --------------------------------------------------------------------------
 # AMD-K5 scheduler instruments. Each compiles its own copy of the model
 # because it needs the trace or the coverage counters built in, and the
 # emulator's cgt object must not carry either.

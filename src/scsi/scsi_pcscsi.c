@@ -2376,7 +2376,7 @@ dc390_init(const device_t *info)
         params.default_content = dev->eeprom_data;
         params.filename        = filename;
         snprintf(filename, sizeof(filename), "nmc93cxx_eeprom_%s_%d.nvr", info->internal_name, dev->eeprom_inst);
-        dev->eeprom = device_add_inst_params(&nmc93cxx_device, dev->eeprom_inst, &params);
+        dev->eeprom = device_add_inst_params(&nmc93cxx_device, dev->eeprom_inst + 8, &params);
         if (dev->eeprom == NULL) {
             free(dev->reset_state);
             free(dev);

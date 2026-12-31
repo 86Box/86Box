@@ -95,7 +95,9 @@ CMake registers `pc98_bios_patch_sasi_rom` only when
 
 `Upd7220` checks model-specific reset, cursor and write-mask behaviour,
 extended addressing, external sync and dual-port VRAM timing. Its fill
-and DMA rate checks use measurements from the EC 1834 COL. The separate
+and DMA rate checks use measurements from the EC 1834 COL. It also
+checks what an area drawing leaves in the FIGS registers, as seen on
+the real EC 1834 and on a real uPD72020. The separate
 `pc98_graphics` test checks both GDCs for each PC-98 model, along with
 the character generator, EGC and PEGC. It compares vector and arc cursor
 masks with uPD72020 measurements, covering 14-bit wraparound and the order
@@ -127,9 +129,9 @@ reset. Without a dump it checks fallback using a synthetic ROM with a
 valid layout and an unrecognized CRC32.
 
 Checks for reserved commands cover the paths selected by this ROM.
-For example, `A8h` selects the two-byte read loop while the high-level
-processor returns one byte per word. This has not been verified on a
-physical uPD7220 or uPD7220A.
+For example, `A8h` returns two bytes per word in both the ROM and
+high-level paths. This has not been verified on a physical uPD7220 or
+uPD7220A.
 
 ```sh
 cmake --build build --target vid_upd7220_tests vid_ec1834_col_tests pc98_graphics_tests pc98_video_mapping_tests
@@ -153,7 +155,7 @@ ctest --test-dir build/pc98-video --output-on-failure --no-tests=error
 | [x87](cpu/CMakeLists.txt) | `x87_f2xm1_tests`, `x87_underflow_tests`, `x87_8087_status_tests` |
 | [CPU timing](../src/cpu/tests/CMakeLists.txt) | `timing-regression`, `timing-pairs`, `throughput-control`, `k5-` |
 | [Intel 386EX DMA](chipset/CMakeLists.txt) | `Intel386EX.DMA` |
-| [Memory mapping and threaded access](mem/CMakeLists.txt) | `remap_top_test`, `row_boundary_test`, `phys_read_thread_test`, `phys_write_thread_test` |
+| [Memory mapping and threaded access](mem/CMakeLists.txt) | `remap_top_test`, `row_boundary_test`, `phys_read_thread_test`, `phys_write_thread_test`, `written_over_page_test` |
 | [ISA memory cards](device/CMakeLists.txt) | `isamem_sixpak286`, `isamem_iab`, `isamem_iab_glue`, `isamem_everex`, `isamem_ec1834` |
 
 ### Dynarec SMC reuse tracking
@@ -350,7 +352,9 @@ its neighbours, display memory, the changed pages, the latches, the bus time
 and the rest of `svga_t`. They are for optimisation work, which must not
 change any of these; they keep the quirks of the copies and are not a hardware
 reference. A change of behaviour that is intended has to be made in the copy
-as well. `--seed`, `--cases` and `--only` widen or narrow a run, and a failure
+as well. A quarter of the memory cases write straight to display memory, as
+compiled code does, where `svga_window_set()` allows it. `--seed`, `--cases`
+and `--only` widen or narrow a run, and a failure
 prints the state it happened in.
 
 `svga_render_benchmark` is built on request
@@ -408,7 +412,7 @@ analog monitor voltages or replace end-to-end display testing.
 after a palette-cache upload has left a different source and accumulator
 state. It checks CI8 output pixels and byte, word and dword register writes.
 
-### 3dfx Voodoo LOD log2
+### 3dfx Voodoo LOD log2 and recompiler
 
 Build `voodoo_lod_log2_tests` with `BUILD_TESTING=ON`, then run
 `ctest --test-dir build -R '^Voodoo\.LodLog2$' --output-on-failure`.
@@ -417,7 +421,10 @@ the table log2 behind the LOD against libm's `log2()`: the table itself, exact
 powers of two, every table entry and the double just below it, and a million
 random samples over 129 octaves, each within the error bound the code claims.
 It also checks that the 8.8 LOD made from it differs from libm's by at most
-one step, and rarely. It does not render anything.
+one step, and rarely. On 64-bit hosts it then draws random triangles with the
+recompiler and with the interpreter: the pixels, the depth and alpha planes
+and the pixel count have to be the same. A comment in the test lists the modes
+that are left out because the two still differ there.
 
 ### ATI Rage 128
 
@@ -442,6 +449,7 @@ The replay harness ([`tests/video/rage128/replay-harness`](video/rage128/replay-
 | [PCMCIA](pcmcia/CMakeLists.txt) | `Pcmcia.pcic`, `Pcmcia.pd6729`, `Pcmcia.cis`, `Pcmcia.mfc`, `Pcmcia.slots`, `Pcmcia.cf` |
 | [Printers](printer/CMakeLists.txt) | `prt_kanji`, `prt_text`, `prt_ps`, `prt_escp` |
 | [CT2720 IRQ and DMA](sound/ct2720/CMakeLists.txt), [MIDI handlers](sound/midi_handlers/CMakeLists.txt) | `ct2720`, `midi_handlers` |
+| [IBM M-ACPA/A interrupt acknowledgement and analog loopback](sound/acpa/CMakeLists.txt) | `acpa` |
 
 ### Creative GamePad protocol
 

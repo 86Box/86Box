@@ -381,6 +381,14 @@ mem_page_lookup(uint32_t page)
     return p;
 }
 
+/* Whether p and ptr, the page_lookup and writelookup2 of linear page virt, are
+   the direct entry of a page written over (page_written_over(), mem.c). */
+static __inline int
+mem_entry_written_over(const page_t *p, uintptr_t ptr, uint32_t virt)
+{
+    return (p != NULL) && (ptr == ((uintptr_t) p->mem - ((uintptr_t) virt << 12)));
+}
+
 /* After every change of CPL that can take the CPU out of ring 3. */
 #define mem_held_release()                   \
     do {                                     \
@@ -628,6 +636,7 @@ extern void mem_write_ramb_page(uint32_t addr, uint8_t val, page_t *page);
 extern void mem_write_ramw_page(uint32_t addr, uint16_t val, page_t *page);
 extern void mem_write_raml_page(uint32_t addr, uint32_t val, page_t *page);
 extern void mem_flush_write_page(uint32_t addr, uint32_t virt);
+extern void mem_track_writes(const page_t *page);
 
 extern void mem_reset_page_blocks(void);
 

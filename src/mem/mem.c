@@ -626,6 +626,11 @@ mem_held_w(uint32_t addr)
     if (slot < 0)
         return (uintptr_t) LOOKUP_INV;
     ptr = writelookup_held_ptr[slot];
+    /* Through the operand pointer a misaligned store is not charged, but on a
+       page written over it is (fetch_ea_w()): the caller goes on as for any
+       page holding code. */
+    if ((mem_held_mode == MEM_HELD_PTR_MACRO) && mem_entry_written_over(writelookup_held_page[slot], ptr, addr >> 12))
+        ptr = (uintptr_t) LOOKUP_INV;
     if (!cpl_override) {
         if (mmutranslate_noabrt(addr, 1) == 0xffffffffffffffffULL)
             return (uintptr_t) LOOKUP_INV;
@@ -1005,15 +1010,49 @@ mem_flush_write_page(uint32_t addr, UNUSED(uint32_t virt))
                tracked path instead, the form an entry made for a page
                holding code has. */
             if ((w2 == target) || ((mem != NULL) && (w2 == ((uintptr_t) mem - virt_page))) || (pl == page_target)) {
+                /* The direct entry of a page written over stays that page's:
+                   page_target may be another one with the same RAM. */
+                if (!mem_entry_written_over(pl, w2, writelookup[c]))
+                    pl = page_target;
                 if ((writelookup2[writelookup[c]] != (uintptr_t) LOOKUP_INV) || (page_lookup[writelookup[c]] != NULL)) {
                     writelookup2_clear(writelookup[c]);
-                    page_lookup[writelookup[c]] = (page_t *) page_target;
+                    page_lookup[writelookup[c]] = (page_t *) pl;
                 }
                 if (held >= 0) {
-                    writelookup_held_page[held] = (page_t *) page_target;
+                    writelookup_held_page[held] = (page_t *) pl;
                     writelookup_held_ptr[held]  = LOOKUP_INV;
                 }
             }
+        }
+    }
+}
+
+/* The page's byte masks are about to be cleared, or the page to get other
+   masks, RAM or handlers: the direct entries of pages written over that use
+   these masks (the page itself, or the one it is an alias of) go back to the
+   tracked path. */
+void
+mem_track_writes(const page_t *page)
+{
+    /* Such an entry is only there while every byte is dirty. */
+    if ((page->mem == page_ff) || (page->byte_dirty_mask[0] != ~0ULL))
+        return;
+
+    mmut_hit_w = (uintptr_t) LOOKUP_INV;
+
+    for (int c = 0; c < writel_used; c++) {
+        const uint32_t virt = (uint32_t) writelookup[c];
+        const page_t  *pl;
+
+        if (virt == 0xffffffff)
+            continue;
+        pl = page_lookup[virt];
+        if (mem_entry_written_over(pl, writelookup2[virt], virt) && (pl->byte_dirty_mask == page->byte_dirty_mask))
+            writelookup2_clear(virt);
+        if (mem_held_num && (writelookup_held_at(virt) == c)) {
+            pl = writelookup_held_page[c];
+            if (mem_entry_written_over(pl, writelookup_held_ptr[c], virt) && (pl->byte_dirty_mask == page->byte_dirty_mask))
+                writelookup_held_ptr[c] = (uintptr_t) LOOKUP_INV;
         }
     }
 }
@@ -1488,6 +1527,29 @@ addwritelookup(uint32_t virt, uint32_t phys)
     addwritelookup_remapped(virt, phys, phys);
 }
 
+/* A page that held code and was since written over as a whole: with every byte
+   marked dirty and the page on the evict list, the tracked path would only
+   store the data. So its entry gets the direct pointer returned here, until a
+   dirty bit is cleared (mem_track_writes()). It keeps its page_lookup as well,
+   as a store that is misaligned or crosses into the page is charged by it.
+   LOOKUP_INV for any other page, and with PAE, as the tracked path clears
+   high_page. A PSE-36 page above 4 GB sets high_page without PAE: there a
+   store leaves it set, as one to a page that never held code does. */
+static uintptr_t
+page_written_over(page_t *page, uint32_t virt)
+{
+    uint64_t dirty = page->dirty_mask;
+
+    if ((dirty != ~0ULL) || !page_in_evict_list(page) || !page->byte_masks_own || (page->mem == page_ff) ||
+        (page->write_b != mem_write_ramb_page) || (cr4 & CR4_PAE))
+        return (uintptr_t) LOOKUP_INV;
+    for (int c = 0; c < 64; c++)
+        dirty &= page->byte_dirty_mask[c];
+    if (dirty != ~0ULL)
+        return (uintptr_t) LOOKUP_INV;
+    return (uintptr_t) page->mem - (uintptr_t) (virt & ~0xfff);
+}
+
 /* For RAM the processor sees at bus address phys but which is stored at
    ram[ram_addr]: code is tracked by bus address, so phys picks the page the
    check for code is made on, and ram_addr where the writes go. */
@@ -1558,6 +1620,10 @@ addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
     if (pages[phys >> 12].block || pages[phys >> 12].block_2) {
 #endif
         pl = &pages[phys >> 12];
+        /* A pointer already there stays: it can be to another page, whose page
+           table entry was changed without a flush. */
+        if ((carry == (uintptr_t) LOOKUP_INV) && (writelookup2[virt >> 12] == (uintptr_t) LOOKUP_INV))
+            carry = page_written_over(pl, virt);
     } else
         ptr = (uintptr_t) &ram[(uintptr_t) (ram_addr & ~0xFFF) - (uintptr_t) (virt & ~0xfff)];
 
@@ -4357,8 +4423,10 @@ mem_set_page_byte_masks(page_t *page, uint32_t mask_page)
     uint64_t *present = &byte_code_present_mask[mask_page * 64];
 
     /* Every caller sets the page's mem and write handlers right after this:
-       the recompiler's direct stores to its chunks (store_fast_mask) assume
-       the RAM and handlers they were marked with, so they stop here. */
+       the recompiler's direct stores to its chunks (store_fast_mask) and the
+       direct entries of a page written over assume the RAM and handlers they
+       were made with, so they stop here. */
+    mem_track_writes(page);
     page->store_fast_mask = 0;
     page->store_full_mask = 0;
     page->byte_masks_own  = (mask_page == (uint32_t) (page - pages));

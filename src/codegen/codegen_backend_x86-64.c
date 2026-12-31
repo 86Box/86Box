@@ -636,7 +636,7 @@ build_store_tracked(codeblock_t *block, int size, uint32_t **to_c)
   high_page cleared, the timing_misaligned charge under the same Cyrix
   alignment rule and the store through the lookup. The C functions store
   through a valid write lookup on this branch before any page_lookup test
-  (a ring-3 held carry can have both), so nothing is marked dirty. A page
+  (a page written over can have both), so nothing is marked dirty. A page
   crossing or a missing lookup jumps back to the C path at c_path with EDI and
   ECX unchanged; the lookup entry is loaded again, as the tracked entry is
   called without it.

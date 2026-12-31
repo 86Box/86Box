@@ -1976,7 +1976,7 @@ rhine_init(const device_t *info)
     eeprom_params.type            = NMC_93C46_x16_64;
     eeprom_params.filename        = eeprom_filename;
     eeprom_params.default_content = dev->eeprom_words;
-    dev->eeprom = device_add_inst_params(&nmc93cxx_device, inst, &eeprom_params);
+    dev->eeprom = device_add_inst_params(&nmc93cxx_device, inst + 4, &eeprom_params);
     if (dev->eeprom) {
         /* The configured MAC address wins over a saved EEPROM's. */
         ee = (uint16_t *) nmc93cxx_eeprom_data(dev->eeprom);
