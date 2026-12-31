@@ -770,6 +770,11 @@ enter_common(codeblock_t *block, ir_data_t *ir, uint32_t op_pc, int is32)
     sp_reg = LOAD_SP_WITH_OFFSET(ir, is32 ? -4 : -2);
     CHECK_STACK_LIMITS(block, ir, sp_reg, is32 ? 4 : 2, IREG_temp3);
     uop_MEM_STORE_REG(ir, IREG_SS_base, sp_reg, is32 ? IREG_EBP : IREG_BP);
+    if (size) {
+        /*Room for the variables, tested behind the push, which stays written*/
+        sp_reg = LOAD_SP_WITH_OFFSET(ir, -(size + (is32 ? 4 : 2)));
+        CHECK_SEG_LIMITS(block, ir, &cpu_state.seg_ss, sp_reg, 0);
+    }
     SUB_SP(ir, is32 ? 4 : 2);
     if (is32)
         uop_MOV(ir, IREG_EBP, IREG_ESP);

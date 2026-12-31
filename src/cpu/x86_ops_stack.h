@@ -500,6 +500,17 @@ opPOPL_a32(uint32_t fetchdat)
     return cpu_state.abrt;
 }
 
+/* ENTER's accesses that are no push: whether n bytes from addr lie outside the
+   limits of SS, with #SS(0) raised if so */
+static __inline int
+enter_limit_fault(uint32_t addr, uint32_t n)
+{
+    if ((addr >= cpu_state.seg_ss.limit_low) && (((uint64_t) addr + n - 1) <= cpu_state.seg_ss.limit_high))
+        return 0;
+    x86ss(NULL, 0);
+    return 1;
+}
+
 static int
 opENTER_w(uint32_t fetchdat)
 {
@@ -533,7 +544,7 @@ opENTER_w(uint32_t fetchdat)
                 EBP -= 2;
             else
                 BP -= 2;
-            tempw = readmemw(ss, stack32 ? EBP : BP);
+            tempw = enter_limit_fault(stack32 ? EBP : BP, 2) ? 0 : readmemw(ss, stack32 ? EBP : BP);
             if (cpu_state.abrt) {
                 ESP = tempESP;
                 EBP = tempEBP;
@@ -563,6 +574,12 @@ opENTER_w(uint32_t fetchdat)
         writes++;
         instr_cycles += (is486) ? 3 : 5;
 #endif
+    }
+    /* #SS(0) as well when there is no room for the variables */
+    if (enter_limit_fault(stack32 ? (ESP - offset) : ((SP - offset) & 0xffff), 1)) {
+        ESP = tempESP;
+        EBP = tempEBP;
+        return 1;
     }
     /* The operand size picks BP or EBP for the frame (the current SDM's
        ENTER, and Bochs; the 1999 book had the stack size pick it) */
@@ -613,7 +630,7 @@ opENTER_l(uint32_t fetchdat)
                 EBP -= 4;
             else
                 BP -= 4;
-            templ = readmeml(ss, stack32 ? EBP : BP);
+            templ = enter_limit_fault(stack32 ? EBP : BP, 4) ? 0 : readmeml(ss, stack32 ? EBP : BP);
             if (cpu_state.abrt) {
                 ESP = tempESP;
                 EBP = tempEBP;
@@ -643,6 +660,12 @@ opENTER_l(uint32_t fetchdat)
         writes++;
         instr_cycles += (is486) ? 3 : 5;
 #endif
+    }
+    /* #SS(0) as well when there is no room for the variables */
+    if (enter_limit_fault(stack32 ? (ESP - offset) : ((SP - offset) & 0xffff), 1)) {
+        ESP = tempESP;
+        EBP = tempEBP;
+        return 1;
     }
     /* The operand size picks BP or EBP for the frame (the current SDM's
        ENTER, and Bochs; the 1999 book had the stack size pick it) */
