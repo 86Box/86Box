@@ -18,6 +18,8 @@ extern void  sdl_resize(int x, int y);
 extern void  sdl_enable(int enable);
 extern void  sdl_set_fs(int fs);
 extern void  sdl_reload(void);
+extern void  sdl_adjust_window_height(int by);
+extern void  sdl_apply_window_height(void);
 extern int   sdl_can_reinit(void);
 #ifdef USE_SDL_IMGUI_UI
 extern void  sdl_redraw(int x, int y, int w, int h);

@@ -34,6 +34,7 @@
 
 #include "sdl_cmd.h"
 #include "sdl_hotkey.h"
+#include "sdl_ui.h"
 
 extern int  mouse_capture;
 extern void sdl_open_osd(void);
@@ -321,6 +322,7 @@ static const struct {
     { "send_ctrl_alt_del",    pc_send_cad                 },
     { "send_ctrl_alt_esc",    pc_send_cae                 },
     { "fullscreen",           sdl_cmd_toggle_fullscreen   },
+    { "toggle_ui_fullscreen", sdl_ui_toggle_fullscreen_ui },
     { "raw_screenshot",       sdl_cmd_take_raw_screenshot },
     { "fast_forward",         hotkey_toggle_fast_forward  },
     { "release_mouse",        hotkey_release_mouse        },
@@ -360,6 +362,9 @@ sdl_hotkey_handle_event(const SDL_Event *event)
         /* With nothing to release, the keys are the guest's; in fullscreen
            the mouse stays captured. */
         if ((hotkey_commands[i].run == hotkey_release_mouse) && (!mouse_capture || video_fullscreen))
+            continue;
+        /* There is nothing to show or hide in a window either. */
+        if ((hotkey_commands[i].run == sdl_ui_toggle_fullscreen_ui) && !video_fullscreen)
             continue;
 
         hotkey_held[scancode] = 1;
