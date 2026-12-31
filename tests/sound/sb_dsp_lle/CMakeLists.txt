@@ -27,6 +27,9 @@ target_link_libraries(mcs51_core_tests PRIVATE sb_dsp_mcu_test_core)
 add_test(NAME mcs51_core COMMAND mcs51_core_tests)
 
 add_executable(ct1748_tests ct1748_test.c)
+target_sources(ct1748_tests PRIVATE
+    "${SB_DSP_ROOT}/src/sound/ct1748_alu.c"
+    "${SB_DSP_ROOT}/src/sound/ct1748_exec.c")
 target_link_libraries(ct1748_tests PRIVATE sb_dsp_mcu_test_core)
 add_test(NAME ct1748_memory COMMAND ct1748_tests)
 

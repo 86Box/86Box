@@ -11,6 +11,7 @@
 #include <string.h>
 #include "ct1741.h"
 #include "ct1748.h"
+#include "ct1748_exec.h"
 #include "fixtures/ct3990-csp.h"
 #include "fixtures/ct3990-csp-alias.h"
 #include "fixtures/ct3990-csp-windows.h"
@@ -99,6 +100,79 @@ read_ram(bus_t *b, uint8_t *data, unsigned length)
     mode(b, 0xf9);
     for (unsigned i = 0; i < length; i++)
         data[i] = read_reg(b, 0x83);
+}
+
+static void
+memory_executor_bridge(bus_t *b)
+{
+    /* The immediate_1234 and immediate_aaaa programs and their expected
+       mailbox reads were measured on the CT3990. Exercise the device RAM
+       interface before handing the retrieved bytes to the diagnostic core. */
+    const uint32_t words[] = {
+        0x88000200, 0x88000040, 0x88000080, 0x880000c0,
+        0x88000100, 0x88000140, 0x88000180, 0x880001c0,
+        0xc5636808, 0x742b1234, 0x62808088, 0x880002c0
+    };
+    const unsigned sources[] = { 5, 4, 7, 6, 1, 0, 3, 2 };
+    const uint8_t expected[] = { 0x34, 0x34, 0xaa };
+    uint8_t original[sizeof(words)], replacement[sizeof(words)], captured[sizeof(words)];
+    void *executors[3];
+    unsigned sums[2] = { 0, 0 };
+
+    for (unsigned i = 0; i < sizeof(words); i++) {
+        const unsigned shift = (i % 4) * 8;
+        const uint32_t old_word = words[i / 4];
+        const uint32_t new_word = i / 4 == 9 ? 0x742baaaa : old_word;
+        uint8_t old_byte = 0, new_byte = 0;
+        for (unsigned bit = 0; bit < 8; bit++) {
+            old_byte |= ((old_word >> (shift + sources[bit])) & 1) << bit;
+            new_byte |= ((new_word >> (shift + sources[bit])) & 1) << bit;
+        }
+        original[i] = old_byte;
+        replacement[i] = new_byte;
+        sums[0] += old_byte;
+        sums[1] += new_byte;
+    }
+    assert(sums[0] == 1700 && sums[1] == 1721);
+
+    write_ram(b, original, sizeof(original));
+    read_ram(b, captured, sizeof(captured));
+    assert(!memcmp(captured, original, sizeof(original)));
+    executors[0] = ct1748_exec_create_encoded(captured, sizeof(captured), 0, 0, 2);
+    assert(executors[0]);
+
+    /* Three bytes do not commit the changed word. */
+    mode(b, 0xfc);
+    mode(b, 0xfa);
+    for (unsigned i = 0; i < 9 * 4 + 3; i++)
+        write_reg(b, 0x83, replacement[i]);
+    read_ram(b, captured, sizeof(captured));
+    assert(!memcmp(captured, original, sizeof(original)));
+    executors[1] = ct1748_exec_create_encoded(captured, sizeof(captured), 0, 0, 2);
+    assert(executors[1]);
+
+    /* A fourth byte commits the replacement word. */
+    mode(b, 0xfc);
+    mode(b, 0xfa);
+    for (unsigned i = 0; i < 10 * 4; i++)
+        write_reg(b, 0x83, replacement[i]);
+    read_ram(b, captured, sizeof(captured));
+    assert(!memcmp(captured, replacement, sizeof(replacement)));
+    executors[2] = ct1748_exec_create_encoded(captured, sizeof(captured), 0, 0, 2);
+    assert(executors[2]);
+    memset(captured, 0x5a, sizeof(captured));
+
+    for (unsigned i = 0; i < 3; i++) {
+        assert(!ct1748_exec_run(executors[i], 10000));
+        for (unsigned read = 0; read < 4; read++) {
+            uint8_t value = 0;
+            assert(!ct1748_exec_host_read(executors[i], &value, 10000));
+            assert(value == expected[i]);
+        }
+        ct1748_exec_destroy(executors[i]);
+    }
+    mode(b, 0xfc);
+    mode(b, 0);
 }
 
 static void
@@ -264,6 +338,7 @@ replay(bus_t *b)
     /* Unsupported signal processing must not acknowledge a successful load. */
     assert(read_reg(b, 0x80) == 0xff);
     assert(read_reg(b, 0x81) == 0x10);
+    memory_executor_bridge(b);
 }
 
 int
