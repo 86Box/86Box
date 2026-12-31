@@ -303,7 +303,7 @@ typedef struct gd54xx_t {
         uint16_t src_pitch_backup;
         uint16_t trans_col;
         uint16_t trans_mask;
-        uint8_t  trans_low; /* first byte of a 16-bpp pixel being compared */
+        uint8_t  trans_first; /* first byte of a 16-bpp pixel being compared */
         uint16_t height_internal;
         uint16_t msd_buf_pos;
         uint16_t msd_buf_cnt;
@@ -5292,8 +5292,9 @@ gd54xx_get_pixel_width(gd54xx_t *gd54xx)
 /* Transparency compare without color expansion. "The result of the ROP is
    compared to the Transparent Color register for each pixel. If the compare is
    a match, then the data are not written" (CL-GD542X TRM, GR30[3]), and a 1 in
-   GR38/GR39 makes that bit a don't care. xx is the byte within the pixel: a
-   16-bpp pixel is decided as a whole, once its second byte is there. */
+   GR38/GR39 makes that bit a don't care. xx counts the bytes of the pixel: a
+   16-bpp pixel is decided as a whole, once its second byte is there. That is the
+   low byte when the addresses are decremented. */
 static void
 gd54xx_transparent_write(gd54xx_t *gd54xx, uint32_t addr, int xx, uint8_t target)
 {
@@ -5306,10 +5307,15 @@ gd54xx_transparent_write(gd54xx_t *gd54xx, uint32_t addr, int xx, uint8_t target
         if ((target ^ gd54xx->blt.trans_col) & mask & 0xff)
             svga->vram[addr & gd54xx->vram_mask] = target;
     } else if (!(xx & 1))
-        gd54xx->blt.trans_low = target;
-    else if (((gd54xx->blt.trans_low | (target << 8)) ^ gd54xx->blt.trans_col) & mask) {
-        svga->vram[(addr - 1) & gd54xx->vram_mask] = gd54xx->blt.trans_low;
-        svga->vram[addr & gd54xx->vram_mask]       = target;
+        gd54xx->blt.trans_first = target;
+    else {
+        uint16_t pixel = (gd54xx->blt.dir == -1) ? (target | (gd54xx->blt.trans_first << 8)) :
+                                                   (gd54xx->blt.trans_first | (target << 8));
+
+        if ((pixel ^ gd54xx->blt.trans_col) & mask) {
+            svga->vram[(addr - gd54xx->blt.dir) & gd54xx->vram_mask] = gd54xx->blt.trans_first;
+            svga->vram[addr & gd54xx->vram_mask]                     = target;
+        }
     }
 }
 
@@ -5819,7 +5825,7 @@ gd54xx_normal_blit(uint32_t count, gd54xx_t *gd54xx, svga_t *svga)
                     if ((((gd54xx->blt.width) - width) >= gd54xx->blt.pattern_x) &&
                         !((gd54xx->blt.mode & CIRRUS_BLTMODE_TRANSPARENTCOMP) && !mask))
                         gd54xx_normal_write(gd54xx, gd54xx->blt.dst_addr_xy + gd54xx->blt.dst_x_pos,
-                                            gd54xx->blt.dst_x_pos, dst);
+                                            gd54xx->blt.dst_x_pos ^ (gd54xx->blt.dir == -1), dst);
                 }
             } else {
                 if (gd54xx->blt.mode & CIRRUS_BLTMODE_COLOREXPAND) {
@@ -5841,7 +5847,7 @@ gd54xx_normal_blit(uint32_t count, gd54xx_t *gd54xx, svga_t *svga)
                 if ((((gd54xx->blt.width) - width) >= gd54xx->blt.pattern_x) &&
                     !((gd54xx->blt.mode & CIRRUS_BLTMODE_TRANSPARENTCOMP) && !mask)) {
                     gd54xx_normal_write(gd54xx, gd54xx->blt.dst_addr_xy + gd54xx->blt.dst_x_pos,
-                                        gd54xx->blt.dst_x_pos, dst);
+                                        gd54xx->blt.dst_x_pos ^ (gd54xx->blt.dir == -1), dst);
                     //pclog("NoClipNormal: PATX=%d, ROP=%02x, DSTData=%02x, DX=%d, DY=%d, CX=%d, CY=%d, dir=%d, mode=%02x, modeext=%02x, fgcol=%08x, shift=%d.\n", gd54xx->blt.pattern_x, gd54xx->blt.rop, dst, gd54xx->blt.dst_x_pos, gd54xx->blt.dst_y_pos, gd54xx->blt.src_x_pos, gd54xx->blt.src_y_pos, gd54xx->blt.dir, gd54xx->blt.mode, gd54xx->blt.modeext, gd54xx->blt.fg_col, shift);
                 } else
                     ;//pclog("NoClipNormalNoWrite: PATX=%d, ROP=%02x, DSTData=%02x, DX=%d, DY=%d, CX=%d, CY=%d, dir=%d, mode=%02x, modeext=%02x, fg=%08x, shift=%d.\n", gd54xx->blt.pattern_x, gd54xx->blt.rop, dst, gd54xx->blt.dst_x_pos, gd54xx->blt.dst_y_pos, gd54xx->blt.src_x_pos, gd54xx->blt.src_y_pos, gd54xx->blt.dir, gd54xx->blt.mode, gd54xx->blt.modeext, gd54xx->blt.fg_col, shift);
@@ -6086,8 +6092,7 @@ static void
 gd54xx_start_blit(uint32_t cpu_dat, uint32_t count, gd54xx_t *gd54xx, svga_t *svga)
 {
     if ((gd54xx->blt.mode & CIRRUS_BLTMODE_BACKWARDS) &&
-        !(gd54xx->blt.mode & (CIRRUS_BLTMODE_PATTERNCOPY | CIRRUS_BLTMODE_COLOREXPAND)) &&
-        !(gd54xx->blt.mode & CIRRUS_BLTMODE_TRANSPARENTCOMP))
+        !(gd54xx->blt.mode & (CIRRUS_BLTMODE_PATTERNCOPY | CIRRUS_BLTMODE_COLOREXPAND)))
         gd54xx->blt.dir = -1;
     else
         gd54xx->blt.dir = 1;
