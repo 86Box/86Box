@@ -314,7 +314,9 @@ its neighbours, display memory, the changed pages, the latches, the bus time
 and the rest of `svga_t`. They are for optimisation work, which must not
 change any of these; they keep the quirks of the copies and are not a hardware
 reference. A change of behaviour that is intended has to be made in the copy
-as well. `--seed`, `--cases` and `--only` widen or narrow a run, and a failure
+as well. A quarter of the memory cases write straight to display memory, as
+compiled code does, where `svga_window_set()` allows it. `--seed`, `--cases`
+and `--only` widen or narrow a run, and a failure
 prints the state it happened in.
 
 `svga_render_benchmark` is built on request
