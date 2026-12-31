@@ -210,6 +210,9 @@ typedef struct gus_t {
     uint32_t still_wave_end; /* the voices at rest whose next step would pass their end */
     uint32_t still_ramp_end;
     uint32_t still_irq; /* the voices at rest that have an IRQ enabled */
+    uint32_t rest_of;   /* the voices at rest that rest_l and rest_r are the sum of */
+    int32_t  rest_l;
+    int32_t  rest_r;
 
     /* The chip's voice IRQ (gus_voice_irq()): the kinds it holds, the
        voice, and the kinds acknowledged at 8Fh that the chip has not carried
@@ -3079,6 +3082,26 @@ gus_voice_irq(gus_t *gus, const int d, const int wave_end, const int ramp_end)
     return taken;
 }
 
+/* What the voices at rest add to a frame together: summed once, for as long
+   as the same voices rest. */
+static void
+gus_rest_add(gus_t *gus)
+{
+    if (gus->rest_of != gus->still) {
+        gus->rest_of = gus->still;
+        gus->rest_l  = 0;
+        gus->rest_r  = 0;
+        for (int d = 0; d < 32; d++) {
+            if (gus->still & (1u << d)) {
+                gus->rest_l += gus->still_l[d];
+                gus->rest_r += gus->still_r[d];
+            }
+        }
+    }
+    gus->out_l += gus->rest_l;
+    gus->out_r += gus->rest_r;
+}
+
 /* Every voice at rest and none that asks for an IRQ: the frame is the one
    before it. */
 static int
@@ -3124,11 +3147,15 @@ gus_gf1_frame(gus_t *gus)
        the voice whose IRQ is held carries out an acknowledge */
     const uint32_t care = gus->still_irq | (1u << gus->irq_voice);
     const uint32_t all  = (gus->voices >= 32) ? UINT32_MAX : ((1u << gus->voices) - 1);
+    const uint32_t todo = ~gus->still | care;
     int            irqs = 0;
 
     if (gus_frame_stands(gus))
         return;
 
+    /* a voice at rest adds the same until the guest writes to the card, and
+       stands as near its ends as it did */
+    gus_rest_add(gus);
     for (int d = 0; d < gus->voices; d++) {
         const uint32_t bit = 1u << d;
         const int32_t  l   = gus->out_l;
@@ -3136,13 +3163,9 @@ gus_gf1_frame(gus_t *gus)
         int            wave_end;
         int            ramp_end;
 
-        /* a voice at rest adds the same until the guest writes to the card,
-           and stands as near its ends as it did */
+        if (!(todo & bit))
+            continue;
         if (gus->still & bit) {
-            gus->out_l += gus->still_l[d];
-            gus->out_r += gus->still_r[d];
-            if (!(care & bit))
-                continue;
             wave_end = !!(gus->still_wave_end & bit);
             ramp_end = (gus->still_ramp_end & bit) && gus_gf1_ramp_frame(gus, d);
         } else {
@@ -3196,6 +3219,7 @@ gus_poll_wave(void *priv)
     int16_t  v;
     int32_t  vl;
     int      update_irqs = 0;
+    uint32_t todo;
     uint32_t gus_addr_mask = (gus->type == GUS_INTERWAVE && gus->iw_enhanced) ? 0xffffff : 0xfffff;
 
     /* The frame that ends here goes to the source. */
@@ -3351,6 +3375,10 @@ gus_poll_wave(void *priv)
        (gus_gf1_frame()). */
     if (gus_frame_stands(gus))
         return;
+    /* of the voices at rest, only one with an IRQ enabled can ask, and only
+       the voice whose IRQ is held carries out an acknowledge */
+    todo = ~gus->still | gus->still_irq | (1u << gus->irq_voice);
+    gus_rest_add(gus);
     for (uint8_t d = 0; d < 32; d++) {
         uint8_t mulaw = (gus->type == GUS_INTERWAVE && gus->iw_enhanced && (gus->synth_mode[d] & 0x40)) ? 1 : 0;
 
@@ -3361,11 +3389,9 @@ gus_poll_wave(void *priv)
         int            ramp_end = 0;
         int            rest     = 0;
 
+        if (!(todo & bit))
+            continue;
         if (gus->still & bit) {
-            gus->out_l += gus->still_l[d];
-            gus->out_r += gus->still_r[d];
-            if (!((gus->still_irq | (1u << gus->irq_voice)) & bit))
-                continue;
             wave_end = !!(gus->still_wave_end & bit);
             ramp_end = !!(gus->still_ramp_end & bit);
         } else if (gus->iw_enhanced && (gus->synth_mode[d] & 0x02))
