@@ -1,3 +1,6 @@
+#ifndef X87_TIMINGS_H
+#define X87_TIMINGS_H
+
 typedef struct
 {
     int f2xm1;
@@ -54,7 +57,15 @@ extern const x87_timings_t x87_timings_287;
 extern const x87_timings_t x87_timings_387;
 extern const x87_timings_t x87_timings_486;
 
+extern const x87_timings_t x87_timings_cx486;
+
 extern const x87_timings_t x87_concurrency_486;
+extern const x87_timings_t x87_concurrency_cx486;
 
 extern x87_timings_t x87_timings;
 extern x87_timings_t x87_concurrency;
+
+/* Set if the interpreter lets the integer unit run on while the x87 executes. */
+extern int x87_overlap;
+
+#endif /* X87_TIMINGS_H */

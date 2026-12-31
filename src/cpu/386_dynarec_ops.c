@@ -119,6 +119,7 @@ dynarec_handover_walk(int a16)
 #    define CLOCK_CYCLES_FPU(c)
 #    define CONCURRENCY_CYCLES(c)
 #endif
+#define FPU_SYNC()
 #define CLOCK_CYCLES_ALWAYS(c) cycles -= (c)
 
 #include "386_ops.h"
