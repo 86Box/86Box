@@ -154,8 +154,6 @@ class ObservedSubset:
         result = self.alu(20, value >> 16, 0, word)
         # Like the measured ADDS/SUBS results, Z sees intermediate low bits.
         self.ccr = self.ccr & ~0x0800 | (0x0800 if value == 0 else 0)
-        if self.mul_delay:
-            self.ccr_known &= 0x5280  # Short-delay product flags were not sampled.
         return result
 
     def legacy_status(self, word):

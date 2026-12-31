@@ -49,7 +49,8 @@ class DiagnosticSubsetTests(unittest.TestCase):
                      'ct3990-csp-accumulator-reference.json', 'ct3990-csp-accumulator-flags-reference.json',
                      'ct3990-csp-accumulator-overflow-reference.json',
                      'ct3990-csp-multiplier-bsc-reference.json',
-                     'ct3990-csp-multiplier-pipeline-reference.json'):
+                     'ct3990-csp-multiplier-pipeline-reference.json',
+                     'ct3990-csp-multiplier-short-flags-reference.json'):
             with self.subTest(fixture=name):
                 compared = subset.compare_reference(FIXTURES / name)
                 self.assertTrue(compared)
@@ -241,9 +242,12 @@ class DiagnosticSubsetTests(unittest.TestCase):
                     words[replacement + 1] = 0x74a90001
                 self.rejects(words, 'pipeline separation')
 
-        words = list(original)
-        words.insert(replacement + 2, 0x63400001)
-        self.rejects(words, 'uninitialized status flags')
+    def test_short_product_flags_require_initialized_preserved_bits(self):
+        fixture = json.loads((FIXTURES / 'ct3990-csp-multiplier-short-flags-reference.json').read_text(encoding='utf-8'))
+        case = fixture['groups'][0]['cases'][0]
+        words = [int(word, 16) for word in case['words']]
+        words[words.index(0x04120000)] = 0x04000000  # Omit the explicit LCCR initialization.
+        self.rejects(words, 'uninitialized CCR fields')
 
     def test_unmeasured_multiplier_control_rejected(self):
         words = self.words()

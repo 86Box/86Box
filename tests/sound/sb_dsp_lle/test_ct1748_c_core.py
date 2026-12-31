@@ -58,6 +58,7 @@ DEFAULT_FIXTURES = (
     "ct3990-csp-accumulator-overflow-reference.json",
     "ct3990-csp-multiplier-bsc-reference.json",
     "ct3990-csp-multiplier-pipeline-reference.json",
+    "ct3990-csp-multiplier-short-flags-reference.json",
 )
 
 

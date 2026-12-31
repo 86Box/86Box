@@ -132,10 +132,14 @@ def build_cases():
             words[replacement + 1] = 0x74a90001
         add('short_replacement_' + kind, 'unmeasured short-delay replacement history',
             words, 'multiplier pipeline separation')
-    words = list(original)
-    words.insert(replacement + 2, 0x63400001)
-    add('short_product_flags', 'short-delay product flags were not sampled',
-        words, 'uninitialized status flags')
+    short_flags = json.loads((FIXTURES / 'ct3990-csp-multiplier-short-flags-reference.json').read_text(encoding='utf-8'))
+    words = [int(word, 16) for word in short_flags['groups'][0]['cases'][0]['words']]
+    add('short_product_flags_accepted', 'measured immediate CCR capture',
+        words, expect=False, reject_at=None)
+    words = list(words)
+    words[words.index(0x04120000)] = 0x04000000
+    add('short_product_flags_uninitialized', 'preserved CCR fields still require initialization',
+        words, 'uninitialized CCR fields')
 
     words = _output_words()
     words[words.index(0x688e80ff)] = 0x688e10ff

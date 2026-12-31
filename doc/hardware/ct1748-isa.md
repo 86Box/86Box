@@ -18,7 +18,8 @@ reference to 1027 programs. Twelve signed fractional-feedback controls bring
 the combined reference to 1039 programs. Sixteen feedback condition-code programs
 and forty-eight overflow and reversal programs bring the total to 1103 programs.
 The BSC product fixture adds 176 programs, and the foreground multiplier
-replacement fixture adds 144, bringing the combined reference to 1423 programs
+replacement fixture adds 144. Sixty-four short-separation condition-code
+programs bring the combined reference to 1487 programs
 and their physical output bytes. Capture and
 native-source hashes identify each group. The second group preserves an
 unsuccessful immediate restoration; a separate follow-up restored and compared
@@ -29,7 +30,7 @@ the later probes.
 
 A separate [peripheral timing fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-peripheral-timing.json)
 contains 20 host-timed counter observations. They are not additional passes
-of the untimed evaluator and do not increase its 1423-program comparison count.
+of the untimed evaluator and do not increase its 1487-program comparison count.
 
 ## Instruction sources and limits
 
@@ -367,8 +368,31 @@ with initialized BSC zero and unchanged format controls. Measured replacement
 forms are 742Bxxxxh and 04000800h, with NOP separation. Initial or unsupported
 load histories, nonzero BSC, interrupt-context replacements and other
 intervening instructions retain the conservative rejection boundary.
-Short-separation product condition flags remain unknown until a supported
-instruction establishes them. Complete clock timing and codec audio remain open.
+Complete clock timing and codec audio remain open.
+
+### Condition codes after foreground replacement
+
+Eight further register-only batches executed 64 programs and 256 host reads.
+The [short-separation condition-code reference](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-multiplier-short-flags-reference.json)
+captures both CCR bytes with 04005001h immediately after 04A90000h or
+74A90000h. Gaps of zero, one, two and eight NOPs follow the operand replacement.
+Each program explicitly initializes CCR before preparing the multiplier inputs.
+
+At gap zero, sampled flags describe the previous operand pair. At gaps one,
+two and eight, they describe the replacement pair. Signed N replacement
+changes CCR from 017Fh to 817Fh, while the sampled M-only replacement changes
+it from 817Fh to 017Fh. A nonzero fractional product with a zero visible high
+word gives 007Fh, followed by 087Fh after replacement with zero. The unsigned
+extension-bit sequence changes from 817Fh to 807Fh. Both measured transfer
+words produce the same sampled CCR bytes.
+
+The evaluator applies the settled product flag update to the operand pair
+selected by the measured replacement boundary. Preserved CCR fields retain
+their initialization requirements. Nonzero-BSC short reads, changed format
+controls, interrupt-context replacements and unmeasured instruction histories
+retain their existing rejection behavior. Every batch verified the uploaded
+program and restored all 2048 saved program-RAM bytes in both cleanup paths
+on the first attempt, with CSP 1.0, EMU8000 PCM and mixer recovery verified.
 
 ## Initializer stores and unresolved transfer
 

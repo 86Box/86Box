@@ -361,8 +361,6 @@ exec_transfer_product(ct1748_exec_t *cpu, uint32_t word, uint16_t *out, const ch
     }
     /* Like measured ADDS/SUBS, Z sees intermediate low bits. */
     cpu->ccr = (uint16_t)((cpu->ccr & (uint16_t)~0x0800u) | (value == 0u ? 0x0800u : 0u));
-    if (cpu->mul_delay != 0u)
-        cpu->ccr_known &= 0x5280u; /* Short-delay product flags were not sampled. */
     *out = result;
     return 1;
 }
