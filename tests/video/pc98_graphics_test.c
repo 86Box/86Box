@@ -1635,6 +1635,8 @@ gdc_models(void)
         pc98_video_reset(&v);
         CHECK(v.text_gdc.model == models[i].chip && v.graph_gdc.model == models[i].chip);
         CHECK(v.text_gdc.wmask == 0xffff && v.graph_gdc.wmask == 0xffff);
+        CHECK(!!(v.graph_gdc.options & UPD7220_OPT_CURD_HIGH) == enhanced);
+        CHECK(!(v.text_gdc.options & UPD7220_OPT_CURD_HIGH));
         pc98_video_destroy(&v);
     }
 }

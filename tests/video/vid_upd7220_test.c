@@ -520,7 +520,7 @@ model_commands(void)
         int enhanced = models[i] == upd72020;
         upd7220_init(&g, models[i], NULL, rd, wr);
         cmd(0x0f, sync, sizeof(sync));
-        CHECK(g.pitch == (original ? 40 : 296));
+        CHECK(g.aw == 40 && g.pitch == (original ? 40 : enhanced ? 294 : 296));
         CHECK(g.draw_wait_enabled == !original && g.vh == !original && g.vl == !original);
         param(0x4b, 0x40);
         CHECK(g.ce == !original);
@@ -535,7 +535,7 @@ model_commands(void)
         cmd(0x05, NULL, 0);
         CHECK(g.de == original);
         cmd(0x01, NULL, 0);
-        CHECK(g.ead == (original ? 0x1234 : 0) && g.wmask == 0xffff && !g.wmask_control);
+        CHECK(g.ead == (models[i] == upd7220a ? 0 : 0x1234) && g.wmask == 0xffff && !g.wmask_control);
         cmd(0x0c, NULL, 0);
         cmd(0x09, NULL, 0);
         CHECK(g.de == !original);
@@ -609,7 +609,9 @@ rdat_horizontal(upd7220_model_t model)
             }
             upd7220_advance(&g, 32);
             CHECK(!(upd7220_read(&g, 0) & UPD7220_SR_DRDY));
-            check_readback(0xe0, cases[c].ead, cases[c].mask);
+            /* On the 72020, CURD echoes WG separately from the word address. */
+            CHECK(g.ead == cases[c].ead);
+            check_readback(0xe0, cases[c].ead | ((uint32_t) cases[c].p3 & 8) << 16, cases[c].mask);
         }
     }
 }
@@ -645,12 +647,14 @@ expanded_addresses(void)
             CHECK(upd7220_get_display_line(&g, 0, &line) && line.addr == last);
             CHECK(upd7220_get_display_line(&g, 1, &line) && line.addr == 1);
             cmd(0x49, curs, modes[i].mode == 0x20 ? 2 : 3 + pn);
-            CHECK(g.ead == last);
+            /* On the V200 the execution cursor in character mode retains
+             * all 16 low bits, independently of the display address. */
+            CHECK(g.ead == (last | 0xffffu));
             /* P3 = 3Fh sets WG in non-extended graphics mode. */
             uint16_t expected_mask = modes[i].mode == 0x20 ? 0xffff : 8;
             if (modes[i].mode == 2 && !pn)
                 expected_mask = 1;
-            check_readback(0xe0, last, expected_mask);
+            check_readback(0xe0, modes[i].mode == 0x20 ? 0xffff : 0xfffff, expected_mask);
             upd7220_lpen(&g, 1, 0xfffff);
             upd7220_lpen(&g, 0, 0);
             upd7220_set_retrace(&g, 0, 1, 1);
@@ -727,6 +731,7 @@ write_mask_and_dma(void)
     cmd(0x00, NULL, 0);
     const uint8_t dma_mask[] = { 0x0f, 0xf0, 0 };
     cmd(0x5a, dma_mask, sizeof(dma_mask));
+    cursor(0, 0);
     mask(0xffff);
     figs(2, 0, 1);
     ram[0] = 0xaaaa;
@@ -918,9 +923,231 @@ area_state_models(void)
     }
 }
 
+/* V200, RDAT98 1.4 page 3. M5 omits D2, M6 supplies only its low
+ * byte. The two error terms cross bit 13 on different vector steps. */
+static void
+v200_figs(void)
+{
+    const uint8_t m[] = { 0x0a, 6, 0, 0xc0, 0x0a, 0 };
+    const uint8_t vec[] = { 0x0a, 6, 0, 0xfd, 0x3f, 0xfa, 0x3f, 2, 0, 0, 0 };
+    const uint8_t pattern[] = { 0xff, 0xff };
+
+    upd7220_init(&g, upd72020, NULL, rd, wr);
+    param(0x0e, 2);
+    param(0x47, 40);
+    cmd(0x78, pattern, sizeof(pattern));
+    for (unsigned n = 5; n <= 6; n++) {
+        cursor(0x7fc0, 4);
+        cmd(0x4c, m, n);
+        CHECK(g.figs.d == 0x0ac0 && g.figs.d2 == (n == 5 ? 0x0ac0 : 0x0a00));
+        ram[0x7f70] = ram[0x7f48] = 0;
+        cmd(0x6c, NULL, 0);
+        CHECK(g.mask == 0x0800 && g.ead == (n == 5 ? 0x7f70 : 0x7f48));
+        CHECK(ram[0x7f70] == (n == 5 ? 0x07c0 : 0x0040));
+        CHECK(ram[0x7f48] == (n == 5 ? 0 : 0x0780));
+    }
+
+    /* RDAT98 1.8 page F, including the P1-only second FIGS. */
+    cursor(0x7fc0, 4);
+    cmd(0x4c, vec, sizeof(vec));
+    param(0x4c, vec[0]);
+    CHECK(g.figs.dc == 6 && g.figs.d == 0x3ffd && g.figs.d2 == 0x3ffa);
+    ram[0x7fc0] = ram[0x7f98] = 0;
+    cmd(0x6c, NULL, 0);
+    CHECK(g.ead == 0x7f70 && g.mask == 0x0800);
+    CHECK(ram[0x7fc0] == 0x0070 && ram[0x7f98] == 0x0780);
+    CHECK(!g.figs.dc && g.figs.d == 8 && g.figs.d2 == 8);
+    /* Distinct high bytes distinguish a byte write from copying all of D. */
+    const uint8_t previous[] = { 0x0a, 6, 0, 0xfd, 0x3f, 0xfa, 0x12, 5, 0, 3, 0 };
+    cmd(0x4c, previous, sizeof(previous));
+    cmd(0x4c, m, 4);
+    CHECK(g.figs.d == 0x3fc0 && g.figs.d2 == 0x12c0);
+    cmd(0x4c, vec, 8);
+    CHECK(g.figs.d1 == 2 && g.figs.dm == 3);
+    cmd(0x4c, vec, 10);
+    CHECK(!g.figs.dm);
+}
+
+/* RDAT98 1.8 pages 1, B and 3. */
+static void
+v200_transfers(void)
+{
+    static const uint8_t aliases[] = { 0x10, 0x18, 0x20, 0x28 };
+    const uint8_t data[] = { 0x3c, 0xa5 };
+    const uint8_t raw[] = { 0x80, 0x7e, 8 };
+
+    upd7220_init(&g, upd72020, NULL, rd, wr);
+    param(0x47, 40);
+    for (unsigned i = 0; i < sizeof(aliases); i++) {
+        cmd(0x49, raw, sizeof(raw));
+        mask(0xffff);
+        figs(2, 1, 0);
+        writes = 0;
+        param(aliases[i], data[0]);
+        CHECK(!writes && g.ead == 0x7e80);
+        upd7220_write(&g, 0, data[1]);
+        upd7220_advance(&g, 64);
+        CHECK(writes == 2 && g.ead == 0x7e82);
+        CHECK(ram[0x7e80] == 0xa53c && ram[0x7e81] == 0xa53c);
+    }
+
+    /* Mixed mode + GD, WG clear: the low lane expands over the entire
+     * mask, and the high lane places a zero in bit 0 before expansion. */
+    for (unsigned high = 0; high <= 1; high++) {
+        cursor(0x7e80, 0);
+        mask(0x8001);
+        figs(2, 0x4001, 0);
+        ram[0x7e80] = ram[0x7e81] = 0xa55a;
+        param(high ? 0x38 : 0x30, 0xff);
+        CHECK(g.ead == 0x7e81 && g.mask == 6);
+        CHECK(ram[0x7e80] == (high ? 0x255a : 0xa55b));
+        CHECK(ram[0x7e81] == (high ? 0xa558 : 0xa55b));
+    }
+    cursor(0x7e80, 0);
+    mask(0x8001);
+    figs(2, 0x4002, 0);
+    send(0xb8, NULL, 0);
+    upd7220_advance(&g, 64);
+    CHECK(g.ead == 0x7e81 && g.mask == 6);
+
+    /* GD halves the vertical pitch even for WG=1 in graphics mode. */
+    param(0x0e, 2);
+    cmd(0x49, raw, sizeof(raw));
+    mask(0xffff);
+    figs(0, 0x4001, 0);
+    cmd(0x20, data, 2);
+    CHECK(g.ead == 0x7ea8 && ram[0x7e94] == 0xa53c);
+    cmd(0x49, raw, sizeof(raw));
+    figs(0, 0x4002, 0);
+    send(0xa8, NULL, 0);
+    upd7220_advance(&g, 64);
+    CHECK(g.ead == 0x7ea8 && g.fifo_count + g.read_ready == 4);
+}
+
+static void
+v200_timing_and_cursor(void)
+{
+    static const uint8_t ops[] = { 0x00, 0x0e, 0x01, 0x09, 0x08, 0x05, 0x0c, 0x0d };
+    const uint8_t timing[] = { 2, 0x26, 2, 0x0d, 5, 7, 0x90, 0x65 };
+    const uint8_t partial[] = { 0x20, 0x25, 6, 0x1d, 0x49, 7, 0x70 };
+    const uint8_t pn[] = { 0xff, 0xff, 0x80 };
+    const uint8_t first[] = { 0x34, 0x7f, 0x7b, 0x80 };
+    const uint8_t last[] = { 0x93, 0x7f, 0x70, 0 };
+
+    upd7220_init(&g, upd72020, NULL, rd, wr);
+    for (unsigned i = 0; i < sizeof(ops); i++) {
+        cmd(0x0e, timing, sizeof(timing));
+        param(0x47, 0x50);
+        cursor(0x7f31, 0);
+        mask(0x5aa5);
+        cmd(ops[i], NULL, 0);
+        CHECK(g.ead == 0x7f31 && g.mask == 0x5aa5);
+        param(ops[i], 0x20);
+        CHECK(g.pitch == 0x50 && g.mode == (ops[i] == 0x0d ? 2 : 0x20));
+        cmd(ops[i], partial, 2);
+        CHECK(g.pitch == (ops[i] == 0x0d ? 0x50 : 0x25));
+        CHECK(g.aw == (i < 4 ? 38 : 40));
+        if (i < 2) {
+            cmd(ops[i], partial, sizeof(partial));
+            CHECK(g.hs == 7 && g.hfp == 8 && g.hbp == 10 && g.pitch == 0x125);
+            CHECK(g.al == 0x170 && g.vbp == 0x19);
+        }
+    }
+
+    param(0x0e, 0x20);
+    cursor(0x12734, 3);
+    mask(0x5aa5);
+    const uint8_t addr[] = { 0x34, 0xe2 };
+    cmd(0x49, addr, 2);
+    check_readback(0xe0, 0x1e234, 0x5aa5);
+    cursor(0xe234, 7);
+    check_readback(0xe0, 0xe234, 1);
+    param(0x0e, 2);
+    cmd(0x5a, pn, 3);
+    cmd(0x49, first, 4);
+    CHECK(g.wg && g.mask == 0x80);
+    mask(0xa55a);
+    cmd(0x49, last, 2);
+    check_readback(0xe0, 0xb7f93, 0xa55a);
+    cmd(0x49, last, 4);
+    CHECK(!g.wg && g.mask == 1);
+    param(0x49, 0x77);
+    mask(0x5aa5);
+    param(0x4a, 0xcc);
+    check_readback(0xe0, 0x7f77, 0x5acc);
+
+    /* A latched non-PN WG must never contribute to a VRAM address. */
+    cmd(0x00, NULL, 0);
+    cursor(0x87f77, 0);
+    check_readback(0xe0, 0x87f77, 1);
+    CHECK(g.ead == 0x7f77);
+    cmd(0x5a, pn, sizeof(pn));
+    CHECK(g.ead == 0x7f77 && !g.curs_high);
+}
+
+static void
+v200_patterns(void)
+{
+    const uint8_t pattern[] = { 0, 0xa5, 0x3c, 0, 0, 8, 4, 2, 1 };
+    upd7220_init(&g, upd72020, NULL, rd, wr);
+    param(0x0e, 2);
+    param(0x47, 40);
+    cmd(0x7f, pattern, sizeof(pattern));
+    CHECK(g.ra[15] == 0 && !memcmp(g.ra, pattern + 1, 8));
+    cmd(0x78, pattern + 1, 8);
+    cursor(0x7f40, 0);
+    ram[0x7f40] = 0;
+    figs(2, 15, 0);
+    cmd(0x6c, NULL, 0);
+    CHECK(ram[0x7f40] == 0xffff && g.ead == 0x7f41 && g.mask == 1);
+    /* A single pattern row even with DC=3, then a slanted 2x case. */
+    cursor(0x7fc0, 4);
+    ram[0x7fc0] = ram[0x7f98] = 0;
+    figs(0x12, 3, 8);
+    cmd(0x6c, NULL, 0);
+    CHECK(g.ead == 0x7f98 && g.mask == 0x0800);
+    CHECK(ram[0x7fc0] == 0x0a50 && ram[0x7f98] == 0);
+    cursor(0x7fc0, 4);
+    ram[0x7fc0] = 0;
+    param(0x46, 1);
+    figs(0x92, 1, 4);
+    cmd(0x6c, NULL, 0);
+    CHECK(g.ead == 0x7f70 && g.mask == 0x0040);
+    CHECK(ram[0x7fc0] == 0x0330 && ram[0x7f98] == 0x0660);
+}
+
+/* RDAT98 1.8 keys 4-9. Compare the final VRAM writes only. The four
+ * interrupted cases did not return to idle during the hardware probe. */
+static void
+v200_interrupt_figure(void)
+{
+    static const uint8_t ops[] = { 0x01, 0x08, 0x09, 0x05, 0x0c, 0x00 };
+    const uint8_t pattern[] = { 0xff, 0xff };
+
+    for (unsigned i = 0; i < sizeof(ops); i++) {
+        upd7220_init(&g, upd72020, NULL, rd, wr);
+        param(0x0e, 2);
+        cmd(0x78, pattern, sizeof(pattern));
+        cursor(0x7f00, 0);
+        figs(2, 1023, 0);
+        writes = 0;
+        send(0x6c, NULL, 0);
+        cmd(ops[i], NULL, 0);
+        if (ops[i] == 0x05 || ops[i] == 0x0c) {
+            CHECK(writes == 1024 && g.ead == 0x7f40 && g.mask == 1);
+        } else
+            CHECK(!writes);
+    }
+}
+
 int
 main(void)
 {
+    v200_figs();
+    v200_interrupt_figure();
+    v200_transfers();
+    v200_timing_and_cursor();
+    v200_patterns();
     area_state();
     area_state_models();
     model_commands();
