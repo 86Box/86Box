@@ -1276,6 +1276,13 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     break;
 
                 case 0x41: /*DMA*/
+                    /* The InterWave's width bit (bit 2) is read-only: it
+                       is the width of the DMA channel (the programmer's
+                       guide, "LDMACI"). A real UltraSound PnP on DMA 7
+                       puts the data in the same place with the bit
+                       written clear, and reads it back set. */
+                    if (gus->type == GUS_INTERWAVE)
+                        val = (val & ~0x04) | ((gus->dma >= 4) ? 0x04 : 0x00);
                     if (val & 1 && gus->dma != -1) {
                         if (val & 2) {
                             c = 0;
@@ -2285,6 +2292,8 @@ gus_read(uint16_t addr, void *priv)
 
                 case 0x41: /*DMA control*/
                     val = gus->dmactrl | ((gus->irqstatus & 0x80) ? 0x40 : 0);
+                    if (gus->type == GUS_INTERWAVE)
+                        val = (val & ~0x04) | ((gus->dma >= 4) ? 0x04 : 0x00);
                     gus->irqstatus &= ~0x80;
                     gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, val);
                     return val;

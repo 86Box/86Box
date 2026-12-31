@@ -2316,6 +2316,33 @@ dma_upload(void)
         CHECK(global8(0x41) == (cases[c].ctrl & 0xbe));
         CHECK(!(port_in(0x206) & 0x80));
     }
+
+    /* On the InterWave bit 2 is read-only and is the channel's width: a
+       real UltraSound PnP on DMA 7 puts the data where a 16-bit channel
+       puts it with the bit written clear, and reads 64h and 24h back. The
+       test's card is a classic one, told to be an InterWave here. */
+    port_out(0x200, 0x0b);
+    port_out(0x20b, 0x45);
+    gus->type = GUS_INTERWAVE;
+    for (uint32_t a = 0x2000 - 2; a < (0x2000 + sizeof(data) + 2); a++)
+        poke(a, 0xee);
+    test_dma_data = data;
+    test_dma_len  = sizeof(data);
+    test_dma_pos  = 0;
+    test_dma_wide = 1;
+    reg16(0x42, 0x0100);
+    reg8(0x41, 0x21);
+    for (unsigned i = 0; i < sizeof(data); i++)
+        CHECK(peek(0x2000 + i) == data[i]);
+    CHECK(peek(0x2000 - 1) == 0xee);
+    CHECK(peek(0x2000 + sizeof(data)) == 0xee);
+    run_frames(8);
+    CHECK(global8(0x41) == 0x64);
+    CHECK(global8(0x41) == 0x24);
+    reg8(0x41, 0x00);
+    CHECK(global8(0x41) == 0x04);
+    gus->type = GUS_CLASSIC;
+
     port_out(0x200, 0x0b);
     port_out(0x20b, 0x00);
     port_out(0x200, 0x08);
