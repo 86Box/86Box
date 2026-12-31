@@ -3501,13 +3501,12 @@ gus_iw_lfo_frame(gus_t *gus)
         gus->lfo_cur_voice++;
 }
 
+static void gus_iw_frame(gus_t *gus);
+
 void
 gus_poll_wave(void *priv)
 {
-    gus_t   *gus         = (gus_t *) priv;
-    int      update_irqs = 0;
-    int      count;
-    uint32_t todo;
+    gus_t *gus = (gus_t *) priv;
 
     /* The frame that ends here goes to the source. */
     if (gus->frame_latch != 0)
@@ -3535,12 +3534,21 @@ gus_poll_wave(void *priv)
 
     if ((gus->reset & 3) != 3)
         return;
-    if (gus->type != GUS_INTERWAVE) {
+    if (gus->type != GUS_INTERWAVE)
         gus_gf1_frame(gus);
-        return;
-    }
-    /* The InterWave's frame. Voices at rest are kept as on the GF1
-       (gus_gf1_frame()). */
+    else
+        gus_iw_frame(gus);
+}
+
+/* The InterWave's frame. Voices at rest are kept as on the GF1
+   (gus_gf1_frame()). */
+static void
+gus_iw_frame(gus_t *gus)
+{
+    int      update_irqs = 0;
+    int      count;
+    uint32_t todo;
+
     if (gus_frame_stands(gus))
         return;
     /* of the voices at rest, only one with an IRQ enabled can ask, and only
@@ -3570,6 +3578,8 @@ gus_poll_wave(void *priv)
             /* what changes a voice from frame to frame without a write to
                the card: its offsets and its effects volume on their way
                (and the enhanced mode's LFOs, which end a voice's rest
+static void gus_iw_frame(gus_t *gus);
+
                themselves) */
             int moving;
             /* A stopped voice is heard like a running one: it plays the
