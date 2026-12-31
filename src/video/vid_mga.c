@@ -1248,7 +1248,11 @@ mystique_recalctimings(svga_t *svga)
         svga->line_compare = mystique_line_compare;
         if (mystique->type < MGA_1064SG)
             svga->vblank_start = mystique_vblank_start;
+        /* The pixels of a Power Graphic mode do not pass the attribute controller: its horizontal
+           pel panning (ATTR13, a VGA mode field in the books) does not move them. */
+        svga->adv_flags |= FLAG_NO_PANNING;
     } else {
+        svga->adv_flags &= ~FLAG_NO_PANNING;
         svga->packed_chain4 = 0;
         svga->line_compare  = NULL;
         svga->lut_map       = 0;
