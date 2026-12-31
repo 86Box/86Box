@@ -5759,7 +5759,9 @@ texture_read(mystique_t *mystique, int *tex_r, int *tex_g, int *tex_b, int *atra
             tex_pitch = 2048;
     }
 
-    if (mystique->dwgreg.texctl & TEXCTL_NPCEN) {
+    /* npcen is a field of the G100 (its book has video scaling through the texture engine set it).
+       A real Millennium II divides by q with the bit set as without it. */
+    if ((mystique->type >= MGA_G100) && (mystique->dwgreg.texctl & TEXCTL_NPCEN)) {
         const int s_shift = 20 - (mystique->dwgreg.texwidth & TEXWIDTH_TW_MASK);
         const int t_shift = 20 - (mystique->dwgreg.texheight & TEXHEIGHT_TH_MASK);
 
