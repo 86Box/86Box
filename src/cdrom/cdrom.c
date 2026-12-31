@@ -2084,7 +2084,7 @@ cdrom_get_from_config(const char *name, int *speed)
         name = "nec_260";
 
     const int type = cdrom_get_from_internal_name(name);
-    if (type >= 0 && !strcmp(name, "nec_260"))
+    if (type >= 0 && (!strcmp(name, "nec_260") || !strcmp(name, "nec_260_106")))
         *speed = cdrom_get_speed(type);
 
     return type;
