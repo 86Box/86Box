@@ -19,7 +19,8 @@ the combined reference to 1039 programs. Sixteen feedback condition-code program
 and forty-eight overflow and reversal programs bring the total to 1103 programs.
 The BSC product fixture adds 176 programs, and the foreground multiplier
 replacement fixture adds 144. Sixty-four short-separation condition-code
-programs bring the combined reference to 1487 programs
+programs and forty-eight nonzero-seed condition-code programs bring the
+combined reference to 1535 programs
 and their physical output bytes. Capture and
 native-source hashes identify each group. The second group preserves an
 unsuccessful immediate restoration; a separate follow-up restored and compared
@@ -30,7 +31,7 @@ the later probes.
 
 A separate [peripheral timing fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-peripheral-timing.json)
 contains 20 host-timed counter observations. They are not additional passes
-of the untimed evaluator and do not increase its 1487-program comparison count.
+of the untimed evaluator and do not increase its 1535-program comparison count.
 
 ## Instruction sources and limits
 
@@ -393,6 +394,26 @@ controls, interrupt-context replacements and unmeasured instruction histories
 retain their existing rejection behavior. Every batch verified the uploaded
 program and restored all 2048 saved program-RAM bytes in both cleanup paths
 on the first attempt, with CSP 1.0, EMU8000 PCM and mixer recovery verified.
+
+The [nonzero-seed condition-code reference](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-multiplier-retained-flags-reference.json)
+adds six batches containing 48 register-only programs and 192 host reads.
+Each loads CCR with 5280h or 5380h before preparing the operands and captures
+both bytes immediately after either measured product transfer. The sampled
+signed N replacement, fractional-zero replacement and M-only replacement use
+gaps of zero and one NOP. The operand preparation instructions update CCR
+before the product transfer, and the frozen predictions include those updates.
+
+For seed 5280h, the signed N sequence returns 53FFh at gap zero and D3FFh
+at gap one. The fractional-zero sequence returns 52FFh and 5AFFh, while
+the M-only sign reversal returns D3FFh and 53FFh. With seed 5380h, the
+fractional-zero sequence returns 53FFh and 5BFFh. Both transfer words give
+identical bytes, and each byte is sampled four times. All 192 reads match
+the predictions frozen before execution. These observations confirm the
+existing retained-field and sticky-extension updates within the sampled
+signed register histories. Unsigned nonzero-seed histories remain open.
+Every batch verified the uploaded program, restored the complete program-RAM
+snapshot through both cleanup paths on the first attempt, and recovered
+CSP 1.0, EMU8000 PCM and the saved mixer state.
 
 ## Initializer stores and unresolved transfer
 

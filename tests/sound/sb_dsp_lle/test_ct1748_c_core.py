@@ -59,6 +59,7 @@ DEFAULT_FIXTURES = (
     "ct3990-csp-multiplier-bsc-reference.json",
     "ct3990-csp-multiplier-pipeline-reference.json",
     "ct3990-csp-multiplier-short-flags-reference.json",
+    "ct3990-csp-multiplier-retained-flags-reference.json",
 )
 
 
