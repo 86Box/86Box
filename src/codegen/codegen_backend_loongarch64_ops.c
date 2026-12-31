@@ -94,6 +94,12 @@
 #    define OPCODE_ALSL_D            0x002c0000
 
 /*LBT x86 extension ops (emitted only when loong64_has_lbt_x86).*/
+#    define OPCODE_X86INC_B          0x00008000
+#    define OPCODE_X86INC_H          0x00008001
+#    define OPCODE_X86INC_W          0x00008002
+#    define OPCODE_X86DEC_B          0x00008004
+#    define OPCODE_X86DEC_H          0x00008005
+#    define OPCODE_X86DEC_W          0x00008006
 #    define OPCODE_SETX86J           0x00368000
 #    define OPCODE_X86MUL_B          0x003e8000
 #    define OPCODE_X86MUL_H          0x003e8001
@@ -101,9 +107,51 @@
 #    define OPCODE_X86MUL_BU         0x003e8004
 #    define OPCODE_X86MUL_HU         0x003e8005
 #    define OPCODE_X86MUL_WU         0x003e8006
+#    define OPCODE_X86ADD_B          0x003f0004
+#    define OPCODE_X86ADD_H          0x003f0005
+#    define OPCODE_X86ADD_W          0x003f0006
 #    define OPCODE_X86SUB_B          0x003f0008
 #    define OPCODE_X86SUB_H          0x003f0009
 #    define OPCODE_X86SUB_W          0x003f000a
+#    define OPCODE_X86ADC_B          0x003f000c
+#    define OPCODE_X86ADC_H          0x003f000d
+#    define OPCODE_X86ADC_W          0x003f000e
+#    define OPCODE_X86SBC_B          0x003f0010
+#    define OPCODE_X86SBC_H          0x003f0011
+#    define OPCODE_X86SBC_W          0x003f0012
+#    define OPCODE_X86SLL_B          0x003f0014
+#    define OPCODE_X86SLL_H          0x003f0015
+#    define OPCODE_X86SLL_W          0x003f0016
+#    define OPCODE_X86SRL_B          0x003f0018
+#    define OPCODE_X86SRL_H          0x003f0019
+#    define OPCODE_X86SRL_W          0x003f001a
+#    define OPCODE_X86SRA_B          0x003f001c
+#    define OPCODE_X86SRA_H          0x003f001d
+#    define OPCODE_X86SRA_W          0x003f001e
+#    define OPCODE_X86ROTR_B         0x003f8000
+#    define OPCODE_X86ROTR_H         0x003f8001
+/*Note: x86rotr.d is 0x003f8002 and x86rotr.w is 0x003f8003 (swapped vs x86rotl).*/
+#    define OPCODE_X86ROTR_W         0x003f8003
+#    define OPCODE_X86ROTL_B         0x003f8004
+#    define OPCODE_X86ROTL_H         0x003f8005
+#    define OPCODE_X86ROTL_W         0x003f8006
+#    define OPCODE_X86AND_B          0x003f8010
+#    define OPCODE_X86AND_H          0x003f8011
+#    define OPCODE_X86AND_W          0x003f8012
+#    define OPCODE_X86OR_B           0x003f8014
+#    define OPCODE_X86OR_H           0x003f8015
+#    define OPCODE_X86OR_W           0x003f8016
+#    define OPCODE_X86XOR_B          0x003f8018
+#    define OPCODE_X86XOR_H          0x003f8019
+#    define OPCODE_X86XOR_W          0x003f801a
+#    define OPCODE_X86ROTRI_B        0x0054200c
+#    define OPCODE_X86ROTRI_H        0x0054400d
+#    define OPCODE_X86ROTRI_W        0x0054800e
+#    define OPCODE_X86ROTLI_B        0x00542014
+#    define OPCODE_X86ROTLI_H        0x00544015
+#    define OPCODE_X86ROTLI_W        0x00548016
+#    define OPCODE_X86MFFLAG         0x005c0000
+#    define OPCODE_X86MTFLAG         0x005c0020
 
 /*Register formats with only two operands.*/
 #    define OPCODE_CLZ_W             0x00001400
@@ -768,6 +816,37 @@ host_loong64_ROTR_H_IMM(codeblock_t *block, int dst_reg, int src_reg, int shift)
 }
 
 void
+host_loong64_X86ADD_B(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_X86ADD_B | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_X86ADD_H(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_X86ADD_H | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_X86ADD_W(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_X86ADD_W | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_X86ADC_B(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_X86ADC_B | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_X86ADC_H(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_X86ADC_H | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_X86ADC_W(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_X86ADC_W | Rj(src_a_reg) | Rk(src_b_reg));
+}
+
+void
 host_loong64_X86SUB_B(codeblock_t *block, int src_a_reg, int src_b_reg)
 {
     codegen_addlong(block, OPCODE_X86SUB_B | Rj(src_a_reg) | Rk(src_b_reg));
@@ -781,6 +860,217 @@ void
 host_loong64_X86SUB_W(codeblock_t *block, int src_a_reg, int src_b_reg)
 {
     codegen_addlong(block, OPCODE_X86SUB_W | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_X86SBC_B(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_X86SBC_B | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_X86SBC_H(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_X86SBC_H | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_X86SBC_W(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_X86SBC_W | Rj(src_a_reg) | Rk(src_b_reg));
+}
+
+void
+host_loong64_X86INC_B(codeblock_t *block, int src_reg)
+{
+    codegen_addlong(block, OPCODE_X86INC_B | Rj(src_reg));
+}
+void
+host_loong64_X86INC_H(codeblock_t *block, int src_reg)
+{
+    codegen_addlong(block, OPCODE_X86INC_H | Rj(src_reg));
+}
+void
+host_loong64_X86INC_W(codeblock_t *block, int src_reg)
+{
+    codegen_addlong(block, OPCODE_X86INC_W | Rj(src_reg));
+}
+void
+host_loong64_X86DEC_B(codeblock_t *block, int src_reg)
+{
+    codegen_addlong(block, OPCODE_X86DEC_B | Rj(src_reg));
+}
+void
+host_loong64_X86DEC_H(codeblock_t *block, int src_reg)
+{
+    codegen_addlong(block, OPCODE_X86DEC_H | Rj(src_reg));
+}
+void
+host_loong64_X86DEC_W(codeblock_t *block, int src_reg)
+{
+    codegen_addlong(block, OPCODE_X86DEC_W | Rj(src_reg));
+}
+
+void
+host_loong64_X86AND_B(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_X86AND_B | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_X86AND_H(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_X86AND_H | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_X86AND_W(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_X86AND_W | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_X86OR_B(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_X86OR_B | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_X86OR_H(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_X86OR_H | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_X86OR_W(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_X86OR_W | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_X86XOR_B(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_X86XOR_B | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_X86XOR_H(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_X86XOR_H | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_X86XOR_W(codeblock_t *block, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_X86XOR_W | Rj(src_a_reg) | Rk(src_b_reg));
+}
+
+void
+host_loong64_X86SLL_B(codeblock_t *block, int src_reg, int shift_reg)
+{
+    codegen_addlong(block, OPCODE_X86SLL_B | Rj(src_reg) | Rk(shift_reg));
+}
+void
+host_loong64_X86SLL_H(codeblock_t *block, int src_reg, int shift_reg)
+{
+    codegen_addlong(block, OPCODE_X86SLL_H | Rj(src_reg) | Rk(shift_reg));
+}
+void
+host_loong64_X86SLL_W(codeblock_t *block, int src_reg, int shift_reg)
+{
+    codegen_addlong(block, OPCODE_X86SLL_W | Rj(src_reg) | Rk(shift_reg));
+}
+void
+host_loong64_X86SRL_B(codeblock_t *block, int src_reg, int shift_reg)
+{
+    codegen_addlong(block, OPCODE_X86SRL_B | Rj(src_reg) | Rk(shift_reg));
+}
+void
+host_loong64_X86SRL_H(codeblock_t *block, int src_reg, int shift_reg)
+{
+    codegen_addlong(block, OPCODE_X86SRL_H | Rj(src_reg) | Rk(shift_reg));
+}
+void
+host_loong64_X86SRL_W(codeblock_t *block, int src_reg, int shift_reg)
+{
+    codegen_addlong(block, OPCODE_X86SRL_W | Rj(src_reg) | Rk(shift_reg));
+}
+void
+host_loong64_X86SRA_B(codeblock_t *block, int src_reg, int shift_reg)
+{
+    codegen_addlong(block, OPCODE_X86SRA_B | Rj(src_reg) | Rk(shift_reg));
+}
+void
+host_loong64_X86SRA_H(codeblock_t *block, int src_reg, int shift_reg)
+{
+    codegen_addlong(block, OPCODE_X86SRA_H | Rj(src_reg) | Rk(shift_reg));
+}
+void
+host_loong64_X86SRA_W(codeblock_t *block, int src_reg, int shift_reg)
+{
+    codegen_addlong(block, OPCODE_X86SRA_W | Rj(src_reg) | Rk(shift_reg));
+}
+
+void
+host_loong64_X86ROTL_B(codeblock_t *block, int src_reg, int shift_reg)
+{
+    codegen_addlong(block, OPCODE_X86ROTL_B | Rj(src_reg) | Rk(shift_reg));
+}
+void
+host_loong64_X86ROTL_H(codeblock_t *block, int src_reg, int shift_reg)
+{
+    codegen_addlong(block, OPCODE_X86ROTL_H | Rj(src_reg) | Rk(shift_reg));
+}
+void
+host_loong64_X86ROTL_W(codeblock_t *block, int src_reg, int shift_reg)
+{
+    codegen_addlong(block, OPCODE_X86ROTL_W | Rj(src_reg) | Rk(shift_reg));
+}
+void
+host_loong64_X86ROTR_B(codeblock_t *block, int src_reg, int shift_reg)
+{
+    codegen_addlong(block, OPCODE_X86ROTR_B | Rj(src_reg) | Rk(shift_reg));
+}
+void
+host_loong64_X86ROTR_H(codeblock_t *block, int src_reg, int shift_reg)
+{
+    codegen_addlong(block, OPCODE_X86ROTR_H | Rj(src_reg) | Rk(shift_reg));
+}
+void
+host_loong64_X86ROTR_W(codeblock_t *block, int src_reg, int shift_reg)
+{
+    codegen_addlong(block, OPCODE_X86ROTR_W | Rj(src_reg) | Rk(shift_reg));
+}
+void
+host_loong64_X86ROTLI_B(codeblock_t *block, int src_reg, int shift)
+{
+    if (shift < 0 || shift > 7)
+        fatal("host_loong64_X86ROTLI_B - shift %i out of range\n", shift);
+    codegen_addlong(block, OPCODE_X86ROTLI_B | Rj(src_reg) | ((uint32_t) shift << 10));
+}
+void
+host_loong64_X86ROTLI_H(codeblock_t *block, int src_reg, int shift)
+{
+    if (shift < 0 || shift > 15)
+        fatal("host_loong64_X86ROTLI_H - shift %i out of range\n", shift);
+    codegen_addlong(block, OPCODE_X86ROTLI_H | Rj(src_reg) | ((uint32_t) shift << 10));
+}
+void
+host_loong64_X86ROTLI_W(codeblock_t *block, int src_reg, int shift)
+{
+    if (shift < 0 || shift > 31)
+        fatal("host_loong64_X86ROTLI_W - shift %i out of range\n", shift);
+    codegen_addlong(block, OPCODE_X86ROTLI_W | Rj(src_reg) | ((uint32_t) shift << 10));
+}
+void
+host_loong64_X86ROTRI_B(codeblock_t *block, int src_reg, int shift)
+{
+    if (shift < 0 || shift > 7)
+        fatal("host_loong64_X86ROTRI_B - shift %i out of range\n", shift);
+    codegen_addlong(block, OPCODE_X86ROTRI_B | Rj(src_reg) | ((uint32_t) shift << 10));
+}
+void
+host_loong64_X86ROTRI_H(codeblock_t *block, int src_reg, int shift)
+{
+    if (shift < 0 || shift > 15)
+        fatal("host_loong64_X86ROTRI_H - shift %i out of range\n", shift);
+    codegen_addlong(block, OPCODE_X86ROTRI_H | Rj(src_reg) | ((uint32_t) shift << 10));
+}
+void
+host_loong64_X86ROTRI_W(codeblock_t *block, int src_reg, int shift)
+{
+    if (shift < 0 || shift > 31)
+        fatal("host_loong64_X86ROTRI_W - shift %i out of range\n", shift);
+    codegen_addlong(block, OPCODE_X86ROTRI_W | Rj(src_reg) | ((uint32_t) shift << 10));
 }
 
 void
@@ -812,6 +1102,22 @@ void
 host_loong64_X86MUL_WU(codeblock_t *block, int src_a_reg, int src_b_reg)
 {
     codegen_addlong(block, OPCODE_X86MUL_WU | Rj(src_a_reg) | Rk(src_b_reg));
+}
+
+void
+host_loong64_X86MFFLAG(codeblock_t *block, int dst_reg, int mask)
+{
+    if (mask < 0 || mask > 0xff)
+        fatal("host_loong64_X86MFFLAG - mask %i out of range\n", mask);
+    codegen_addlong(block, OPCODE_X86MFFLAG | Rd(dst_reg) | ((uint32_t) mask << 10));
+}
+void
+host_loong64_X86MTFLAG(codeblock_t *block, int src_reg, int mask)
+{
+    if (mask < 0 || mask > 0xff)
+        fatal("host_loong64_X86MTFLAG - mask %i out of range\n", mask);
+    /*x86mtflag encodes its source GPR in the rd field (r0:5).*/
+    codegen_addlong(block, OPCODE_X86MTFLAG | Rd(src_reg) | ((uint32_t) mask << 10));
 }
 
 void

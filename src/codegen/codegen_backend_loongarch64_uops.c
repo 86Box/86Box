@@ -24,6 +24,7 @@
 #    include <86box/plat_unused.h>
 
 #    include "x86.h"
+#    include "x86_flags.h"
 #    include "x86seg_common.h"
 #    include "x86seg.h"
 #    include "x87_sf.h"
@@ -2902,6 +2903,26 @@ codegen_TEST_SET(codeblock_t *block, uop_t *uop)
             host_loong64_SHR_D_IMM(block, REG_TEMP, REG_TEMP, 63);
             host_loong64_XOR_IMM(block, dest_reg, REG_TEMP, 1);
             break;
+        case UOP_CC_P:
+        case UOP_CC_NP:
+            if (loong64_has_lbt_x86) {
+                host_loong64_X86OR_B(block, src_reg, REG_ZERO);
+                host_loong64_SETX86J(block, dest_reg,
+                                     ((uop->imm_data & 0xf) == UOP_CC_P) ? LOONG64_X86J_PE : LOONG64_X86J_PO);
+            } else {
+                host_loong64_SHR_W_IMM(block, REG_TEMP, src_reg, 4);
+                host_loong64_XOR_REG(block, REG_TEMP, REG_TEMP, src_reg);
+                host_loong64_SHR_W_IMM(block, REG_TEMP2, REG_TEMP, 2);
+                host_loong64_XOR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
+                host_loong64_SHR_W_IMM(block, REG_TEMP2, REG_TEMP, 1);
+                host_loong64_XOR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
+                host_loong64_ANDI(block, REG_TEMP, REG_TEMP, 1);
+                if ((uop->imm_data & 0xf) == UOP_CC_P)
+                    host_loong64_XOR_IMM(block, dest_reg, REG_TEMP, 1);
+                else
+                    host_loong64_MOV_REG(block, dest_reg, REG_TEMP);
+            }
+            break;
         case UOP_CC_LE:
             if (REG_IS_L(src_size))
                 host_loong64_MOV_W(block, REG_TEMP, src_reg);
@@ -2923,6 +2944,237 @@ codegen_TEST_SET(codeblock_t *block, uop_t *uop)
             break;
         default:
             fatal("TEST_SET cc %x\n", (unsigned) uop->imm_data);
+    }
+
+    return 0;
+}
+
+static int
+codegen_FLAGS_REBUILD_LBT(codeblock_t *block, uop_t *uop)
+{
+    int      dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int      src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int      src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int      src_reg_c  = HOST_REG_GET(uop->src_reg_c_real);
+    int      dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    uint32_t op         = (uint32_t) (uop->imm_data & LBT_FLAGS_OP_MASK);
+    int      shift_gt1  = !!(uop->imm_data & LBT_FLAGS_SHIFT_GT1);
+    int      carry_only = !!(uop->imm_data & LBT_FLAGS_CARRY_ONLY);
+
+    if (!loong64_has_lbt_x86)
+        fatal("FLAGS_REBUILD_LBT emitted without LBT\n");
+    if (!REG_IS_L(dest_size))
+        fatal("FLAGS_REBUILD_LBT dest %02x\n", uop->dest_reg_a_real);
+
+    switch (op) {
+        case FLAGS_ZN8:
+            host_loong64_X86OR_B(block, src_reg_a, REG_ZERO);
+            host_loong64_X86MFFLAG(block, dest_reg, carry_only ? 0x01 : 0x3f);
+            break;
+        case FLAGS_ZN16:
+            host_loong64_X86OR_H(block, src_reg_a, REG_ZERO);
+            host_loong64_X86MFFLAG(block, dest_reg, carry_only ? 0x01 : 0x3f);
+            break;
+        case FLAGS_ZN32:
+            host_loong64_X86OR_W(block, src_reg_a, REG_ZERO);
+            host_loong64_X86MFFLAG(block, dest_reg, carry_only ? 0x01 : 0x3f);
+            break;
+
+        case FLAGS_ADD8:
+            host_loong64_X86ADD_B(block, src_reg_a, src_reg_b);
+            host_loong64_X86MFFLAG(block, dest_reg, carry_only ? 0x01 : 0x3f);
+            break;
+        case FLAGS_ADD16:
+            host_loong64_X86ADD_H(block, src_reg_a, src_reg_b);
+            host_loong64_X86MFFLAG(block, dest_reg, carry_only ? 0x01 : 0x3f);
+            break;
+        case FLAGS_ADD32:
+            host_loong64_X86ADD_W(block, src_reg_a, src_reg_b);
+            host_loong64_X86MFFLAG(block, dest_reg, carry_only ? 0x01 : 0x3f);
+            break;
+
+        case FLAGS_SUB8:
+            host_loong64_X86SUB_B(block, src_reg_a, src_reg_b);
+            host_loong64_X86MFFLAG(block, dest_reg, carry_only ? 0x01 : 0x3f);
+            break;
+        case FLAGS_SUB16:
+            host_loong64_X86SUB_H(block, src_reg_a, src_reg_b);
+            host_loong64_X86MFFLAG(block, dest_reg, carry_only ? 0x01 : 0x3f);
+            break;
+        case FLAGS_SUB32:
+            host_loong64_X86SUB_W(block, src_reg_a, src_reg_b);
+            host_loong64_X86MFFLAG(block, dest_reg, carry_only ? 0x01 : 0x3f);
+            break;
+
+        case FLAGS_INC8:
+            host_loong64_X86INC_B(block, src_reg_a);
+            host_loong64_X86MFFLAG(block, dest_reg, 0x3e);
+            break;
+        case FLAGS_INC16:
+            host_loong64_X86INC_H(block, src_reg_a);
+            host_loong64_X86MFFLAG(block, dest_reg, 0x3e);
+            break;
+        case FLAGS_INC32:
+            host_loong64_X86INC_W(block, src_reg_a);
+            host_loong64_X86MFFLAG(block, dest_reg, 0x3e);
+            break;
+
+        case FLAGS_DEC8:
+            host_loong64_X86DEC_B(block, src_reg_a);
+            host_loong64_X86MFFLAG(block, dest_reg, 0x3e);
+            break;
+        case FLAGS_DEC16:
+            host_loong64_X86DEC_H(block, src_reg_a);
+            host_loong64_X86MFFLAG(block, dest_reg, 0x3e);
+            break;
+        case FLAGS_DEC32:
+            host_loong64_X86DEC_W(block, src_reg_a);
+            host_loong64_X86MFFLAG(block, dest_reg, 0x3e);
+            break;
+
+        case FLAGS_ADC8:
+        case FLAGS_ADC16:
+        case FLAGS_ADC32:
+            /*Input CF is bit 0 of (op1 ^ op2 ^ res).*/
+            host_loong64_XOR_REG(block, REG_TEMP, src_reg_a, src_reg_b);
+            host_loong64_XOR_REG(block, REG_TEMP, REG_TEMP, src_reg_c);
+            host_loong64_X86MTFLAG(block, REG_TEMP, 0x01);
+            if (op == FLAGS_ADC8)
+                host_loong64_X86ADC_B(block, src_reg_a, src_reg_b);
+            else if (op == FLAGS_ADC16)
+                host_loong64_X86ADC_H(block, src_reg_a, src_reg_b);
+            else
+                host_loong64_X86ADC_W(block, src_reg_a, src_reg_b);
+            host_loong64_X86MFFLAG(block, dest_reg, carry_only ? 0x01 : 0x3f);
+            break;
+
+        case FLAGS_SBC8:
+        case FLAGS_SBC16:
+        case FLAGS_SBC32:
+            /*Input borrow is bit 0 of (op1 ^ op2 ^ res), and exact AF is
+              bit 4 of (op1 ^ op2 ^ res). Loongson hardware x86sbc.{b,h,w}
+              omits borrow_in from AF, so mask AF out of x86mfflag (0x3b)
+              and OR bit 4 directly for full rebuilds.*/
+            host_loong64_XOR_REG(block, REG_TEMP, src_reg_a, src_reg_b);
+            host_loong64_XOR_REG(block, REG_TEMP, REG_TEMP, src_reg_c);
+            host_loong64_X86MTFLAG(block, REG_TEMP, 0x01);
+            if (op == FLAGS_SBC8)
+                host_loong64_X86SBC_B(block, src_reg_a, src_reg_b);
+            else if (op == FLAGS_SBC16)
+                host_loong64_X86SBC_H(block, src_reg_a, src_reg_b);
+            else
+                host_loong64_X86SBC_W(block, src_reg_a, src_reg_b);
+            if (carry_only) {
+                host_loong64_X86MFFLAG(block, dest_reg, 0x01);
+            } else {
+                host_loong64_X86MFFLAG(block, dest_reg, 0x3b);
+                host_loong64_ANDI(block, REG_TEMP, REG_TEMP, 0x10);
+                host_loong64_OR_REG(block, dest_reg, dest_reg, REG_TEMP);
+            }
+            break;
+
+        case FLAGS_SHL8:
+            /*Caller guarantees count == 1; mask AF out (0x3b) per x86_flags.h.*/
+            host_loong64_X86SLL_B(block, src_reg_a, src_reg_b);
+            host_loong64_X86MFFLAG(block, dest_reg, carry_only ? 0x01 : 0x3b);
+            break;
+        case FLAGS_SHL16:
+        case FLAGS_SHL32:
+            /*Caller guarantees count == 1. SHLD also uses FLAGS_SHL{16,32}
+              with flags_res != (flags_op1 << 1), so take CF+OF from x86sll
+              and PF+ZF+SF from flags_res (src_reg_c) via x86or.*/
+            if (op == FLAGS_SHL16)
+                host_loong64_X86SLL_H(block, src_reg_a, src_reg_b);
+            else
+                host_loong64_X86SLL_W(block, src_reg_a, src_reg_b);
+            if (carry_only) {
+                host_loong64_X86MFFLAG(block, dest_reg, 0x01);
+            } else {
+                host_loong64_X86MFFLAG(block, REG_TEMP, 0x21);
+                if (op == FLAGS_SHL16)
+                    host_loong64_X86OR_H(block, src_reg_c, REG_ZERO);
+                else
+                    host_loong64_X86OR_W(block, src_reg_c, REG_ZERO);
+                host_loong64_X86MFFLAG(block, dest_reg, 0x1a);
+                host_loong64_OR_REG(block, dest_reg, dest_reg, REG_TEMP);
+            }
+            break;
+
+        case FLAGS_SHR8:
+            host_loong64_X86SRL_B(block, src_reg_a, src_reg_b);
+            host_loong64_X86MFFLAG(block, dest_reg, carry_only ? 0x01 : (shift_gt1 ? 0x1b : 0x3b));
+            break;
+        case FLAGS_SHR16:
+            host_loong64_X86SRL_H(block, src_reg_a, src_reg_b);
+            host_loong64_X86MFFLAG(block, dest_reg, carry_only ? 0x01 : (shift_gt1 ? 0x1b : 0x3b));
+            break;
+        case FLAGS_SHR32:
+            host_loong64_X86SRL_W(block, src_reg_a, src_reg_b);
+            host_loong64_X86MFFLAG(block, dest_reg, carry_only ? 0x01 : (shift_gt1 ? 0x1b : 0x3b));
+            break;
+
+        case FLAGS_SAR8:
+            host_loong64_X86SRA_B(block, src_reg_a, src_reg_b);
+            host_loong64_X86MFFLAG(block, dest_reg, carry_only ? 0x01 : 0x1b);
+            break;
+        case FLAGS_SAR16:
+            host_loong64_X86SRA_H(block, src_reg_a, src_reg_b);
+            host_loong64_X86MFFLAG(block, dest_reg, carry_only ? 0x01 : 0x1b);
+            break;
+        case FLAGS_SAR32:
+            host_loong64_X86SRA_W(block, src_reg_a, src_reg_b);
+            host_loong64_X86MFFLAG(block, dest_reg, carry_only ? 0x01 : 0x1b);
+            break;
+
+        case FLAGS_ROL8:
+        case FLAGS_ROL16:
+        case FLAGS_ROL32:
+            if (carry_only) {
+                host_loong64_ANDI(block, dest_reg, src_reg_a, 1);
+            } else {
+                /*x86_flags.h computes CF = res[0] and OF = res[W-1] ^ res[0]
+                  purely from flags_res; rotating right by 1 reconstructs the
+                  pre-rotate-by-1 input for x86rotli.{b,h,w} 1.*/
+                if (op == FLAGS_ROL8) {
+                    host_loong64_ROTR_B_IMM(block, REG_TEMP, src_reg_a, 1);
+                    host_loong64_X86ROTLI_B(block, REG_TEMP, 1);
+                } else if (op == FLAGS_ROL16) {
+                    host_loong64_ROTR_H_IMM(block, REG_TEMP, src_reg_a, 1);
+                    host_loong64_X86ROTLI_H(block, REG_TEMP, 1);
+                } else {
+                    host_loong64_ROTR_W_IMM(block, REG_TEMP, src_reg_a, 1);
+                    host_loong64_X86ROTLI_W(block, REG_TEMP, 1);
+                }
+                host_loong64_X86MFFLAG(block, dest_reg, 0x21);
+            }
+            break;
+
+        case FLAGS_ROR8:
+        case FLAGS_ROR16:
+        case FLAGS_ROR32:
+            if (carry_only) {
+                int bit = (op == FLAGS_ROR8) ? 7 : ((op == FLAGS_ROR16) ? 15 : 31);
+                host_loong64_UBFX_D(block, dest_reg, src_reg_a, bit, 1);
+            } else {
+                /*x86_flags.h computes CF = res[W-1] and OF = res[W-1] ^ res[W-2]
+                  purely from flags_res; rotating left by 1 (rotr by W-1)
+                  reconstructs the pre-rotate-by-1 input for x86rotri.{b,h,w} 1.*/
+                if (op == FLAGS_ROR8) {
+                    host_loong64_ROTR_B_IMM(block, REG_TEMP, src_reg_a, 7);
+                    host_loong64_X86ROTRI_B(block, REG_TEMP, 1);
+                } else if (op == FLAGS_ROR16) {
+                    host_loong64_ROTR_H_IMM(block, REG_TEMP, src_reg_a, 15);
+                    host_loong64_X86ROTRI_H(block, REG_TEMP, 1);
+                } else {
+                    host_loong64_ROTR_W_IMM(block, REG_TEMP, src_reg_a, 31);
+                    host_loong64_X86ROTRI_W(block, REG_TEMP, 1);
+                }
+                host_loong64_X86MFFLAG(block, dest_reg, 0x21);
+            }
+            break;
+
+        default:
+            fatal("FLAGS_REBUILD_LBT op %u\n", op);
     }
 
     return 0;
@@ -4470,9 +4722,10 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_TEST_JNS_DEST & UOP_MASK] = codegen_TEST_JNS_DEST,
     [UOP_TEST_JS_DEST & UOP_MASK]  = codegen_TEST_JS_DEST,
 
-    [UOP_CMP_SET & UOP_MASK]  = codegen_CMP_SET,
-    [UOP_TEST_SET & UOP_MASK] = codegen_TEST_SET,
-    [UOP_BSWAP & UOP_MASK]    = codegen_BSWAP,
+    [UOP_CMP_SET & UOP_MASK]           = codegen_CMP_SET,
+    [UOP_TEST_SET & UOP_MASK]          = codegen_TEST_SET,
+    [UOP_FLAGS_REBUILD_LBT & UOP_MASK] = codegen_FLAGS_REBUILD_LBT,
+    [UOP_BSWAP & UOP_MASK]             = codegen_BSWAP,
     [UOP_IMUL & UOP_MASK]     = codegen_IMUL,
     [UOP_IMUL_OV & UOP_MASK]  = codegen_IMUL_OV,
     [UOP_MUL_HI & UOP_MASK]   = codegen_MUL_HI,
