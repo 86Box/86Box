@@ -193,6 +193,7 @@ Build `isamem_ec1834_tests` with `BUILD_TESTING=ON`, then run `ctest --test-dir 
 | Area | CMake target | CTest name or prefix |
 | --- | --- | --- |
 | [Hard disk images](disk/README.md) | `hdd_image_tests` | `HddImage`, `Qcow2` |
+| [DiskOnChip images](disk/CMakeLists.txt) | `diskonchip_image_tests` | `diskonchip_image` |
 | [Removable disks and MO](disk/removable/CMakeLists.txt) | `removable_disk_tests` | `removable_disk` |
 | [PCE, SCP and KryoFlux images](floppy/pce/CMakeLists.txt) | `pce_floppy_tests` | `pce_floppy` |
 | [ImageDisk](floppy/imd/CMakeLists.txt) | `fdd_imd_tests` | `fdd_imd` |
@@ -435,6 +436,7 @@ The replay harness ([`tests/video/rage128/replay-harness`](video/rage128/replay-
 | Area | CTest names or prefixes |
 | --- | --- |
 | [NAND flash](device/CMakeLists.txt) | `nand` |
+| [DiskOnChip](device/CMakeLists.txt) | `diskonchip` |
 | [Keyboard and serial devices](device/CMakeLists.txt) | `VectraKbcTest.`, `SerialBackend.`, `serial_board_ask`, `kbc_ec1834` |
 | [USB hubs](device/CMakeLists.txt) | `usb_hub_reset`, `usb_hubs` (GCC) |
 | [PCMCIA](pcmcia/CMakeLists.txt) | `Pcmcia.pcic`, `Pcmcia.pd6729`, `Pcmcia.cis`, `Pcmcia.mfc`, `Pcmcia.slots`, `Pcmcia.cf` |
