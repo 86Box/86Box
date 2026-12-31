@@ -21,7 +21,7 @@
 #include <86box/scsi_wd33c93.h>
 
 typedef struct maynard_t {
-    wd33c93_t wd;
+    wd33c9x_t wd;
 
     uint16_t  base;
     uint8_t   irq;

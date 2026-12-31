@@ -18,7 +18,7 @@ The retained identifier does not establish the controller fitted to an original 
 
 ## Controller and board responsibilities
 
-The current SC-98II implementation contains an independent `wd33c93b_t` controller. That component owns SCSI commands, command and message phases, transfer counts, controller interrupts and its internal FIFO. The surrounding adapter implements the C-Bus address decoder, interrupt gate, system DMA connection, option ROM window and protected-mode byte FIFO.
+The current SC-98II implementation contains an independent `wd33c9x_t` controller. That component owns SCSI commands, command and message phases, transfer counts, controller interrupts and its internal FIFO. The surrounding adapter implements the C-Bus address decoder, interrupt gate, system DMA connection, option ROM window and protected-mode byte FIFO.
 
 ```text
 PC-98 CPU and system DMA controller

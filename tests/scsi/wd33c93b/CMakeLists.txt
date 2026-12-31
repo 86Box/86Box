@@ -7,7 +7,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         ${CMAKE_CURRENT_BINARY_DIR}/include/86box/version.h)
 endif()
 
-# scsi_wd33c93b.c is included directly to drive its register-level state
+# scsi_wd33c93.c is included directly to drive its register-level state
 # machine with deterministic bus-fault injection. The real shared SCSI
 # device/bus engine is linked so command and data-phase tests cross it.
 add_executable(wd33c93b_tests ../wd33c93b_test.c
