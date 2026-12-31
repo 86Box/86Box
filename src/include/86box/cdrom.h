@@ -210,6 +210,7 @@ extern const struct cdrom_drive_types_s {
     const uint8_t single_sector_pio; /**< One logical block per DRQ for ATAPI PIO reads. */
     const uint8_t audio_hold; /**< Repeat the last spiral turn in position reports after CD-DA playback. */
     const uint8_t legacy_atapi; /**< Pre-ATAPI-standard behaviour: zero signature, packet-style IDENTIFY PACKET DEVICE, zero completion interrupt reason. */
+    double      (*volume_gain)(uint8_t volume); /**< Optional CD-DA gain curve for the drive's attenuator. */
 } cdrom_drive_types[];
 
 /* To shut up the GCC compilers. */
@@ -526,6 +527,7 @@ extern void            cdrom_get_name(const int type, char *name);
 extern char           *cdrom_get_internal_name(const int type);
 extern int             cdrom_get_from_internal_name(const char *s);
 /* TODO: Configuration migration, remove when no longer needed. */
+extern int             cdrom_get_from_config(const char *name, int *speed);
 extern int             cdrom_get_from_name(const char *s);
 extern void            cdrom_set_type(const int model, const int type);
 extern int             cdrom_get_type(const int model);

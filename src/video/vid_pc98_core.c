@@ -37,6 +37,8 @@ pc98_video_init(pc98_video_t *v, pc98_model_t model)
     }
     upd7220_init(&v->text_gdc, gdc, v, tvram_gdc_read, tvram_gdc_write);
     upd7220_init(&v->graph_gdc, gdc, v, pc98_gvram_gdc_read, pc98_gvram_gdc_write);
+    if (gdc == upd72020)
+        upd7220_set_options(&v->graph_gdc, UPD7220_OPT_CURD_HIGH);
     pc98_video_reset(v);
 }
 

@@ -1005,6 +1005,231 @@ rep_step_offset(codeblock_t *block, int off_reg, int delta_reg, int a32)
     host_loong64_UBFX_D(block, off_reg, off_reg, 0, a32 ? 32 : 16);
 }
 
+static void
+rep_emit_xvrepl(codeblock_t *block, int dst_xreg, int src_greg, int size)
+{
+    if (size == 1)
+        host_loong64_XVREPLGR2VR_B(block, dst_xreg, src_greg);
+    else if (size == 2)
+        host_loong64_XVREPLGR2VR_H(block, dst_xreg, src_greg);
+    else
+        host_loong64_XVREPLGR2VR_W(block, dst_xreg, src_greg);
+}
+
+/*Emits the forward (backward == 0) or backward (backward == 1) copy/fill
+  body. Both directions use 64 B/32 B LASX (when loong64_has_lasx is set)
+  and 16 B LSX tiers before the element-by-element scalar tail.
+  In: REG_A1 = byte_len (1..4096, multiple of size), REG_A2 = src_ptr
+      (!is_stos), REG_A3 = dst_ptr, REP_VAL = fill value (is_stos).*/
+static void
+rep_emit_copy_dir(codeblock_t *block, int is_stos, int size, int backward)
+{
+    const int step64 = backward ? -64 : 64;
+    const int step32 = backward ? -32 : 32;
+    const int step16 = backward ? -16 : 16;
+    const int step1  = backward ? -size : size;
+    const int off32a = backward ? (size - 32) : 0;
+    const int off32b = backward ? (size - 64) : 32;
+    const int off16  = backward ? (size - 16) : 0;
+    const int off8a  = backward ? (size - 8) : 0;
+    const int off8b  = backward ? (size - 16) : 8;
+    uint8_t  *target;
+    uint32_t *empty;
+    uint32_t *back;
+    uint32_t *done64 = NULL;
+
+    if (is_stos && loong64_has_lasx) {
+        uint32_t *to_scalar;
+        uint32_t *to_16;
+        uint32_t *to_32;
+        uint32_t *skip32;
+        uint32_t *skip16;
+
+        host_loong64_ORI(block, REG_A0, REG_ZERO, 16);
+        to_scalar = host_loong64_BLTU_(block, REG_A1, REG_A0);
+        host_loong64_ORI(block, REG_A0, REG_ZERO, 32);
+        to_16 = host_loong64_BLTU_(block, REG_A1, REG_A0);
+        host_loong64_ORI(block, REG_A0, REG_ZERO, 64);
+        to_32 = host_loong64_BLTU_(block, REG_A1, REG_A0);
+
+        /*64 B/iter LASX loop (REG_V_TEMP already broadcast in prologue).*/
+        codegen_alloc(block, 32);
+        target = &block_write_data[block_pos];
+        host_loong64_XVST_IMM(block, REG_V_TEMP, REG_A3, off32a);
+        host_loong64_XVST_IMM(block, REG_V_TEMP, REG_A3, off32b);
+        host_loong64_ADDI_D(block, REG_A3, REG_A3, step64);
+        host_loong64_ADDI_D(block, REG_A1, REG_A1, -64);
+        back = host_loong64_BGEU_(block, REG_A1, REG_A0);
+        host_loong64_branch_set_offset(back, target);
+        done64 = host_loong64_BEQ_(block, REG_A1, REG_ZERO);
+
+        /*Optional 32 B LASX tail (remaining < 64).*/
+        host_loong64_ORI(block, REG_A0, REG_ZERO, 32);
+        skip32 = host_loong64_BLTU_(block, REG_A1, REG_A0);
+        host_loong64_branch_set_offset(to_32, &block_write_data[block_pos]);
+        host_loong64_XVST_IMM(block, REG_V_TEMP, REG_A3, off32a);
+        host_loong64_ADDI_D(block, REG_A3, REG_A3, step32);
+        host_loong64_ADDI_D(block, REG_A1, REG_A1, -32);
+        host_loong64_branch_set_offset(skip32, &block_write_data[block_pos]);
+
+        /*Optional 16 B LSX tail (remaining < 32; $vr0 aliases $xr0[127:0]).*/
+        host_loong64_ORI(block, REG_A0, REG_ZERO, 16);
+        skip16 = host_loong64_BLTU_(block, REG_A1, REG_A0);
+        host_loong64_branch_set_offset(to_16, &block_write_data[block_pos]);
+        host_loong64_VST_IMM(block, REG_V_TEMP, REG_A3, off16);
+        host_loong64_ADDI_D(block, REG_A3, REG_A3, step16);
+        host_loong64_ADDI_D(block, REG_A1, REG_A1, -16);
+        host_loong64_branch_set_offset(skip16, &block_write_data[block_pos]);
+
+        host_loong64_branch_set_offset(to_scalar, &block_write_data[block_pos]);
+    } else {
+        uint32_t *to_scalar_early = NULL;
+        uint32_t *lasx_to_scalar  = NULL;
+
+        if (!is_stos && loong64_has_lasx) {
+            uint32_t *skip_lasx_len;
+            uint32_t *skip_lasx_ovl;
+            uint32_t *lasx_ok;
+            uint32_t *to_32;
+            uint32_t *skip32;
+            uint32_t *skip16;
+
+            host_loong64_ORI(block, REG_A0, REG_ZERO, 16);
+            to_scalar_early = host_loong64_BLTU_(block, REG_A1, REG_A0);
+            host_loong64_ORI(block, REG_A0, REG_ZERO, 32);
+            skip_lasx_len = host_loong64_BLTU_(block, REG_A1, REG_A0);
+            if (backward)
+                host_loong64_SUBX_REG(block, REG_TEMP, REG_A2, REG_A3);
+            else
+                host_loong64_SUBX_REG(block, REG_TEMP, REG_A3, REG_A2);
+            lasx_ok       = host_loong64_BGEU_(block, REG_TEMP, REG_A0);
+            skip_lasx_ovl = host_loong64_BNE_(block, REG_TEMP, REG_ZERO);
+            host_loong64_branch_set_offset(lasx_ok, &block_write_data[block_pos]);
+
+            /*64 B/iter LASX loop: interleaved xvld/xvst preserves exact
+              element order whenever |dst - src| >= 32 (or dst == src).*/
+            host_loong64_ORI(block, REG_A0, REG_ZERO, 64);
+            to_32 = host_loong64_BLTU_(block, REG_A1, REG_A0);
+            codegen_alloc(block, 48);
+            target = &block_write_data[block_pos];
+            host_loong64_XVLD_IMM(block, REG_V_TEMP, REG_A2, off32a);
+            host_loong64_XVST_IMM(block, REG_V_TEMP, REG_A3, off32a);
+            host_loong64_XVLD_IMM(block, REG_V_TEMP2, REG_A2, off32b);
+            host_loong64_XVST_IMM(block, REG_V_TEMP2, REG_A3, off32b);
+            host_loong64_ADDI_D(block, REG_A2, REG_A2, step64);
+            host_loong64_ADDI_D(block, REG_A3, REG_A3, step64);
+            host_loong64_ADDI_D(block, REG_A1, REG_A1, -64);
+            back = host_loong64_BGEU_(block, REG_A1, REG_A0);
+            host_loong64_branch_set_offset(back, target);
+            done64 = host_loong64_BEQ_(block, REG_A1, REG_ZERO);
+
+            /*Optional 32 B LASX tail (remaining < 64).*/
+            host_loong64_ORI(block, REG_A0, REG_ZERO, 32);
+            skip32 = host_loong64_BLTU_(block, REG_A1, REG_A0);
+            host_loong64_branch_set_offset(to_32, &block_write_data[block_pos]);
+            host_loong64_XVLD_IMM(block, REG_V_TEMP, REG_A2, off32a);
+            host_loong64_XVST_IMM(block, REG_V_TEMP, REG_A3, off32a);
+            host_loong64_ADDI_D(block, REG_A2, REG_A2, step32);
+            host_loong64_ADDI_D(block, REG_A3, REG_A3, step32);
+            host_loong64_ADDI_D(block, REG_A1, REG_A1, -32);
+            host_loong64_branch_set_offset(skip32, &block_write_data[block_pos]);
+
+            /*Optional straight-line 16 B LSX tail (remaining < 32; already
+              proven non-overlapping by the LASX check above).*/
+            host_loong64_ORI(block, REG_A0, REG_ZERO, 16);
+            skip16 = host_loong64_BLTU_(block, REG_A1, REG_A0);
+            host_loong64_VLD_IMM(block, REG_V_TEMP, REG_A2, off16);
+            host_loong64_VST_IMM(block, REG_V_TEMP, REG_A3, off16);
+            host_loong64_ADDI_D(block, REG_A2, REG_A2, step16);
+            host_loong64_ADDI_D(block, REG_A3, REG_A3, step16);
+            host_loong64_ADDI_D(block, REG_A1, REG_A1, -16);
+            host_loong64_branch_set_offset(skip16, &block_write_data[block_pos]);
+            lasx_to_scalar = host_loong64_B_(block);
+
+            host_loong64_branch_set_offset(skip_lasx_len, &block_write_data[block_pos]);
+            host_loong64_branch_set_offset(skip_lasx_ovl, &block_write_data[block_pos]);
+        }
+
+        /*16 B/iter LSX (MOVS) or paired st.d (non-LASX STOS) tier.*/
+        {
+            uint32_t *narrow   = NULL;
+            uint32_t *skip_ovl = NULL;
+
+            host_loong64_ORI(block, REG_A0, REG_ZERO, 16);
+            if (!to_scalar_early)
+                narrow = host_loong64_BLTU_(block, REG_A1, REG_A0);
+            if (!is_stos) {
+                uint32_t *wide;
+
+                if (backward)
+                    host_loong64_SUBX_REG(block, REG_TEMP, REG_A2, REG_A3);
+                else
+                    host_loong64_SUBX_REG(block, REG_TEMP, REG_A3, REG_A2);
+                wide     = host_loong64_BGEU_(block, REG_TEMP, REG_A0);
+                skip_ovl = host_loong64_BNE_(block, REG_TEMP, REG_ZERO);
+                host_loong64_branch_set_offset(wide, &block_write_data[block_pos]);
+            }
+            codegen_alloc(block, 32);
+            target = &block_write_data[block_pos];
+            if (!is_stos) {
+                host_loong64_VLD_IMM(block, REG_V_TEMP, REG_A2, off16);
+                host_loong64_VST_IMM(block, REG_V_TEMP, REG_A3, off16);
+                host_loong64_ADDI_D(block, REG_A2, REG_A2, step16);
+                host_loong64_ADDI_D(block, REG_A3, REG_A3, step16);
+            } else {
+                host_loong64_STRX_IMM(block, REP_VAL, REG_A3, off8a);
+                host_loong64_STRX_IMM(block, REP_VAL, REG_A3, off8b);
+                host_loong64_ADDI_D(block, REG_A3, REG_A3, step16);
+            }
+            host_loong64_ADDI_D(block, REG_A1, REG_A1, -16);
+            back = host_loong64_BGEU_(block, REG_A1, REG_A0);
+            host_loong64_branch_set_offset(back, target);
+
+            if (narrow)
+                host_loong64_branch_set_offset(narrow, &block_write_data[block_pos]);
+            if (skip_ovl)
+                host_loong64_branch_set_offset(skip_ovl, &block_write_data[block_pos]);
+        }
+        if (to_scalar_early)
+            host_loong64_branch_set_offset(to_scalar_early, &block_write_data[block_pos]);
+        if (lasx_to_scalar)
+            host_loong64_branch_set_offset(lasx_to_scalar, &block_write_data[block_pos]);
+    }
+
+    /*Scalar element-by-element tail.*/
+    empty = host_loong64_BEQ_(block, REG_A1, REG_ZERO);
+    codegen_alloc(block, 32);
+    target = &block_write_data[block_pos];
+    if (size == 1) {
+        if (!is_stos) {
+            host_loong64_LDRB_IMM(block, REG_TEMP, REG_A2, 0);
+            host_loong64_ADDI_D(block, REG_A2, REG_A2, step1);
+        }
+        host_loong64_STRB_IMM(block, is_stos ? REP_VAL : REG_TEMP, REG_A3, 0);
+        host_loong64_ADDI_D(block, REG_A3, REG_A3, step1);
+    } else if (size == 2) {
+        if (!is_stos) {
+            host_loong64_LDRH_IMM(block, REG_TEMP, REG_A2, 0);
+            host_loong64_ADDI_D(block, REG_A2, REG_A2, step1);
+        }
+        host_loong64_STRH_IMM(block, is_stos ? REP_VAL : REG_TEMP, REG_A3, 0);
+        host_loong64_ADDI_D(block, REG_A3, REG_A3, step1);
+    } else {
+        if (!is_stos) {
+            host_loong64_LDR_W_IMM(block, REG_TEMP, REG_A2, 0);
+            host_loong64_ADDI_D(block, REG_A2, REG_A2, step1);
+        }
+        host_loong64_STR_W_IMM(block, is_stos ? REP_VAL : REG_TEMP, REG_A3, 0);
+        host_loong64_ADDI_D(block, REG_A3, REG_A3, step1);
+    }
+    host_loong64_ADDI_D(block, REG_A1, REG_A1, -size);
+    back = host_loong64_BNE_(block, REG_A1, REG_ZERO);
+    host_loong64_branch_set_offset(back, target);
+    host_loong64_branch_set_offset(empty, &block_write_data[block_pos]);
+    if (done64)
+        host_loong64_branch_set_offset(done64, &block_write_data[block_pos]);
+}
+
 static void *
 build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run_func)(x86seg *seg, int32_t cycles_end))
 {
@@ -1019,7 +1244,6 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
     uint32_t *branch;
     uint32_t *branch2;
     uint8_t  *loop;
-    uint8_t  *target;
     uint8_t  *done_ret;
     uint8_t  *set_pc;
     void     *entry;
@@ -1073,21 +1297,27 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
         host_loong64_MOVX_IMM(block, REP_RL, (uint64_t) (uintptr_t) readlookup2);
     host_loong64_MOVX_IMM(block, REP_WL, (uint64_t) (uintptr_t) writelookup2);
     if (is_stos) {
-        if (size == 1) {
+        if (size == 1)
             host_loong64_LDRB_IMM(block, REP_VAL, REG_CPUSTATE, rep_state_offset(&AL));
-            host_loong64_SHL_D_IMM(block, REG_TEMP, REP_VAL, 8);
-            host_loong64_OR_REG(block, REP_VAL, REP_VAL, REG_TEMP);
-            host_loong64_SHL_D_IMM(block, REG_TEMP, REP_VAL, 16);
-            host_loong64_OR_REG(block, REP_VAL, REP_VAL, REG_TEMP);
-        } else if (size == 2) {
+        else if (size == 2)
             host_loong64_LDRH_IMM(block, REP_VAL, REG_CPUSTATE, rep_state_offset(&AX));
-            host_loong64_SHL_D_IMM(block, REG_TEMP, REP_VAL, 16);
-            host_loong64_OR_REG(block, REP_VAL, REP_VAL, REG_TEMP);
-        } else {
+        else
             host_loong64_LDR_W_IMM(block, REP_VAL, REG_CPUSTATE, rep_state_offset(&EAX));
+        if (loong64_has_lasx) {
+            rep_emit_xvrepl(block, REG_V_TEMP, REP_VAL, size);
+        } else {
+            if (size == 1) {
+                host_loong64_SHL_D_IMM(block, REG_TEMP, REP_VAL, 8);
+                host_loong64_OR_REG(block, REP_VAL, REP_VAL, REG_TEMP);
+                host_loong64_SHL_D_IMM(block, REG_TEMP, REP_VAL, 16);
+                host_loong64_OR_REG(block, REP_VAL, REP_VAL, REG_TEMP);
+            } else if (size == 2) {
+                host_loong64_SHL_D_IMM(block, REG_TEMP, REP_VAL, 16);
+                host_loong64_OR_REG(block, REP_VAL, REP_VAL, REG_TEMP);
+            }
+            host_loong64_SHL_D_IMM(block, REG_TEMP, REP_VAL, 32);
+            host_loong64_OR_REG(block, REP_VAL, REP_VAL, REG_TEMP);
         }
-        host_loong64_SHL_D_IMM(block, REG_TEMP, REP_VAL, 32);
-        host_loong64_OR_REG(block, REP_VAL, REP_VAL, REG_TEMP);
     }
 
     /*Top of the loop.*/
@@ -1187,111 +1417,14 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
     host_loong64_MUL_W(block, REG_TEMP, REP_ELEMCYC, REG_A0);
     host_loong64_SUB_W_REG(block, REP_CYCLES, REP_CYCLES, REG_TEMP);
 
-    /*Copy loop. Forward runs copy 16 bytes at a time via LSX vld/vst (MOVS)
-      or paired st.d (STOS) unless 0 < dst - src < 16.*/
+    /*Copy loop. Both directions use 64 B/32 B LASX (when available) and
+      16 B LSX tiers before the element-by-element scalar tail.*/
     branch = host_loong64_BLT_(block, REP_STEP, REG_ZERO);
-    host_loong64_ORI(block, REG_A0, REG_ZERO, 16);
-    if (!is_stos) {
-        uint32_t *wide;
-
-        host_loong64_SUBX_REG(block, REG_TEMP, REG_A3, REG_A2);
-        wide    = host_loong64_BGEU_(block, REG_TEMP, REG_A0);
-        branch2 = host_loong64_BNE_(block, REG_TEMP, REG_ZERO);
-        host_loong64_branch_set_offset(wide, &block_write_data[block_pos]);
-    } else {
-        branch2 = NULL;
-    }
-    {
-        uint32_t *narrow = host_loong64_BLTU_(block, REG_A1, REG_A0);
-        uint32_t *back;
-
-        codegen_alloc(block, 32);
-        target = &block_write_data[block_pos];
-        if (!is_stos) {
-            host_loong64_VLD_IMM(block, REG_V_TEMP, REG_A2, 0);
-            host_loong64_VST_IMM(block, REG_V_TEMP, REG_A3, 0);
-            host_loong64_ADDI_D(block, REG_A2, REG_A2, 16);
-            host_loong64_ADDI_D(block, REG_A3, REG_A3, 16);
-        } else {
-            host_loong64_STRX_IMM(block, REP_VAL, REG_A3, 0);
-            host_loong64_STRX_IMM(block, REP_VAL, REG_A3, 8);
-            host_loong64_ADDI_D(block, REG_A3, REG_A3, 16);
-        }
-        host_loong64_ADDI_D(block, REG_A1, REG_A1, -16);
-        back = host_loong64_BGEU_(block, REG_A1, REG_A0);
-        host_loong64_branch_set_offset(back, target);
-
-        host_loong64_branch_set_offset(narrow, &block_write_data[block_pos]);
-        if (branch2)
-            host_loong64_branch_set_offset(branch2, &block_write_data[block_pos]);
-    }
-    {
-        uint32_t *empty;
-        uint32_t *back;
-        uint32_t *copied;
-
-        empty = host_loong64_BEQ_(block, REG_A1, REG_ZERO);
-        codegen_alloc(block, 32);
-        target = &block_write_data[block_pos];
-        if (size == 1) {
-            if (!is_stos) {
-                host_loong64_LDRB_IMM(block, REG_TEMP, REG_A2, 0);
-                host_loong64_ADDI_D(block, REG_A2, REG_A2, 1);
-            }
-            host_loong64_STRB_IMM(block, is_stos ? REP_VAL : REG_TEMP, REG_A3, 0);
-            host_loong64_ADDI_D(block, REG_A3, REG_A3, 1);
-        } else if (size == 2) {
-            if (!is_stos) {
-                host_loong64_LDRH_IMM(block, REG_TEMP, REG_A2, 0);
-                host_loong64_ADDI_D(block, REG_A2, REG_A2, 2);
-            }
-            host_loong64_STRH_IMM(block, is_stos ? REP_VAL : REG_TEMP, REG_A3, 0);
-            host_loong64_ADDI_D(block, REG_A3, REG_A3, 2);
-        } else {
-            if (!is_stos) {
-                host_loong64_LDR_W_IMM(block, REG_TEMP, REG_A2, 0);
-                host_loong64_ADDI_D(block, REG_A2, REG_A2, 4);
-            }
-            host_loong64_STR_W_IMM(block, is_stos ? REP_VAL : REG_TEMP, REG_A3, 0);
-            host_loong64_ADDI_D(block, REG_A3, REG_A3, 4);
-        }
-        host_loong64_ADDI_D(block, REG_A1, REG_A1, -size);
-        back = host_loong64_BNE_(block, REG_A1, REG_ZERO);
-        host_loong64_branch_set_offset(back, target);
-        host_loong64_branch_set_offset(empty, &block_write_data[block_pos]);
-        copied = host_loong64_B_(block);
-
-        /*Backward runs go one element at a time.*/
-        host_loong64_branch_set_offset(branch, &block_write_data[block_pos]);
-        codegen_alloc(block, 32);
-        target = &block_write_data[block_pos];
-        if (size == 1) {
-            if (!is_stos) {
-                host_loong64_LDRB_IMM(block, REG_TEMP, REG_A2, 0);
-                host_loong64_ADDI_D(block, REG_A2, REG_A2, -1);
-            }
-            host_loong64_STRB_IMM(block, is_stos ? REP_VAL : REG_TEMP, REG_A3, 0);
-            host_loong64_ADDI_D(block, REG_A3, REG_A3, -1);
-        } else if (size == 2) {
-            if (!is_stos) {
-                host_loong64_LDRH_IMM(block, REG_TEMP, REG_A2, 0);
-                host_loong64_ADDI_D(block, REG_A2, REG_A2, -2);
-            }
-            host_loong64_STRH_IMM(block, is_stos ? REP_VAL : REG_TEMP, REG_A3, 0);
-            host_loong64_ADDI_D(block, REG_A3, REG_A3, -2);
-        } else {
-            if (!is_stos) {
-                host_loong64_LDR_W_IMM(block, REG_TEMP, REG_A2, 0);
-                host_loong64_ADDI_D(block, REG_A2, REG_A2, -4);
-            }
-            host_loong64_STR_W_IMM(block, is_stos ? REP_VAL : REG_TEMP, REG_A3, 0);
-            host_loong64_ADDI_D(block, REG_A3, REG_A3, -4);
-        }
-        host_loong64_ADDI_D(block, REG_A1, REG_A1, -size);
-        back = host_loong64_BNE_(block, REG_A1, REG_ZERO);
-        host_loong64_branch_set_offset(back, target);
-        host_loong64_branch_set_offset(copied, &block_write_data[block_pos]);
-    }
+    rep_emit_copy_dir(block, is_stos, size, 0);
+    branch2 = host_loong64_B_(block);
+    host_loong64_branch_set_offset(branch, &block_write_data[block_pos]);
+    rep_emit_copy_dir(block, is_stos, size, 1);
+    host_loong64_branch_set_offset(branch2, &block_write_data[block_pos]);
     to_break[0] = host_loong64_BLT_(block, REP_CYCLES, REP_END);
     host_loong64_B(block, loop);
 
@@ -1326,6 +1459,8 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
         host_loong64_LDRX_IMM(block, REP_RL, REG_R3, 56);
     } else {
         host_loong64_LDRX_IMM(block, REP_VAL, REG_R3, 48);
+        if (loong64_has_lasx)
+            rep_emit_xvrepl(block, REG_V_TEMP, REP_VAL, size);
     }
     host_loong64_ADDI_D(block, REG_R3, REG_R3, 64);
     rep_load_regs(block, is_stos, a32);
@@ -2772,6 +2907,10 @@ codegen_backend_init(void)
     uint8_t      large_hash  = 0;
     uint64_t     fcsr0;
 
+    loong64_probe_hwcaps();
+    pclog("LoongArch64 dynarec host extensions: LASX=%d LBT_X86=%d\n",
+          loong64_has_lasx, loong64_has_lbt_x86);
+
     codeblock      = plat_mmap(BLOCK_SIZE * sizeof(codeblock_t), 0, &large_block);
     codeblock_hash = plat_mmap(HASH_SIZE * sizeof(codeblock_t *), 0, &large_hash);
 
@@ -2897,10 +3036,12 @@ entry_check_emit(codeblock_t *block)
     uint32_t                    *fail[3 + 16];
     uint32_t                    *pass;
     uint8_t                     *fail_dest;
-    int                          nr_fail = 0;
+    int                          nr_fail      = 0;
+    int                          has_lasx_acc = 0;
+    int                          has_lsx_acc  = 0;
 
     /*Keep all short branches inside one allocator block.*/
-    codegen_alloc(block, (44 + 6 * c->nr) * 4);
+    codegen_alloc(block, (48 + 6 * c->nr) * 4);
     host_loong64_mov_imm(block, REG_A1, (uint64_t) (uintptr_t) c->dirty);
     host_loong64_LDRX_IMM(block, REG_A3, REG_A1, 0);
     host_loong64_LDRX_IMM(block, REG_A4, REG_A1, 8);
@@ -2919,13 +3060,56 @@ entry_check_emit(codeblock_t *block)
     if (c->offset)
         host_loong64_ADDX_IMM(block, REG_A1, REG_A1, c->offset);
     host_loong64_mov_imm(block, REG_A2, (uint64_t) (uintptr_t) c->chk);
-    for (int n = 0; n < c->nr; n++) {
-        host_loong64_LDRX_IMM(block, REG_A3, REG_A1, (int) c->word[n] * 8);
-        host_loong64_LDRX_IMM(block, REG_A4, REG_A2, n * 16);
-        host_loong64_LDRX_IMM(block, REG_A5, REG_A2, n * 16 + 8);
-        host_loong64_XOR_REG(block, REG_A3, REG_A3, REG_A4);
-        host_loong64_AND_REG(block, REG_A3, REG_A3, REG_A5);
-        fail[nr_fail++] = host_loong64_BNE_SHORT_(block, REG_A3, REG_ZERO);
+    for (int n = 0; n < c->nr;) {
+        if (loong64_has_lasx && (n + 3 < c->nr) && (c->word[n + 3] == c->word[n] + 3)) {
+            const int dst = has_lasx_acc ? REG_F0 : REG_F4;
+
+            /*mem = [m0, m1, m2, m3] -> xvpermi.d 0xd8 -> [m0, m2, m1, m3],
+              matching xvpickev.d / xvpickod.d lane order [e0, e2, e1, e3].*/
+            host_loong64_XVLD_IMM(block, REG_F0, REG_A1, (int) c->word[n] * 8);
+            host_loong64_XVLD_IMM(block, REG_F1, REG_A2, n * 16);
+            host_loong64_XVLD_IMM(block, REG_F2, REG_A2, n * 16 + 32);
+            host_loong64_XVPERMI_D(block, REG_F0, REG_F0, 0xd8);
+            host_loong64_XVPICKEV_D(block, REG_F3, REG_F2, REG_F1);
+            host_loong64_XVPICKOD_D(block, REG_F1, REG_F2, REG_F1);
+            host_loong64_XVXOR_V(block, REG_F0, REG_F0, REG_F3);
+            host_loong64_XVAND_V(block, dst, REG_F0, REG_F1);
+            if (has_lasx_acc)
+                host_loong64_XVOR_V(block, REG_F4, REG_F4, REG_F0);
+            has_lasx_acc = 1;
+            n += 4;
+        } else if ((c->nr >= 4) && (n + 1 < c->nr) && (c->word[n + 1] == c->word[n] + 1)) {
+            const int dst = has_lsx_acc ? REG_F0 : REG_F5;
+
+            /*vpickev.d / vpickod.d with vj=F2, vk=F1 puts F1 in D[0] and F2 in D[1].*/
+            host_loong64_VLD_IMM(block, REG_F0, REG_A1, (int) c->word[n] * 8);
+            host_loong64_VLD_IMM(block, REG_F1, REG_A2, n * 16);
+            host_loong64_VLD_IMM(block, REG_F2, REG_A2, n * 16 + 16);
+            host_loong64_VPICKEV_D(block, REG_F3, REG_F2, REG_F1);
+            host_loong64_VPICKOD_D(block, REG_F1, REG_F2, REG_F1);
+            host_loong64_VXOR_V(block, REG_F0, REG_F0, REG_F3);
+            host_loong64_VAND_V(block, dst, REG_F0, REG_F1);
+            if (has_lsx_acc)
+                host_loong64_VOR_V(block, REG_F5, REG_F5, REG_F0);
+            has_lsx_acc = 1;
+            n += 2;
+        } else {
+            host_loong64_LDRX_IMM(block, REG_A3, REG_A1, (int) c->word[n] * 8);
+            host_loong64_LDRX_IMM(block, REG_A4, REG_A2, n * 16);
+            host_loong64_LDRX_IMM(block, REG_A5, REG_A2, n * 16 + 8);
+            host_loong64_XOR_REG(block, REG_A3, REG_A3, REG_A4);
+            host_loong64_AND_REG(block, REG_A3, REG_A3, REG_A5);
+            fail[nr_fail++] = host_loong64_BNE_SHORT_(block, REG_A3, REG_ZERO);
+            n++;
+        }
+    }
+    if (has_lasx_acc) {
+        host_loong64_XVSETNEZ_V(block, 0, REG_F4);
+        fail[nr_fail++] = host_loong64_BCNEZ_SHORT_(block, 0);
+    }
+    if (has_lsx_acc) {
+        host_loong64_VSETNEZ_V(block, 0, REG_F5);
+        fail[nr_fail++] = host_loong64_BCNEZ_SHORT_(block, 0);
     }
     pass      = host_loong64_B_(block);
     fail_dest = &block_write_data[block_pos];

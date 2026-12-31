@@ -42,10 +42,7 @@
 #include <86box/pc98_sasi.h>
 #include <86box/plat_unused.h>
 
-/* The second module socket: the stereo sound module sits in the first. */
-#define MIND_HDC_PORT       0x80c0
-#define MIND_HDC_PORT_SIZE  0x0040
-
+/* The module sits in the second socket. */
 #define MIND_HDC_BLOCK_SIZE 512
 #define MIND_HDC_SPT        17
 
@@ -86,11 +83,11 @@ typedef struct mindset_sasi_t {
     pc98_sasi_t core;
     int8_t      unit_hdd[PC98_SASI_MAX_UNITS];    /* index into hdd[], -1 = none */
     uint32_t    unit_blocks[PC98_SASI_MAX_UNITS];
-    uint8_t     id_mode;
     uint8_t     irq;
     uint8_t     irq_enable;
     int         drive_type;                       /* -1 = auto, 0..3 = forced type */
     int         drive_cfg;                        /* selected MIND_HDC_CFG_* value */
+    mindset_module_t *slot;
 } mindset_sasi_t;
 
 typedef struct mind_hdc_geom_t {
@@ -149,9 +146,6 @@ mind_hdc_config_type(int cfg)
     }
 }
 
-/* The system controller's output port switches every socket's window at once. */
-static mindset_sasi_t *mind_hdc;
-
 static int
 mind_hdc_read_blocks(void *priv, unsigned unit, uint32_t lba, uint32_t count, uint8_t *buf)
 {
@@ -196,7 +190,7 @@ static void
 mind_hdc_set_irq(mindset_sasi_t *dev, int level)
 {
     dev->irq = !!level;
-    mindset_module_irq(dev->irq);
+    mindset_module_set_irq(dev->slot, dev->irq);
 }
 
 /* Every REQ clocks the interrupt flip-flop, which comes on for a status or
@@ -211,16 +205,14 @@ mind_hdc_update_irq(mindset_sasi_t *dev)
 }
 
 static uint8_t
-mind_hdc_read(uint16_t port, void *priv)
+mind_hdc_read(void *priv, uint8_t offset)
 {
     mindset_sasi_t          *dev   = (mindset_sasi_t *) priv;
     const pc98_sasi_lines_t *lines = &dev->core.lines;
     uint8_t                  ret   = 0xff;
 
-    switch (port & 0x30) {
+    switch (offset & 0x30) {
         case 0x00:
-            if (dev->id_mode)
-                ret = MIND_HDC_ID;
             break;
 
         case 0x10:
@@ -255,11 +247,11 @@ mind_hdc_read(uint16_t port, void *priv)
 }
 
 static void
-mind_hdc_write(uint16_t port, uint8_t val, void *priv)
+mind_hdc_write(void *priv, uint8_t offset, uint8_t val)
 {
     mindset_sasi_t *dev = (mindset_sasi_t *) priv;
 
-    switch (port & 0x30) {
+    switch (offset & 0x30) {
         case 0x00:
             dev->irq_enable = !!(val & 0x04);
             if (!dev->irq_enable)
@@ -293,12 +285,11 @@ mind_hdc_write(uint16_t port, uint8_t val, void *priv)
     }
 }
 
-void
-mindset_sasi_window_id_mode(int on)
-{
-    if (mind_hdc != NULL)
-        mind_hdc->id_mode = !!on;
-}
+static const mindset_module_ops_t mind_hdc_module_ops = {
+    .id    = MIND_HDC_ID,
+    .read  = mind_hdc_read,
+    .write = mind_hdc_write
+};
 
 /* The drive geometry may be larger than the cartridge geometry (for example
    647/4/17 with a 612/4/17 type); the cartridge geometry must fit inside it. */
@@ -517,11 +508,7 @@ mind_hdc_init(UNUSED(const device_t *info))
     memset(dev->unit_hdd, -1, sizeof(dev->unit_hdd));
     mind_hdc_attach(dev);
 
-    io_sethandler(MIND_HDC_PORT, MIND_HDC_PORT_SIZE,
-                  mind_hdc_read, NULL, NULL,
-                  mind_hdc_write, NULL, NULL, dev);
-
-    mind_hdc = dev;
+    dev->slot = mindset_module_register(1, &mind_hdc_module_ops, dev);
 
     return dev;
 }
@@ -531,7 +518,7 @@ mind_hdc_close(void *priv)
 {
     mindset_sasi_t *dev = (mindset_sasi_t *) priv;
 
-    mind_hdc = NULL;
+    mindset_module_unregister(dev->slot);
 
     for (int unit = 0; unit < PC98_SASI_MAX_UNITS; unit++) {
         if (dev->unit_hdd[unit] >= 0)

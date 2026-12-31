@@ -785,6 +785,25 @@ random_memory_state(svga_t *svga)
     xga_active = ONE_IN(4);
 }
 
+/* Brings a state close to those vga_window is for. */
+static void
+make_window_state(svga_t *svga)
+{
+    const int chained = svga->chain4 || svga->fb_only;
+    const int planes  = (1 << RND(5)) >> 1; /* one or none */
+    const int shift   = ONE_IN(2) ? 16 : (8 + RND(8));
+    uint32_t  bank    = RND(svga->vram_max >> shift) << shift;
+
+    if (!chained)
+        bank >>= 2 + RND(8);
+    if (RND(8))
+        svga->writemode = 0;
+    if (RND(4))
+        svga->writemask = chained ? 0x0f : planes;
+    if (RND(2))
+        svga->write_bank = bank;
+}
+
 /* The entry points, the writes first. */
 #define WRITES   7
 #define ACCESSES 14
@@ -864,6 +883,24 @@ expected_cost(const svga_t *svga, int op, int reference)
 ACCESS_FUNC(access_ref, ref_svga_)
 ACCESS_FUNC(access_cur, svga_)
 
+/* An aligned write as compiled code makes it, in C: see build_store_vga() in
+   the code generators. Returns 0 if vga_window does not take it. */
+static int
+window_write(uint32_t addr, uint32_t val, int size)
+{
+    uint32_t offset = addr - 0xa0000;
+
+    if (offset >= vga_window.len)
+        return 0;
+
+    offset += 3 * (offset & vga_window.spread);
+    cycles -= vga_window.charge[size >> 1];
+    vga_window.changed[offset >> 12] = vga_window.frames;
+    for (int i = 0; i < size; i++)
+        vga_window.vram[offset + ((vga_window.spread & 1) ? (i * 4) : i)] = val >> (i * 8);
+    return 1;
+}
+
 static int
 calls_differ(void)
 {
@@ -916,33 +953,47 @@ run_empty_mask(void)
 static int
 run_memory(void)
 {
+    static const device_t      info = { 0 };
+    static svga_t              unused;
+    static const mem_mapping_t map = { .write_b = svga_write, .write_w = svga_writew, .write_l = svga_writel, .priv = &card[CUR] };
+
     int count[ACCESSES] = { 0 };
     int wrote           = 0;
+    int direct          = 0;
 
     fill_vram();
+    svga_init(&info, &unused, NULL, 1 << 16, NULL, NULL, NULL, NULL, NULL); /* sets vga_window.set */
 
     for (int n = 0; n < cases; n++) {
-        const svga_t *s = &card[REF];
+        const svga_t *s      = &card[REF];
+        const int     window = (n & 3) == 3; /* writes go through vga_window if it takes them */
         size_t        used;
         size_t        pages;
 
         for (int c = 0; c < 2; c++) {
             rng = case_seed(n);
             random_memory_state(&card[c]);
+            if (window)
+                make_window_state(&card[c]);
         }
+        vga_window_drop();
+        if (window)
+            vga_window.set(&map);
         used  = s->vram_max + SPARE_VRAM;
         pages = (s->vram_max >> 12) + 1;
         for (int c = 0; c < 2; c++)
             memset(changed[c], 0, pages);
 
         for (int i = 0; i < 8; i++) {
-            const int op  = RND(ACCESSES);
+            const int op  = RND(window ? 3 : ACCESSES);
             uint32_t  val = RND32();
             uint32_t  addr;
-            uint32_t  ret[2];
+            uint32_t  ret[2] = { 0 };
             int       cost[2];
 
-            if (!accesses[op].linear)
+            if (window)
+                addr = 0xa0000 + (RND(ONE_IN(4) ? 0x20000 : 0x10000) & -accesses[op].width);
+            else if (!accesses[op].linear)
                 addr = 0xa0000 + RND(0x20000);
             else if (ONE_IN(4)) /* around the end of memory, in each layout */
                 addr = (s->vram_max >> RND(5)) - 8 + RND(16);
@@ -955,8 +1006,11 @@ run_memory(void)
                 calls[c].n = 0;
                 call_log   = &calls[c];
                 cycles     = 1000;
-                ret[c]     = (c == REF) ? access_ref(op, addr, val, &card[c]) : access_cur(op, addr, val, &card[c]);
-                cost[c]    = 1000 - cycles;
+                if ((c == CUR) && window_write(addr, val, accesses[op].width))
+                    direct++;
+                else
+                    ret[c] = (c == REF) ? access_ref(op, addr, val, &card[c]) : access_cur(op, addr, val, &card[c]);
+                cost[c] = 1000 - cycles;
             }
             call_log = NULL;
             count[op]++;
@@ -967,6 +1021,8 @@ run_memory(void)
                 continue;
 
             printf("FAIL %s(%08x, %08x), access %d of case %d of seed %" PRIu64 "\n", accesses[op].name, addr, val, i, n, seed);
+            if (vga_window.len)
+                printf("  vga_window was set, spread %x, write_bank %x\n", vga_window.spread, s->write_bank);
             if (ret[REF] != ret[CUR])
                 printf("  read %08x instead of %08x\n", ret[CUR], ret[REF]);
             if (expected != cost[CUR])
@@ -1007,6 +1063,11 @@ run_memory(void)
     for (int op = 0; op < ACCESSES; op++)
         printf("ok   %-34s %d accesses\n", accesses[op].name, count[op]);
 
+    printf("ok   %d writes were made through vga_window\n", direct);
+    if (!direct && (cases >= 1000)) {
+        printf("FAIL no write goes through vga_window\n");
+        return 1;
+    }
     printf("     %d of %d states had a write that reached display memory\n", wrote, cases);
     if (wrote < cases / 2) {
         printf("FAIL too few writes reach display memory\n");

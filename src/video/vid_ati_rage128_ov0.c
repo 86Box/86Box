@@ -21,9 +21,10 @@
  *          (R128DisplayVideo422, R128DisplayVideo420, R128ResetVideo).
  *          The DDX's register header names the registers and some fields
  *          as macros, such as R128_OV0_KEY_CNTL. Where the supplement and
- *          the DDX disagree, the comment at that spot says so. No public
+ *          the DDX disagree, the comment at that spot says so. No Rage 128
  *          document gives the subpicture register layout; it is modeled
- *          from what the driver writes.
+ *          from what the driver writes and from the guide of a related
+ *          chip, the Mobility M6 [4].
  *
  *          The compositor is a model, not the chip's datapath: it runs
  *          the chip's two- and four-tap filters on the documented phase
@@ -44,6 +45,10 @@
  *          [3] ATI Technologies, "RAGE 128 VR / RAGE 128 GL Graphics
  *              Controller Specifications", GCS-C04100 Rev 0.05, November
  *              1998 (the subpicture unit). Cited as "GCS: ...".
+ *
+ *          [4] ATI Technologies, "Mobility M6 Register Reference Guide",
+ *              RRG-216M6-00-01OEM, August 2000 (section 2.28, the
+ *              subpicture registers of a related chip).
  *
  * Authors: skiretic.
  *
@@ -542,22 +547,26 @@ rage128_ov0_reset(rage128_t *dev)
 /* DVD subpicture block (0x0540-0x0588).                               */
 /* ------------------------------------------------------------------ */
 
-/* No public document gives this block's register layout. The GCS lists
-   the unit: a 2 bpp DVD subpicture decoder with button support, and a
-   scaler (GCS: DVD Subpicture Decoder and Scaler, p. 4-4 / PDF 52). The
-   registers here are modeled from what the driver writes.
+/* The GCS lists the unit: a 2 bpp DVD subpicture decoder with button
+   support, and a scaler (GCS: DVD Subpicture Decoder and Scaler, p. 4-4 /
+   PDF 52). The Rage 128 guides give no register layout for it. The guide
+   of a related chip, the Mobility M6, does, at the same offsets
+   (Mobility M6 Register Reference Guide: SUBPIC_CNTL, page 2-265, PDF
+   page 273). The Rage 128 driver's writes agree with it except in the
+   palette, where the guide has Cb in [7:0] and Cr in [15:8] and the
+   driver writes them the other way around (RE: ATIMCRAA.DLL @b0112500);
+   the model follows the driver there.
 
    Reads return the programmed value. The driver read-modify-writes
    RAGE128_SUBPIC_CNTL around each update, so a read that returned
-   anything else would make it drop the display enable. Writes collect in
-   subpic.regs, and the compositor copies them to subpic.active once per
-   frame. The supplement's OV0_LOCK text has the subpicture registers
-   updated at vertical blank along with the scaler's (Multimedia
-   supplement: OV0_REG_LOAD_CNTL), and the driver rewrites the pixel data
-   pointer and flips its double buffer mid-frame without a strobe, so
-   reading the registers live on each line would tear the subtitle.
-   RAGE128_SUBPIC_CNTL_NEW_FRAME reads back clear, like a strobe that has
-   been taken. */
+   anything else would make it drop the display enable or the button
+   highlight enable. Writes collect in subpic.regs, and the compositor
+   copies them to subpic.active once per frame. The supplement's OV0_LOCK
+   text has the subpicture registers updated at vertical blank along with
+   the scaler's (Multimedia supplement: OV0_REG_LOAD_CNTL), and the
+   driver rewrites the pixel data pointer and flips its double buffer
+   mid-frame, so reading the registers live on each line would tear the
+   subtitle. */
 
 int
 rage128_subpic_reg_read(rage128_t *dev, uint32_t off, uint32_t *val)
@@ -567,8 +576,6 @@ rage128_subpic_reg_read(rage128_t *dev, uint32_t off, uint32_t *val)
 
     if (off == RAGE128_SUBPIC_PALETTE_DATA)
         *val = dev->subpic.pal[dev->subpic.regs[RAGE128_SUBPIC_REG(RAGE128_SUBPIC_PALETTE_INDEX)] & 0xf];
-    else if (off == RAGE128_SUBPIC_CNTL)
-        *val = dev->subpic.regs[0] & ~RAGE128_SUBPIC_CNTL_NEW_FRAME;
     else
         *val = dev->subpic.regs[RAGE128_SUBPIC_REG(off)];
     return 1;
@@ -642,22 +649,32 @@ subpic_blend(rage128_t *dev, int out_x, int out_row, int *y, int *cb, int *cr)
        [2n+1:2n]. This order is the one that decodes a captured subtitle
        correctly; most significant first decodes solid menu rectangles
        the same way but garbles text. RAGE128_SUBPIC_PXD_A points at the
-       display area's first row, y0, not at row 0: the driver's buffer
-       holds exactly the display-area rows and other data follows it, so
-       the row index is taken relative to y0. */
+       display area's first pixel, (x0, y0), not at column 0 of row 0:
+       the driver's buffer holds exactly the display area, the unit in
+       which a DVD subpicture's run-length data is coded, and other data
+       follows it. Both the row and the column are therefore taken
+       relative to the area's corner, and the pixel's place in its byte
+       follows the relative column. */
     uint32_t a = (r[RAGE128_SUBPIC_REG(RAGE128_SUBPIC_PXD_A)]
-                  + (uint32_t) (sv - y0) * pitch + ((uint32_t) su >> 2))
+                  + (uint32_t) (sv - y0) * pitch + ((uint32_t) (su - x0) >> 2))
         & dev->vram_mask;
-    int cl = (dev->svga.vram[a] >> ((su & 3) * 2)) & 3;
+    int cl = (dev->svga.vram[a] >> (((su - x0) & 3) * 2)) & 3;
 
     /* Button highlight: inside the rectangle given by RAGE128_SUBPIC_HL_TOP
        and RAGE128_SUBPIC_HL_BOTTOM, RAGE128_SUBPIC_HL_COLOR_CONTRAST
-       replaces the global color and contrast word. */
+       replaces the global color and contrast word, but only while
+       RAGE128_SUBPIC_CNTL_BTN_HLI_ON is set: "This bit indicates the
+       on/off state of the Button Highlight feature" (Mobility M6 Register
+       Reference Guide: SUBPIC_CNTL, page 2-265, PDF page 273). At the end
+       of a menu the driver clears the bit (RE: ATIMCRAA.DLL @b01131d0)
+       and leaves the last button's rectangle in the registers, where it
+       can lie over the film's subtitles. */
     uint32_t cc  = r[RAGE128_SUBPIC_REG(RAGE128_SUBPIC_COLOR_CONTRAST)];
     uint32_t hlt = r[RAGE128_SUBPIC_REG(RAGE128_SUBPIC_HL_TOP)];
     uint32_t hlb = r[RAGE128_SUBPIC_REG(RAGE128_SUBPIC_HL_BOTTOM)];
 
-    if ((hlb & 0x3ff) > (hlt & 0x3ff) && ((hlb >> 16) & 0x3ff) > ((hlt >> 16) & 0x3ff)
+    if ((r[RAGE128_SUBPIC_REG(RAGE128_SUBPIC_CNTL)] & RAGE128_SUBPIC_CNTL_BTN_HLI_ON)
+        && (hlb & 0x3ff) > (hlt & 0x3ff) && ((hlb >> 16) & 0x3ff) > ((hlt >> 16) & 0x3ff)
         && su >= (int) (hlt & 0x3ff) && su <= (int) (hlb & 0x3ff)
         && sv >= (int) ((hlt >> 16) & 0x3ff) && sv <= (int) ((hlb >> 16) & 0x3ff))
         cc = r[RAGE128_SUBPIC_REG(RAGE128_SUBPIC_HL_COLOR_CONTRAST)];

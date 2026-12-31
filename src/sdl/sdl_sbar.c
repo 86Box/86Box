@@ -321,6 +321,13 @@ sdl_sbar_rebuild(void)
         sdl_sbar_add(IND_HDD, HDD_BUS_SCSI, SDL_ICON_hard_disk, SDL_SBAR_STYLE_ACTIVE, 1);
 }
 
+void
+sdl_sbar_get_device(int i, int *kind, int *index)
+{
+    *kind  = sdl_sbar_panes[i].kind;
+    *index = sdl_sbar_panes[i].index;
+}
+
 int
 sdl_sbar_poll(void)
 {

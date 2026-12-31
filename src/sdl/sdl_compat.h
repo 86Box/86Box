@@ -107,6 +107,12 @@ SDL_GetWindowSizeInPixels(SDL_Window *window, int *w, int *h)
 #    define SDL_EVENT_RENDER_DEVICE_RESET  SDL_RENDER_DEVICE_RESET
 #    define SDL_EVENT_USER                 SDL_USEREVENT
 
+#    define SDL_KMOD_CTRL  KMOD_CTRL
+#    define SDL_KMOD_SHIFT KMOD_SHIFT
+#    define SDL_KMOD_ALT   KMOD_ALT
+#    define SDL_KMOD_GUI   KMOD_GUI
+#    define SDL_KMOD_NUM   KMOD_NUM
+
 /*
  * SDL2 reports window events as one SDL_WINDOWEVENT type with a sub-event;
  * SDL3 gives each its own type. SDLCompat_GetEventType() translates them to
@@ -219,6 +225,56 @@ SDLCompat_GetKeyScancode(const SDL_Event *event)
     return event->key.keysym.scancode;
 #else
     return event->key.scancode;
+#endif
+}
+
+static inline SDL_Keycode
+SDLCompat_GetKeycode(const SDL_Event *event)
+{
+#ifdef USE_SDL2_LIB
+    return event->key.keysym.sym;
+#else
+    return event->key.key;
+#endif
+}
+
+static inline SDL_Keymod
+SDLCompat_GetKeyMod(const SDL_Event *event)
+{
+#ifdef USE_SDL2_LIB
+    return (SDL_Keymod) event->key.keysym.mod;
+#else
+    return event->key.mod;
+#endif
+}
+
+/* What the event's key gives with Shift. SDL2 can't tell, so a US layout is
+ * assumed there; 0 for a key without a symbol of its own. */
+static inline SDL_Keycode
+SDLCompat_GetShiftedKeycode(const SDL_Event *event)
+{
+#ifdef USE_SDL2_LIB
+    static const char keys[]    = "`1234567890-=[]\\;',./";
+    static const char shifted[] = "~!@#$%^&*()_+{}|:\"<>?";
+    const SDL_Keycode key       = event->key.keysym.sym;
+
+    for (size_t i = 0; keys[i] != '\0'; i++) {
+        if (key == (SDL_Keycode) keys[i])
+            return (SDL_Keycode) shifted[i];
+    }
+    return 0;
+#else
+    return SDL_GetKeyFromScancode(event->key.scancode, SDL_KMOD_SHIFT, false);
+#endif
+}
+
+static inline bool
+SDLCompat_OpenURL(const char *url)
+{
+#ifdef USE_SDL2_LIB
+    return SDL_OpenURL(url) == 0;
+#else
+    return SDL_OpenURL(url);
 #endif
 }
 

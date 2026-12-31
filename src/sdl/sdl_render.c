@@ -24,6 +24,7 @@
 #include "sdl_osd.h"
 #include "sdl_shader.h"
 #ifdef USE_SDL_IMGUI_UI
+#    include "sdl_hotkey.h"
 #    include "sdl_ui.h"
 #    include "sdl_ui_modal.h"
 #    include "sdl_ui_sbar.h"
@@ -223,29 +224,82 @@ sdl_can_reinit(void)
     return !osd_in_frame();
 }
 
-/* Height in output pixels of the bars below the emulator image. */
+/* An open menu goes with its context, so the guest's new size waits for it. */
 static int
-sdl_ui_reserved_height(int output_h)
+sdl_can_resize(void)
 {
 #ifdef USE_SDL_IMGUI_UI
-    const int bar_h = sdl_fs ? 0 : sdl_ui_status_bar_height();
-    int       win_w = 0;
-    int       win_h = 0;
-    int       bar_px;
+    if (sdl_ui_menu_is_open())
+        return 0;
+#endif
+    return sdl_can_reinit();
+}
 
-    if (bar_h == 0)
+/* Height in output pixels of the bars above and below the emulator image, and
+   of the one above it alone. In fullscreen they cover the image instead. */
+static int
+sdl_ui_reserved_height(int output_h, int *top_px)
+{
+    *top_px = 0;
+#ifdef USE_SDL_IMGUI_UI
+    const int top_h  = sdl_fs ? 0 : sdl_ui_menu_bar_height();
+    const int bars_h = sdl_fs ? 0 : (top_h + sdl_ui_status_bar_height());
+    int       win_w  = 0;
+    int       win_h  = 0;
+    int       bars_px;
+
+    if (bars_h == 0)
         return 0;
 
-    /* The bar is sized in window coordinates; the output may be denser. */
+    /* The bars are sized in window coordinates; the output may be denser. */
     SDL_GetWindowSize(sdl_win, &win_w, &win_h);
-    bar_px = (win_h > 0) ? (int) lround((double) bar_h * output_h / win_h) : bar_h;
+    const double density = (win_h > 0) ? ((double) output_h / win_h) : 1.0;
+    bars_px              = (int) lround(bars_h * density);
+    if (bars_px >= output_h)
+        return 0;
 
-    return (bar_px < output_h) ? bar_px : 0;
+    *top_px = (int) lround(top_h * density);
+    return bars_px;
 #else
     (void) output_h;
     return 0;
 #endif
 }
+
+#ifdef USE_SDL_IMGUI_UI
+/* The window's height still has to change by this much. Event thread only. */
+static int height_pending = 0;
+
+/* The bars take up this much more or less of the window: keep the emulator
+   image's size. Event thread only. */
+void
+sdl_adjust_window_height(int by)
+{
+    height_pending += by;
+    sdl_apply_window_height();
+}
+
+/* In fullscreen or maximized it waits until the window has a size of its own
+   again. Event thread only. */
+void
+sdl_apply_window_height(void)
+{
+    int w = 0;
+    int h = 0;
+
+    if ((height_pending == 0) || !sdl_enabled)
+        return;
+
+    SDL_LockMutex(sdl_mutex);
+    if (!sdl_fs && !(SDL_GetWindowFlags(sdl_win) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED))) {
+        SDL_GetWindowSize(sdl_win, &w, &h);
+        cur_wh += height_pending;
+        SDL_SetWindowSize(sdl_win, w, h + height_pending);
+        height_pending = 0;
+    }
+    SDL_UnlockMutex(sdl_mutex);
+}
+#endif
 
 /* Draw the UI and the OSD over the emulator image. The OSD gets the whole
    output, bars included. */
@@ -271,9 +325,10 @@ sdl_real_blit(SDLCompat_RenderRect *r_src)
     int      winx;
     int      winy;
     int      bar_px;
+    int      top_px;
 
     sdl_get_output_size(&winx, &winy);
-    bar_px = sdl_ui_reserved_height(winy);
+    bar_px = sdl_ui_reserved_height(winy, &top_px);
 
     r_dst   = *r_src;
     r_dst.x = r_dst.y = 0;
@@ -292,6 +347,7 @@ sdl_real_blit(SDLCompat_RenderRect *r_src)
     } else {
         r_dst.w *= ((float) winx / (float) r_dst.w);
         r_dst.h *= ((float) (winy - bar_px) / (float) r_dst.h);
+        r_dst.y = top_px;
     }
 
 #ifdef USE_SDL_SHADER_PIPELINE
@@ -341,7 +397,7 @@ sdl_blit(int x, int y, int w, int h)
 
     SDL_LockMutex(sdl_mutex);
 
-    if (resize_pending && sdl_can_reinit()) {
+    if (resize_pending && sdl_can_resize()) {
         if (!video_fullscreen)
             sdl_resize(resize_w, resize_h);
         resize_pending = 0;
@@ -366,9 +422,10 @@ sdl_present_empty(void)
     int winx;
     int winy;
     int bar_px;
+    int top_px;
 
     sdl_get_output_size(&winx, &winy);
-    bar_px = sdl_ui_reserved_height(winy);
+    bar_px = sdl_ui_reserved_height(winy, &top_px);
 
 #    ifdef USE_SDL_SHADER_PIPELINE
     if (!sdl_shader_active())
@@ -401,7 +458,7 @@ sdl_redraw(int x, int y, int w, int h)
     SDL_LockMutex(sdl_mutex);
 
     /* The window gets its size, bars included, from the first resize. */
-    if (resize_pending && sdl_can_reinit()) {
+    if (resize_pending && sdl_can_resize()) {
         if (!video_fullscreen)
             sdl_resize(resize_w, resize_h);
         resize_pending = 0;
@@ -525,6 +582,7 @@ sdl_reinit_texture(void)
     if (sdl_render == NULL)
         return;
 
+    SDLCompat_SetRenderScaleHint(video_filter_method);
     sdl_tex = SDL_CreateTexture(sdl_render, SDL_PIXELFORMAT_ARGB8888,
                                 SDL_TEXTUREACCESS_STREAMING, 2048, 2048);
     if (sdl_tex == NULL) {
@@ -589,8 +647,10 @@ sdl_resize(int x, int y)
     ww = x;
     wh = y;
 #ifdef USE_SDL_IMGUI_UI
-    /* Room for the status bar below the emulator image. */
-    wh += sdl_ui_status_bar_height();
+    /* Room for the bars above and below the emulator image. */
+    wh += sdl_ui_menu_bar_height() + sdl_ui_status_bar_height();
+    if (!(SDL_GetWindowFlags(sdl_win) & SDL_WINDOW_MAXIMIZED))
+        height_pending = 0;
 #endif
 
     cur_w = x;
@@ -613,10 +673,7 @@ sdl_reload(void)
 {
     if (sdl_flags & RENDERER_HARDWARE) {
         SDL_LockMutex(sdl_mutex);
-
-        SDLCompat_SetRenderScaleHint(video_filter_method);
         sdl_reinit_texture();
-
         SDL_UnlockMutex(sdl_mutex);
     }
 }
@@ -798,6 +855,10 @@ update_mouse_msg(void)
     char       *cp;
     const int   release_buttons = mouse_get_release_buttons();
     const char *release_msg;
+#ifdef USE_SDL_IMGUI_UI
+    const char *keys = sdl_hotkey_text("release_mouse");
+    char        release_text[112];
+#endif
 
     if (release_buttons & MOUSE_RELEASE_MIDDLE)
         release_msg = "Press CTRL-SHIFT-G or middle button to release mouse";
@@ -805,6 +866,17 @@ update_mouse_msg(void)
         release_msg = "Press CTRL-SHIFT-G or side button to release mouse";
     else
         release_msg = "Press CTRL-SHIFT-G to release mouse";
+
+#ifdef USE_SDL_IMGUI_UI
+    /* The keys can be changed there. This becomes part of a format string. */
+    if ((keys != NULL) && (strchr(keys, '%') != NULL))
+        keys = NULL;
+    snprintf(release_text, sizeof(release_text), "Press %s%s%s to release mouse", (keys != NULL) ? keys : "",
+             ((keys != NULL) && release_buttons) ? " or " : "",
+             (release_buttons & MOUSE_RELEASE_MIDDLE) ? "middle button" :
+             (release_buttons & MOUSE_RELEASE_THUMB)  ? "side button" : "");
+    release_msg = ((keys != NULL) || release_buttons) ? release_text : "Mouse captured";
+#endif
 
     if (!cpu_override)
         strncpy(cpufamily, cpu_f->name, sizeof(cpufamily) - 1);

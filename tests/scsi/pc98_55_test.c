@@ -390,13 +390,13 @@ test_bank_and_reset(void *dev)
     CHECK(rom_mapping->exec[0] == 0xe9);
     CHECK(io_read(0xcc0, dev) == 0 && irq_mask == 0);
     write_reg(dev, 0x30, 0x04);
-    write_reg(dev, WD_SOURCE_ID, WD_SRC_ER | WD_SRC_ES | 2);
-    CHECK(read_reg(dev, WD_SOURCE_ID) == (WD_SRC_ER | WD_SRC_ES | 2));
+    write_reg(dev, WD33C9X_SOURCE_ID, WD33C9X_SRC_ER | WD33C9X_SRC_ES | 2);
+    CHECK(read_reg(dev, WD33C9X_SOURCE_ID) == (WD33C9X_SRC_ER | WD33C9X_SRC_ES | 2));
     write_reg(dev, 0x18, 0x00);
     CHECK(io_read(0xcc0, dev) == 0x80);
     CHECK(irq_mask == (1u << 5));
     CHECK(read_reg(dev, 0x17) == 0);
-    CHECK(read_reg(dev, WD_SOURCE_ID) == 0);
+    CHECK(read_reg(dev, WD33C9X_SOURCE_ID) == 0);
     CHECK(io_read(0xcc0, dev) == 0 && irq_mask == 0);
     CHECK(read_reg(dev, 0x33) == 0x0f); /* IRQ5, host ID7 */
 
@@ -546,15 +546,15 @@ test_level2_select_transfer_dma(void *dev, unsigned expected_irq)
 static void
 test_pace_start(void)
 {
-    wd33c93_t wd = { 0 };
+    wd33c9x_t wd = { 0 };
 
-    wd33c93_pace_init(&wd, 0.1, 50.0, 10.0);
+    wd33c9x_pace_init(&wd, 0.1, 50.0, 10.0);
     wd.xfer_count = 8;
-    CHECK(wd33c93_pace_start(&wd) == 10.0);
+    CHECK(wd33c9x_pace_start(&wd) == 10.0);
     wd.pace_started   = 0;
     wd.xfer_count     = 10;
     wd.scsibus.period = 502.0; /* 2 us of it is the bus time of 10 bytes */
-    CHECK(wd33c93_pace_start(&wd) == 501.0);
+    CHECK(wd33c9x_pace_start(&wd) == 501.0);
     CHECK(wd.scsibus.period == 0.0);
 }
 
@@ -637,7 +637,7 @@ test_disconnect_partial_write(void *dev)
     CHECK(target_completions == 0);
     CHECK(read_reg(dev, 0x17) == 0x48);
 
-    write_reg(dev, 0x18, WD_CMD_DISCONNECT);
+    write_reg(dev, 0x18, WD33C9X_CMD_DISCONNECT);
     CHECK(target_stops == stops + 1);
     CHECK(target_completions == 1);
     CHECK(disk_write_buf[64] == 0);
@@ -822,7 +822,7 @@ test_zero_count_and_transfer_pad_and_verify(void *dev)
     io_write(0xcc4, 0x01, dev);
     write_reg(dev, 0x18, 0x09);
     run_timers();
-    CHECK(((pc98_55_t *) dev)->wd.state == WD_STATE_TRANSFER);
+    CHECK(((pc98_55_t *) dev)->wd.state == WD33C9X_STATE_TRANSFER);
     CHECK(disk_write_buf[0] == 0xff);
     io_write(0xcc4, 0x02, dev);
     write_reg(dev, 0x18, 0x01); /* ABORT */

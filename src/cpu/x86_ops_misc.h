@@ -780,6 +780,21 @@ opLOCK(uint32_t fetchdat)
     if (cpu_state.abrt)
         return 0;
 
+    /* The 80286 (here with the interpreter overridden) locks any instruction,
+       but in protected mode only at a CPL no greater than IOPL. */
+    if (!is386) {
+        cpu_state.pc++;
+
+        if ((msw & 1) && (CPL > ((cpu_state.flags >> 12) & 3))) {
+            x86gpf(NULL, 0);
+            return 1;
+        }
+
+        CLOCK_CYCLES(4);
+        PREFETCH_PREFIX();
+        return x86_opcodes[(fetchdat & 0xff) | cpu_state.op32](fetchdat >> 8);
+    }
+
     /* Past any prefixes after the LOCK to the opcode it applies to */
     opcode = fetchdat & 0xff;
     while ((pc - cpu_state.pc) < 14) {

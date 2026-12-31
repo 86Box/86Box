@@ -31,7 +31,7 @@
 #include <86box/rom.h>
 #include <86box/scsi.h>
 #include <86box/scsi_device.h>
-#include <86box/scsi_wd33c93.h>
+#include <86box/scsi_wd33c9x.h>
 #include <86box/scsi_wdatxt.h>
 #include <86box/timer.h>
 
@@ -56,7 +56,7 @@
 #define DMA_TICK_BYTES 13
 
 typedef struct wdatxt_t {
-    wd33c93_t wd;
+    wd33c9x_t wd;
     rom_t     bios_rom;
 
     uint16_t base;
@@ -180,10 +180,10 @@ wdatxt_dma_callback(void *priv)
     wdatxt_t *dev = (wdatxt_t *) priv;
 
     dev->dma_credit = DMA_TICK_BYTES;
-    wd33c93_service_dma(&dev->wd);
+    wd33c9x_service_dma(&dev->wd);
     dev->dma_credit = 0;
 
-    if ((dev->wd.state == WD_STATE_TRANSFER) && (dev->wd.tx_mode != WD_TX_PIO))
+    if ((dev->wd.state == WD33C9X_STATE_TRANSFER) && (dev->wd.tx_mode != WD33C9X_TX_PIO))
         timer_on_auto(&dev->dma_timer, DMA_TICK_US);
 }
 
@@ -215,7 +215,7 @@ wdatxt_ctrl_write(wdatxt_t *dev, uint8_t val)
 
     if (rising & CTRL_CHIP_RESET) {
         timer_stop(&dev->dma_timer);
-        wd33c93_reset(&dev->wd);
+        wd33c9x_reset(&dev->wd);
     }
 
     wdatxt_update_irq(dev);
@@ -232,7 +232,7 @@ wdatxt_read(uint16_t port, void *priv)
     if (port & 0x08)
         ret = ~dev->jumpers;
     else
-        ret = wd33c93_port_read(&dev->wd, port & 0x01);
+        ret = wd33c9x_port_read(&dev->wd, port & 0x01);
 
     wdatxt_log("WDATXT: in  %04x = %02x\n", port, ret);
     return ret;
@@ -248,7 +248,7 @@ wdatxt_write(uint16_t port, uint8_t val, void *priv)
     if (port & 0x08)
         wdatxt_ctrl_write(dev, val);
     else if (!(dev->ctrl & CTRL_CHIP_RESET))
-        wd33c93_port_write(&dev->wd, port & 0x01, val);
+        wd33c9x_port_write(&dev->wd, port & 0x01, val);
 }
 
 static void
@@ -259,7 +259,7 @@ wdatxt_reset(void *priv)
     timer_stop(&dev->dma_timer);
     dev->ctrl       = 0;
     dev->dma_credit = 0;
-    wd33c93_reset(&dev->wd);
+    wd33c9x_reset(&dev->wd);
     wdatxt_update_irq(dev);
 }
 
@@ -282,9 +282,11 @@ wdatxt_init(UNUSED(const device_t *info))
         rom_init(&dev->bios_rom, WDATXT_ROM, device_get_config_hex20("bios_addr"),
                  0x2000, 0x1fff, 0, MEM_MAPPING_EXTERNAL);
 
+    wd33c9x_init_model(&dev->wd, WD33C93A, 0);
+
     dev->wd.bus         = bus;
     dev->wd.priv        = dev;
-    dev->wd.iface       = WD_IFACE_INDIRECT;
+    dev->wd.iface       = WD33C9X_IFACE_INDIRECT;
     dev->wd.full_select = 1;
     dev->wd.irq_ena     = wdatxt_irq;
     dev->wd.dma_enabled = wdatxt_dma_enabled;
@@ -314,6 +316,7 @@ wdatxt_close(void *priv)
     wdatxt_t *dev = (wdatxt_t *) priv;
 
     timer_disable(&dev->dma_timer);
+    wd33c9x_shutdown(&dev->wd);
     free(dev);
 }
 

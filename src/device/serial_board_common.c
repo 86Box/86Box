@@ -35,6 +35,7 @@ static const struct {
     { &isa_serial_16550_device    },
     { &pc9861k_device             },
     { &robotron_ask_device        },
+    { &ibm_mca_serial_device      },
     { NULL                        }
     // clang-format on
 };
@@ -78,7 +79,7 @@ serial_board_get_uart(int board)
 
     dev = serial_board_devices[board].dev;
     /* These boards carry their own chips. */
-    if ((dev == &pc9861k_device) || (dev == &robotron_ask_device))
+    if ((dev == &pc9861k_device) || (dev == &robotron_ask_device) || (dev == &ibm_mca_serial_device))
         return NULL;
 
     switch (dev->local) {
@@ -136,6 +137,8 @@ serial_board_get_ports(int m, int board)
             ports |= 0x03;
         if (adapters & 2)
             ports |= 0x0c;
+    } else if (dev == &ibm_mca_serial_device) {
+        ports |= 0x0c; /* COM3 and COM4 */
     } else if (serial_board_get_uart(board)) {
         /* serial_standalone_init() fills all remaining user slots. */
         ports = (1 << (SERIAL_MAX - 1)) - 1;

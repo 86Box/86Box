@@ -57,6 +57,10 @@ extern int sdl_sbar_poll(void);
 extern int  sdl_sbar_count(void);
 extern void sdl_sbar_get_look(int i, sdl_sbar_look_t *look);
 
+/* Which device the icon at position i is for: an indicator_kind_t, whose first
+ * values are those of media_kind_t, and its index. */
+extern void sdl_sbar_get_device(int i, int *kind, int *index);
+
 /* The keyboard's lock lights the machine has, left to right: Num, Caps,
  * Scroll and Kana Lock, like in Qt. Fills icons (sdl_icon_t) with each
  * one's on or off icon and returns how many. */

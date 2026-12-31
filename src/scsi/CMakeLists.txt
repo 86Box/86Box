@@ -34,11 +34,10 @@ add_library(scsi OBJECT
     scsi_ncr5380.c
     scsi_ncr53c400.c
     scsi_ncr53c8xx.c
-    scsi_wd33c93.c
-    scsi_wd33c93b.c
+    scsi_wd33c9x.c
     scsi_wdatxt.c
-    scsi_cei3plus.c
     scsi_pcscsi.c
+    scsi_cei3plus.c
     scsi_pc9801_55.c
     scsi_pc9801_92.c
     scsi_iodata_sc98.c

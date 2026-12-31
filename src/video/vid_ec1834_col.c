@@ -63,7 +63,7 @@
 #define CTRL_INDEX  0x0f
 #define CTRL_P0     0x01 /* plane 0 or 2 */
 #define CTRL_P1     0x02 /* plane 1 or 3 */
-#define CTRL_BOTH   0x04 /* write both groups */
+#define CTRL_BOTH   0x04 /* write both groups, only with P0 and P1 */
 #define CTRL_GROUP2 0x08 /* read, and write, planes 2 and 3 */
 #define CTRL_640400 0x10
 #define CTRL_640480 0x20
@@ -222,26 +222,19 @@ col_vram_addr(const ec1834_col_t *dev, uint32_t addr)
     return (addr & 0x0fff) | ((addr >> 1) & 0x3000);
 }
 
-static uint16_t
-col_gdc_read(void *priv, uint32_t addr)
-{
-    ec1834_col_t  *dev   = (ec1834_col_t *) priv;
-    const uint16_t word  = col_vram_addr(dev, addr);
-    const int      group = (dev->ctrl & CTRL_GROUP2) ? 2 : 0;
-
-    /* The character generator takes the pattern register while the GDC reads
-       a character code from the video RAM. */
-    if (dev->ctrl & CTRL_CHRGEN)
-        dev->chargen[(dev->vram[0][word] << 4) | (dev->ctrl & CTRL_INDEX)] = dev->pattern;
-
-    return dev->vram[group][word] | (dev->vram[group + 1][word] << 8);
-}
-
 static void
 col_gdc_write(void *priv, uint32_t addr, uint16_t val)
 {
     ec1834_col_t  *dev  = (ec1834_col_t *) priv;
     const uint16_t word = col_vram_addr(dev, addr);
+
+    /* One plane of both groups cannot be written: the PROM that gates the
+       planes then enables none. The DCP manual (section 7.19.4.7) has no write
+       access for these values, and an EC 1834 does the same.
+       Values 4 and 12 follow the manual, which has no write access for them
+       either. The one EC 1834 measured writes all four planes there. */
+    if ((dev->ctrl & CTRL_BOTH) && (!(dev->ctrl & CTRL_P0) != !(dev->ctrl & CTRL_P1)))
+        return;
 
     for (int group = 0; group < 2; group++) {
         if (!(dev->ctrl & CTRL_BOTH) && (group != !!(dev->ctrl & CTRL_GROUP2)))
@@ -251,6 +244,30 @@ col_gdc_write(void *priv, uint32_t addr, uint16_t val)
         if (dev->ctrl & CTRL_P1)
             dev->vram[group * 2 + 1][word] = val >> 8;
     }
+}
+
+static uint16_t
+col_gdc_read(void *priv, uint32_t addr)
+{
+    ec1834_col_t  *dev   = (ec1834_col_t *) priv;
+    const uint16_t word  = col_vram_addr(dev, addr);
+    const int      group = (dev->ctrl & CTRL_GROUP2) ? 2 : 0;
+    uint16_t       val;
+
+    /* The character generator takes the pattern register while the GDC reads
+       a character code from the video RAM. */
+    if (dev->ctrl & CTRL_CHRGEN)
+        dev->chargen[(dev->vram[0][word] << 4) | (dev->ctrl & CTRL_INDEX)] = dev->pattern;
+
+    val = dev->vram[group][word] | (dev->vram[group + 1][word] << 8);
+
+    /* The board has a write pulse after each read of the GDC, whether it wants
+       to write or not. The GDC then still has the word on the bus, so that it
+       goes to all selected planes: with both groups selected, reading copies
+       one to the other. Measured on an EC 1834 with RDAT. */
+    col_gdc_write(dev, addr, val);
+
+    return val;
 }
 
 /* Video RAM and font as the CPU sees them. It reaches the first 16K words of
@@ -534,6 +551,10 @@ col_render_line(ec1834_col_t *dev, unsigned y)
     const int              planes = !!(dev->ctrl & CTRL_640480);
     const int              graph  = !!(dev->mode & MODE_GRAPH);
     const int              pair   = (planes || !graph) && (dev->mode & MODE_80COL);
+    /* The GDC puts its line counter on AD13 to AD15 in character mode only. In
+       mixed mode they stay address bits (NEC data sheet), also in an area of
+       characters. A real EC 1834 shows a steady picture in mixed mode. */
+    const int              lines  = (gdc->mode & 0x22) == 0x20;
     upd7220_display_line_t line;
 
     memset(dst, 0, (col_width(dev) + COL_BORDER * 2) * sizeof(uint32_t));
@@ -549,7 +570,7 @@ col_render_line(ec1834_col_t *dev, unsigned y)
         uint32_t lc   = 0;
         unsigned row;
 
-        if (line.character) {
+        if (lines) {
             /* The line counter replaces the upper address bits. */
             addr &= 0x1fff;
             lc  = (uint32_t) line.row_line << 13;

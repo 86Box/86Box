@@ -222,13 +222,13 @@ struct seg_draw_t {
        is set when fog_en is on and
        MISC_3D_STATE_CNTL_REG.FOG_TABLE_EN, bit 14, selects the fog
        table (RRG: MISC_3D_STATE_CNTL_REG, p. 3-257 / PDF 275); f then
-       comes from fog_table. The kernel splits the pixel's depth,
-       clamped to 0..1 and times 255, into a table index and a 32-bit
-       fraction (r128_zfx_fogpos in vid_ati_rage128.h), and interpolates
-       between the table entries at that index and the next one by the
-       fraction. The depth comes from the span's fixed-point plane, not
-       from a depth cell, so table fog also runs with depth and stencil
-       off. */
+       comes from fog_table. The kernel takes the pixel's depth,
+       clamped to 0..1 and times 256 with four fraction bits
+       (r128_zfx_fogpos in vid_ati_rage128.h), as a table index and a
+       number of sixteenths, and blends the entry at that index with the
+       next one to a whole 8-bit factor (r128_fog_level). The depth comes
+       from the span's fixed-point plane, not from a depth cell, so table
+       fog also runs with depth and stencil off. */
     float fogr, fogg, fogb;
     uint  fog_en, ftab_en;
     /* Stage 0 chroma key. The kernel takes the nearest texel before
@@ -256,9 +256,10 @@ struct seg_draw_t {
        palette is unchanged. 0 for a draw with no CI stage. */
     uint  ck_ctl, pal_base;
     /* The fog table, copied when the draw is captured: 256 one-byte
-       entries, four per word, entry 0 in the low byte of word 0. Read
-       only when ftab_en is set. */
-    uint  fog_table[64];
+       entries, four per word, entry 0 in the low byte of word 0. The low
+       byte of word 64 is the value entry 255 is blended with, which
+       depends on the chip. Read only when ftab_en is set. */
+    uint  fog_table[65];
     /* The modeled pattern is captured per draw so a segment can mix
        patterns. Row y & 31 selects a word; bit 31 is the tile's left edge. */
     uint  stipple[32];

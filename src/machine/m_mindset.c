@@ -36,16 +36,17 @@
 #include <86box/dma.h>
 #include <86box/fdc.h>
 #include <86box/io.h>
+#include <86box/ui.h>
 #include <86box/mem.h>
+#include <86box/nmi.h>
 #include <86box/rom.h>
-#include <86box/machine.h>
 #include <86box/hdc.h>
 #include <86box/hdd.h>
 #include <86box/sound.h>
+#include <86box/machine.h>
 #include <86box/m_mindset.h>
 #include <86box/snd_speaker.h>
 #include <86box/plat_unused.h>
-#include <86box/ui.h>
 
 /* Two 16 KB EPROMs on the 16-bit bus: U60 drives the even (low) byte lane
    and U59 the odd (high) lane, and the CPU sees them interleaved at F8000h. */
@@ -59,7 +60,15 @@
 
 /* Channel 1 of the 80186's own DMA unit moves the floppy's sector bytes from
    the controller's data port into memory. */
-#define MIND_FDC_DMA_CH   1
+#define MIND_FDC_DMA_CH      1
+
+/* Low PC I/O addresses are trapped by the board and emulated by the BIOS NMI
+   handler. The hardware traps the A15=0 range 0000h-7FFFh, but its dispatch
+   tables only define ports below 0400h; 0400h-7FFFh have no table entry and
+   would be ignored by the pump, so only 0000h-03FFh are registered here.
+   The event words travel through the DMA channel 1 descriptor. */
+#define MIND_TRAP_PORTS           0x0400
+#define MIND_TRAP_QUEUE_WORDS     8
 
 #define MIND_LED_COUNT            3
 #define MIND_LED_RED              0
@@ -77,7 +86,7 @@ static struct i8018x_pcb_t *mind_pcb;
    it as register 2 bit 0 through its T1 pin. */
 static void mind_fdc_complete_ack(void);
 
-/* The 8272's interrupt lands on two latches at once.  The board's latch
+/* The 8272's interrupt lands on two latches at once. The board's latch
    holds the ICU's INT0 level and is cleared by the ack port read (805Ch);
    the controller keeps its own, reported as register 2 bit 0 over the T1 pin
    and cleared when the BIOS reads that register. The BIOS's reset flow reads
@@ -87,8 +96,23 @@ static int mind_fdc_done;      /* controller latch: register 2 bit 0, on T1 */
 static int mind_fdc_latched;   /* board latch: the ICU's INT0 level */
 static int mind_fdc_data_cmd;  /* a media command is on the 8272 */
 
-/* The module sockets share INT0 with the floppy. */
-static int mind_module_irq;
+/* The six module sockets answer at 8080h-81FFh, one 40h window each, and
+   share INT0 with the floppy. The system controller's P2.6 puts every socket
+   into ID mode, where a read returns the module's ID instead of its registers. */
+#define MINDSET_MODULE_SLOTS 6
+#define MINDSET_MODULE_BASE  0x8080
+#define MINDSET_MODULE_SIZE  0x0040
+
+struct mindset_module {
+    const mindset_module_ops_t *ops;
+    uint8_t                     irq_on;
+    uint8_t                     present;
+    void                       *priv;
+};
+
+static struct mindset_module mind_modules[MINDSET_MODULE_SLOTS];
+static int                   mind_module_id_mode;
+static int                   mind_module_irq;
 
 /* INT3 is shared between the U17 system controller and the GCP interrupt
    output; the two sources are ORed into the 80186's line 3. */
@@ -109,11 +133,106 @@ mind_update_int0(void)
         i8018x_pcb_icu_int(mind_pcb, 0, mind_fdc_latched || mind_module_irq);
 }
 
-void
-mindset_module_irq(int level)
+static void
+mind_slot_update_irq(void)
 {
-    mind_module_irq = level;
+    int any = 0;
+
+    for (int i = 0; i < MINDSET_MODULE_SLOTS; i++) {
+        if (mind_modules[i].present && mind_modules[i].irq_on) {
+            any = 1;
+            break;
+        }
+    }
+
+    mind_module_irq = any;
     mind_update_int0();
+}
+
+mindset_module_t *
+mindset_module_register(uint8_t slot, const mindset_module_ops_t *ops, void *priv)
+{
+    if ((slot >= MINDSET_MODULE_SLOTS) || (ops == NULL) || mind_modules[slot].present)
+        return NULL;
+
+    mind_modules[slot].present = 1;
+    mind_modules[slot].irq_on  = 0;
+    mind_modules[slot].ops     = ops;
+    mind_modules[slot].priv    = priv;
+
+    return &mind_modules[slot];
+}
+
+void
+mindset_module_unregister(mindset_module_t *module)
+{
+    if (module == NULL)
+        return;
+
+    for (int i = 0; i < MINDSET_MODULE_SLOTS; i++) {
+        if (&mind_modules[i] != module)
+            continue;
+
+        mind_modules[i].present = 0;
+        mind_modules[i].ops     = NULL;
+        mind_modules[i].priv    = NULL;
+        if (mind_modules[i].irq_on) {
+            mind_modules[i].irq_on = 0;
+            mind_slot_update_irq();
+        }
+        return;
+    }
+}
+
+void
+mindset_module_set_irq(mindset_module_t *module, int level)
+{
+    if (module == NULL)
+        return;
+
+    for (int i = 0; i < MINDSET_MODULE_SLOTS; i++) {
+        if (&mind_modules[i] != module)
+            continue;
+
+        level = !!level;
+        if (mind_modules[i].irq_on == level)
+            return;
+
+        mind_modules[i].irq_on = (uint8_t) level;
+        mind_slot_update_irq();
+        return;
+    }
+}
+
+static uint8_t
+mind_slot_read(uint16_t port, UNUSED(void *priv))
+{
+    uint8_t slot   = (uint8_t) ((port - MINDSET_MODULE_BASE) / MINDSET_MODULE_SIZE);
+    uint8_t offset = (uint8_t) (port & (MINDSET_MODULE_SIZE - 1));
+
+    if ((slot >= MINDSET_MODULE_SLOTS) || !mind_modules[slot].present)
+        return 0xff;
+
+    if (mind_module_id_mode)
+        return mind_modules[slot].ops->id;
+
+    if (mind_modules[slot].ops->read != NULL)
+        return mind_modules[slot].ops->read(mind_modules[slot].priv, offset);
+
+    return 0xff;
+}
+
+static void
+mind_slot_write(uint16_t port, uint8_t val, UNUSED(void *priv))
+{
+    uint8_t slot   = (uint8_t) ((port - MINDSET_MODULE_BASE) / MINDSET_MODULE_SIZE);
+    uint8_t offset = (uint8_t) (port & (MINDSET_MODULE_SIZE - 1));
+
+    if ((slot >= MINDSET_MODULE_SLOTS) || !mind_modules[slot].present || mind_module_id_mode)
+        return;
+
+    if (mind_modules[slot].ops->write != NULL)
+        mind_modules[slot].ops->write(mind_modules[slot].priv, offset, val);
 }
 
 #ifdef ENABLE_MINDSET_LOG
@@ -185,8 +304,7 @@ mind_sys_gcp_irq(void)
 static void
 mind_sys_module_window(int on)
 {
-    mindset_sound_window_id_mode(on);
-    mindset_sasi_window_id_mode(on);
+    mind_module_id_mode = !!on;
 }
 
 static void
@@ -480,6 +598,38 @@ mind_fdc_ack_read(UNUSED(uint16_t port), UNUSED(void *priv))
     return 0x00;
 }
 
+/* The board traps 0000h-7FFFh and lets the BIOS NMI handler emulate the IBM
+   ports; only the table-defined ports below 0400h are registered. The handler
+   expects its events in the video-RAM queue that the BIOS arms on DMA channel 1. */
+static uint8_t
+mind_trap_read(uint16_t port, UNUSED(void *priv))
+{
+    uint16_t words[MIND_TRAP_QUEUE_WORDS] = { 0 };
+
+    words[0] = (uint16_t) (port | 0x8000);
+
+    for (int i = 0; i < MIND_TRAP_QUEUE_WORDS; i++)
+        (void) dma_channel_write(MIND_FDC_DMA_CH, words[i]);
+
+    nmi = 1;
+
+    return 0xff;
+}
+
+static void
+mind_trap_write(uint16_t port, uint8_t val, UNUSED(void *priv))
+{
+    uint16_t words[MIND_TRAP_QUEUE_WORDS] = { 0 };
+
+    words[0] = port;
+    words[1] = (port & 0x0001) ? (uint16_t) (val << 8) : (uint16_t) val;
+
+    for (int i = 0; i < MIND_TRAP_QUEUE_WORDS; i++)
+        (void) dma_channel_write(MIND_FDC_DMA_CH, words[i]);
+
+    nmi = 1;
+}
+
 static int
 mind_roms_present(void)
 {
@@ -530,9 +680,9 @@ machine_mindset_init(const machine_t *model)
     if (bios_only || !ret)
         return ret;
 
-    /* Sets up the DMA core the 80186 unit registers itself with below; the
-       board itself has no separate 8237 or 8259. */
-    machine_common_init(model);
+    /* Sets up the DMA core the 80186 unit registers itself with below;
+       the board has no separate ISA 8237 DMA controller or 8253 PIT. */
+    machine_common_init_ex(model, MACHINE_NONSTANDARD_DMA | MACHINE_NONSTANDARD_PIT);
 
     /* Three front LEDs: red power, yellow attention, green activity. */
     device_add_params(&board_led_device, (void *) MIND_LED_COUNT);
@@ -566,6 +716,14 @@ machine_mindset_init(const machine_t *model)
 
     kbd_mindset_keyboard_init();
 
+    /* The module sockets share one window decoder; clear the slots before the
+       optional modules register themselves. */
+    memset(mind_modules, 0x00, sizeof(mind_modules));
+    mind_module_id_mode = 0;
+    io_sethandler(MINDSET_MODULE_BASE, MINDSET_MODULE_SLOTS * MINDSET_MODULE_SIZE,
+                  mind_slot_read, NULL, NULL,
+                  mind_slot_write, NULL, NULL, NULL);
+
     /* The sound processor is a device of its own: its firmware owns the
        mailbox at 82A0h/82A2h and the D/A converter behind it. */
     if (device_add(&mindset_sound_device) == NULL)
@@ -582,6 +740,7 @@ machine_mindset_init(const machine_t *model)
     mind_module_irq   = 0;
     mind_u17_irq      = 0;
     mind_gcp_irq      = 0;
+    nmi_mask          = 1;
     timer_add(&mind_fdc_timer, mind_fdc_raise, NULL, 0);
 
     mind_fdc = (fdc_t *) device_add(&fdc_hosted_nec_device);
@@ -592,6 +751,9 @@ machine_mindset_init(const machine_t *model)
         fdc_set_host(mind_fdc, &mind_fdc_host, NULL);
     }
 
+    io_sethandler(0x0000, MIND_TRAP_PORTS,
+                  mind_trap_read, NULL, NULL,
+                  mind_trap_write, NULL, NULL, NULL);
     io_sethandler(0x8050, 0x0001,
                   NULL, NULL, NULL,
                   mind_fdc_ctrl_write, NULL, NULL, NULL);

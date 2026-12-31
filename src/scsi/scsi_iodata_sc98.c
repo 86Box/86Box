@@ -34,7 +34,7 @@
 #include <86box/timer.h>
 #include <86box/scsi.h>
 #include <86box/scsi_device.h>
-#include <86box/scsi_wd33c93b.h>
+#include <86box/scsi_wd33c9x.h>
 #include <86box/scsi_pc98.h>
 #include <86box/rom.h>
 
@@ -95,7 +95,7 @@ sc98_log(const char *fmt, ...)
 #define SC98_START_US 10.0
 
 typedef struct sc98_t {
-    wd33c93b_t wd;
+    wd33c9x_t wd;
     pc_timer_t timer;
     uint8_t    board_addr;
     uint8_t    memory_bank;
@@ -138,7 +138,7 @@ sc98_fifo_capture(const sc98_t *dev)
 {
     return !dev->board_dma_status &&
            (dev->board_regs[SC98_REG_BOARD_STATUS] & SC98_BOARD_FIFO_ENABLE) &&
-           (dev->wd.state == WD33C93B_STATE_TRANSFER) &&
+           (dev->wd.state == WD33C9X_STATE_TRANSFER) &&
            ((dev->wd.scsibus.bus_out & SCSI_PHASE_MESSAGE_IN) == SCSI_PHASE_DATA_IN);
 }
 
@@ -224,7 +224,7 @@ static double
 sc98_byte_us(const sc98_t *dev)
 {
     const double bus_us = 1000000.0 / scsi_bus_get_speed(dev->wd.bus);
-    const double sync_us = wd33c93b_sync_active(&dev->wd) ? ((double) wd33c93b_transfer_byte_ps(&dev->wd) / 1000000.0) : 0.0;
+    const double sync_us = wd33c9x_sync_active(&dev->wd) ? ((double) wd33c9x_transfer_byte_ps(&dev->wd) / 1000000.0) : 0.0;
     const double chip_us = fmax(bus_us, sync_us);
 
     return dev->board_dma_status ? fmax(chip_us, pc98_dma_byte_us(dev->dma_channel)) : chip_us;
@@ -233,7 +233,7 @@ sc98_byte_us(const sc98_t *dev)
 static int
 sc98_transferring(const sc98_t *dev)
 {
-    return (dev->wd.state == WD33C93B_STATE_TRANSFER) && (dev->wd.tx_mode != WD33C93B_TX_PIO) && (dev->board_dma_status || sc98_fifo_capture(dev));
+    return (dev->wd.state == WD33C9X_STATE_TRANSFER) && (dev->wd.tx_mode != WD33C9X_TX_PIO) && (dev->board_dma_status || sc98_fifo_capture(dev));
 }
 
 /* Start the timer for a new or resumed transfer. */
@@ -245,7 +245,7 @@ sc98_kick(sc98_t *dev)
 
     dev->wd.pace_byte_us = sc98_byte_us(dev);
     timer_stop(&dev->timer);
-    timer_on_auto(&dev->timer, wd33c93b_pace_start(&dev->wd));
+    timer_on_auto(&dev->timer, wd33c9x_pace_start(&dev->wd));
 }
 
 static void
@@ -254,12 +254,12 @@ sc98_timer_cb(void *priv)
     sc98_t *dev = (sc98_t *) priv;
 
     if (sc98_transferring(dev)) {
-        wd33c93b_pace_grant(&dev->wd);
-        wd33c93b_service_dma(&dev->wd);
+        wd33c9x_pace_grant(&dev->wd);
+        wd33c9x_service_dma(&dev->wd);
     }
 
     if (sc98_transferring(dev))
-        timer_on_auto(&dev->timer, wd33c93b_pace_next(&dev->wd));
+        timer_on_auto(&dev->timer, wd33c9x_pace_next(&dev->wd));
     else
         timer_stop(&dev->timer);
 }
@@ -272,13 +272,13 @@ sc98_reset_wd_idle(sc98_t *dev, int reset_targets)
             scsi_device_reset(&scsi_devices[dev->wd.bus][id]);
     }
 
-    wd33c93b_reset(&dev->wd);
+    wd33c9x_reset(&dev->wd);
     /* Acknowledge the power-on reset through the indirect register pair.
        The core itself reports INT and RESET CSR; the adapter leaves its
        output line low until software enables it, as the original driver
        expects. */
-    wd33c93b_port_write(&dev->wd, 0, WD33C93B_SCSI_STATUS);
-    (void) wd33c93b_port_read(&dev->wd, 1);
+    wd33c9x_port_write(&dev->wd, 0, WD33C9X_SCSI_STATUS);
+    (void) wd33c9x_port_read(&dev->wd, 1);
 
     dev->wd.addr                = 0;
     dev->board_addr             = 0;
@@ -290,9 +290,9 @@ sc98_reset_wd_idle(sc98_t *dev, int reset_targets)
     dev->wd.really_advanced     = 0;
     dev->wd.fs_divisor          = 3; /* initial FS=01 strap: divide by three */
     dev->wd.cdbsize             = (uint8_t) (0x40 | dev->source_id);
-    dev->wd.regs[WD33C93B_OWN_ID]     = dev->wd.cdbsize;
-    dev->wd.regs[WD33C93B_SOURCE_ID]  = dev->source_id;
-    dev->wd.regs[WD33C93B_SCSI_STATUS] = WD33C93B_CSR_RESET;
+    dev->wd.regs[WD33C9X_OWN_ID]     = dev->wd.cdbsize;
+    dev->wd.regs[WD33C9X_SOURCE_ID]  = dev->source_id;
+    dev->wd.regs[WD33C9X_SCSI_STATUS] = WD33C9X_CSR_RESET;
     sc98_irq(dev, 0);
 }
 
@@ -337,7 +337,7 @@ sc98_in(uint16_t port, void *priv)
 
     switch (off) {
         case 0:
-            val = wd33c93b_port_read(&dev->wd, 0);
+            val = wd33c9x_port_read(&dev->wd, 0);
             break;
 
         case 2:
@@ -346,7 +346,7 @@ sc98_in(uint16_t port, void *priv)
                                                     0x10, 0x00, 0x00, 0x18, 0x00, 0x00,
                                                     0x20, 0x28 };
                 val = (uint8_t) ((dev->source_id & 7) | ((dev->irq < (sizeof(irq_code) / sizeof(irq_code[0]))) ? irq_code[dev->irq] : 0x28));
-            } else if (dev->board_addr >= WD33C93B_REG_COUNT) {
+            } else if (dev->board_addr >= WD33C9X_REG_COUNT) {
                 val = dev->board_regs[dev->board_addr];
                 /* The BIOS and protected-mode driver poll this bit before
                    each chunk on the byte FIFO port at base+6.  A captured
@@ -354,10 +354,10 @@ sc98_in(uint16_t port, void *priv)
                    itself has finished the command. */
                 if ((dev->board_addr == SC98_REG_BOARD_STATUS) &&
                     (val & SC98_BOARD_FIFO_ENABLE) &&
-                    ((dev->wd.regs[WD33C93B_AUX_STATUS] & WD33C93B_ASR_DBR) || sc98_fifo_ready(dev)))
+                    ((dev->wd.regs[WD33C9X_AUX_STATUS] & WD33C9X_ASR_DBR) || sc98_fifo_ready(dev)))
                     val |= SC98_BOARD_FIFO_READY;
             } else {
-                val = wd33c93b_port_read(&dev->wd, 1);
+                val = wd33c9x_port_read(&dev->wd, 1);
                 dev->board_addr = dev->wd.addr;
             }
             break;
@@ -384,8 +384,8 @@ sc98_in(uint16_t port, void *priv)
             /* With the FIFO flag clear, base+6 is the WD33C93 data port.
                Temporary register selection does not change board_addr. */
             const uint8_t saved_addr = dev->wd.addr;
-            dev->wd.addr             = WD33C93B_DATA;
-            val = wd33c93b_port_read(&dev->wd, 1);
+            dev->wd.addr             = WD33C9X_DATA;
+            val = wd33c9x_port_read(&dev->wd, 1);
             dev->wd.addr = saved_addr;
             break;
         }
@@ -406,8 +406,8 @@ sc98_out(uint16_t port, uint8_t value, void *priv)
     switch (off) {
         case 0:
             dev->board_addr = (uint8_t) (value & (SC98_BOARD_REGS - 1));
-            if (dev->board_addr < WD33C93B_REG_COUNT)
-                wd33c93b_port_write(&dev->wd, 0, dev->board_addr);
+            if (dev->board_addr < WD33C9X_REG_COUNT)
+                wd33c9x_port_write(&dev->wd, 0, dev->board_addr);
             break;
 
         case 2:
@@ -435,7 +435,7 @@ sc98_out(uint16_t port, uint8_t value, void *priv)
                 }
                 break;
             }
-            if (dev->board_addr >= WD33C93B_REG_COUNT) {
+            if (dev->board_addr >= WD33C9X_REG_COUNT) {
                 dev->board_regs[dev->board_addr] = value;
                 /* The option ROM opens the configuration gate by writing
                    0x0C to board register 0x50, then polls register 0x37.
@@ -447,7 +447,7 @@ sc98_out(uint16_t port, uint8_t value, void *priv)
                 }
                 break;
             }
-            if ((dev->board_addr == WD33C93B_COMMAND) &&
+            if ((dev->board_addr == WD33C9X_COMMAND) &&
                 (dev->board_regs[SC98_REG_BOARD_STATUS] & SC98_BOARD_FIFO_ENABLE) &&
                 !dev->board_dma_status) {
                 dev->fifo_head  = 0;
@@ -458,7 +458,7 @@ sc98_out(uint16_t port, uint8_t value, void *priv)
                     sc98_update_irq(dev);
                 }
             }
-            wd33c93b_port_write(&dev->wd, 1, value);
+            wd33c9x_port_write(&dev->wd, 1, value);
             dev->board_addr = dev->wd.addr;
             sc98_kick(dev);
             break;
@@ -475,8 +475,8 @@ sc98_out(uint16_t port, uint8_t value, void *priv)
 
         case 6: {
             const uint8_t saved_addr = dev->wd.addr;
-            dev->wd.addr             = WD33C93B_DATA;
-            wd33c93b_port_write(&dev->wd, 1, value);
+            dev->wd.addr             = WD33C9X_DATA;
+            wd33c9x_port_write(&dev->wd, 1, value);
             dev->wd.addr = saved_addr;
             break;
         }
@@ -589,10 +589,10 @@ sc98_init(const device_t *info)
         return NULL;
     }
 
-    wd33c93b_init(&dev->wd, 20000000u);
+    wd33c9x_init(&dev->wd, 20000000u);
     dev->wd.bus                = bus;
     dev->wd.priv               = dev;
-    dev->wd.iface              = WD33C93B_IFACE_INDIRECT;
+    dev->wd.iface              = WD33C9X_IFACE_INDIRECT;
     dev->wd.own_id             = dev->source_id;
     dev->wd.own_id_valid       = 1;
     dev->wd.irq_ena            = sc98_irq;
@@ -603,7 +603,7 @@ sc98_init(const device_t *info)
     dev->wd.scsibus.priv       = dev;
     dev->wd.scsibus.timer      = sc98_bus_timer;
 
-    wd33c93b_pace_init(&dev->wd, 0.2, SC98_BURST_US, SC98_START_US);
+    wd33c9x_pace_init(&dev->wd, 0.2, SC98_BURST_US, SC98_START_US);
 
     timer_add(&dev->timer, sc98_timer_cb, dev, 0);
     sc98_reset(dev);
@@ -625,7 +625,7 @@ sc98_close(void *priv)
     if (dev) {
         sc98_log("[SC98] closing bus=%u I/O=%04X\n", dev->wd.bus, dev->io_base);
         timer_disable(&dev->timer);
-        wd33c93b_shutdown(&dev->wd);
+        wd33c9x_shutdown(&dev->wd);
         io_removehandler(dev->io_base, 8, sc98_in, NULL, NULL, sc98_out, NULL, NULL, dev);
         dma_set_drq(dev->dma_channel, 0);
         sc98_irq(dev, 0);

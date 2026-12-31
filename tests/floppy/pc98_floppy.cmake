@@ -18,8 +18,8 @@ function(add_pc98_floppy_test name source)
         ../../../src/device/pc98_dma.c
         ../../../src/device/pc98_mbcfg.c
         ../../../src/device/pc98_ppi.c
-        ../../../src/device/serial_pc98.c
         ../../../src/device/pc98_timer.c
+        ../../../src/device/serial_device_pc98.c
         ${ARGN})
     target_include_directories(${target} PRIVATE
         ../../../src/include ../../../src/cpu

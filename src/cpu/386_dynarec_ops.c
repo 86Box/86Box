@@ -45,11 +45,9 @@ fetch_ea_32_long_cpu(x86_cpu_t * const cpu_cur, UNUSED(uint32_t dat))
     if (easeg != 0xFFFFFFFF && ((easeg + cpu_state.eaaddr) & 0xFFF) <= 0xFFC) {
         const uint32_t  addr = easeg + cpu_state.eaaddr;
         const uintptr_t r    = cpu_cur->_readlookup2[addr >> 12];
-        const uintptr_t w    = cpu_cur->_writelookup2[addr >> 12];
         if (r != (uintptr_t) LOOKUP_INV)
             eal_r = (uint32_t *) (r + addr);
-        if (w != (uintptr_t) LOOKUP_INV)
-            eal_w = (uint32_t *) (w + addr);
+        eal_w = fetch_ea_w_cpu(cpu_cur, addr);
     }
 }
 
@@ -61,11 +59,9 @@ fetch_ea_16_long_cpu(x86_cpu_t * const cpu_cur, UNUSED(uint32_t dat))
     if (easeg != 0xFFFFFFFF && ((easeg + cpu_state.eaaddr) & 0xFFF) <= 0xFFC) {
         const uint32_t  addr = easeg + cpu_state.eaaddr;
         const uintptr_t r    = cpu_cur->_readlookup2[addr >> 12];
-        const uintptr_t w    = cpu_cur->_writelookup2[addr >> 12];
         if (r != (uintptr_t) LOOKUP_INV)
             eal_r = (uint32_t *) (r + addr);
-        if (w != (uintptr_t) LOOKUP_INV)
-            eal_w = (uint32_t *) (w + addr);
+        eal_w = fetch_ea_w_cpu(cpu_cur, addr);
     }
 }
 

@@ -236,6 +236,20 @@ writememl_ea_cpu(x86_cpu_t * const cpu, uint32_t s, uint32_t a, uint32_t v)
 #    define writememw_ea(s, a, v)   writememw_ea_cpu(cpu_cur, (s), (a), (v))
 #    define writememl_ea(s, a, v)   writememl_ea_cpu(cpu_cur, (s), (a), (v))
 
+/* The pointer fetch_ea leaves for a store at a, or NULL. seteaw() and seteal()
+   charge no misaligned store through it, but on a page holding code one is
+   charged, also when that was written over and has a direct entry. */
+static __inline uint32_t *
+fetch_ea_w_cpu(x86_cpu_t * const cpu, uint32_t a)
+{
+    const uintptr_t w = cpu->_writelookup2[a >> 12];
+
+    if ((w == (uintptr_t) LOOKUP_INV) || ((a & 3) && mem_entry_written_over(cpu->_page_lookup[a >> 12], w, a >> 12)))
+        return NULL;
+    return (uint32_t *) (w + a);
+}
+#    define fetch_ea_w(a) fetch_ea_w_cpu(cpu_cur, (a))
+
 /* Where aligned stores to the len bytes at a, all in one 64-byte chunk, may go
    directly: the writememw() / writememl() hit, or on a page holding code
    (page_lookup) a chunk where mem_write_ramw_page() / mem_write_raml_page()

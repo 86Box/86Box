@@ -441,6 +441,18 @@ sound_cd_clean_buffers(void)
     memset(cd_out_buffer_int16, 0, (CD_BUFLEN * 2) * sizeof(int16_t));
 }
 
+static double
+sound_cd_gain(const cdrom_t *drv, int channel)
+{
+    if (!drv->get_volume)
+        return cd_audio_volume_lut[255];
+
+    const uint8_t volume = drv->get_volume(drv->priv, channel);
+    const struct cdrom_drive_types_s *type = &cdrom_drive_types[drv->type];
+
+    return type->volume_gain ? type->volume_gain(volume) : cd_audio_volume_lut[volume];
+}
+
 static void
 sound_cd_thread(UNUSED(void *param))
 {
@@ -482,17 +494,10 @@ sound_cd_thread(UNUSED(void *param))
                                                cd_buffer[i]);
 
             if (ret) {
-                if (cdrom[i].get_volume) {
-                    audio_vol_ll = cd_audio_volume_lut[cdrom[i].get_volume(cdrom[i].priv, 0)];
-                    audio_vol_rr = cd_audio_volume_lut[cdrom[i].get_volume(cdrom[i].priv, 1)];
-                    audio_vol_lr = cd_audio_volume_lut[cdrom[i].get_volume(cdrom[i].priv, 2)];
-                    audio_vol_rl = cd_audio_volume_lut[cdrom[i].get_volume(cdrom[i].priv, 3)];
-                } else {
-                    audio_vol_ll = cd_audio_volume_lut[255];
-                    audio_vol_rr = cd_audio_volume_lut[255];
-                    audio_vol_lr = cd_audio_volume_lut[255];
-                    audio_vol_rl = cd_audio_volume_lut[255];
-                }
+                audio_vol_ll = sound_cd_gain(&cdrom[i], 0);
+                audio_vol_rr = sound_cd_gain(&cdrom[i], 1);
+                audio_vol_lr = sound_cd_gain(&cdrom[i], 2);
+                audio_vol_rl = sound_cd_gain(&cdrom[i], 3);
 
                 if (cdrom[i].get_channel) {
                     channel_select[0] = (int) cdrom[i].get_channel(cdrom[i].priv, 0);
@@ -913,6 +918,12 @@ sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *
             return;
         }
     }
+}
+
+int
+sound_in_line_connected(void)
+{
+    return sound_in_sources_num != 0;
 }
 
 /* frames of the line in at rate, meant to be heard from emulated time ts on */

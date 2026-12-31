@@ -29,7 +29,7 @@
 #include <86box/rom.h>
 #include <86box/scsi.h>
 #include <86box/scsi_device.h>
-#include <86box/scsi_wd33c93.h>
+#include <86box/scsi_wd33c9x.h>
 #include <86box/scsi_cei3plus.h>
 #include <86box/timer.h>
 
@@ -52,7 +52,7 @@
 #define DMA_TICK_BYTES 30
 
 typedef struct cei3plus_t {
-    wd33c93_t wd;
+    wd33c9x_t wd;
     rom_t     bios_rom;
 
     uint16_t base;
@@ -173,11 +173,11 @@ cei3plus_dma_callback(void *priv)
     cei3plus_t *dev = (cei3plus_t *) priv;
 
     dev->dma_credit = DMA_TICK_BYTES;
-    wd33c93_service_dma(&dev->wd);
+    wd33c9x_service_dma(&dev->wd);
     dev->dma_credit = 0;
 
-    if ((dev->command & CMD_TRANSFER) && (dev->wd.state == WD_STATE_TRANSFER) &&
-        (dev->wd.tx_mode != WD_TX_PIO))
+    if ((dev->command & CMD_TRANSFER) && (dev->wd.state == WD33C9X_STATE_TRANSFER) &&
+        (dev->wd.tx_mode != WD33C9X_TX_PIO))
         timer_on_auto(&dev->dma_timer, DMA_TICK_US);
 }
 
@@ -216,7 +216,7 @@ cei3plus_command_write(cei3plus_t *dev, uint16_t val)
         dev->irq_pending = 0;
     }
     if (falling & CMD_CHIP_RESET)
-        wd33c93_reset(&dev->wd);
+        wd33c9x_reset(&dev->wd);
 
     /* The host starts the chip first and opens the path to memory after. */
     if ((rising & CMD_TRANSFER) && !timer_is_enabled(&dev->dma_timer))
@@ -235,7 +235,7 @@ cei3plus_read(uint16_t port, void *priv)
         case 0:
         case 1:
             if (!(dev->command & (CMD_CHIP_RESET | CMD_TRANSFER)))
-                ret = wd33c93_port_read(&dev->wd, port & 1);
+                ret = wd33c9x_port_read(&dev->wd, port & 1);
             break;
 
         case 4:
@@ -293,7 +293,7 @@ cei3plus_write(uint16_t port, uint8_t val, void *priv)
         case 0:
         case 1:
             if (!(dev->command & (CMD_CHIP_RESET | CMD_TRANSFER)))
-                wd33c93_port_write(&dev->wd, port & 1, val);
+                wd33c9x_port_write(&dev->wd, port & 1, val);
             break;
 
         case 2:
@@ -360,7 +360,7 @@ cei3plus_reset(void *priv)
     dev->command    = 0;
     dev->odd        = 0;
     dev->dma_credit = 0;
-    wd33c93_reset(&dev->wd);
+    wd33c9x_reset(&dev->wd);
     cei3plus_update_irq(dev);
 }
 
@@ -384,9 +384,11 @@ cei3plus_init(UNUSED(const device_t *info))
         rom_init(&dev->bios_rom, CEI3PLUS_ROM, device_get_config_hex20("bios_addr"),
                  0x4000, 0x3fff, 0, MEM_MAPPING_EXTERNAL);
 
+    wd33c9x_init_model(&dev->wd, WD33C93A, 0);
+
     dev->wd.bus         = bus;
     dev->wd.priv        = dev;
-    dev->wd.iface       = WD_IFACE_INDIRECT;
+    dev->wd.iface       = WD33C9X_IFACE_INDIRECT;
     dev->wd.full_select = 1;
     dev->wd.irq_ena     = cei3plus_irq;
     dev->wd.dma_read    = cei3plus_dma_read;
@@ -416,6 +418,7 @@ cei3plus_close(void *priv)
     cei3plus_t *dev = (cei3plus_t *) priv;
 
     timer_disable(&dev->dma_timer);
+    wd33c9x_shutdown(&dev->wd);
     free(dev);
 }
 

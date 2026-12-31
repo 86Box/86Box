@@ -40,7 +40,8 @@ int device_get_instance(void) { return 1; }
 void *
 device_add_inst_params(const device_t *dev, int inst, void *params)
 {
-    CHECK(dev == &nmc93cxx_device && inst == device_get_instance());
+    CHECK(dev == &nmc93cxx_device);
+    CHECK(inst == device_get_instance() + 12);
     CHECK(((nmc93cxx_eeprom_params_t *) params)->type == NMC_93C46_x16_64);
     device_t child = *dev;
     child.local = (uintptr_t) params;

@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-29 06:33+0000\n"
+"PO-Revision-Date: 2026-12-31 11:34+0000\n"
 "Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Traditional Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hant/>\n"
@@ -1313,13 +1313,13 @@ msgid "Serial ports:"
 msgstr "序列埠:"
 
 msgid "Adapters"
-msgstr "適配器"
+msgstr "轉接器"
 
 msgid "Primary (COM1, COM2)"
-msgstr "主適配器"
+msgstr "主轉接器 (COM1, COM2)"
 
 msgid "Secondary (COM3, COM4)"
-msgstr "次適配器"
+msgstr "次轉接器 (COM3, COM4)"
 
 msgid "Both"
 msgstr "兩者皆啟用"
@@ -1627,8 +1627,8 @@ msgstr "歡迎使用 86Box！"
 
 msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
 msgstr ""
-"<html><head/><body><h1>歡迎使用 86box !</h1><p>若要開始，<a "
-"href=\"#newmachine\">請建立新的虛擬機器</a>。</p></body></html>"
+"<html><head/><body><h1>歡迎使用 86box !</h1><p>請建立<a href=\"#newmachine\">"
+"新虛擬機器</a>以開始使用。</p></body></html>"
 
 msgid "Internal device"
 msgstr "內建裝置"
@@ -2712,7 +2712,7 @@ msgid "Device"
 msgstr "裝置"
 
 msgid "Triggers (combined)"
-msgstr "觸發器 (組合)"
+msgstr "扳機 (合併)"
 
 msgid "%1 (X axis)"
 msgstr "%1 (X 軸)"
@@ -3524,6 +3524,9 @@ msgstr "MPU-401 IRQ"
 msgid "Receive MIDI input"
 msgstr "接收 MIDI 輸入"
 
+msgid "Add loopback noise for diagnostics"
+msgstr ""
+
 msgid "Low DMA"
 msgstr "低 DMA"
 
@@ -3786,10 +3789,10 @@ msgid "Fill base memory from (KB)"
 msgstr "充填基本記憶體起始自 (KB)"
 
 msgid "Conventional memory start KB (640 = none)"
-msgstr "常規記憶體起始 KB (640 = 無 / 不啟用)"
+msgstr "傳統記憶體起始位址 (KB，640 = 不使用)"
 
 msgid "Conventional fill"
-msgstr "常規記憶體填充"
+msgstr "傳統記憶體充填"
 
 msgid "Extended memory start (KB)"
 msgstr "延伸記憶體起始自 (KB)"
@@ -5725,7 +5728,7 @@ msgid "Size:"
 msgstr "大小:"
 
 msgid "Custom size:"
-msgstr "客製大小:"
+msgstr "自訂大小:"
 
 msgid "None (blank)"
 msgstr "無 (空白)"
@@ -6087,7 +6090,7 @@ msgid "Secondary controller DMA"
 msgstr "第二控制器 DMA"
 
 msgid "Floppy controller enabled (jumper)"
-msgstr "啟用軟碟控制器 (跳線帽)"
+msgstr "啟用軟碟控制器 (跳線)"
 
 msgid "DMA 2 (Fixed IRQ 6)"
 msgstr "DMA 2 (固定 IRQ 6)"
@@ -6294,13 +6297,13 @@ msgid "7 frames (modulo 8)"
 msgstr "7 影格 (模數 8)"
 
 msgid "PPP Self-Describing-Pad (RFC 1570)"
-msgstr "PPP 自我描述填充 (RFC 1570)"
+msgstr "PPP 自我描述填補 (RFC 1570)"
 
 msgid "Pad when the peer asks"
-msgstr "當對等端請求時填充"
+msgstr "當對等端請求時填補"
 
 msgid "Request and pad when asked"
-msgstr "要求及於被請求時填充"
+msgstr "要求及於被請求時填補"
 
 msgid "PPP Callback delay"
 msgstr "PPP 回撥延遲"
@@ -6336,7 +6339,7 @@ msgid "PPP Compound-Frames (RFC 1570, receive)"
 msgstr "PPP 複合訊框 (RFC 1570，接收)"
 
 msgid "Accept (also enables Self-Describing-Pad)"
-msgstr "接受 (並且啟用自我描述填充)"
+msgstr "接受 (並且啟用自我描述填補)"
 
 msgid "Raw SPP with handshaking"
 msgstr "原始 SPP 帶交握"
@@ -7198,22 +7201,47 @@ msgid "SCSI IRQ"
 msgstr "SCSI IRQ"
 
 msgid "Drive type"
-msgstr ""
+msgstr "硬碟類型"
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
 msgstr ""
+"無法掛載 SASI 硬碟 %u:\n"
+"%s\n"
+"\n"
+"Mindset 需要 512 位元組磁區的映像檔。"
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
 msgstr ""
+"無法掛載 SASI 硬碟 %u:\n"
+"%s\n"
+"\n"
+"選定的硬碟類型無效。未安裝硬碟。"
 
 msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
 msgstr ""
+"無法掛載 SASI 硬碟 %u:\n"
+"%s\n"
+"\n"
+"所有硬碟共用了相同的跳線，故必須符合相同的磁碟參數。此硬碟符合 %u/%u/%u，但 "
+"%s 符合 %u/%u/%u。硬碟未安裝。"
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
 msgstr ""
+"無法掛載 SASI 硬碟 %u:\n"
+"%s\n"
+"\n"
+"磁碟參數設定 %u/%u/%u 與硬碟類型設定 (%u/%u/%u) 不相符。硬碟未安裝。"
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
 msgstr ""
+"無法掛載 SASI 硬碟 %u:\n"
+"%s\n"
+"\n"
+"磁碟參數設定 %u/%u/%u 不符合任何受支援的硬碟類型。硬碟未安裝。"
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
 msgstr ""
+"無法掛載 SASI 硬碟 %u:\n"
+"%s\n"
+"\n"
+"磁碟參數設定 %u/%u/%u 與硬碟類型 %u (%u/%u/%u) 不相符。硬碟未安裝。"

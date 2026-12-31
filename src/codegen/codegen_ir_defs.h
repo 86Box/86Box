@@ -461,7 +461,17 @@
   RC other than nearest and 24-bit precision (x87_add_rc.h)*/
 #define UOP_FADD_RC_S (UOP_TYPE_PARAMS_REGS | 0xdb)
 
-#define UOP_MAX     0xdc
+/*UOP_FLAGS_REBUILD_LBT - dest_reg = EFLAGS bits (subset of 0x8d5) computed via
+  LoongArch LBT instructions for the FLAGS_* op in imm_data[7:0], with
+  modifier bits LBT_FLAGS_SHIFT_GT1 / LBT_FLAGS_CARRY_ONLY
+  (CODEGEN_BACKEND_HAS_LBT_FLAGS)*/
+#define UOP_FLAGS_REBUILD_LBT (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | 0xdc)
+
+#define LBT_FLAGS_OP_MASK    0xffu
+#define LBT_FLAGS_SHIFT_GT1  (1u << 8)
+#define LBT_FLAGS_CARRY_ONLY (1u << 9)
+
+#define UOP_MAX     0xdd
 
 #define UOP_INVALID 0xff
 
@@ -480,6 +490,8 @@ typedef enum uop_cc_t {
     UOP_CC_NBE = 0x7,
     UOP_CC_S   = 0x8,
     UOP_CC_NS  = 0x9,
+    UOP_CC_P   = 0xa,
+    UOP_CC_NP  = 0xb,
     UOP_CC_L   = 0xc,
     UOP_CC_NL  = 0xd,
     UOP_CC_LE  = 0xe,
@@ -1348,6 +1360,9 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
 #define uop_TEST_JS_DEST(ir, src_reg)                                    uop_gen_reg_src1(UOP_TEST_JS_DEST, ir, src_reg)
 #define uop_CMP_SET(ir, dst_reg, src_reg_a, src_reg_b, cc)               uop_gen_reg_dst_src2_imm(UOP_CMP_SET, ir, dst_reg, src_reg_a, src_reg_b, cc)
 #define uop_TEST_SET(ir, dst_reg, src_reg, cc)                           uop_gen_reg_dst_src1_imm(UOP_TEST_SET, ir, dst_reg, src_reg, cc)
+#define uop_FLAGS_REBUILD_LBT_1(ir, dst_reg, src_a, imm)                 uop_gen_reg_dst_src1_imm(UOP_FLAGS_REBUILD_LBT, ir, dst_reg, src_a, imm)
+#define uop_FLAGS_REBUILD_LBT_2(ir, dst_reg, src_a, src_b, imm)          uop_gen_reg_dst_src2_imm(UOP_FLAGS_REBUILD_LBT, ir, dst_reg, src_a, src_b, imm)
+#define uop_FLAGS_REBUILD_LBT_3(ir, dst_reg, src_a, src_b, src_c, imm)   uop_gen_reg_dst_src3_imm(UOP_FLAGS_REBUILD_LBT, ir, dst_reg, src_a, src_b, src_c, imm)
 #define uop_BSWAP(ir, dst_reg, src_reg)                                  uop_gen_reg_dst_src1(UOP_BSWAP, ir, dst_reg, src_reg)
 #define uop_IMUL(ir, dst_reg, src_reg_a, src_reg_b)                      uop_gen_reg_dst_src2(UOP_IMUL, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_IMUL_OV(ir, dst_reg, src_reg_a, src_reg_b)                   uop_gen_reg_dst_src2(UOP_IMUL_OV, ir, dst_reg, src_reg_a, src_reg_b)

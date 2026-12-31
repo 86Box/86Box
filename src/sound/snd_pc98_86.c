@@ -87,8 +87,8 @@ static const char *const pc98_86_rom_adpcm[] = {
  * The boards differ by up to 0.3 dB through step 8 and 2.7 dB at
  * step E. Select 101 (the PCM) and select 000 (the whole OPNA output: FM,
  * SSG, rhythm and ADPCM-B) follow the same law. Bit 4 is ignored, and the
- * other selects change nothing on this board. (MiSTer_PC9821
- * docs/probes, PCMVOL, PCMVOL2, PCMVOL3 and ADPCMB2.)
+ * other selects change neither of them. (MiSTer_PC9821 docs/probes, PCMVOL,
+ * PCMVOL2, PCMVOL3 and ADPCMB2.)
  */
 static const int32_t pc98_86_atten_gain[16] = {
     32768, 29499, 25837, 21900, 17842, 14017, 10700, 7936,
@@ -126,6 +126,7 @@ static const int16_t pc98_86_ssg_levels[32] = {
 
 /* A466h selects, bits 7-5. */
 #define PC98_86_SEL_OPNA 0u
+#define PC98_86_SEL_LINE 2u /* line-in to line-out */
 #define PC98_86_SEL_PCM  5u
 
 /* PCM control register, A468h. */
@@ -147,6 +148,7 @@ typedef struct pc98_86_t {
     rom_t      *bios;
     int         has_rom;
     int         enabled;
+    int         cd_line_in; /* the CD drive is cabled to the line-in */
 
     uint8_t *adpcm_rom;
 
@@ -272,6 +274,18 @@ pc98_86_pcm_update(pc98_86_t *dev, uint32_t position)
         dev->pcm_buffer[dev->pcm_buffer_pos * 2]     = left;
         dev->pcm_buffer[dev->pcm_buffer_pos * 2 + 1] = right;
     }
+}
+
+/* With the CD drive's headphone output cabled to the line-in, the line-in
+ * volume sets the CD audio's level. The mixer's CD audio slider still works
+ * on top of this, and does the job of the volume knob on the drive. */
+static void
+pc98_86_filter_cd_audio(UNUSED(int channel), double *buffer, void *priv)
+{
+    const pc98_86_t *dev = (const pc98_86_t *) priv;
+
+    /* TODO: Replace with the line-in's own curve; this one is the PCM's. */
+    *buffer *= (double) pc98_86_atten_gain[dev->atten[PC98_86_SEL_LINE]] / PC98_OPN_GAIN_UNITY;
 }
 
 static uint8_t
@@ -916,6 +930,10 @@ pc98_86_init(const device_t *info)
     if (onboard)
         pc98_86_internal = dev;
 
+    dev->cd_line_in = device_get_config_int("cd_line_in");
+    if (dev->cd_line_in)
+        sound_set_cd_audio_filter(pc98_86_filter_cd_audio, dev);
+
     if (!onboard && device_get_config_int("rom")) {
         char bios_path[PC98_ROM_PATH_MAX];
 
@@ -976,6 +994,8 @@ pc98_86_close(void *priv)
         pc98_86_internal         = NULL;
         pc98_86_internal_enabled = 1;
     }
+    if (dev->cd_line_in)
+        sound_set_cd_audio_filter(NULL, NULL);
 
     timer_disable(&dev->dac_timer);
 
@@ -1071,6 +1091,35 @@ static const device_config_t pc98_86_config[] = {
         .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
+    {
+        .name           = "cd_line_in",
+        .description    = "CD audio cabled to line-in",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+/* The A-Mates' CD drives are generally cabled to the line-in. */
+static const device_config_t pc98_86_internal_config[] = {
+    // clang-format off
+    {
+        .name           = "cd_line_in",
+        .description    = "CD audio cabled to line-in",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -1097,5 +1146,5 @@ const device_t pc98_86_internal_device = {
     .init          = pc98_86_init,
     .close         = pc98_86_close,
     .reset         = pc98_86_reset,
-    .config        = NULL
+    .config        = pc98_86_internal_config
 };

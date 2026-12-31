@@ -292,15 +292,28 @@ iab_event(void *ctx, int ev)
 /* ---------------------------------------------------------------- */
 /* EEPROM persistence                                               */
 /* ---------------------------------------------------------------- */
+/* The EEPROM is only seeded from the configuration options, so the image
+   carries a signature of them: changing an option starts a fresh EEPROM,
+   while whatever SETBOARD stores is kept as long as they stay the same. */
+static uint32_t
+iab_eep_signature(const iab_t *dev)
+{
+    const iab_core_t *c = &dev->core;
+
+    return (uint32_t) c->def_iobase ^ ((uint32_t) c->def_conv << 16) ^
+           (c->def_ext_start_kb * 2654435761u) ^ (c->def_ext_end_kb * 40503u) ^ 0x49414230u;
+}
+
 static void
 iab_eep_load(iab_t *dev)
 {
     FILE *fp = nvr_fopen(dev->nvr_name, "rb");
 
     if (fp != NULL) {
-        uint8_t buf[128];
+        uint8_t buf[132];
 
-        if (fread(buf, 1, sizeof(buf), fp) == sizeof(buf)) {
+        if ((fread(buf, 1, sizeof(buf), fp) == sizeof(buf)) &&
+            ((uint32_t) (buf[128] | (buf[129] << 8) | (buf[130] << 16) | ((uint32_t) buf[131] << 24)) == iab_eep_signature(dev))) {
             for (int i = 0; i < 64; i++)
                 dev->core.eep[i] = buf[i * 2] | (buf[i * 2 + 1] << 8);
         }
@@ -312,7 +325,8 @@ static void
 iab_eep_save(iab_t *dev)
 {
     FILE   *fp;
-    uint8_t buf[128];
+    uint8_t  buf[132];
+    uint32_t sig = iab_eep_signature(dev);
 
     if (!dev->core.has_eeprom)
         return;
@@ -320,6 +334,8 @@ iab_eep_save(iab_t *dev)
         buf[i * 2]     = dev->core.eep[i] & 0xff;
         buf[i * 2 + 1] = dev->core.eep[i] >> 8;
     }
+    for (int i = 0; i < 4; i++)
+        buf[128 + i] = (uint8_t) (sig >> (i * 8));
     fp = nvr_fopen(dev->nvr_name, "wb");
     if (fp != NULL) {
         (void) fwrite(buf, 1, sizeof(buf), fp);

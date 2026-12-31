@@ -26,7 +26,10 @@
 #include "sdl_render.h"
 #include "sdl_osd.h"
 #ifdef USE_SDL_IMGUI_UI
+#    include "sdl_hotkey.h"
 #    include "sdl_ui.h"
+#    include "sdl_ui_media.h"
+#    include "sdl_ui_menu.h"
 #    include "sdl_ui_modal.h"
 #endif
 
@@ -300,9 +303,62 @@ sdl_mouse_buttonmask(uint8_t button)
 
 static int mouse_inside          = 0;
 static int osd_first_key_pressed = 0;
+static int flag_osd_open         = 0;
 #ifdef USE_SDL_IMGUI_UI
 static int reinit_pending        = 0; /* a device reset came while sdl_can_reinit() said no */
 #endif
+
+/* In fullscreen the guest has the mouse, unless the UI is shown there. */
+static int
+guest_has_mouse(void)
+{
+    return mouse_capture || (video_fullscreen && !fullscreen_ui_visible);
+}
+
+/* Event thread only. */
+void
+sdl_open_osd(void)
+{
+    SDL_Event dummy = { 0 };
+
+    if (flag_osd_open)
+        return;
+#ifdef USE_SDL_IMGUI_UI
+    sdl_ui_close_menus();
+#endif
+    /* osd_open() ignores the event. */
+    flag_osd_open = osd_open(dummy);
+}
+
+/* Look for the keys that open the OSD; they work with a menu open too.
+   Returns 1 when this event was the last one of them. */
+static int
+handle_osd_keys(const SDL_Event *event)
+{
+    const Uint32 type = SDLCompat_GetEventType(event);
+
+    if ((type != SDL_EVENT_KEY_DOWN) && (type != SDL_EVENT_KEY_UP))
+        return 0;
+
+    const SDL_Scancode scancode = SDLCompat_GetKeyScancode(event);
+
+    if (scancode == osd_open_first_key) {
+        osd_first_key_pressed = (type == SDL_EVENT_KEY_DOWN);
+    } else if (osd_first_key_pressed && (type == SDL_EVENT_KEY_DOWN) && (scancode == osd_open_second_key)) {
+        // open OSD!
+        sdl_open_osd();
+
+        // we can assume alt-gr has been released, tell this also to the virtual machine
+        osd_first_key_pressed = 0;
+        keyboard_input(0, sdl_to_xt[osd_open_first_key]);
+        return 1;
+    } else {
+        // invalidate osd_first_key_pressed is something happens between its keydown and keydown for G
+        osd_first_key_pressed = 0;
+    }
+
+    return 0;
+}
 
 /* Present a new guest frame, or a changed UI. */
 static void
@@ -338,10 +394,13 @@ sdl_update_fullscreen(void)
     }
     if (!sdl_can_reinit())
         return;
+#ifndef USE_SDL_IMGUI_UI
+    /* With the UI, a hotkey from the settings does this. */
     if (video_fullscreen && keyboard_isfsexit()) {
         sdl_set_fs(0);
         video_fullscreen = 0;
     }
+#endif
     if (fullscreen_pending) {
         sdl_set_fs(video_fullscreen);
         fullscreen_pending = 0;
@@ -423,6 +482,10 @@ main(int argc, char **argv)
 
     sdl_initho();
 
+#ifdef USE_SDL_IMGUI_UI
+    sdl_ui_media_init();
+#endif
+
     /* Fire up the machine. */
     pc_reset_hard_init();
 
@@ -436,14 +499,28 @@ main(int argc, char **argv)
     SDLCompat_AddTimer(RUNCTL_SPEED_TICK_MS, timer_speed_tick, NULL);
     while (!is_quit)
     {
-        static int flag_osd_open = 0;
-
         if (!SDL_WaitEventTimeout(&event, 1))
             goto check_flags;
         do {
 #ifdef USE_SDL_IMGUI_UI
+            if (!flag_osd_open && !sdl_ui_modal_active() && handle_osd_keys(&event))
+                continue;
             /* Window events reach the UI too; clicks on its bars stop here. */
             if (sdl_ui_handle_event(&event, flag_osd_open))
+                continue;
+            /* The hotkey that opened the OSD closes it again. */
+            if (flag_osd_open && sdl_hotkey_pressed(&event, "toggle_osd")) {
+                sdl_hotkey_hold(&event);
+                flag_osd_open = 0;
+                osd_close(event);
+                continue;
+            }
+            /* The rest of a hotkey must not get to the OSD either. */
+            if ((!flag_osd_open || (event.type == SDL_EVENT_KEY_UP) || ((event.type == SDL_EVENT_KEY_DOWN) && event.key.repeat))
+                && sdl_hotkey_handle_event(&event))
+                continue;
+#else
+            if (!flag_osd_open && handle_osd_keys(&event))
                 continue;
 #endif
             if (flag_osd_open == 1)
@@ -496,7 +573,7 @@ main(int argc, char **argv)
                         break;
                     case SDL_EVENT_MOUSE_WHEEL:
                         {
-                            if (mouse_capture || video_fullscreen) {
+                            if (guest_has_mouse()) {
                                 if (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) {
                                     event.wheel.x *= -1;
                                     event.wheel.y *= -1;
@@ -509,7 +586,7 @@ main(int argc, char **argv)
                         }
                     case SDL_EVENT_MOUSE_MOTION:
                         {
-                            if (mouse_capture || video_fullscreen) {
+                            if (guest_has_mouse()) {
                                 SDL_LockMutex(mousemutex);
                                 mouse_scale(event.motion.xrel, event.motion.yrel);
                                 SDL_UnlockMutex(mousemutex);
@@ -530,7 +607,7 @@ main(int argc, char **argv)
                     case SDL_EVENT_FINGER_MOTION:
                         {
                             // See SDL_TouchFingerEvent
-                            if (mouse_capture || video_fullscreen) {
+                            if (guest_has_mouse()) {
                                 SDL_LockMutex(mousemutex);
 
                                 // Real multiplier is the window size
@@ -546,18 +623,35 @@ main(int argc, char **argv)
                     case SDL_EVENT_MOUSE_BUTTON_DOWN:
                     case SDL_EVENT_MOUSE_BUTTON_UP:
                         {
+#ifdef USE_SDL_IMGUI_UI
+                            /* A click is only one on the image when it began there, and
+                               without the guest having the mouse. */
+                            static int click_began = 0;
+                            const int  clicked     = click_began;
+
+                            if (event.button.button == SDL_BUTTON_LEFT)
+                                click_began = SDLCompat_IsButtonDown(&event) && !guest_has_mouse();
+#else
+                            const int clicked = 1;
+#endif
                             if ((event.button.button == SDL_BUTTON_LEFT)
-                                && !(mouse_capture || video_fullscreen)
+                                && !guest_has_mouse()
                                 && !SDLCompat_IsButtonDown(&event)
+                                && clicked
                                 && mouse_inside) {
-                                plat_mouse_capture(1);
+#ifdef USE_SDL_IMGUI_UI
+                                if (video_fullscreen)
+                                    sdl_ui_toggle_fullscreen_ui();
+                                else
+#endif
+                                    plat_mouse_capture(1);
                                 break;
                             }
                             if (mouse_capture && (sdl_mouse_buttonmask(event.button.button) & mouse_get_release_buttons()) && !video_fullscreen) {
                                 plat_mouse_capture(0);
                                 break;
                             }
-                            if (mouse_capture || video_fullscreen) {
+                            if (guest_has_mouse()) {
                                 int buttonmask = sdl_mouse_buttonmask(event.button.button);
 
                                 if (buttonmask == 0)
@@ -585,34 +679,14 @@ main(int argc, char **argv)
                             uint16_t           xtkey    = 0;
                             const SDL_Scancode scancode = SDLCompat_GetKeyScancode(&event);
 
-                            if (scancode == osd_open_first_key)
-                            {
-                                if (event.type == SDL_EVENT_KEY_DOWN)
-                                    osd_first_key_pressed = 1;
-                                else
-                                    osd_first_key_pressed = 0;
-                            }
-                            else if (osd_first_key_pressed && event.type == SDL_EVENT_KEY_DOWN && scancode == osd_open_second_key)
-                            {
-                                // open OSD!
-                                flag_osd_open = osd_open(event);
-
-                                // we can assume alt-gr has been released, tell this also to the virtual machine
-                                osd_first_key_pressed = 0;
-                                keyboard_input(0, sdl_to_xt[osd_open_first_key]);
-                                break;
-                            }
-                            else
-                            {
-                                // invalidate osd_first_key_pressed is something happens between its keydown and keydown for G
-                                osd_first_key_pressed = 0;
-                            }
                             switch (scancode) {
                                 default:
                                     xtkey = sdl_to_xt[scancode];
                                     break;
                             }
                             const int key_down = SDLCompat_IsKeyDown(&event);
+#ifndef USE_SDL_IMGUI_UI
+                            /* With the UI, a hotkey from the settings does this. */
                             if (key_down && (keyboard_get_shift() & 0x11) && (keyboard_get_shift() & 0x22) && (xtkey == 0x22) && mouse_capture) {
                                 /* Prevent an Alt-based shortcut from looking like a standalone
                                  * Alt press to the guest when the held modifiers are released. */
@@ -621,6 +695,11 @@ main(int argc, char **argv)
                                 plat_mouse_capture(0);
                                 break;
                             }
+#endif
+#ifdef USE_SDL_IMGUI_UI
+                            if (key_down && kbd_req_capture && !guest_has_mouse())
+                                break;
+#endif
                             keyboard_input(key_down, xtkey);
                             break;
                         }
@@ -641,12 +720,22 @@ main(int argc, char **argv)
 
 check_flags:
         sdl_update_window();
+#ifdef USE_SDL_IMGUI_UI
+        sdl_ui_media_update();
+        /* What was picked from a menu can't run in the middle of the frame. */
+        sdl_ui_menu_run_command();
+        sdl_apply_window_height();
+#endif
         /* Drawing the OSD can ask it to close -- posting a message does -- so
          * finish that here instead of waiting for the next input event. */
         if (flag_osd_open && osd_take_pending_close())
             flag_osd_open = 0;
         sdl_update_fullscreen();
         if (exit_event) {
+#ifdef USE_SDL_IMGUI_UI
+            /* Quitting from a message box about an image that was just mounted. */
+            sdl_ui_media_update();
+#endif
             do_stop();
             break;
         }

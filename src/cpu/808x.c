@@ -2034,7 +2034,7 @@ mul(x86_cpu_t *cpu, uint16_t a, uint16_t b)
 
         size_mask = (1 << bit_count) - 1;
 
-        if ((rmdat & 0x38) == 0x28) {
+        if ((rmdat & 0x38) == 0x28 || cpu_opcode == 0x69 || cpu_opcode == 0x6b) {
             if (!top_bit(cpu, a, bit_count)) {
                 if (top_bit(cpu, b, bit_count)) {
                     wait_cycs_cpu(cpu, 1, 0);
@@ -2496,7 +2496,7 @@ x86_808x_exec_instruction(x86_cpu_t *cpu)
                 immediate = pfq_fetchw(cpu);
                 mul(cpu, cpu_data & 0xFFFF, immediate);
                 set_reg(cpu, cpu_reg, cpu_data);
-                set_co_mul(cpu, 16, cpu_dest != 0);
+                set_co_mul(cpu, 16, cpu_dest != ((cpu_data & 0x8000) ? 0xffff : 0));
                 handled = 1;
                 break;
 
@@ -2511,10 +2511,10 @@ x86_808x_exec_instruction(x86_cpu_t *cpu)
                 bits      = 16;
                 do_mod_rm(cpu);
                 read_ea(cpu, 0, 16);
-                immediate = pfq_fetchb(cpu);
+                immediate = sign_extend(cpu, pfq_fetchb(cpu));
                 mul(cpu, cpu_data & 0xFFFF, immediate);
                 set_reg(cpu, cpu_reg, cpu_data);
-                set_co_mul(cpu, 16, cpu_dest != 0);
+                set_co_mul(cpu, 16, cpu_dest != ((cpu_data & 0x8000) ? 0xffff : 0));
                 handled = 1;
                 break;
 

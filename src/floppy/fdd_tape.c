@@ -2140,7 +2140,8 @@ fdd_tape_eject(void)
 void
 fdd_tape_load(const char *fn)
 {
-    FILE *fp;
+    FILE       *fp;
+    const char *path = fn;
 
     tape_image_release();
 
@@ -2206,9 +2207,10 @@ fdd_tape_load(const char *fn)
     if (tape.attached)
         drv->writeprot = tape.readonly;
 
-    /* Keep the owning entry in step with what is actually in the drive. */
+    /* Keep the owning entry in step with what is actually in the drive. The
+       prefix stays, so the image comes back write-protected. */
     if (tape_entry >= 0) {
-        strncpy(tape_drives[tape_entry].image_path, fn, MAX_IMAGE_PATH_LEN - 1);
+        strncpy(tape_drives[tape_entry].image_path, path, MAX_IMAGE_PATH_LEN - 1);
         tape_drives[tape_entry].image_path[MAX_IMAGE_PATH_LEN - 1] = 0x00;
         tape_drives[tape_entry].read_only = tape.readonly;
     }
@@ -2317,7 +2319,7 @@ fdd_tape_init(void)
 
     char fn[MAX_IMAGE_PATH_LEN + 8];
 
-    if (tape_drives[tape_entry].read_only)
+    if (tape_drives[tape_entry].read_only && (strstr(tape_drives[tape_entry].image_path, "wp://") != tape_drives[tape_entry].image_path))
         snprintf(fn, sizeof(fn), "wp://%s", tape_drives[tape_entry].image_path);
     else
         snprintf(fn, sizeof(fn), "%s", tape_drives[tape_entry].image_path);

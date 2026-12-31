@@ -5,8 +5,8 @@
 #include <86box/dma.h>
 #include <86box/lpt.h>
 #include "../../src/device/pc98_mbcfg.c"
-#include "../../src/device/serial_pc98.c"
 #include "../../src/device/pc98_timer.c"
+#include "../../src/device/serial_device_pc98.c"
 #include "../../src/device/keyboard_pc98x1.c"
 #include "../../src/device/mouse_pc98.c"
 #include "../../src/pic.c"

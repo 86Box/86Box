@@ -318,14 +318,27 @@ rage128_3d_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
            index, then the 8-bit entries, and the index advances after each
            write (SDK: Setting 3D Render States, p. 6-52 / PDF 164). The
            Windows 98 Direct3D driver writes all 256 entries after an
-           index of 0. */
+           index of 0. The guides do not say what the last entry is
+           blended with. A Rage 128 GL blends it with entry 254: measured
+           on a card, where depths from 255/256 to 1.0 run from entry 255
+           back toward entry 254. For the Rage 128 Pro it stands alone,
+           which is a blend with itself. That is inferred from a
+           screenshot of a game on a Rage 128 whose chip is not known, and
+           is not measured. */
         case RAGE128_FOG_TABLE_INDEX:
             dev->fog_table_wr_index = val & 0xff;
             return 1;
         case RAGE128_FOG_TABLE_DATA:
-            dev->t3d.fog_table[dev->fog_table_wr_index & 0xff] = val & 0xff;
-            dev->fog_table_wr_index++;
-            return 1;
+            {
+                uint32_t i       = dev->fog_table_wr_index & 0xff;
+                uint32_t partner = (dev->pci_device_id == RAGE128_PCI_DEVICE_RE) ? 254 : 255;
+
+                dev->t3d.fog_table[i] = val & 0xff;
+                if (i == partner)
+                    dev->t3d.fog_table[256] = val & 0xff;
+                dev->fog_table_wr_index++;
+                return 1;
+            }
 
         case RAGE128_DP_GUI_MASTER_CNTL_C:
             return rage128_2d_reg_write(dev, RAGE128_DP_GUI_MASTER_CNTL, val, mask);
@@ -370,6 +383,22 @@ rage128_3d_reg_write(rage128_t *dev, uint32_t off, uint32_t val, uint32_t mask)
 
 /* r3d_vtx_t lives in vid_ati_rage128.h (shared with the raster module). */
 
+/* A float color component of a vertex as the 8-bit level the setup engine
+   works with: multiplied by 256, cut to a whole number and clamped to
+   0-255, so 1.0 and 255/256 are both 255. The guides give only the range
+   [0, 1]; the scale and the cut are modeled on measurements of a
+   Rage 128 GL. The compares come before the conversion, since converting
+   NaN or a value out of range to an unsigned integer is undefined in C
+   and differs between hosts; NaN gives 0 (not documented). Below 1.0 the
+   product is exact and less than 256. */
+static inline uint32_t
+r3d_color_level(float v)
+{
+    if (!(v > 0.0f))
+        return 0;
+    return (v >= 1.0f) ? 255 : (uint32_t) (v * 256.0f);
+}
+
 /* Decode one vertex. The fields VC_FORMAT selects appear in the fixed
    order of the FTLVERTEX table (SDK: Table F-45, pp. F-51-F-53 /
    PDF 341-343). The caller guarantees that stride dwords are present. */
@@ -401,8 +430,7 @@ r3d_decode_vertex(uint32_t fmt, const uint32_t *d, r3d_vtx_t *v)
            traffic (format 0x087, 10 dwords per vertex). When only one of
            the two flags is set, the missing part defaults to white or
            opaque. */
-        float    fb = 1.0f, fg = 1.0f, fr = 1.0f, fa = 1.0f;
-        uint32_t cb, cg, cr, ca;
+        float fb = 1.0f, fg = 1.0f, fr = 1.0f, fa = 1.0f;
 
         if (fmt & RAGE128_VCF_DIFFUSE_BGR) {
             memcpy(&fb, &d[i++], 4);
@@ -411,47 +439,29 @@ r3d_decode_vertex(uint32_t fmt, const uint32_t *d, r3d_vtx_t *v)
         }
         if (fmt & RAGE128_VCF_DIFFUSE_A)
             memcpy(&fa, &d[i++], 4);
-        /* The compares are written so that NaN clamps to 0 on every host:
-           converting NaN to an unsigned integer is undefined in C, and
-           arm64 and x86-64 give different results. */
-        fb         = (fb > 0.0f) ? (fb > 1.0f ? 1.0f : fb) : 0.0f;
-        fg         = (fg > 0.0f) ? (fg > 1.0f ? 1.0f : fg) : 0.0f;
-        fr         = (fr > 0.0f) ? (fr > 1.0f ? 1.0f : fr) : 0.0f;
-        fa         = (fa > 0.0f) ? (fa > 1.0f ? 1.0f : fa) : 0.0f;
-        cb         = (uint32_t) (fb * 255.0f + 0.5f);
-        cg         = (uint32_t) (fg * 255.0f + 0.5f);
-        cr         = (uint32_t) (fr * 255.0f + 0.5f);
-        ca         = (uint32_t) (fa * 255.0f + 0.5f);
-        v->diffuse = (ca << 24) | (cr << 16) | (cg << 8) | cb;
+        v->diffuse = (r3d_color_level(fa) << 24) | (r3d_color_level(fr) << 16)
+            | (r3d_color_level(fg) << 8) | r3d_color_level(fb);
     }
     if (fmt & RAGE128_VCF_DIFFUSE_ARGB)
         v->diffuse = d[i++];
     if (fmt & RAGE128_VCF_SPEC_BGR) {
         /* Float specular: blue, green, red (SDK: Table F-45, p. F-52 /
            PDF 342). The fog byte keeps its default. */
-        float    sb, sg, sr;
-        uint32_t cb, cg, cr;
+        float sb, sg, sr;
 
         memcpy(&sb, &d[i++], 4);
         memcpy(&sg, &d[i++], 4);
         memcpy(&sr, &d[i++], 4);
-        sb      = (sb > 0.0f) ? (sb > 1.0f ? 1.0f : sb) : 0.0f; /* NaN -> 0, as diffuse */
-        sg      = (sg > 0.0f) ? (sg > 1.0f ? 1.0f : sg) : 0.0f;
-        sr      = (sr > 0.0f) ? (sr > 1.0f ? 1.0f : sr) : 0.0f;
-        cb      = (uint32_t) (sb * 255.0f + 0.5f);
-        cg      = (uint32_t) (sg * 255.0f + 0.5f);
-        cr      = (uint32_t) (sr * 255.0f + 0.5f);
-        v->spec = (v->spec & 0xff000000u) | (cr << 16) | (cg << 8) | cb;
+        v->spec = (v->spec & 0xff000000u) | (r3d_color_level(sr) << 16)
+            | (r3d_color_level(sg) << 8) | r3d_color_level(sb);
     }
     if (fmt & RAGE128_VCF_SPEC_F) {
-        /* Fog factor as a float, 1.0 = unfogged, the same meaning as the
-           packed fog byte divided by 255. */
+        /* Fog factor as a float, 1.0 = unfogged, converted like a color
+           component to the byte the packed form carries. */
         float ff;
 
         memcpy(&ff, &d[i++], 4);
-        ff      = (ff > 0.0f) ? (ff > 1.0f ? 1.0f : ff) : 0.0f; /* NaN -> 0, as diffuse */
-        v->spec = (v->spec & 0x00ffffffu)
-            | ((uint32_t) (ff * 255.0f + 0.5f) << 24);
+        v->spec = (v->spec & 0x00ffffffu) | (r3d_color_level(ff) << 24);
     }
     if (fmt & RAGE128_VCF_SPEC_FRGB)
         v->spec = d[i++];
@@ -3390,33 +3400,19 @@ r3d_raster(rage128_t *dev, const rage128_raster_state_t *rs, int thr_id, int thr
                     float f;
 
                     if (ds->fog_table_en) {
-                        /* Modeled: entry i holds the factor at depth i / 255,
-                           and adjacent entries are blended by the depth bits
-                           below the index, so a fog ramp that spans only a
-                           few entries comes out smooth rather than in steps.
-                           The SDK says only that the interpolated z indexes
-                           a 256-entry table. The blend is modeled because
-                           the Windows 98 Direct3D driver bakes the
-                           application's fog curve into the table, and with
-                           a short fog range it packs the whole ramp into
-                           about nine entries (seen in the emulator with
-                           Thief 2), which a plain lookup draws as nine flat
-                           bands. */
-                        /* The index and fraction come from one exact
-                           integer step, r128_zfx_fogpos: the entry in the
-                           high word and a 32-bit fraction in the low word,
-                           which every lane (the JITs, the GPU path)
-                           reproduces exactly; the blend itself is float
-                           math. */
-                        const uint8_t *ft = rs->t3d.fog_table;
-                        uint64_t       q  = r128_zfx_fogpos(zc);
-                        uint32_t       i  = (uint32_t) (q >> 32);
-                        uint32_t       i1 = i < 255 ? i + 1 : i;
-                        float          t  = (float) (uint32_t) q * (1.0f / 4294967296.0f);
-                        float          fa = (float) ft[i];
-                        float          fd = (float) ((int) ft[i1] - (int) ft[i]);
-
-                        f = (fa + fd * t) / 255.0f;
+                        /* The entries around z * 256 are blended in
+                           sixteenths to a whole 8-bit factor
+                           (r128_zfx_fogpos, r128_fog_level). The blend
+                           matters because the Windows 98 Direct3D driver
+                           bakes the application's fog curve into the
+                           table, and with a short fog range it packs the
+                           whole ramp into about nine entries (seen in the
+                           emulator with Thief 2), which a plain lookup
+                           draws as nine flat bands. Position and factor
+                           are integers, which every lane (the JITs, the
+                           GPU path) reproduces exactly; the fog blend
+                           itself is float math. */
+                        f = (float) r128_fog_level(rs->t3d.fog_table, r128_zfx_fogpos(zc)) / 255.0f;
                     } else
                         f = w0 * fga + w1 * fgb + w2 * fgc;
 
@@ -5850,8 +5846,10 @@ r3d_buffer_draw(rage128_t *dev, const uint32_t *pl, uint32_t count,
    VC_FORMAT, VC_CNTL and then, for the indexed walk, the 16-bit indices
    in pairs (SDK: Table F-52, p. F-57 / PDF 347). The vertices are in a
    buffer reached through the GART. In captured Quake III Arena traffic
-   the OpenGL driver sends every draw this way: indexed walk, independent
-   triangles, format 0x087. */
+   the Windows OpenGL driver sends about one draw packet in 25 this way,
+   as an indexed walk of independent triangles in format 0x087 or 0x387,
+   and these packets carry more than half of its vertices; the others
+   are inline 3D_RNDR_GEN_PRIM draws. */
 static void
 rage128_3d_draw_packet(rage128_t *dev, const uint32_t *pl, uint32_t count)
 {
