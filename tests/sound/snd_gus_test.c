@@ -1693,6 +1693,107 @@ interwave_voices(void)
     run_frames(200);
 }
 
+/* The two data ports and what the registers read back, on the GF1: the
+   values of gf1.v (LPC-GUS), and what a real GUS (board 3.7) reads. */
+static void
+data_ports(void)
+{
+    card_reset();
+    voice(3);
+
+    /* a byte written to 3x4 is held until 3x5 is written */
+    reg16(0x01, 0x1234);
+    port_out(0x303, 0x01);
+    port_out(0x304, 0x56);
+    CHECK(rd16(0x01) == 0x1235);
+    port_out(0x303, 0x01);
+    port_out(0x305, 0x78);
+    CHECK(rd16(0x01) == 0x7857);
+    reg16(0x01, 0x1234);
+    port_out(0x303, 0x01);
+    port_out(0x305, 0x9a);
+    CHECK(rd16(0x01) == 0x9a35);
+    /* and goes with whichever register gets its high byte next */
+    reg16(0x09, 0xdeb0);
+    port_out(0x303, 0x09);
+    port_out(0x304, 0x77);
+    port_out(0x303, 0x01);
+    port_out(0x305, 0x44);
+    CHECK(rd16(0x01) == 0x4477);
+    CHECK(rd16(0x09) == 0xdebf);
+    /* an 8-bit register is the byte at 3x5 */
+    reg8(0x06, 0x21);
+    port_out(0x303, 0x06);
+    port_out(0x304, 0x0a);
+    CHECK(rd16(0x06) == 0x21ff);
+    reg8(0x0c, 0x05);
+    port_out(0x303, 0x0c);
+    port_out(0x304, 0x0a);
+    CHECK(rd16(0x0c) == 0xf5ff);
+
+    /* Every register reads back, with 1 in the bits it does not have: the
+       upper three of the address registers, the lowest five of the start
+       and end addresses, bit 0 of the frequency, the lowest four of the
+       volume, the upper four of the pan position. */
+    reg16(0x01, 0x0000);
+    reg16(0x02, 0x0000);
+    reg16(0x03, 0x0000);
+    reg16(0x04, 0x0000);
+    reg16(0x05, 0x0000);
+    reg16(0x09, 0x0000);
+    reg16(0x0a, 0x0000);
+    reg16(0x0b, 0x0000);
+    reg8(0x06, 0x00);
+    reg8(0x07, 0x00);
+    reg8(0x08, 0x00);
+    reg8(0x0c, 0x00);
+    CHECK(rd16(0x01) == 0x0001);
+    CHECK(rd16(0x02) == 0xe000);
+    CHECK(rd16(0x03) == 0x001f);
+    CHECK(rd16(0x04) == 0xe000);
+    CHECK(rd16(0x05) == 0x001f);
+    CHECK(rd16(0x06) == 0x00ff);
+    CHECK(rd16(0x07) == 0x00ff);
+    CHECK(rd16(0x08) == 0x00ff);
+    CHECK(rd16(0x09) == 0x000f);
+    CHECK(rd16(0x0a) == 0xe000);
+    CHECK(rd16(0x0b) == 0x0000);
+    CHECK(rd8(0x0c) == 0xf0);
+    reg16(0x04, 0xa5c3);
+    reg16(0x05, 0xa5c3);
+    reg8(0x07, 0x5a);
+    reg8(0x08, 0xc3);
+    CHECK(rd16(0x04) == 0xe5c3);
+    CHECK(rd16(0x05) == 0xa5df);
+    CHECK(rd8(0x07) == 0x5a);
+    CHECK(rd8(0x08) == 0xc3);
+    /* the number of active voices: E0h and the five bits written, also
+       below 14 */
+    reg8(0x0e, 0xc0 | 5);
+    CHECK(rd8(0x0e) == 0xe5);
+    reg8(0x0e, 0x1f);
+    CHECK(rd8(0x0e) == 0xff);
+    reg8(0x0e, 0xc0 | 13);
+    CHECK(rd8(0x0e) == 0xed);
+
+    /* The five bits that a loop's ends do not have count as 0: a loop from
+       10h to an end written as 18.1FFh turns at 18.1E0h. */
+    card_reset();
+    voice(0);
+    address(0x02, 0x10, 0x000);
+    address(0x04, 0x18, 0x1ff);
+    address(0x0a, 0x17, 0x1c0);
+    reg16(0x01, 0x0460);
+    reg8(0x00, 0x08);
+    run_frames(1);
+    /* 17.1C0h and 1.030h are 18.1F0h: 010h past the end */
+    CHECK(position() == ((0x10 << 9) | 0x010));
+    reg8(0x00, 0x03);
+
+    card_reset();
+    run_frames(200);
+}
+
 /* An InterWave voice that stands on a sample, and what it sends to the DAC. */
 static void
 interwave_held(const uint32_t at, const uint16_t frac, const uint16_t vol, const uint8_t pan, int32_t *l, int32_t *r)
@@ -1702,7 +1803,7 @@ interwave_held(const uint32_t at, const uint16_t frac, const uint16_t vol, const
     reg8(0x0d, 0x03);
     address(0x0a, at, frac);
     reg16(0x09, vol << 4);
-    reg8(0x0c, pan);
+    reg16(0x0c, pan << 8);
     playing(l, r);
 }
 
@@ -1998,6 +2099,130 @@ interwave_mix(void)
     run_frames(200);
 }
 
+/* The InterWave's registers as a real UltraSound PnP reads them back: a bit
+   that is not there reads 0, the address registers have 13 bits in the GF1
+   mode and 15 in the enhanced mode, the offsets and effects volumes 12. The
+   enhanced mode's auto-increment moves the register index. The test's card
+   is a classic one, told to be an InterWave for these checks. */
+static void
+interwave_registers(void)
+{
+    card_reset();
+    gus->type = GUS_INTERWAVE;
+    gus_iw_power_on(gus);
+    voice(9);
+    reg8(0x00, 0x03);
+    reg8(0x0d, 0x03);
+
+    /* the GF1 mode */
+    reg16(0x01, 0xa5a5);
+    reg16(0x02, 0x5a5a);
+    reg16(0x03, 0xa5a5);
+    reg16(0x04, 0x5a5a);
+    reg16(0x05, 0xa5a5);
+    reg8(0x06, 0xa5);
+    reg8(0x07, 0x5a);
+    reg8(0x08, 0xa5);
+    reg16(0x09, 0x5a5a);
+    reg16(0x0a, 0xa5a5);
+    reg16(0x0b, 0x5a5a);
+    reg16(0x0c, 0xa5a5);
+    reg16(0x1b, 0xa5a5);
+    reg16(0x1c, 0x5a5a);
+    reg16(0x13, 0x5a5a);
+    reg16(0x1d, 0xa5a5);
+    reg16(0x16, 0xa5a5);
+    reg16(0x11, 0xa5a5);
+    reg16(0x12, 0x5a5a);
+    CHECK(rd16(0x00) == 0x0300);
+    CHECK(rd16(0x01) == 0xa5a4);
+    CHECK(rd16(0x02) == 0x1a5a);
+    CHECK(rd16(0x03) == 0xa5a0);
+    CHECK(rd16(0x04) == 0x1a5a);
+    CHECK(rd16(0x05) == 0xa5a0);
+    CHECK(rd16(0x06) == 0xa500);
+    CHECK(rd16(0x07) == 0x5a00);
+    CHECK(rd16(0x08) == 0xa500);
+    CHECK(rd16(0x09) == 0x5a5a);
+    CHECK(rd16(0x0a) == 0x05a5);
+    CHECK(rd16(0x0b) == 0x5a5a);
+    CHECK(rd16(0x0c) == 0xa5a0);
+    CHECK(rd16(0x0d) == 0x0300);
+    CHECK(rd16(0x1b) == 0xa5a0);
+    CHECK(rd16(0x1c) == 0x5a50);
+    CHECK(rd16(0x13) == 0x5a50);
+    CHECK(rd16(0x1d) == 0xa5a0);
+    CHECK(rd16(0x16) == 0xa5a0);
+    CHECK(rd16(0x11) == 0x25a5);
+    CHECK(rd16(0x12) == 0x5a00);
+    /* the number of active voices: C0h and the five bits written */
+    reg8(0x0e, 0x0d);
+    CHECK(rd8(0x0e) == 0xcd);
+    reg8(0x0e, 0xff);
+    CHECK(rd8(0x0e) == 0xdf);
+    reg8(0x0e, 0xc5);
+    CHECK(rd8(0x0e) == 0xc5);
+    reg8(0x0e, 0xcd);
+    /* with a write index selected: the index, but for 0Eh */
+    port_out(0x303, 0x09);
+    CHECK((port_in(0x304) == 0x09) && (port_in(0x305) == 0x09));
+    port_out(0x303, 0x0e);
+    CHECK(port_in(0x305) == 0xcd);
+    /* the auto-increment bit does nothing here and reads 0 */
+    port_out(0x302, 0x89);
+    CHECK(port_in(0x302) == 0x09);
+    reg16(0x01, 0x1110);
+    port_out(0x304, 0x20);
+    port_out(0x305, 0x22);
+    CHECK(port_in(0x303) == 0x01);
+    CHECK(rd16(0x01) == 0x2220);
+
+    /* the enhanced mode */
+    reg8(0x19, 0x01);
+    voice(9);
+    reg8(0x15, 0xff);
+    CHECK(rd8(0x15) == 0xf3);
+    reg8(0x15, 0x00);
+    reg8(0x10, 0xff);
+    CHECK(rd8(0x10) == 0x03);
+    reg16(0x01, 0xa5a5);
+    reg16(0x02, 0xa5a5);
+    reg16(0x0a, 0xa5a5);
+    CHECK(rd16(0x01) == 0xa5a5);
+    CHECK(rd16(0x02) == 0x25a5);
+    CHECK(rd16(0x0a) == 0x25a5);
+    reg8(0x10, 0x00);
+    /* three words after index 01h go to registers 01h, 02h and 03h, three
+       bytes after 06h to 06h, 07h and 08h */
+    port_out(0x302, 0x89);
+    CHECK(port_in(0x302) == 0x89);
+    port_out(0x303, 0x01);
+    port_out(0x304, 0x10);
+    port_out(0x305, 0x11);
+    port_out(0x304, 0x20);
+    port_out(0x305, 0x22);
+    port_out(0x304, 0x20);
+    port_out(0x305, 0x33);
+    CHECK(port_in(0x303) == 0x04);
+    port_out(0x303, 0x06);
+    port_out(0x305, 0x11);
+    port_out(0x305, 0x22);
+    port_out(0x305, 0x33);
+    CHECK(port_in(0x303) == 0x09);
+    voice(9);
+    CHECK(rd16(0x01) == 0x1110);
+    CHECK(rd16(0x02) == 0x2220);
+    CHECK(rd16(0x03) == 0x3320);
+    CHECK(rd8(0x06) == 0x11);
+    CHECK(rd8(0x07) == 0x22);
+    CHECK(rd8(0x08) == 0x33);
+
+    reg8(0x19, 0x00);
+    gus->type = GUS_CLASSIC;
+    card_reset();
+    run_frames(200);
+}
+
 /* Bytes put into the card's memory by DMA (register 41h: bit 0 go, bit 2
    16-bit channel, bit 5 IRQ at the end, bit 6 16-bit data, bit 7 invert;
    42h the address). The invert bit flips the top bit of every sample: of each
@@ -2279,8 +2504,10 @@ main(void)
     dma_upload();
     timers();
     voice_irqs();
+    data_ports();
     interwave_voices();
     interwave_mix();
+    interwave_registers();
     dac_holds();
     beyond_the_count();
     single_voices();

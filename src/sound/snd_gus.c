@@ -413,6 +413,7 @@ typedef struct gus_t {
     uint8_t  mpu401b;
     uint8_t  emuirq;
     uint8_t  voice_autoinc;
+    uint8_t  data_lo; /* the byte written to 3X4, until 3X5 is written */
     uint8_t  synth_global;
     uint8_t  iw_enhanced;
     uint8_t  iw_rev;
@@ -838,6 +839,7 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
     int      c;
     int      d;
     int      old;
+    uint8_t  hi;
     uint16_t port;
     uint16_t csioport;
 
@@ -856,10 +858,11 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
 
     /* A write may change what a voice at rest plays (gus_gf1_frame()): one
        to a voice's own registers (00h to 0Dh) that voice, the voice and
-       register selects none, any other write all of them. */
-    if (((port == 0x304) || (port == 0x305)) && (gus->global <= 0x0d))
+       register selects and the low data byte (which is held until the
+       high one is written) none, any other write all of them. */
+    if ((port == 0x305) && (gus->global <= 0x0d))
         gus->still &= ~(1u << gus->voice);
-    else if ((port != 0x302) && (port != 0x303))
+    else if ((port != 0x302) && (port != 0x303) && (port != 0x304))
         gus->still = 0;
 
     /* InterWave can swap the MIDI control/status and MIDI TX/RX ports */
@@ -917,6 +920,19 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
             gus->global = val;
             break;
         case 0x304: /*Global low*/
+            /* A byte written here is held: it goes into the register
+               together with the byte that is written to 3X5, and a
+               register takes it only then (gf1.v, LPC-GUS: the data
+               write is carried out on 3X5; a real UltraSound PnP: a word,
+               then 56h to 3X4, reads the word back, and 78h to 3X5 then
+               makes it 7856h). A word written to 3X4 is the two bytes one
+               after the other. */
+            gus->data_lo = val;
+            break;
+        case 0x305: /*Global high*/
+            /* the low byte that was held, then the high one */
+            hi  = val;
+            val = gus->data_lo;
             switch (gus->global) {
                 case 1: /*Frequency control*/
                     gus->freq[gus->voice] = (gus->freq[gus->voice] & 0xFF00) | val;
@@ -928,11 +944,15 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     else
                         gus->start[gus->voice]  = (gus->start[gus->voice] & 0x1F00FFFF) | (val << 16);
                     break;
+                /* The start and end addresses have 4 bits of fraction:
+                   the register's lowest five bits are not kept (gf1.v;
+                   a real UltraSound PnP reads them as 0, and a loop whose
+                   end was written as 10.1FFh turns at 10.1E0h). */
                 case 3: /*Start addr low*/
                     if (gus->type == GUS_INTERWAVE && gus->iw_enhanced)
-                        gus->start[gus->voice] = (gus->start[gus->voice] & 0x1FFFFFF00) | val;
+                        gus->start[gus->voice] = (gus->start[gus->voice] & 0x1FFFFFF00) | (val & 0xE0);
                     else
-                        gus->start[gus->voice] = (gus->start[gus->voice] & 0x1FFFFF00) | val;
+                        gus->start[gus->voice] = (gus->start[gus->voice] & 0x1FFFFF00) | (val & 0xE0);
                     break;
                 case 4: /*End addr high*/
                     gus->endx[gus->voice] = (gus->endx[gus->voice] & 0xF807F) | (val << 7);
@@ -943,14 +963,9 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     break;
                 case 5: /*End addr low*/
                     if (gus->type == GUS_INTERWAVE && gus->iw_enhanced)
-                        gus->end[gus->voice] = (gus->end[gus->voice] & 0x1FFFFFF00) | val;
+                        gus->end[gus->voice] = (gus->end[gus->voice] & 0x1FFFFFF00) | (val & 0xE0);
                     else
-                        gus->end[gus->voice] = (gus->end[gus->voice] & 0x1FFFFF00) | val;
-                    break;
-
-                case 6: /*Ramp frequency*/
-                    gus->rrate[gus->voice] = val;
-                    gus->rfreq[gus->voice] = (int) ((double) ((val & 63) * 512) / (double) (1 << (3 * (val >> 6))));
+                        gus->end[gus->voice] = (gus->end[gus->voice] & 0x1FFFFF00) | (val & 0xE0);
                     break;
 
                 case 9: /*Current volume*/
@@ -971,9 +986,13 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                         gus->cur[gus->voice] = (gus->cur[gus->voice] & 0x1FFFFF00) | val;
                     break;
 
+                /* The InterWave's offsets and effects volumes have 12
+                   bits, and the low byte of its effects address is not
+                   kept: a real UltraSound PnP reads A5A5h back as A5A0h
+                   from the former and 5A5Ah as 5A00h from the latter. */
                 case 0xC: /* Right Offset (InterWave) */
                     if (gus->type == GUS_INTERWAVE)
-                        gus->r_offset[gus->voice] = val | (gus->r_offset[gus->voice] & 0xFF00);
+                        gus->r_offset[gus->voice] = (val & 0xF0) | (gus->r_offset[gus->voice] & 0xFF00);
                     break;
 
                 case 0x11: /* Synthesizer Effects Address High */
@@ -982,15 +1001,15 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     break;
                 case 0x12: /* Synthesizer Effects Address Low */
                     if (gus->type == GUS_INTERWAVE)
-                        gus->effects_addr[gus->voice] = (gus->effects_addr[gus->voice] & 0x1FFFFFF00) | val;
+                        gus->effects_addr[gus->voice] = gus->effects_addr[gus->voice] & 0x1FFFFFF00;
                     break;
                 case 0x13: /* Synthesizer Left Offset */
                     if (gus->type == GUS_INTERWAVE)
-                        gus->l_offset[gus->voice] = (gus->l_offset[gus->voice] & 0xFF00) | val;
+                        gus->l_offset[gus->voice] = (gus->l_offset[gus->voice] & 0xFF00) | (val & 0xF0);
                     break;
                 case 0x16: /* Synthesizer Effects Volume */
                     if (gus->type == GUS_INTERWAVE)
-                        gus->effects_vol[gus->voice] = (gus->effects_vol[gus->voice] & 0xFF00) | val;
+                        gus->effects_vol[gus->voice] = (gus->effects_vol[gus->voice] & 0xFF00) | (val & 0xF0);
                     break;
                 case 0x1a: /* Synthesizer LFO Base Address */
                     if (gus->type == GUS_INTERWAVE)
@@ -998,15 +1017,15 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     break;
                 case 0x1b: /* Synthesizer Right Offset Final Value */
                     if (gus->type == GUS_INTERWAVE)
-                        gus->r_offset_final[gus->voice] = (gus->r_offset_final[gus->voice] & 0xFF00) | val;
+                        gus->r_offset_final[gus->voice] = (gus->r_offset_final[gus->voice] & 0xFF00) | (val & 0xF0);
                     break;
                 case 0x1c: /* Synthesizer Left Offset Final Value */
                     if (gus->type == GUS_INTERWAVE)
-                        gus->l_offset_final[gus->voice] = (gus->l_offset_final[gus->voice] & 0xFF00) | val;
+                        gus->l_offset_final[gus->voice] = (gus->l_offset_final[gus->voice] & 0xFF00) | (val & 0xF0);
                     break;
                 case 0x1d: /* Synthesizer Effects Volume Final Value */
                     if (gus->type == GUS_INTERWAVE)
-                        gus->effects_vol_final[gus->voice] = (gus->effects_vol_final[gus->voice] & 0xFF00) | val;
+                        gus->effects_vol_final[gus->voice] = (gus->effects_vol_final[gus->voice] & 0xFF00) | (val & 0xF0);
                     break;
 
                 case 0x42: /*DMA address low*/
@@ -1021,10 +1040,6 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                         gus->addr = (gus->addr & 0xFFFF00) | val;
                     else
                         gus->addr = (gus->addr & 0xFFF00) | val;
-                    break;
-                case 0x45: /*Timer control*/
-                    gus->tctrl = val;
-                    gus_update_int_status(gus);
                     break;
 
                 case 0x51: /* LMC 16-bit access */
@@ -1062,12 +1077,7 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                 default:
                     break;
             }
-            if (gus->type == GUS_INTERWAVE && gus->voice_autoinc) {
-                gus->voice++;
-                gus->voice &= 0x1f;
-            }
-            break;
-        case 0x305: /*Global high*/
+            val = hi;
             switch (gus->global) {
                 case 0: /*Voice control*/
                     gus->ctrl[gus->voice] = val & 0x7f;
@@ -1170,6 +1180,8 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     if (gus->type == GUS_INTERWAVE && !gus->iw_enhanced)
                         gus->synth_upper_set[gus->voice] = 0x00;
                     if (gus->type == GUS_INTERWAVE && gus->iw_enhanced) {
+                        /* two bits (FFh reads back as 03h) */
+                        val &= 0x03;
                         gus->synth_upper[gus->voice] = gus->synth_upper_set[gus->voice] = val;
                         gus->start[gus->voice]  = (gus->start[gus->voice] & 0x7FFFFFFF) | ((uint64_t) (val & 0x03) << 31);
                         gus->end[gus->voice]  = (gus->end[gus->voice] & 0x7FFFFFFF) | ((uint64_t) (val & 0x03) << 31);
@@ -1200,6 +1212,8 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     if (gus->type == GUS_INTERWAVE && !gus->iw_enhanced)
                         gus->synth_mode_set[gus->voice] = 0x02;
                     if (gus->type == GUS_INTERWAVE && gus->iw_enhanced) {
+                        /* bits 3 and 2 are not there (FFh reads back as F3h) */
+                        val &= 0xf3;
                         gus->synth_mode[gus->voice] = gus->synth_mode_set[gus->voice] = val;
                         gus_log(gus->log, "Synth mode set for voice %i, now using %s for samples, enhanced offset %sabled\n", gus->voice, (val & 0x80) ? "ROM" : "DRAM", (val & 0x20) ? "En" : "Dis");
                     }
@@ -1491,6 +1505,10 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                         gus->irq_ramp     = 0;
                         gus->irq_wave_ack = 0;
                         gus->irq_ramp_ack = 0;
+                        /* and on the InterWave the voice number with it
+                           (a real UltraSound PnP reads E0h from 8Fh then) */
+                        if (gus->type == GUS_INTERWAVE)
+                            gus->irq_voice = 0;
                         gus_update_int_status(gus);
                     }
                     if (gus->type == GUS_INTERWAVE && !(reset_old & 0x01) && (val & 0x01)) {
@@ -1609,10 +1627,14 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                 default:
                     break;
             }
-            if (gus->type == GUS_INTERWAVE && gus->voice_autoinc) {
-                gus->voice++;
-                gus->voice &= 0x1f;
-            }
+            /* The enhanced mode's auto-increment (bit 7 of the voice
+               select): the register index goes up by one with every data
+               write. On a real UltraSound PnP three words written after
+               index 01h land in registers 01h, 02h and 03h of the selected
+               voice and leave the index at 04h; in the GF1 mode the bit
+               does nothing and reads 0. */
+            if ((gus->type == GUS_INTERWAVE) && gus->iw_enhanced && gus->voice_autoinc)
+                gus->global++;
             break;
         case 0x307: /*DRAM access*/
             if (gus->addr < gus->gus_end_ram) {
@@ -1881,12 +1903,91 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
     }
 }
 
+/* What the selected voice's register reads as (indices 80h to 8Eh), as the
+   word of which 3X5 gives the upper byte and 3X4 the lower one. An 8-bit
+   register is the upper byte.
+
+   The GF1's read bus is high where a register has no bit (gf1.v, LPC-GUS;
+   a real GUS, board 3.7, reads the same): the three upper bits of the
+   address registers, the five lowest of the start and end addresses, bit 0
+   of the frequency, the four lowest of the volume, the upper four of the
+   pan position, the lower byte of an 8-bit register. The number of active
+   voices reads E0h with the five bits that were written, also below 14.
+
+   A real UltraSound PnP reads 0 in such bits. Its address registers have
+   13 bits in the GF1 mode and 15 in the enhanced mode, its frequency
+   bit 0 in the enhanced mode only, its volume all 16 bits, its pan
+   register is the right offset (12 bits), and the number of active voices
+   reads C0h with the five bits written; its lower byte there is the byte
+   last written to 3X4. */
+static int
+gus_voice_reg_read(const gus_t *gus, uint16_t *word)
+{
+    const int      v    = gus->voice;
+    const int      iw   = (gus->type == GUS_INTERWAVE);
+    const uint16_t none = iw ? 0x0000 : 0xffff; /* the bits that are not there */
+    const uint16_t high = (iw && gus->iw_enhanced) ? 0x7fff : 0x1fff;
+
+    switch (gus->global) {
+        case 0x80: /*Voice control*/
+            *word = ((gus->ctrl[v] | (gus->waveirqs[v] ? 0x80 : 0)) << 8) | (none & 0x00ff);
+            break;
+        case 0x81: /*Frequency control*/
+            *word = iw ? (gus->iw_enhanced ? gus->freq[v] : (gus->freq[v] & 0xfffe)) : (gus->freq[v] | 0x0001);
+            break;
+        case 0x82: /*Start addr high*/
+            *word = ((gus->start[v] >> 16) & high) | (none & ~high);
+            break;
+        case 0x83: /*Start addr low*/
+            *word = (gus->start[v] & 0xffe0) | (none & 0x001f);
+            break;
+        case 0x84: /*End addr high*/
+            *word = ((gus->end[v] >> 16) & high) | (none & ~high);
+            break;
+        case 0x85: /*End addr low*/
+            *word = (gus->end[v] & 0xffe0) | (none & 0x001f);
+            break;
+        case 0x86: /*Ramp frequency*/
+            *word = (gus->rrate[v] << 8) | (none & 0x00ff);
+            break;
+        case 0x87: /*Ramp start*/
+            *word = (((gus->rstart[v] >> 14) & 0xff) << 8) | (none & 0x00ff);
+            break;
+        case 0x88: /*Ramp end*/
+            *word = (((gus->rend[v] >> 14) & 0xff) << 8) | (none & 0x00ff);
+            break;
+        case 0x89: /*Current volume*/
+            *word = iw ? ((gus->rcur[v] >> 6) & 0xffff) : (((gus->rcur[v] >> 6) & 0xfff0) | 0x000f);
+            break;
+        case 0x8a: /*Current addr high*/
+            *word = ((gus->cur[v] >> 16) & high) | (none & ~high);
+            break;
+        case 0x8b: /*Current addr low*/
+            *word = gus->cur[v] & 0xffff;
+            break;
+        case 0x8c: /*Pan*/
+            *word = iw ? (gus->r_offset[v] & 0xfff0) : (((0xf0 | (gus->pan_r[v] & 0x0f)) << 8) | 0x00ff);
+            break;
+        case 0x8d: /*Ramp control*/
+            *word = ((gus->rctrl[v] | (gus->rampirqs[v] ? 0x80 : 0)) << 8) | (none & 0x00ff);
+            break;
+        case 0x8e: /*Active voices*/
+            *word = iw ? (((0xc0 | (gus->gus_avoice & 0x1f)) << 8) | gus->data_lo) : (((0xe0 | (gus->gus_avoice & 0x1f)) << 8) | 0x00ff);
+            break;
+        default:
+            return 0;
+    }
+
+    return 1;
+}
+
 uint8_t
 gus_read(uint16_t addr, void *priv)
 {
     gus_t   *gus = (gus_t *) priv;
     uint8_t  val = 0xff;
     uint16_t port;
+    uint16_t word;
 
     if ((addr == 0x388) || (addr == 0x389))
         port = addr;
@@ -1961,6 +2062,9 @@ gus_read(uint16_t addr, void *priv)
 
         case 0x302:
             gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, gus->voice);
+            /* with the InterWave's auto-increment bit in its enhanced mode */
+            if ((gus->type == GUS_INTERWAVE) && gus->iw_enhanced && gus->voice_autoinc)
+                return gus->voice | 0x80;
             return gus->voice;
 
         case 0x303:
@@ -1968,35 +2072,15 @@ gus_read(uint16_t addr, void *priv)
             return gus->global;
 
         case 0x304: /*Global low*/
+            if (gus_voice_reg_read(gus, &word)) {
+                gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, word & 0xff);
+                return word & 0xff;
+            }
             switch (gus->global) {
-                case 0x82: /*Start addr high*/
-                    gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, gus->start[gus->voice] >> 16);
-                    return gus->start[gus->voice] >> 16;
-                case 0x83: /*Start addr low*/
-                    gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, gus->start[gus->voice] & 0xFF);
-                    return gus->start[gus->voice] & 0xFF;
-
-                case 0x89: /*Current volume*/
-                    gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, gus->rcur[gus->voice] >> 6);
-                    return gus->rcur[gus->voice] >> 6;
-                case 0x8A: /*Current addr high*/
-                    gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, gus->cur[gus->voice] >> 16);
-                    return gus->cur[gus->voice] >> 16;
-                case 0x8B: /*Current addr low*/
-                    gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, gus->cur[gus->voice] & 0xFF);
-                    return gus->cur[gus->voice] & 0xFF;
-
-                case 0x8C: /* Right Offset (InterWave) */
-                    if (gus->type == GUS_INTERWAVE)
-                        return gus->r_offset[gus->voice] & 0xF0;
-                    break;
-
                 case 0x8F: /*IRQ status*/
-                    val = gus->irqstatus2;
-                    gus_voice_irq_ack(gus);
-                    gus_update_int_status(gus);
-                    gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, val);
-                    return val;
+                    /* the register is the upper byte (3X5), and reading
+                       that one takes the IRQ */
+                    return (gus->type == GUS_INTERWAVE) ? 0x00 : 0xff;
 
                 case 0x91: /* Synthesizer Effects Address High */
                     if (gus->type == GUS_INTERWAVE)
@@ -2100,9 +2184,16 @@ gus_read(uint16_t addr, void *priv)
                 case 0x0b:
                 case 0x0c:
                 case 0x0d:
-                case 0x0e:
                 case 0x0f:
-                    val = 0xff;
+                    /* A write index: the GF1 does not drive the bus. A
+                       real UltraSound PnP gives the index itself, in both
+                       bytes, but for 0Eh: the number of active voices, as
+                       at 8Eh. */
+                    val = (gus->type == GUS_INTERWAVE) ? gus->global : 0xff;
+                    break;
+
+                case 0x0e:
+                    val = (gus->type == GUS_INTERWAVE) ? gus->data_lo : 0xff;
                     break;
 
                 default:
@@ -2110,41 +2201,11 @@ gus_read(uint16_t addr, void *priv)
             }
             break;
         case 0x305: /*Global high*/
+            if (gus_voice_reg_read(gus, &word)) {
+                gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, word >> 8);
+                return word >> 8;
+            }
             switch (gus->global) {
-                case 0x80: /*Voice control*/
-                    gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, gus->ctrl[gus->voice] | (gus->waveirqs[gus->voice] ? 0x80 : 0));
-                    return gus->ctrl[gus->voice] | (gus->waveirqs[gus->voice] ? 0x80 : 0);
-
-                case 0x82: /*Start addr high*/
-                    gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, gus->start[gus->voice] >> 24);
-                    return gus->start[gus->voice] >> 24;
-                case 0x83: /*Start addr low*/
-                    gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, gus->start[gus->voice] >> 8);
-                    return gus->start[gus->voice] >> 8;
-
-                case 0x89: /*Current volume*/
-                    gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, gus->rcur[gus->voice] >> 14);
-                    return gus->rcur[gus->voice] >> 14;
-
-                case 0x8A: /*Current addr high*/
-                    gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, gus->cur[gus->voice] >> 24);
-                    return gus->cur[gus->voice] >> 24;
-                case 0x8B: /*Current addr low*/
-                    gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, gus->cur[gus->voice] >> 8);
-                    return gus->cur[gus->voice] >> 8;
-
-                case 0x8C: /*Pan*/
-                    /* the InterWave's right offset, of which the pan
-                       position is bits 11-8 */
-                    if (gus->type == GUS_INTERWAVE)
-                        return gus->r_offset[gus->voice] >> 8;
-                    gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, gus->pan_r[gus->voice]);
-                    return gus->pan_r[gus->voice];
-
-                case 0x8D:
-                    gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, gus->rctrl[gus->voice] | (gus->rampirqs[gus->voice] ? 0x80 : 0));
-                    return gus->rctrl[gus->voice] | (gus->rampirqs[gus->voice] ? 0x80 : 0);
-
                 case 0x8F: /*IRQ status*/
                     val = gus->irqstatus2;
                     gus_voice_irq_ack(gus);
@@ -2158,7 +2219,7 @@ gus_read(uint16_t addr, void *priv)
                     break;
                 case 0x91: /* Synthesizer Effects Address High */
                     if (gus->type == GUS_INTERWAVE)
-                        return gus->effects_addr[gus->voice] >> 24;
+                        return (gus->effects_addr[gus->voice] >> 24) & 0x7f;
                     break;
                 case 0x92: /* Synthesizer Effects Address Low */
                     if (gus->type == GUS_INTERWAVE)
@@ -2358,12 +2419,12 @@ gus_read(uint16_t addr, void *priv)
                 case 0x0c:
                 case 0x0d:
                 case 0x0f:
-                    val = 0xff;
+                    val = (gus->type == GUS_INTERWAVE) ? gus->global : 0xff;
                     break;
 
                 case 0x0e:
                     if (gus->type == GUS_INTERWAVE)
-                        val = gus->gus_avoice;
+                        val = 0xc0 | (gus->gus_avoice & 0x1f);
                     else
                         val = 0xff;
                     break;
@@ -3578,8 +3639,6 @@ gus_iw_frame(gus_t *gus)
             /* what changes a voice from frame to frame without a write to
                the card: its offsets and its effects volume on their way
                (and the enhanced mode's LFOs, which end a voice's rest
-static void gus_iw_frame(gus_t *gus);
-
                themselves) */
             int moving;
             /* A stopped voice is heard like a running one: it plays the
