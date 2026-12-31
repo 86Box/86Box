@@ -36,11 +36,13 @@ enum {
     UPD7220_SR_LPEN   = 0x80
 };
 
-/* Per-instance options for boards that differ from the manual's timing. */
+/* Per-instance board options. */
 enum {
     /* DMA requests are not held off in the vertical front porch and VSYNC, so
      * flashless DMA runs in every vertical blank line. */
-    UPD7220_OPT_DMA_ALL_VBLANK = 0x01
+    UPD7220_OPT_DMA_ALL_VBLANK = 0x01,
+    /* The unused high nibble of CURD byte 3 reads high on the PC-98 graphics GDC. */
+    UPD7220_OPT_CURD_HIGH      = 0x02
 };
 
 typedef uint16_t (*upd7220_vram_read_cb)(void *opaque, uint32_t word_addr);
@@ -111,6 +113,7 @@ typedef struct upd7220_t {
     uint16_t       mask;
     uint16_t       wmask;         /* uPD72020 static write mask */
     uint8_t        wmask_control; /* WMASK P3 */
+    uint8_t        curs_high;     /* 72020 CURS P3 bits outside the address bus */
     uint16_t       pitch;
     uint32_t       ead;
     uint32_t       lad;
