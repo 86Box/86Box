@@ -840,7 +840,7 @@ pe3_init(const device_t *info)
         .default_content = dev->eeprom_data,
         .filename        = filename
     };
-    dev->eeprom = device_add_inst_params(&nmc93cxx_device, inst, &params);
+    dev->eeprom = device_add_inst_params(&nmc93cxx_device, inst + 4, &params);
 
     dev->card = network_attach(dev, dev->mac, pe3_rx, NULL);
 

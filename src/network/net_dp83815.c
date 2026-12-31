@@ -1456,7 +1456,7 @@ dp83815_init(UNUSED(const device_t *info))
     eeprom_params.default_content = dev->eeprom_words;
 
     dev->eeprom = device_add_inst_params(&nmc93cxx_device,
-                                         dev->inst,
+                                         dev->inst + 4,
                                          &eeprom_params);
 
     if (!dev->eeprom) {
