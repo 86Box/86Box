@@ -3188,6 +3188,9 @@ msgstr "MPU-401 IRQ"
 msgid "Receive MIDI input"
 msgstr "MIDI入力を受信する"
 
+msgid "Add loopback noise for diagnostics"
+msgstr ""
+
 msgid "Low DMA"
 msgstr "低DMA"
 

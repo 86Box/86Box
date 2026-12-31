@@ -3387,6 +3387,9 @@ msgstr "IRQ MPU-401"
 msgid "Receive MIDI input"
 msgstr "Recepționează intrare MIDI"
 
+msgid "Add loopback noise for diagnostics"
+msgstr ""
+
 msgid "Low DMA"
 msgstr "DMA inferior"
 

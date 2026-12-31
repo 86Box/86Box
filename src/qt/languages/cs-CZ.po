@@ -3303,6 +3303,9 @@ msgstr "Přerušení MPU-401"
 msgid "Receive MIDI input"
 msgstr "Přijímat vstup MIDI"
 
+msgid "Add loopback noise for diagnostics"
+msgstr ""
+
 msgid "Low DMA"
 msgstr "Nízký kanál DMA"
 

@@ -3197,6 +3197,9 @@ msgstr "MPU-401-RQ"
 msgid "Receive MIDI input"
 msgstr "MIDI-Eingang empfangen"
 
+msgid "Add loopback noise for diagnostics"
+msgstr ""
+
 msgid "Low DMA"
 msgstr "Niedrige DMA"
 

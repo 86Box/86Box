@@ -3315,6 +3315,9 @@ msgstr "MPU-401 IRQ"
 msgid "Receive MIDI input"
 msgstr "Λήψη εισαγωγής MIDI"
 
+msgid "Add loopback noise for diagnostics"
+msgstr ""
+
 msgid "Low DMA"
 msgstr "Χαμηλό DMA"
 
