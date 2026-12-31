@@ -1500,6 +1500,132 @@ voice_irqs(void)
     reg16(0x09, 0);
 }
 
+/* A frame of the card as an InterWave. The test's output path is left out:
+   the codec behind an InterWave is not in the test. */
+static void
+count_frame_interwave(void *priv)
+{
+    gus_poll_wave(priv);
+    test_frames++;
+}
+
+/* The InterWave in its GF1 mode steps its voices and raises their IRQs as the
+   GF1 does, and ramps by its increment's share on every frame; the numbers
+   are a real UltraSound PnP's. The test's card is a classic one, told to be
+   an InterWave for these checks. */
+static void
+interwave_voices(void)
+{
+    int seen = 0;
+
+    card_reset();
+    timer_set_callback(&gus->samp_timer, count_frame_interwave);
+    gus->type = GUS_INTERWAVE;
+
+    /* A one-shot voice from 10h at a rate of 1.5: 11.5, 13, and the step to
+       14.5 would pass the end at 14h, so it stops on 13h. Backwards from 14h
+       it stops on 11h. */
+    voice(0);
+    address(0x02, 0x10, 0);
+    address(0x04, 0x14, 0);
+    address(0x0a, 0x10, 0);
+    reg16(0x01, 0x600);
+    reg16(0x09, 0);
+    reg8(0x0d, 0x03);
+    reg8(0x00, 0x00);
+    run_frames(6);
+    CHECK(rd8(0x00) == 0x01);
+    CHECK(position() == (0x13 << 9));
+    address(0x0a, 0x14, 0);
+    reg8(0x00, 0x40);
+    run_frames(6);
+    CHECK(rd8(0x00) == 0x41);
+    CHECK(position() == (0x11 << 9));
+
+    /* A loop at a rate of 1.0 is seen on its end and never on its start. */
+    address(0x0a, 0x11, 0);
+    reg16(0x01, 0x400);
+    reg8(0x00, 0x08);
+    for (int i = 0; i < 12; i++) {
+        run_frames(1);
+        CHECK(((position() >> 9) >= 0x11) && ((position() >> 9) <= 0x14));
+        seen |= ((position() >> 9) == 0x14);
+    }
+    CHECK(seen);
+    reg8(0x00, 0x03);
+
+    /* A ramp from 100h to 150h in steps of 3 a frame stops on 14Eh. Its IRQ
+       is named by 8Fh, is gone with that read, and is back two frames later
+       with the ramp's own pending bit, because the ramp still stands at its
+       end. */
+    reg8(0x07, 0x10);
+    reg8(0x08, 0x15);
+    reg16(0x09, 0x100 << 4);
+    reg8(0x06, 0x03);
+    reg8(0x0d, 0x20);
+    run_frames(30);
+    CHECK(volume() == 0x14e);
+    CHECK((port_in(0x206) & 0x60) == 0x40);
+    CHECK(rd8(0x0f) == 0xa0);
+    CHECK(!(port_in(0x206) & 0x60));
+    run_frames(2);
+    CHECK((port_in(0x206) & 0x60) == 0x40);
+    CHECK(rd8(0x0d) == 0xa1);
+    reg8(0x0d, 0x03);
+    rd8(0x0f);
+    run_frames(3);
+    CHECK(!(port_in(0x206) & 0x60));
+
+    /* A ramp that loops in steps of 5 visits 105h to 150h: its end, and
+       not its start. */
+    reg16(0x09, 0x100 << 4);
+    reg8(0x06, 0x05);
+    reg8(0x0d, 0x08);
+    run_frames(20);
+    seen = 0;
+    for (int i = 0; i < 40; i++) {
+        run_frames(1);
+        CHECK((volume() >= 0x105) && (volume() <= 0x150));
+        seen |= (volume() == 0x150);
+    }
+    CHECK(seen);
+    reg8(0x0d, 0x03);
+
+    /* At rate 1 an increment of 5 is five eighths of a step a frame: 5 after
+       8 frames, where the GF1 adds 5 at once on one frame in 8. */
+    reg16(0x09, 0x100 << 4);
+    reg8(0x06, 0x45);
+    reg8(0x0d, 0x00);
+    run_frames(4);
+    CHECK(volume() == 0x102);
+    run_frames(4);
+    CHECK(volume() == 0x105);
+    reg8(0x0d, 0x03);
+
+    /* Three voices stand stopped at their end with their IRQs enabled: 8Fh
+       names them in turn, in the order of their numbers. */
+    for (int v = 3; v <= 11; v += 4)
+        irq_voice(v, 0x23, 0x114);
+    run_frames(3);
+    for (int i = 0; i < 6; i++) {
+        CHECK((port_in(0x206) & 0x60) == 0x20);
+        CHECK(rd8(0x0f) == (0x60 | (3 + (4 * (i % 3)))));
+        CHECK(!(port_in(0x206) & 0x60));
+        run_frames(2);
+    }
+    for (int v = 3; v <= 11; v += 4) {
+        voice(v);
+        reg8(0x00, 0x03);
+    }
+    rd8(0x0f);
+    run_frames(3);
+    CHECK(!(port_in(0x206) & 0x60));
+
+    gus->type = GUS_CLASSIC;
+    timer_set_callback(&gus->samp_timer, count_frame);
+    card_reset();
+}
+
 /* Bytes put into the card's memory by DMA (register 41h: bit 0 go, bit 2
    16-bit channel, bit 5 IRQ at the end, bit 6 16-bit data, bit 7 invert;
    42h the address). The invert bit flips the top bit of every sample: of each
@@ -1781,6 +1907,7 @@ main(void)
     dma_upload();
     timers();
     voice_irqs();
+    interwave_voices();
     dac_holds();
     beyond_the_count();
     single_voices();

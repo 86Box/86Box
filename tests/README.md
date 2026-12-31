@@ -484,9 +484,13 @@ low-pass) against that card's recordings. The MIDI port's status, data and
 IRQ bits are checked against the same card with its MIDI output looped to
 its input, and so are the timers (start, stop, a new count), the voice IRQs
 (when they come, what a read of 8Fh does, the order of several voices) and
-an upload by DMA with the invert bit. The rest of the emulator is stubbed,
-the MIDI transmitter's timer and the DMA controller included; it does not
-boot a machine.
+an upload by DMA with the invert bit. For the InterWave it checks against a
+real UltraSound PnP where voices and ramps stop and loop, the ramp's pace,
+the voice IRQs, the timers' pace and how many looped MIDI bytes wait; the
+test's card is a classic one that is told to be an InterWave for those
+checks, without its codec. The rest of the emulator is stubbed, the MIDI
+transmitter's timer and the DMA controller included; it does not boot a
+machine.
 
 ## Networking and modems
 

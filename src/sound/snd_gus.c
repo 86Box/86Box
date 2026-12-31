@@ -211,7 +211,7 @@ typedef struct gus_t {
     uint32_t still_ramp_end;
     uint32_t still_irq; /* the voices at rest that have an IRQ enabled */
 
-    /* The GF1's voice IRQ (gus_gf1_irq_voice()): the kinds it holds, the
+    /* The chip's voice IRQ (gus_voice_irq()): the kinds it holds, the
        voice, and the kinds acknowledged at 8Fh that the chip has not carried
        out yet. */
     uint8_t irq_wave;
@@ -498,21 +498,24 @@ static double iw_input_gain_vols_4bits[16];
 void    gus_write(uint16_t addr, uint8_t val, void *priv);
 uint8_t gus_read(uint16_t addr, void *priv);
 
-/* A read of 8Fh on a GF1: the IRQ it held is gone, and the voice's pending
-   bits with it. The chip carries the acknowledge out when it next works on
-   that voice (gus_gf1_irq_voice()). */
+/* A read of 8Fh: the IRQ the chip held is gone. The chip carries the
+   acknowledge out when it next works on that voice (gus_voice_irq()). The
+   voice's own pending bits (bit 7 of its control registers) go at once on
+   the GF1 and with the rest on the InterWave. */
 static void
-gus_gf1_irq_ack(gus_t *gus)
+gus_voice_irq_ack(gus_t *gus)
 {
     if (gus->irq_wave) {
-        gus->waveirqs[gus->irq_voice] = 0;
-        gus->irq_wave                 = 0;
-        gus->irq_wave_ack             = 1;
+        if (gus->type != GUS_INTERWAVE)
+            gus->waveirqs[gus->irq_voice] = 0;
+        gus->irq_wave     = 0;
+        gus->irq_wave_ack = 1;
     }
     if (gus->irq_ramp) {
-        gus->rampirqs[gus->irq_voice] = 0;
-        gus->irq_ramp                 = 0;
-        gus->irq_ramp_ack             = 1;
+        if (gus->type != GUS_INTERWAVE)
+            gus->rampirqs[gus->irq_voice] = 0;
+        gus->irq_ramp     = 0;
+        gus->irq_ramp_ack = 1;
     }
 }
 
@@ -525,34 +528,15 @@ gus_update_int_status(gus_t *gus)
     int midi_intr_pending = 0;
     int codec_irq_active  = 0;
 
+    /* The chip holds one voice's IRQ at a time (gus_voice_irq()), and 8Fh
+       keeps that voice's number when there is none. */
     gus->irqstatus &= ~0x60;
-    gus->irqstatus2 = 0xE0;
-    if (gus->type != GUS_INTERWAVE) {
-        /* The GF1 holds one voice's IRQ at a time (gus_gf1_irq_voice()),
-           and 8Fh keeps that voice's number when there is none. */
-        gus->irqstatus2 = (gus->irq_wave ? 0x00 : 0x80) | (gus->irq_ramp ? 0x00 : 0x40) | 0x20 | gus->irq_voice;
-        if (gus->irq_wave)
-            gus->irqstatus |= 0x20;
-        if (gus->irq_ramp)
-            gus->irqstatus |= 0x40;
-        irq_pending = gus->irq_wave || gus->irq_ramp;
-    }
-    for (uint8_t c = 0; (gus->type == GUS_INTERWAVE) && (c < 32); c++) {
-        if (gus->waveirqs[c]) {
-            gus->irqstatus2 = 0x60 | c;
-            if (gus->rampirqs[c])
-                gus->irqstatus2 |= 0x80;
-            gus->irqstatus |= 0x20;
-            irq_pending = 1;
-            break;
-        }
-        if (gus->rampirqs[c]) {
-            gus->irqstatus2 = 0xA0 | c;
-            gus->irqstatus |= 0x40;
-            irq_pending = 1;
-            break;
-        }
-    }
+    gus->irqstatus2 = (gus->irq_wave ? 0x00 : 0x80) | (gus->irq_ramp ? 0x00 : 0x40) | 0x20 | gus->irq_voice;
+    if (gus->irq_wave)
+        gus->irqstatus |= 0x20;
+    if (gus->irq_ramp)
+        gus->irqstatus |= 0x40;
+    irq_pending = gus->irq_wave || gus->irq_ramp;
     if ((gus->tctrl & 4) && (gus->irqstatus & 0x04))
         irq_pending = 1; /*Timer 1 interrupt pending*/
     if ((gus->tctrl & 8) && (gus->irqstatus & 0x08))
@@ -808,9 +792,6 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
     uint8_t    mixer_lr;
 
     uint8_t reset_old = gus->reset;
-
-    /* any write may change what a voice at rest plays (gus_gf1_frame()) */
-    gus->still = 0;
 
     gus_log(gus->log, "GUS write: port = %04X, val = %02X\n", addr, val);
 
@@ -1445,8 +1426,8 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                 case 0x4c: /*Reset*/
                     gus_log(gus->log, "GUS reset: new val = %02X\n", val);
                     gus->reset = val;
-                    /* the reset bit drops the voice IRQ the GF1 holds (gf1.v) */
-                    if (!(val & 0x01) && (gus->type != GUS_INTERWAVE)) {
+                    /* the reset bit drops the voice IRQ the chip holds (gf1.v) */
+                    if (!(val & 0x01)) {
                         gus->irq_wave     = 0;
                         gus->irq_ramp     = 0;
                         gus->irq_wave_ack = 0;
@@ -1947,12 +1928,7 @@ gus_read(uint16_t addr, void *priv)
 
                 case 0x8F: /*IRQ status*/
                     val = gus->irqstatus2;
-                    if (gus->type != GUS_INTERWAVE)
-                        gus_gf1_irq_ack(gus);
-                    else {
-                        gus->rampirqs[gus->irqstatus2 & 0x1F] = 0;
-                        gus->waveirqs[gus->irqstatus2 & 0x1F] = 0;
-                    }
+                    gus_voice_irq_ack(gus);
                     gus_update_int_status(gus);
                     gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, val);
                     return val;
@@ -2102,12 +2078,7 @@ gus_read(uint16_t addr, void *priv)
 
                 case 0x8F: /*IRQ status*/
                     val = gus->irqstatus2;
-                    if (gus->type != GUS_INTERWAVE)
-                        gus_gf1_irq_ack(gus);
-                    else {
-                        gus->rampirqs[gus->irqstatus2 & 0x1F] = 0;
-                        gus->waveirqs[gus->irqstatus2 & 0x1F] = 0;
-                    }
+                    gus_voice_irq_ack(gus);
                     gus_update_int_status(gus);
                     gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, val);
                     return val;
@@ -2953,25 +2924,26 @@ gus_gf1_mix_voice(gus_t *gus, const int d)
     gus->out_r += gus_gf1_scale(s, vol, 15 - pan);
 }
 
-/* One voice of the GF1 for one frame: its address and its volume ramp, stepped
-   the way the chip does it (gf1.v, and a real UltraSound where noted). Returns
-   1 when a wave or ramp IRQ came up.
+/* One voice for one frame: its address and its volume ramp, stepped the way
+   the chips do it (gf1.v, a real UltraSound and a real UltraSound PnP). Both
+   return whether the step would pass the end, also for a stopped voice,
+   which does not move.
 
    The address: a step is taken unless it would pass the end (the start when
    the voice runs backwards), so a step that lands exactly on it is taken. A
    voice that would pass it wraps by what the step was too long when it loops,
-   and otherwise stops where it stands. The sum is 29 bits wide, so a step past
-   the top or the bottom of the address range wraps around without ending the
-   voice. The frequency is 15 bits of increment.
+   and otherwise stops where it stands. The sum is as wide as mask (29 bits
+   on the GF1), so a step past the top or the bottom of the address range
+   wraps around without ending the voice. The frequency is 15 bits of
+   increment.
 
-   The ramp: the whole increment is added on one frame in 1, 8, 64 or 512 of
-   the chip's frame counter, and which one depends on the voice number. The
-   end is handled as for the address, in the 12 bits of the volume. */
-static int
-gus_gf1_step_wave(gus_t *gus, const int d)
+   The ramp: its end is handled as for the address. The GF1 adds the whole
+   increment on one frame in 1, 8, 64 or 512 of its frame counter, and which
+   one depends on the voice number. The InterWave adds that fraction of it
+   on every frame, in bits below the 12 of the volume. */
+static inline __attribute__((always_inline)) int
+gus_step_wave(gus_t *gus, const int d, const uint64_t inc, const uint64_t mask)
 {
-    const uint64_t mask = 0x1fffffff;
-    const uint64_t inc  = gus->freq[d] >> 1;
     const uint64_t lo   = gus->start[d] & mask;
     const uint64_t hi   = gus->end[d] & mask;
     const int      down = !!(gus->ctrl[d] & 0x40);
@@ -3009,29 +2981,30 @@ gus_gf1_ramp_frame(const gus_t *gus, const int d)
     return !((gus->frame ^ ~(uint32_t) d) & ((1u << (3 * (gus->rrate[d] >> 6))) - 1));
 }
 
-static int
-gus_gf1_step_ramp(gus_t *gus, const int d)
+/* The volume is 12 bits with 10 bits below them (rcur); keep says which of
+   those the chip has. */
+static inline __attribute__((always_inline)) int
+gus_step_ramp(gus_t *gus, const int d, const int inc, const int keep)
 {
-    const int inc  = gus->rrate[d] & 63;
-    const int vol  = (gus->rcur[d] >> 10) & 0xfff;
-    const int lo   = (gus->rstart[d] >> 10) & 0xfff;
-    const int hi   = (gus->rend[d] >> 10) & 0xfff;
+    const int vol  = gus->rcur[d] & keep;
+    const int lo   = gus->rstart[d] & keep;
+    const int hi   = gus->rend[d] & keep;
     const int down = !!(gus->rctrl[d] & 0x40);
-    const int next = down ? ((vol - inc) & 0xfff) : ((vol + inc) & 0xfff);
+    const int next = down ? ((vol - inc) & keep) : ((vol + inc) & keep);
     const int past = down ? (next < lo) : (next > hi);
 
     if (gus->rctrl[d] & 3)
         return past;
 
     if (!past)
-        gus->rcur[d] = next << 10;
+        gus->rcur[d] = next;
     else {
         const int over = down ? (lo - next) : (next - hi);
 
         if (gus->rctrl[d] & 8) {
             if (gus->rctrl[d] & 0x10)
                 gus->rctrl[d] ^= 0x40;
-            gus->rcur[d] = (((gus->rctrl[d] & 0x40) ? (hi - over) : (lo + over)) & 0xfff) << 10;
+            gus->rcur[d] = ((gus->rctrl[d] & 0x40) ? (hi - over) : (lo + over)) & keep;
         } else
             gus->rctrl[d] |= 1;
 
@@ -3042,7 +3015,19 @@ gus_gf1_step_ramp(gus_t *gus, const int d)
     return past;
 }
 
-/* The GF1's voice IRQ, at the time the chip works on voice d. The chip holds
+static int
+gus_gf1_step_wave(gus_t *gus, const int d)
+{
+    return gus_step_wave(gus, d, gus->freq[d] >> 1, 0x1fffffff);
+}
+
+static int
+gus_gf1_step_ramp(gus_t *gus, const int d)
+{
+    return gus_step_ramp(gus, d, (gus->rrate[d] & 63) << 10, 0x3ffc00);
+}
+
+/* The voice IRQ, at the time the chip works on voice d. The chip holds
    one voice's IRQ at a time: its number, and whether its address, its ramp or
    both ask. A voice asks while its IRQ is enabled and it has passed its end
    since the last acknowledge, or would pass it with this frame's step. That
@@ -3054,13 +3039,17 @@ gus_gf1_step_ramp(gus_t *gus, const int d)
    for, and takes no IRQ of that kind before. So the next voice in order that
    asks is taken next, and the same voice again only a frame later.
 
-   gf1.v, and a real UltraSound (board 3.7): a stopped voice at its end is
-   back in 2x6 1.1 to 1.8 frames after the read of 8Fh, and three of them are
-   named by 8Fh in turn, in the order of their numbers.
+   gf1.v, a real UltraSound (board 3.7) and a real UltraSound PnP: a stopped
+   voice at its end is back in 2x6 1.1 to 1.9 frames after the read of 8Fh,
+   and three of them are named by 8Fh in turn, in the order of their numbers.
+   On the InterWave the voice's own pending bits are up while its IRQ is
+   held and until the acknowledge is carried out (a real UltraSound PnP
+   mostly still reads A1h right after the read of 8Fh); on the GF1 they are
+   only up from passing the end to the read of 8Fh (the UltraSound reads 21h).
 
    Returns 1 when an IRQ was taken. */
 static int
-gus_gf1_irq_voice(gus_t *gus, const int d, const int wave_end, const int ramp_end)
+gus_voice_irq(gus_t *gus, const int d, const int wave_end, const int ramp_end)
 {
     const int wave  = (gus->ctrl[d] & 0x20) && (gus->waveirqs[d] || wave_end) && !gus->irq_wave_ack;
     const int ramp  = (gus->rctrl[d] & 0x20) && (gus->rampirqs[d] || ramp_end) && !gus->irq_ramp_ack;
@@ -3071,13 +3060,58 @@ gus_gf1_irq_voice(gus_t *gus, const int d, const int wave_end, const int ramp_en
         gus->irq_ramp  = ramp;
         gus->irq_voice = d;
         taken          = 1;
+        if (gus->type == GUS_INTERWAVE) {
+            gus->waveirqs[d] |= wave;
+            gus->rampirqs[d] |= ramp;
+        }
     }
     if (d == gus->irq_voice) {
+        if (gus->type == GUS_INTERWAVE) {
+            if (gus->irq_wave_ack)
+                gus->waveirqs[d] = 0;
+            if (gus->irq_ramp_ack)
+                gus->rampirqs[d] = 0;
+        }
         gus->irq_wave_ack = 0;
         gus->irq_ramp_ack = 0;
     }
 
     return taken;
+}
+
+/* Every voice at rest and none that asks for an IRQ: the frame is the one
+   before it. */
+static int
+gus_frame_stands(gus_t *gus)
+{
+    if (!gus->still_all || (gus->still != gus->still_all) || gus->irq_wave_ack || gus->irq_ramp_ack)
+        return 0;
+
+    gus->out_l = gus->still_all_l;
+    gus->out_r = gus->still_all_r;
+    return 1;
+}
+
+/* A frame is done: it can stand for the next ones while every one of the
+   voices in all is at rest and none of them asks for an IRQ or will. */
+static void
+gus_frame_keep(gus_t *gus, const uint32_t all, const int voices)
+{
+    gus->still_all = 0;
+    if (gus->still == all) {
+        int asks = 0;
+
+        for (int d = 0; d < voices; d++) {
+            const uint32_t bit = 1u << d;
+
+            asks |= (gus->ctrl[d] & 0x20) && (gus->waveirqs[d] || (gus->still_wave_end & bit));
+            asks |= (gus->rctrl[d] & 0x20) && (gus->rampirqs[d] || (gus->still_ramp_end & bit));
+        }
+        if (!asks)
+            gus->still_all = all;
+    }
+    gus->still_all_l = gus->out_l;
+    gus->still_all_r = gus->out_r;
 }
 
 /* One frame of the GF1: the active voices are mixed and stepped, the others
@@ -3086,19 +3120,14 @@ gus_gf1_irq_voice(gus_t *gus, const int d, const int wave_end, const int ramp_en
 static void
 gus_gf1_frame(gus_t *gus)
 {
-    const uint32_t all  = (gus->voices >= 32) ? UINT32_MAX : ((1u << gus->voices) - 1);
     /* of the voices at rest, only one with an IRQ enabled can ask, and only
        the voice whose IRQ is held carries out an acknowledge */
     const uint32_t care = gus->still_irq | (1u << gus->irq_voice);
+    const uint32_t all  = (gus->voices >= 32) ? UINT32_MAX : ((1u << gus->voices) - 1);
     int            irqs = 0;
 
-    /* every voice at rest and none that asks for an IRQ: the frame is the
-       one before it */
-    if (gus->still_all && (gus->still == gus->still_all) && !gus->irq_wave_ack && !gus->irq_ramp_ack) {
-        gus->out_l = gus->still_all_l;
-        gus->out_r = gus->still_all_r;
+    if (gus_frame_stands(gus))
         return;
-    }
 
     for (int d = 0; d < gus->voices; d++) {
         const uint32_t bit = 1u << d;
@@ -3141,7 +3170,7 @@ gus_gf1_frame(gus_t *gus)
         /* only a voice with an IRQ enabled can ask, and only the voice whose
            IRQ is held carries out an acknowledge */
         if (((gus->ctrl[d] | gus->rctrl[d]) & 0x20) || (d == gus->irq_voice))
-            irqs |= gus_gf1_irq_voice(gus, d, wave_end, ramp_end);
+            irqs |= gus_voice_irq(gus, d, wave_end, ramp_end);
     }
 
     if (gus->out_l > 32767)
@@ -3153,23 +3182,7 @@ gus_gf1_frame(gus_t *gus)
     else if (gus->out_r < -32768)
         gus->out_r = -32768;
 
-    /* the whole frame can stand for the next ones while every voice is at
-       rest and none of them asks for an IRQ or will */
-    gus->still_all = 0;
-    if (gus->still == all) {
-        int asks = 0;
-
-        for (int d = 0; d < gus->voices; d++) {
-            const uint32_t bit = 1u << d;
-
-            asks |= (gus->ctrl[d] & 0x20) && (gus->waveirqs[d] || (gus->still_wave_end & bit));
-            asks |= (gus->rctrl[d] & 0x20) && (gus->rampirqs[d] || (gus->still_ramp_end & bit));
-        }
-        if (!asks)
-            gus->still_all = all;
-    }
-    gus->still_all_l = gus->out_l;
-    gus->still_all_r = gus->out_r;
+    gus_frame_keep(gus, all, gus->voices);
 
     if (irqs)
         gus_update_int_status(gus);
@@ -3310,6 +3323,9 @@ gus_poll_wave(void *priv)
                 magnitude_sign = cur_lfo_invert;
             }
             cur_lfo_final = (((magnitude * cur_lfo_depth) >> 8) & 0x7f) | (magnitude_sign << 7);
+            /* a new LFO value changes what the voice plays, also at rest */
+            if (cur_lfo_final != (gus->lfo_cur_mode ? gus->lfo_freq[gus->lfo_cur_voice] : gus->lfo_vol[gus->lfo_cur_voice]))
+                gus->still &= ~(1u << gus->lfo_cur_voice);
             if (gus->lfo_cur_mode)
                 gus->lfo_freq[gus->lfo_cur_voice] = cur_lfo_final;
             else
@@ -3331,9 +3347,37 @@ gus_poll_wave(void *priv)
         gus_gf1_frame(gus);
         return;
     }
+    /* The InterWave's frame. Voices at rest are kept as on the GF1
+       (gus_gf1_frame()). */
+    if (gus_frame_stands(gus))
+        return;
     for (uint8_t d = 0; d < 32; d++) {
         uint8_t mulaw = (gus->type == GUS_INTERWAVE && gus->iw_enhanced && (gus->synth_mode[d] & 0x40)) ? 1 : 0;
-        if (!(gus->ctrl[d] & 3) && (gus->type != GUS_INTERWAVE || !gus->iw_enhanced || !(gus->synth_mode[d] & 0x02))) {
+
+        const uint32_t bit      = 1u << d;
+        const int32_t  l        = gus->out_l;
+        const int32_t  r        = gus->out_r;
+        int            wave_end = 0;
+        int            ramp_end = 0;
+        int            rest     = 0;
+
+        if (gus->still & bit) {
+            gus->out_l += gus->still_l[d];
+            gus->out_r += gus->still_r[d];
+            if (!((gus->still_irq | (1u << gus->irq_voice)) & bit))
+                continue;
+            wave_end = !!(gus->still_wave_end & bit);
+            ramp_end = !!(gus->still_ramp_end & bit);
+        } else if (gus->iw_enhanced && (gus->synth_mode[d] & 0x02))
+            rest = 1; /* the enhanced mode has switched this voice off */
+        else {
+            /* what changes a voice's sound from frame to frame without a
+               write to the card: the enhanced mode's pan offsets on their
+               way (and its LFOs, which end a voice's rest themselves) */
+            const int moving = (gus->synth_mode[d] & 0x20) && ((gus->l_offset[d] != gus->l_offset_final[d]) || (gus->r_offset[d] != gus->r_offset_final[d]));
+            /* A stopped voice is heard like a running one: it plays the
+               sample it stands on, at its volume (a real UltraSound PnP
+               keeps its output level when a voice is stopped). */
             int16_t tempfreq = gus->freq[d];
             if (gus->ctrl[d] & 4) {
                 addr = gus->cur[d] >> 9;
@@ -3453,8 +3497,10 @@ gus_poll_wave(void *priv)
                 v = (int16_t) (v * gain * vol16bit[(temp_rcur >> 10) & 4095]);
 
             if (gus->type == GUS_INTERWAVE && (gus->synth_mode[d] & 0x20)) {
-                gus->out_l += (v * vol16bit[gus->pan_l[d]]);
-                gus->out_r += (v * vol16bit[gus->pan_r[d]]);
+                /* each voice adds whole numbers, so that what it adds does
+                   not depend on the voices before it */
+                gus->out_l += (int32_t) (v * vol16bit[gus->pan_l[d]]);
+                gus->out_r += (int32_t) (v * vol16bit[gus->pan_r[d]]);
 
                 /* Auto-increment/decrement if the offset and final offset registers do not match */
                 if (gus->l_offset[d] > gus->l_offset_final[d]) {
@@ -3476,87 +3522,39 @@ gus_poll_wave(void *priv)
                 gus->out_r += (v * gus->pan_r[d]) / 7;
             }
 
-            if (gus->ctrl[d] & 0x40) {
-                gus->cur[d] -= (tempfreq >> 1);
-                if (gus->cur[d] <= gus->start[d]) {
-                    int diff = gus->start[d] - gus->cur[d];
+            /* The address and the ramp step as on the GF1 (gus_step_wave()),
+               the ramp by its increment's share on every frame. A real
+               UltraSound PnP: a voice from 10h to 14h at a rate of 1.5
+               stops on 13h, a loop is seen on its end and not on its start,
+               a ramp from 100h to 150h in steps of 3 stops on 14Eh, and
+               one that loops in steps of 5 visits 105h to 150h. Where a
+               stopped address or ramp stands only counts when it can ask
+               for an IRQ. */
+            if (!(gus->ctrl[d] & 3) || (gus->ctrl[d] & 0x20))
+                wave_end = gus_step_wave(gus, d, (uint16_t) tempfreq >> 1, gus->iw_enhanced ? 0x1ffffffffULL : 0x1fffffff);
+            if (!(gus->rctrl[d] & 3) || (gus->rctrl[d] & 0x20))
+                ramp_end = gus_step_ramp(gus, d, gus->rfreq[d], 0x3fffff);
 
-                    if (gus->ctrl[d] & 8) {
-                        if (gus->ctrl[d] & 0x10)
-                            gus->ctrl[d] ^= 0x40;
-                        gus->cur[d] = (gus->ctrl[d] & 0x40) ? (gus->end[d] - diff) : (gus->start[d] + diff);
-                    } else if (!(gus->rctrl[d] & 4)) {
-                        gus->ctrl[d] |= 1;
-                        gus->cur[d] = (gus->ctrl[d] & 0x40) ? gus->end[d] : gus->start[d];
-                    }
-
-                    if ((gus->ctrl[d] & 0x20) && !gus->waveirqs[d]) {
-                        gus->waveirqs[d] = 1;
-                        update_irqs      = 1;
-                    }
-                }
-            } else {
-                gus->cur[d] += (tempfreq >> 1);
-
-                if (gus->cur[d] >= gus->end[d]) {
-                    int diff = gus->cur[d] - gus->end[d];
-
-                    if (gus->ctrl[d] & 8) {
-                        if (gus->ctrl[d] & 0x10)
-                            gus->ctrl[d] ^= 0x40;
-                        gus->cur[d] = (gus->ctrl[d] & 0x40) ? (gus->end[d] - diff) : (gus->start[d] + diff);
-                    } else if (!(gus->rctrl[d] & 4)) {
-                        gus->ctrl[d] |= 1;
-                        gus->cur[d] = (gus->ctrl[d] & 0x40) ? gus->end[d] : gus->start[d];
-                    }
-
-                    if ((gus->ctrl[d] & 0x20) && !gus->waveirqs[d]) {
-                        gus->waveirqs[d] = 1;
-                        update_irqs      = 1;
-                    }
-                }
-            }
+            rest = (gus->ctrl[d] & 3) && (gus->rctrl[d] & 3) && !moving;
         }
-        if (!(gus->rctrl[d] & 3) && (gus->type != GUS_INTERWAVE || !gus->iw_enhanced || !(gus->synth_mode[d] & 0x02))) {
-            if (gus->rctrl[d] & 0x40) {
-                gus->rcur[d] -= gus->rfreq[d];
-                if (gus->rcur[d] <= gus->rstart[d]) {
-                    int diff = gus->rstart[d] - gus->rcur[d];
-                    if (!(gus->rctrl[d] & 8)) {
-                        gus->rctrl[d] |= 1;
-                        gus->rcur[d] = (gus->rctrl[d] & 0x40) ? gus->rstart[d] : gus->rend[d];
-                    } else {
-                        if (gus->rctrl[d] & 0x10)
-                            gus->rctrl[d] ^= 0x40;
-                        gus->rcur[d] = (gus->rctrl[d] & 0x40) ? (gus->rend[d] - diff) : (gus->rstart[d] + diff);
-                    }
 
-                    if ((gus->rctrl[d] & 0x20) && !gus->rampirqs[d]) {
-                        gus->rampirqs[d] = 1;
-                        update_irqs      = 1;
-                    }
-                }
-            } else {
-                gus->rcur[d] += gus->rfreq[d];
-                if (gus->rcur[d] >= gus->rend[d]) {
-                    int diff = gus->rcur[d] - gus->rend[d];
-                    if (!(gus->rctrl[d] & 8)) {
-                        gus->rctrl[d] |= 1;
-                        gus->rcur[d] = (gus->rctrl[d] & 0x40) ? gus->rstart[d] : gus->rend[d];
-                    } else {
-                        if (gus->rctrl[d] & 0x10)
-                            gus->rctrl[d] ^= 0x40;
-                        gus->rcur[d] = (gus->rctrl[d] & 0x40) ? (gus->rend[d] - diff) : (gus->rstart[d] + diff);
-                    }
-
-                    if ((gus->rctrl[d] & 0x20) && !gus->rampirqs[d]) {
-                        gus->rampirqs[d] = 1;
-                        update_irqs      = 1;
-                    }
-                }
-            }
+        /* at rest: it adds the same until the guest writes to the card, and
+           stands as near its ends as it did */
+        if (rest) {
+            gus->still_l[d] = gus->out_l - l;
+            gus->still_r[d] = gus->out_r - r;
+            gus->still |= bit;
+            gus->still_wave_end = (gus->still_wave_end & ~bit) | (wave_end ? bit : 0);
+            gus->still_ramp_end = (gus->still_ramp_end & ~bit) | (ramp_end ? bit : 0);
+            gus->still_irq      = (gus->still_irq & ~bit) | (((gus->ctrl[d] | gus->rctrl[d]) & 0x20) ? bit : 0);
         }
+
+        /* only a voice with an IRQ enabled can ask, and only the voice whose
+           IRQ is held carries out an acknowledge */
+        if (((gus->ctrl[d] | gus->rctrl[d]) & 0x20) || (d == gus->irq_voice))
+            update_irqs |= gus_voice_irq(gus, d, wave_end, ramp_end);
     }
+    gus_frame_keep(gus, UINT32_MAX, 32);
 
     if (update_irqs)
         gus_update_int_status(gus);
