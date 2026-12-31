@@ -781,11 +781,12 @@ test_planes(const char *dir)
     CHECK((pixel(8, 8) == 0) && (pixel(301, 77) == 0), "graphics bit in 640x480");
 }
 
-/* The manual's table: which planes a value of the control register writes. */
+/* The table in section 7.19.4.7 of the DCP manual: which planes a value of the
+   control register writes. An EC 1834 agrees, except for 4 and 12. */
 static void
 test_plane_select(void)
 {
-    static const uint8_t written[16] = { 0, 1, 2, 3, 0, 5, 10, 15, 0, 4, 8, 12, 0, 5, 10, 15 };
+    static const uint8_t written[16] = { 0, 1, 2, 3, 0, 0, 0, 15, 0, 4, 8, 12, 0, 0, 0, 15 };
 
     set_mode(8, 0x0f);
     gdc_char_mode(1);

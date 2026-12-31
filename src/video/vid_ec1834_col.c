@@ -63,7 +63,7 @@
 #define CTRL_INDEX  0x0f
 #define CTRL_P0     0x01 /* plane 0 or 2 */
 #define CTRL_P1     0x02 /* plane 1 or 3 */
-#define CTRL_BOTH   0x04 /* write both groups */
+#define CTRL_BOTH   0x04 /* write both groups, only with P0 and P1 */
 #define CTRL_GROUP2 0x08 /* read, and write, planes 2 and 3 */
 #define CTRL_640400 0x10
 #define CTRL_640480 0x20
@@ -242,6 +242,14 @@ col_gdc_write(void *priv, uint32_t addr, uint16_t val)
 {
     ec1834_col_t  *dev  = (ec1834_col_t *) priv;
     const uint16_t word = col_vram_addr(dev, addr);
+
+    /* One plane of both groups cannot be written: the PROM that gates the
+       planes then enables none. The DCP manual (section 7.19.4.7) has no write
+       access for these values, and an EC 1834 does the same.
+       Values 4 and 12 follow the manual, which has no write access for them
+       either. The one EC 1834 measured writes all four planes there. */
+    if ((dev->ctrl & CTRL_BOTH) && (!(dev->ctrl & CTRL_P0) != !(dev->ctrl & CTRL_P1)))
+        return;
 
     for (int group = 0; group < 2; group++) {
         if (!(dev->ctrl & CTRL_BOTH) && (group != !!(dev->ctrl & CTRL_GROUP2)))
