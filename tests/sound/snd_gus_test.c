@@ -1693,6 +1693,311 @@ interwave_voices(void)
     run_frames(200);
 }
 
+/* An InterWave voice that stands on a sample, and what it sends to the DAC. */
+static void
+interwave_held(const uint32_t at, const uint16_t frac, const uint16_t vol, const uint8_t pan, int32_t *l, int32_t *r)
+{
+    voice(0);
+    reg8(0x00, 0x03);
+    reg8(0x0d, 0x03);
+    address(0x0a, at, frac);
+    reg16(0x09, vol << 4);
+    reg8(0x0c, pan);
+    playing(l, r);
+}
+
+/* The InterWave mixes its voices as the GF1 does (the same volume curve,
+   interpolation at every rate, the sum kept in 16 bits), with all 9 bits of
+   the address fraction, its own pan table, and in the enhanced mode offsets
+   in place of the pan position, mu-law samples, the LFO registers and a tenth
+   fraction bit of the frequency. The levels are those of a real UltraSound
+   PnP, within 0.02 dB for the pan positions and 0.04 dB for the volumes. The
+   test's card is a classic one, told to be an InterWave for these checks. */
+static void
+interwave_mix(void)
+{
+    int32_t l;
+    int32_t r;
+
+    card_reset();
+    gus->type = GUS_INTERWAVE;
+    gus_iw_power_on(gus);
+    /* one bank of memory, for the enhanced mode's reads of it */
+    gus->iw_bank_mask[0] = gus->gus_end_ram - 1;
+    poke(0, 0);
+    poke(1, 0);
+    for (int i = 0; i < 16; i++) {
+        poke(0x2000 + i, 0x40);
+        poke(0x2100 + i, (i & 1) ? 0x00 : 0x40);
+        poke(0x2200 + i, 0x80);
+        poke(0x2300 + i, 0x7f);
+        poke(0x2400 + (2 * i), 0xff);
+        poke(0x2400 + (2 * i) + 1, 0x7f);
+    }
+
+    /* the pan positions: the middle is 2.2 and 2.8 dB down, not 5 and 6 */
+    interwave_held(0x2004, 0, 0xfff, 0, &l, &r);
+    CHECK((l == 16352) && (r == 0));
+    interwave_held(0x2004, 0, 0xfff, 7, &l, &r);
+    CHECK((l == 12640) && (r == 11840));
+    interwave_held(0x2004, 0, 0xfff, 14, &l, &r);
+    CHECK((l == 4272) && (r == 15936));
+    interwave_held(0x2004, 0, 0xfff, 15, &l, &r);
+    CHECK((l == 0) && (r == 16352));
+    /* the volume: two octaves down */
+    interwave_held(0x2004, 0, 0xdff, 0, &l, &r);
+    CHECK(l == 4088);
+
+    /* between 40h and 00h: every step of the 9-bit fraction counts */
+    interwave_held(0x2104, 0x0fe, 0xfff, 0, &l, &r);
+    CHECK(l == 8239);
+    interwave_held(0x2104, 0x0ff, 0xfff, 0, &l, &r);
+    CHECK(l == 8207);
+    interwave_held(0x2104, 0x100, 0xfff, 0, &l, &r);
+    CHECK(l == 8176);
+    interwave_held(0x2104, 0x101, 0xfff, 0, &l, &r);
+    CHECK(l == 8144);
+
+    /* a 16-bit sample with its low byte, and the 16-bit limit of the sum */
+    voice(0);
+    reg8(0x00, 0x07);
+    address(0x0a, (0x2400 / 2) + 2, 0);
+    reg16(0x09, 0xfff0);
+    reg8(0x0c, 0);
+    playing(&l, &r);
+    CHECK(l == 32703);
+    interwave_held(0x2304, 0, 0xfff, 0, &l, &r);
+    CHECK(l == 32448);
+    voice(1);
+    reg8(0x00, 0x03);
+    reg8(0x0d, 0x03);
+    address(0x0a, 0x2304, 0);
+    reg16(0x09, 0xfff0);
+    reg8(0x0c, 0);
+    playing(&l, &r);
+    CHECK(l == 32767);
+    reg16(0x09, 0);
+
+    /* The enhanced mode. The volume LFO register counts four steps of the
+       volume: 63 is 5.9 dB up from D00h, -63 as much down; in the GF1 mode
+       the register is held at 0. */
+    reg8(0x19, 0x01);
+    voice(0);
+    reg8(0x15, 0x00);
+    interwave_held(0x2004, 0, 0xd00, 0, &l, &r);
+    CHECK(l == 2048);
+    reg8(0x18, 0x3f);
+    playing(&l, &r);
+    CHECK(l == 4064);
+    reg8(0x18, 0xc1);
+    playing(&l, &r);
+    CHECK(l == 1040);
+    /* in the GF1 mode the register reads 00h and counts as before; a write
+       there leaves 00h in it */
+    reg8(0x19, 0x00);
+    CHECK(rd8(0x18) == 0x00);
+    playing(&l, &r);
+    CHECK(l == 1040);
+    reg8(0x19, 0x01);
+    reg8(0x15, 0x00);
+    CHECK(rd8(0x18) == 0xc1);
+    reg8(0x19, 0x00);
+    reg8(0x18, 0x7f);
+    playing(&l, &r);
+    CHECK(l == 2048);
+    reg8(0x19, 0x01);
+    reg8(0x15, 0x00);
+    CHECK(rd8(0x18) == 0x00);
+
+    /* The LFOs (19h bit 1), one of the 64 a frame: 16 bytes each in the
+       card's memory at the LFO base address. The volume LFO of voice 0 from
+       position 3F00h in steps of 1 with the full depth: 7Dh after its
+       first two turns, 7Eh after the third (the value comes from the
+       position before the step), and the position goes back to memory. */
+    reg16(0x1a, 0x0002);
+    for (int i = 0; i < 32; i++)
+        poke(0x800 + i, 0x00);
+    poke(0x800 + 8, 0x00);
+    poke(0x800 + 9, 0x3f);
+    poke(0x800 + 10, 0xff);
+    poke(0x800 + 11, 0x1f);
+    poke(0x800 + 0, 0x01);
+    poke(0x800 + 1, 0x80);
+    reg8(0x19, 0x03);
+    run_frames(64);
+    CHECK(rd8(0x18) == 0x7d);
+    run_frames(64);
+    CHECK(rd8(0x18) == 0x7d);
+    run_frames(64);
+    CHECK(rd8(0x18) == 0x7e);
+    CHECK((peek(0x800 + 8) == 0x03) && (peek(0x800 + 9) == 0x3f));
+    playing(&l, &r);
+    CHECK(l == 8064);
+    /* from 0 in steps of 400h: 00h, 07h, 0Fh; inverted (bit 12) E9h next */
+    poke(0x800 + 8, 0x00);
+    poke(0x800 + 9, 0x00);
+    poke(0x800 + 0, 0x00);
+    poke(0x800 + 1, 0x84);
+    run_frames(64);
+    CHECK(rd8(0x18) == 0x00);
+    run_frames(64);
+    CHECK(rd8(0x18) == 0x07);
+    run_frames(64);
+    CHECK(rd8(0x18) == 0x0f);
+    poke(0x800 + 1, 0x94);
+    run_frames(64);
+    CHECK(rd8(0x18) == 0xe9);
+    /* the frequency LFO (the second 16 bytes) only moves its register while
+       the voice runs */
+    poke(0x810 + 10, 0xff);
+    poke(0x810 + 11, 0x1f);
+    poke(0x810 + 8, 0x00);
+    poke(0x810 + 9, 0x08);
+    poke(0x810 + 0, 0x00);
+    poke(0x810 + 1, 0x80);
+    run_frames(64);
+    CHECK(rd8(0x17) == 0x00);
+    CHECK(peek(0x810 + 9) == 0x08);
+    address(0x02, 0x3000, 0);
+    address(0x04, 0x3800, 0);
+    address(0x0a, 0x3000, 0);
+    reg16(0x01, 0x010);
+    reg8(0x00, 0x08);
+    run_frames(64);
+    CHECK(rd8(0x17) == 0x0f);
+    reg8(0x00, 0x03);
+    /* a depth on its way: DEPTHINC (10h) every 512 frames towards 32 times
+       DEPTHFINAL */
+    poke(0x800 + 1, 0x00);
+    poke(0x800 + 10, 0x00);
+    poke(0x800 + 11, 0x00);
+    poke(0x800 + 2, 0x01);
+    poke(0x800 + 3, 0x10);
+    poke(0x800 + 1, 0x80);
+    run_frames(512);
+    CHECK(peek(0x800 + 10) == 0x10);
+    run_frames(512);
+    CHECK(peek(0x800 + 10) == 0x20);
+    run_frames(512);
+    CHECK(peek(0x800 + 10) == 0x20);
+    poke(0x800 + 1, 0x00);
+    poke(0x810 + 1, 0x00);
+    reg8(0x19, 0x01);
+    reg8(0x17, 0x00);
+    reg8(0x18, 0x00);
+    reg8(0x15, 0x00);
+
+    /* offsets in place of the pan position (15h bit 5): 256 halves a side,
+       4095 switches it off */
+    reg8(0x15, 0x20);
+    reg16(0x13, 256 << 4);
+    reg16(0x1c, 256 << 4);
+    reg16(0x0c, 0);
+    reg16(0x1b, 0);
+    interwave_held(0x2004, 0, 0xfff, 0, &l, &r);
+    CHECK((l == 8176) && (r == 16352));
+    reg16(0x13, 4095 << 4);
+    reg16(0x1c, 4095 << 4);
+    reg16(0x0c, 13 << 4);
+    reg16(0x1b, 13 << 4);
+    playing(&l, &r);
+    CHECK((l == 0) && (r == 15936));
+    /* an offset moves by one a frame towards its final value */
+    reg16(0x0c, 0);
+    reg16(0x1b, 100 << 4);
+    run_frames(40);
+    CHECK((rd16(0x0c) >> 4) == 40);
+    run_frames(80);
+    CHECK((rd16(0x0c) >> 4) == 100);
+    reg16(0x0c, 0x0000);
+    reg16(0x1b, 0x0000);
+    /* a pan position is not on its way anywhere; the left offset is, and
+       the effects volume, with or without bit 5 */
+    reg8(0x15, 0x00);
+    reg16(0x1b, 0x0200);
+    reg8(0x0c, 0x0f);
+    reg16(0x1c, 0x0000);
+    reg16(0x13, 0x1000);
+    reg16(0x1d, 0x0000);
+    reg16(0x16, 0x1000);
+    run_frames(89);
+    CHECK((rd16(0x0c) & 0xff00) == 0x0f00);
+    CHECK(rd16(0x13) == 0x0a70);
+    CHECK(rd16(0x16) == 0x0a70);
+    /* a voice that the enhanced mode has switched off stands */
+    reg8(0x15, 0x02);
+    run_frames(20);
+    CHECK(rd16(0x13) == 0x0a70);
+    reg8(0x15, 0x00);
+    reg16(0x13, 0x0000);
+    reg16(0x16, 0x0000);
+    reg16(0x0c, 0x0000);
+    reg16(0x1b, 0x0000);
+
+    /* mu-law samples (15h bit 6): 80h is 32124 */
+    reg8(0x15, 0x40);
+    interwave_held(0x2204, 0, 0xfff, 0, &l, &r);
+    CHECK(l == 32061);
+    reg8(0x15, 0x00);
+    reg16(0x09, 0);
+
+    /* the frequency's lowest bit is a tenth fraction bit: 401h is 512.5
+       samples in 512 frames; the frequency LFO register counts in it too */
+    address(0x02, 0x3000, 0);
+    address(0x04, 0x3800, 0);
+    address(0x0a, 0x3000, 0);
+    reg16(0x01, 0x401);
+    reg8(0x00, 0x00);
+    run_frames(512);
+    reg8(0x00, 0x03);
+    CHECK(position() == ((0x3200 << 9) | 0x100));
+    address(0x0a, 0x3000, 0);
+    reg16(0x01, 0x400);
+    reg8(0x17, 0x1f);
+    reg8(0x00, 0x00);
+    run_frames(512);
+    reg8(0x00, 0x03);
+    CHECK(position() == ((0x320f << 9) | 0x100));
+    reg8(0x17, 0x00);
+    /* the GF1 mode leaves the frequency's bit out, not the LFO register's */
+    reg8(0x17, 0x01);
+    reg8(0x19, 0x00);
+    address(0x0a, 0x3000, 0);
+    reg16(0x01, 0x401);
+    reg8(0x00, 0x00);
+    run_frames(512);
+    reg8(0x00, 0x03);
+    CHECK(position() == ((0x3200 << 9) | 0x100));
+    reg8(0x17, 0x00);
+    address(0x0a, 0x3000, 0);
+    reg8(0x00, 0x00);
+    run_frames(512);
+    reg8(0x00, 0x03);
+    CHECK(position() == (0x3200 << 9));
+    reg16(0x01, 0x400);
+
+    /* An address does not wrap: a voice two samples under the top of the
+       range stops there, and one that runs backwards from 1 stops on it. */
+    address(0x02, 0, 0);
+    address(0x04, 0xfffff, 0x1e0);
+    address(0x0a, 0xffffe, 0);
+    reg16(0x01, 0x600);
+    reg8(0x00, 0x00);
+    run_frames(6);
+    CHECK(rd8(0x00) == 0x01);
+    CHECK(position() == ((0xfffff << 9) | 0x100));
+    address(0x0a, 0x00001, 0);
+    reg8(0x00, 0x40);
+    run_frames(6);
+    CHECK(rd8(0x00) == 0x41);
+    CHECK(position() == (0x00001 << 9));
+
+    gus->iw_bank_mask[0] = 0;
+    gus->type            = GUS_CLASSIC;
+    card_reset();
+    run_frames(200);
+}
+
 /* Bytes put into the card's memory by DMA (register 41h: bit 0 go, bit 2
    16-bit channel, bit 5 IRQ at the end, bit 6 16-bit data, bit 7 invert;
    42h the address). The invert bit flips the top bit of every sample: of each
@@ -1975,6 +2280,7 @@ main(void)
     timers();
     voice_irqs();
     interwave_voices();
+    interwave_mix();
     dac_holds();
     beyond_the_count();
     single_voices();

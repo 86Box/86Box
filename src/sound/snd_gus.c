@@ -428,6 +428,7 @@ typedef struct gus_t {
     uint16_t effects_vol_final[32];
     uint8_t  effects_accum[32];
     uint8_t  synth_mode[32];
+    uint8_t  cur_half[32];        /* the tenth bit of the address fraction (gus_iw_inc()) */
     uint8_t  synth_mode_set[32];  /* what the enhanced mode wrote to 15h and 10h */
     uint8_t  synth_upper_set[32];
     uint8_t  lmc_dma_high;
@@ -543,6 +544,11 @@ gus_iw_power_on(gus_t *gus)
 {
     memset(gus->synth_mode_set, 0x02, sizeof(gus->synth_mode_set));
     memset(gus->synth_upper_set, 0x00, sizeof(gus->synth_upper_set));
+    /* the pan position in the middle (the right offset registers: 0700h) */
+    for (int d = 0; d < 32; d++) {
+        gus->r_offset[d] = gus->r_offset_final[d] = 0x0700;
+        gus->l_offset[d] = gus->l_offset_final[d] = 0x0000;
+    }
     gus_iw_gf1_mode(gus);
 }
 
@@ -966,10 +972,8 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     break;
 
                 case 0xC: /* Right Offset (InterWave) */
-                    if (gus->type == GUS_INTERWAVE && (gus->synth_mode[gus->voice] & 0x20)) {
+                    if (gus->type == GUS_INTERWAVE)
                         gus->r_offset[gus->voice] = val | (gus->r_offset[gus->voice] & 0xFF00);
-                        gus->pan_r[gus->voice] = 0xFFF - (gus->r_offset[gus->voice] >> 4);
-                    }
                     break;
 
                 case 0x11: /* Synthesizer Effects Address High */
@@ -983,8 +987,6 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                 case 0x13: /* Synthesizer Left Offset */
                     if (gus->type == GUS_INTERWAVE)
                         gus->l_offset[gus->voice] = (gus->l_offset[gus->voice] & 0xFF00) | val;
-                    if (gus->type == GUS_INTERWAVE && (gus->synth_mode[gus->voice] & 0x20))
-                        gus->pan_l[gus->voice] = 0xFFF - (gus->l_offset[gus->voice] >> 4);
                     break;
                 case 0x16: /* Synthesizer Effects Volume */
                     if (gus->type == GUS_INTERWAVE)
@@ -1136,13 +1138,12 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     gus->curx[gus->voice] = (gus->curx[gus->voice] & 0xFFF8000) | ((val & 0x7F) << 8);
                     break;
                 case 0xC: /*Pan*/
-                    if (gus->type == GUS_INTERWAVE && (gus->synth_mode[gus->voice] & 0x20)) {
+                    /* the InterWave's right offset register: its pan
+                       position is in bits 11-8 of it (gus_iw_mix_voice()) */
+                    if (gus->type == GUS_INTERWAVE)
                         gus->r_offset[gus->voice] = (val << 8) | (gus->r_offset[gus->voice] & 0xFF);
-                        gus->pan_r[gus->voice] = 0xFFF - (gus->r_offset[gus->voice] >> 4);
-                    } else {
-                        gus->pan_l[gus->voice] = 15 - (val & 0xf);
-                        gus->pan_r[gus->voice] = (val & 0xf);
-                    }
+                    gus->pan_l[gus->voice] = 15 - (val & 0xf);
+                    gus->pan_r[gus->voice] = (val & 0xf);
                     break;
                 case 0xD: /*Ramp control*/
                     old                       = gus->rampirqs[gus->voice];
@@ -1187,8 +1188,6 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                 case 0x13: /* Synthesizer Left Offset */
                     if (gus->type == GUS_INTERWAVE)
                         gus->l_offset[gus->voice] = (gus->l_offset[gus->voice] & 0xFF) | (val << 8);
-                    if (gus->type == GUS_INTERWAVE && (gus->synth_mode[gus->voice] & 0x20))
-                        gus->pan_l[gus->voice] = 0xFFF - (gus->l_offset[gus->voice] >> 4);
                     break;
                 case 0x14: /* Synthesizer Effects Output Accumulator Select */
                     if (gus->type == GUS_INTERWAVE && gus->iw_enhanced)
@@ -1209,13 +1208,15 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     if (gus->type == GUS_INTERWAVE)
                         gus->effects_vol[gus->voice] = (gus->effects_vol[gus->voice] & 0xFF) | (val << 8);
                     break;
+                /* The LFO registers: a write in the GF1 mode, where they
+                   read 00h, leaves 00h in them. */
                 case 0x17: /* Synthesizer Frequency LFO */
                     if (gus->type == GUS_INTERWAVE)
-                        gus->lfo_freq[gus->voice] = val;
+                        gus->lfo_freq[gus->voice] = gus->iw_enhanced ? val : 0x00;
                     break;
                 case 0x18: /* Synthesizer Volume LFO */
                     if (gus->type == GUS_INTERWAVE)
-                        gus->lfo_vol[gus->voice] = val;
+                        gus->lfo_vol[gus->voice] = gus->iw_enhanced ? val : 0x00;
                     break;
                 case 0x19: /* Synthesizer Global Mode */
                     if (gus->type == GUS_INTERWAVE) {
@@ -1985,6 +1986,11 @@ gus_read(uint16_t addr, void *priv)
                     gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, gus->cur[gus->voice] & 0xFF);
                     return gus->cur[gus->voice] & 0xFF;
 
+                case 0x8C: /* Right Offset (InterWave) */
+                    if (gus->type == GUS_INTERWAVE)
+                        return gus->r_offset[gus->voice] & 0xF0;
+                    break;
+
                 case 0x8F: /*IRQ status*/
                     val = gus->irqstatus2;
                     gus_voice_irq_ack(gus);
@@ -2128,6 +2134,10 @@ gus_read(uint16_t addr, void *priv)
                     return gus->cur[gus->voice] >> 8;
 
                 case 0x8C: /*Pan*/
+                    /* the InterWave's right offset, of which the pan
+                       position is bits 11-8 */
+                    if (gus->type == GUS_INTERWAVE)
+                        return gus->r_offset[gus->voice] >> 8;
                     gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, gus->pan_r[gus->voice]);
                     return gus->pan_r[gus->voice];
 
@@ -2172,11 +2182,11 @@ gus_read(uint16_t addr, void *priv)
                     break;
                 case 0x97: /* Synthesizer Frequency LFO */
                     if (gus->type == GUS_INTERWAVE)
-                        return gus->lfo_freq[gus->voice];
+                        return gus->iw_enhanced ? gus->lfo_freq[gus->voice] : 0x00;
                     break;
                 case 0x98: /* Synthesizer Volume LFO */
                     if (gus->type == GUS_INTERWAVE)
-                        return gus->lfo_vol[gus->voice];
+                        return gus->iw_enhanced ? gus->lfo_vol[gus->voice] : 0x00;
                     break;
                 case 0x99: /* Synthesizer Global Mode */
                     if (gus->type == GUS_INTERWAVE)
@@ -2886,7 +2896,7 @@ gus_update(gus_t *gus)
             r = gus_lowcut(gus, 1, r, gus->lowcut_keep);
         } else {
             gus_frame_get(gus, gus->src_latch, &l, &r);
-            if (gus->type == GUS_INTERWAVE) {
+            if ((gus->type == GUS_INTERWAVE) && !gus->dac_direct) {
                 l = gus_lowcut(gus, 0, l, gus->lowcut_keep);
                 r = gus_lowcut(gus, 1, r, gus->lowcut_keep);
             }
@@ -2956,14 +2966,133 @@ gus_gf1_sample(const gus_t *gus, uint32_t addr, const int wide)
 
 /* The volume is a 4-bit exponent and an 8-bit mantissa. */
 static int32_t
+gus_vol_scale(const int32_t s, int vol)
+{
+    if (vol < 0)
+        vol = 0;
+
+    return ((s * (256 + (vol & 0xff))) >> 9) >> (15 - (vol >> 8));
+}
+
+static int32_t
 gus_gf1_scale(const int32_t s, const int vol, const int pan)
 {
-    int att = vol - gus_gf1_pan_att[pan];
+    return gus_vol_scale(s, vol - gus_gf1_pan_att[pan]);
+}
 
-    if (att < 0)
-        att = 0;
+/* What each pan position takes off the InterWave's volume on the left; the
+   right side takes the entry of 15 less the position. The values of "Left
+   and Right Amplitudes for PAN Values" in the InterWave programmer's guide;
+   a real UltraSound PnP plays all sixteen positions within 0.02 dB of them
+   (the middle ones 2.2 and 2.8 dB down, where the GF1 has 5 and 6 dB). */
+static const uint16_t gus_iw_pan_att[16] = {
+    0, 13, 26, 41, 57, 75, 94, 116, 141, 169, 203, 244, 297, 372, 500, 4095
+};
 
-    return ((s * (256 + (att & 0xff))) >> 9) >> (15 - (att >> 8));
+/* A sample of an InterWave voice, as 16 bits: from the card's memory or, in
+   the enhanced mode, from its ROM (15h bit 7); 8 bits, 8 bits of mu-law
+   (15h bit 6) or 16 bits. */
+static int32_t
+gus_iw_sample(const gus_t *gus, const int d, uint32_t addr)
+{
+    const uint32_t mask = gus->iw_enhanced ? 0xffffff : 0xfffff;
+    const int      rom  = gus->iw_enhanced && (gus->synth_mode[d] & 0x80);
+    const uint8_t *mem  = rom ? gus->rom : gus->ram;
+    const uint32_t end  = rom ? gus->gus_end_rom : gus->gus_end_ram;
+
+    if (gus->ctrl[d] & 4) {
+        /* a 16-bit voice counts in words: inside its 256 KB bank in the
+           GF1 mode */
+        addr = gus->iw_enhanced ? ((addr & 0x7fffff) << 1) : ((addr & 0xc0000) | ((addr << 1) & 0x3fffe));
+        if (((addr + 1) & mask) >= end)
+            return 0;
+        return gus_sample16(mem, addr, mask);
+    }
+
+    addr &= mask;
+    if (addr >= end)
+        return 0;
+    if (gus->iw_enhanced && (gus->synth_mode[d] & 0x40))
+        return iw_process_mulaw(mem[addr]);
+    return (int16_t) (mem[addr] << 8);
+}
+
+/* The increment of an InterWave voice's address for one frame, in 1/1024 of
+   a sample: its frequency, of which the GF1 mode leaves the lowest bit out,
+   and the value of its frequency LFO register. The LFO registers count in
+   both modes, whether the LFOs run or not: on a real UltraSound PnP a
+   voice with 3Fh left in 17h plays 63/1024 higher in the GF1 mode too,
+   where the register reads 00h, and one with 3Fh in 18h 5.95 dB louder. */
+static int
+gus_iw_inc(const gus_t *gus, const int d)
+{
+    const int inc = (gus->iw_enhanced ? gus->freq[d] : (gus->freq[d] & ~1)) + (int8_t) gus->lfo_freq[d];
+
+    return (inc < 0) ? 0 : inc;
+}
+
+/* One step of an InterWave register that moves towards its final value. */
+static uint16_t
+gus_iw_slew(const uint16_t cur, const uint16_t final)
+{
+    if ((cur >> 4) > (final >> 4))
+        return cur - 16;
+    if ((cur >> 4) < (final >> 4))
+        return cur + 16;
+    return cur;
+}
+
+/* The registers of an InterWave voice that move by themselves, by one a
+   frame, whenever the chip works on the voice: the left offset and the
+   effects volume in either mode, the right offset where it is one (15h
+   bit 5) and not the pan position. On a real UltraSound PnP a left offset
+   100h above its final value is 89 lower after 2 ms in the GF1 mode too,
+   and a pan position stays what it is. Returns whether one is on its way. */
+static int
+gus_iw_slew_voice(gus_t *gus, const int d)
+{
+    const int offsets = !!(gus->synth_mode[d] & 0x20);
+
+    gus->l_offset[d]    = gus_iw_slew(gus->l_offset[d], gus->l_offset_final[d]);
+    gus->effects_vol[d] = gus_iw_slew(gus->effects_vol[d], gus->effects_vol_final[d]);
+    if (offsets)
+        gus->r_offset[d] = gus_iw_slew(gus->r_offset[d], gus->r_offset_final[d]);
+
+    return ((gus->l_offset[d] ^ gus->l_offset_final[d]) & 0xfff0) || ((gus->effects_vol[d] ^ gus->effects_vol_final[d]) & 0xfff0)
+        || (offsets && ((gus->r_offset[d] ^ gus->r_offset_final[d]) & 0xfff0));
+}
+
+/* One voice of the InterWave for one frame. A real UltraSound PnP does what
+   the GF1 does, in both of its modes: the same volume curve (within 0.04 dB
+   from EFFh down to 5FFh), interpolation at every rate, 16-bit samples as
+   256 times the 8-bit ones. It differs in four things: all 9 bits of the
+   address fraction count, the pan positions have their own table, which the
+   enhanced mode can replace by two offsets (15h bit 5), and the value of
+   the volume LFO register is added to the volume, four steps to the count. */
+static void
+gus_iw_mix_voice(gus_t *gus, const int d)
+{
+    const uint32_t addr = (uint32_t) (gus->cur[d] >> 9);
+    const int      frac = gus->cur[d] & 0x1ff;
+    const int32_t  s0   = gus_iw_sample(gus, d, addr);
+    const int32_t  s1   = gus_iw_sample(gus, d, addr + 1);
+    const int32_t  s    = (int16_t) (((s0 * (512 - frac)) >> 9) + ((s1 * frac) >> 9));
+    int            vol  = (gus->rcur[d] >> 10) + (4 * (int8_t) gus->lfo_vol[d]);
+
+    if (vol > 4095)
+        vol = 4095;
+    else if (vol < 0)
+        vol = 0;
+
+    if (gus->synth_mode[d] & 0x20) {
+        gus->out_l += gus_vol_scale(s, vol - (gus->l_offset[d] >> 4));
+        gus->out_r += gus_vol_scale(s, vol - (gus->r_offset[d] >> 4));
+    } else {
+        const int pan = (gus->r_offset[d] >> 8) & 0xf;
+
+        gus->out_l += gus_vol_scale(s, vol - gus_iw_pan_att[pan]);
+        gus->out_r += gus_vol_scale(s, vol - gus_iw_pan_att[15 - pan]);
+    }
 }
 
 /* One voice of the GF1 for one frame, in the chip's arithmetic (gf1.v, as
@@ -2999,10 +3128,12 @@ gus_gf1_mix_voice(gus_t *gus, const int d)
    The address: a step is taken unless it would pass the end (the start when
    the voice runs backwards), so a step that lands exactly on it is taken. A
    voice that would pass it wraps by what the step was too long when it loops,
-   and otherwise stops where it stands. The sum is as wide as mask (29 bits
-   on the GF1), so a step past the top or the bottom of the address range
-   wraps around without ending the voice. The frequency is 15 bits of
-   increment.
+   and otherwise stops where it stands. The GF1's sum is as wide as mask (29
+   bits), so a step past the top or the bottom of the address range wraps
+   around without ending the voice. The InterWave's sum does not wrap: on a
+   real UltraSound PnP a voice two samples under the top of the range stops
+   there, and one that runs backwards from address 1 stops on it. The
+   frequency is 15 bits of increment.
 
    The ramp: its end is handled as for the address. The GF1 adds the whole
    increment on one frame in 1, 8, 64 or 512 of its frame counter, and which
@@ -3011,26 +3142,30 @@ gus_gf1_mix_voice(gus_t *gus, const int d)
 static inline __attribute__((always_inline)) int
 gus_step_wave(gus_t *gus, const int d, const uint64_t inc, const uint64_t mask)
 {
-    const uint64_t lo   = gus->start[d] & mask;
-    const uint64_t hi   = gus->end[d] & mask;
+    /* without a mask the sum does not wrap (the InterWave: 24 bits of
+       address and 9 of fraction) */
+    const uint64_t keep = mask ? mask : 0x1ffffffffULL;
+    const int64_t  lo   = (int64_t) (gus->start[d] & keep);
+    const int64_t  hi   = (int64_t) (gus->end[d] & keep);
     const int      down = !!(gus->ctrl[d] & 0x40);
-    const uint64_t next = down ? ((gus->cur[d] - inc) & mask) : ((gus->cur[d] + inc) & mask);
+    const int64_t  sum  = down ? ((int64_t) gus->cur[d] - (int64_t) inc) : ((int64_t) gus->cur[d] + (int64_t) inc);
+    const int64_t  next = mask ? (int64_t) ((uint64_t) sum & mask) : sum;
     const int      past = down ? (next < lo) : (next > hi);
 
     if (gus->ctrl[d] & 3)
         return past;
 
     if (!past)
-        gus->cur[d] = next;
+        gus->cur[d] = (uint64_t) next;
     else {
-        const uint64_t over = down ? (lo - next) : (next - hi);
+        const int64_t over = down ? (lo - next) : (next - hi);
 
         if (gus->ctrl[d] & 8) {
             if (gus->ctrl[d] & 0x10)
                 gus->ctrl[d] ^= 0x40;
-            gus->cur[d] = ((gus->ctrl[d] & 0x40) ? (hi - over) : (lo + over)) & mask;
+            gus->cur[d] = (uint64_t) ((gus->ctrl[d] & 0x40) ? (hi - over) : (lo + over)) & keep;
         } else if (gus->rctrl[d] & 4)
-            gus->cur[d] = next; /* rollover: the IRQ, and on it goes */
+            gus->cur[d] = (uint64_t) next & keep; /* rollover: the IRQ, and on it goes */
         else
             gus->ctrl[d] |= 1;
 
@@ -3275,17 +3410,104 @@ gus_gf1_frame(gus_t *gus)
         gus_update_int_status(gus);
 }
 
+/* The InterWave's LFOs, one of the 64 a frame (InterWave programmer's guide,
+   "LFO Processing"): two for each voice, one for its volume and one for its
+   frequency, with 16 bytes of parameters each in the card's memory at the
+   LFO base address:
+
+     +0  CONTROL: bit 15 enable, 14 the second set of values, 13 shift,
+         12 invert, bits 10-0 the waveform's increment
+     +2  DEPTHFINAL, +3 DEPTHINC
+     +8  TWAVE and +10 DEPTH, +12 and +14 the second set
+
+   An enabled LFO takes the triangle's magnitude from TWAVE (14 bits and a
+   sign, or with shift 15 bits and no sign), multiplies it by the 13 bits of
+   DEPTH and puts the upper 7 bits of the product with the sign into the
+   voice's LFO register, as an 8-bit two's complement; TWAVE goes back with
+   the increment added. Every eighth frame one LFO's depth moves by DEPTHINC
+   towards 32 times DEPTHFINAL.
+
+   A real UltraSound PnP: with an increment of 400h and a depth of 1FFFh the
+   volume LFO's register reads 00h, 07h, 0Fh ... 7Fh, 77h ... 00h, F9h ...
+   81h, a step every 64 frames; with shift 00h, 03h, 07h ... 7Fh; from
+   3F00h in steps of 1 it reads 7Dh twice and then 7Eh (3F02h is the first
+   position that gives 7Eh); a depth on its way moves 86 times a second.
+   The frequency LFO's register only moves while the voice runs. */
+static void
+gus_iw_lfo_frame(gus_t *gus)
+{
+    const int      v    = gus->lfo_cur_voice;
+    const int      freq = gus->lfo_cur_mode;
+    const uint32_t at   = ((uint32_t) (gus->lfo_base & 0x3fff) << 10) | (v << 5) | (freq << 4);
+
+    if (!(v & 3) && !freq) {
+        /* the depth of one LFO: all 64 in turn, one every 8 frames */
+        const uint32_t ramp = ((uint32_t) (gus->lfo_base & 0x3fff) << 10) | (gus->lfo_cur_ramp_voice << 5) | (gus->lfo_cur_ramp_mode << 4);
+
+        if ((ramp + 15) < gus->gus_end_ram) {
+            const int which = (gus->ram[ramp + 1] & 0x40) ? 14 : 10;
+            const int final = gus->ram[ramp + 2] * 32;
+            const int inc   = gus->ram[ramp + 3];
+            int       depth = (gus->ram[ramp + which] | (gus->ram[ramp + which + 1] << 8)) & 0x1fff;
+
+            if ((gus->ram[ramp + 1] & 0x80) && (depth != final)) {
+                if (depth < final)
+                    depth = ((depth + inc) < final) ? (depth + inc) : final;
+                else
+                    depth = ((depth - inc) > final) ? (depth - inc) : final;
+                gus->ram[ramp + which]     = depth & 0xff;
+                gus->ram[ramp + which + 1] = depth >> 8;
+            }
+        }
+        gus->lfo_cur_ramp_mode++;
+        if (gus->lfo_cur_ramp_mode == 0)
+            gus->lfo_cur_ramp_voice++;
+    }
+
+    if (((at + 15) < gus->gus_end_ram) && (gus->ram[at + 1] & 0x80)) {
+        const uint16_t control = gus->ram[at] | (gus->ram[at + 1] << 8);
+        const int      which   = (control & 0x4000) ? 12 : 8;
+        const int      depth   = (gus->ram[at + which + 2] | (gus->ram[at + which + 3] << 8)) & 0x1fff;
+        const uint16_t twave   = gus->ram[at + which] | (gus->ram[at + which + 1] << 8);
+        const uint16_t next    = twave + (control & 0x07ff);
+        int            value;
+
+        /* the value comes from the position as it was read */
+        gus->ram[at + which]     = next & 0xff;
+        gus->ram[at + which + 1] = next >> 8;
+
+        if (control & 0x2000) {
+            value = (((twave & 0x8000) ? (~twave & 0x7fff) : (twave & 0x7fff)) * depth) >> 21;
+            if (control & 0x1000)
+                value = -value;
+        } else {
+            value = (((twave & 0x4000) ? (~twave & 0x3fff) : (twave & 0x3fff)) * depth) >> 20;
+            if (!(twave & 0x8000) != !(control & 0x1000))
+                value = -value;
+        }
+
+        if (!freq || !(gus->ctrl[v] & 3)) {
+            uint8_t *reg = freq ? &gus->lfo_freq[v] : &gus->lfo_vol[v];
+
+            /* a new value changes what the voice plays, also at rest */
+            if (*reg != (uint8_t) value)
+                gus->still &= ~(1u << v);
+            *reg = (uint8_t) value;
+        }
+    }
+
+    gus->lfo_cur_mode++;
+    if (gus->lfo_cur_mode == 0)
+        gus->lfo_cur_voice++;
+}
+
 void
 gus_poll_wave(void *priv)
 {
-    gus_t   *gus = (gus_t *) priv;
-    uint32_t addr;
-    int16_t  v;
-    int32_t  vl;
+    gus_t   *gus         = (gus_t *) priv;
     int      update_irqs = 0;
     int      count;
     uint32_t todo;
-    uint32_t gus_addr_mask = (gus->type == GUS_INTERWAVE && gus->iw_enhanced) ? 0xffffff : 0xfffff;
 
     /* The frame that ends here goes to the source. */
     if (gus->frame_latch != 0)
@@ -3304,127 +3526,8 @@ gus_poll_wave(void *priv)
     if ((gus->type == GUS_INTERWAVE) || ((gus->reset & 3) == 3))
         gus->out_l = gus->out_r = 0;
 
-    if (gus->type == GUS_INTERWAVE && gus->iw_enhanced && (gus->synth_global & 0x02)) {
-        /* Process LFOs */
-        uint32_t cur_lfo_base = (gus->lfo_base << 10);
-
-        cur_lfo_base = cur_lfo_base | gus->lfo_cur_voice << 5 | gus->lfo_cur_mode << 4; /* Select current LFO for processing */
-        uint16_t cur_lfo_ctrl   = gus->ram[cur_lfo_base + 1] << 8 | gus->ram[cur_lfo_base];
-        uint16_t cur_lfo_twave0 = gus->ram[cur_lfo_base + 9] << 8 | gus->ram[cur_lfo_base + 8];
-        uint16_t cur_lfo_depth0 = gus->ram[cur_lfo_base + 11] << 8 | gus->ram[cur_lfo_base + 10];
-        uint16_t cur_lfo_twave1 = gus->ram[cur_lfo_base + 13] << 8 | gus->ram[cur_lfo_base + 12];
-        uint16_t cur_lfo_depth1 = gus->ram[cur_lfo_base + 15] << 8 | gus->ram[cur_lfo_base + 14];
-
-        uint8_t  cur_lfo_enable  = cur_lfo_ctrl & 0x8000 >> 15;
-        uint8_t  cur_lfo_wselect = cur_lfo_ctrl & 0x4000 >> 14; /* Select twave0/depth0 or twave1/depth1 */
-        uint8_t  cur_lfo_shift   = cur_lfo_ctrl & 0x2000 >> 13;
-        uint8_t  cur_lfo_invert  = cur_lfo_ctrl & 0x1000 >> 12;
-        uint16_t cur_lfo_winc    = cur_lfo_ctrl & 0x07FF;
-
-        if (!(gus->lfo_cur_voice & 3) && !gus->lfo_cur_mode) {
-            /* Ramp update */
-            uint32_t cur_ramp_base = (gus->lfo_base << 10);
-            cur_ramp_base = cur_ramp_base | gus->lfo_cur_ramp_voice << 5 | gus->lfo_cur_ramp_mode << 4;
-            uint16_t cur_ramp_ctrl   = gus->ram[cur_ramp_base + 1] << 8 | gus->ram[cur_ramp_base];
-            uint8_t  cur_ramp_dfinal = gus->ram[cur_ramp_base + 2];
-            uint8_t  cur_ramp_dinc   = gus->ram[cur_ramp_base + 3];
-            uint16_t cur_ramp_depth0 = gus->ram[cur_ramp_base + 11] << 8 | gus->ram[cur_ramp_base + 10];
-            uint16_t cur_ramp_depth1 = gus->ram[cur_ramp_base + 15] << 8 | gus->ram[cur_ramp_base + 14];
-
-            uint8_t  cur_ramp_wselect = cur_ramp_ctrl & 0x4000 >> 14; /* Select twave0/depth0 or twave1/depth1 */
-            uint16_t cur_ramp_depth = cur_ramp_wselect ? cur_ramp_depth1 : cur_ramp_depth0;
-
-            if (cur_ramp_depth < (cur_ramp_dfinal * 32)) {
-                if ((cur_ramp_depth + cur_ramp_dinc) < (cur_ramp_dfinal * 32)) {
-                    cur_ramp_depth += cur_ramp_dinc;
-                    cur_ramp_depth &= 0x1FFF;
-                    if (cur_ramp_wselect) {
-                        gus->ram[cur_ramp_base + 15] = (cur_ramp_depth & 0xFF00) >> 8;
-                        gus->ram[cur_ramp_base + 14] = cur_ramp_depth & 0xFF;
-                    } else {
-                        gus->ram[cur_ramp_base + 11] = (cur_ramp_depth & 0xFF00) >> 8;
-                        gus->ram[cur_ramp_base + 10] = cur_ramp_depth & 0xFF;
-                    }
-                } else if ((cur_ramp_depth + cur_ramp_dinc) > (cur_ramp_dfinal * 32)) {
-                    cur_ramp_depth = cur_ramp_dfinal * 32;
-                    cur_ramp_depth &= 0x1FFF;
-                    if (cur_ramp_wselect) {
-                        gus->ram[cur_ramp_base + 15] = (cur_ramp_depth & 0xFF00) >> 8;
-                        gus->ram[cur_ramp_base + 14] = cur_ramp_depth & 0xFF;
-                    } else {
-                        gus->ram[cur_ramp_base + 11] = (cur_ramp_depth & 0xFF00) >> 8;
-                        gus->ram[cur_ramp_base + 10] = cur_ramp_depth & 0xFF;
-                    }
-                }
-            } else if (cur_ramp_depth > (cur_ramp_dfinal * 32)) {
-                if ((cur_ramp_depth - cur_ramp_dinc) > (cur_ramp_dfinal * 32)) {
-                    cur_ramp_depth -= cur_ramp_dinc;
-                    cur_ramp_depth &= 0x1FFF;
-                    if (cur_ramp_wselect) {
-                        gus->ram[cur_ramp_base + 15] = (cur_ramp_depth & 0xFF00) >> 8;
-                        gus->ram[cur_ramp_base + 14] = cur_ramp_depth & 0xFF;
-                    } else {
-                        gus->ram[cur_ramp_base + 11] = (cur_ramp_depth & 0xFF00) >> 8;
-                        gus->ram[cur_ramp_base + 10] = cur_ramp_depth & 0xFF;
-                    }
-                } else if ((cur_ramp_depth - cur_ramp_dinc) < (cur_ramp_dfinal * 32)) {
-                    cur_ramp_depth = cur_ramp_dfinal * 32;
-                    cur_ramp_depth &= 0x1FFF;
-                    if (cur_ramp_wselect) {
-                        gus->ram[cur_ramp_base + 15] = (cur_ramp_depth & 0xFF00) >> 8;
-                        gus->ram[cur_ramp_base + 14] = cur_ramp_depth & 0xFF;
-                    } else {
-                        gus->ram[cur_ramp_base + 11] = (cur_ramp_depth & 0xFF00) >> 8;
-                        gus->ram[cur_ramp_base + 10] = cur_ramp_depth & 0xFF;
-                    }
-                }
-            }
-            gus->lfo_cur_ramp_mode++;
-            if (gus->lfo_cur_ramp_mode == 0)
-                gus->lfo_cur_ramp_voice++;
-        }
-
-        if (cur_lfo_enable) {
-            uint16_t magnitude = 0;
-            uint8_t  magnitude_sign = 0;
-            uint16_t cur_lfo_twave = cur_lfo_wselect ? cur_lfo_twave1 : cur_lfo_twave0;
-            uint16_t cur_lfo_depth = cur_lfo_wselect ? cur_lfo_depth1 : cur_lfo_depth0;
-            uint8_t  cur_lfo_final;
-            cur_lfo_twave += cur_lfo_winc;
-            if (cur_lfo_wselect) {
-                gus->ram[cur_lfo_base + 13] = (cur_lfo_twave & 0xFF00) >> 8;
-                gus->ram[cur_lfo_base + 12] = cur_lfo_twave & 0xFF;
-            } else {
-                gus->ram[cur_lfo_base + 9] = (cur_lfo_twave & 0xFF00) >> 8;
-                gus->ram[cur_lfo_base + 8] = cur_lfo_twave & 0xFF;
-            }
-            if (!cur_lfo_shift) {
-                if (cur_lfo_twave & 0x4000)
-                    magnitude = (cur_lfo_twave ^ 0x3FFF) & 0x3fff;
-                else
-                    magnitude = cur_lfo_twave & 0x7FFF;
-                magnitude_sign = (cur_lfo_twave >> 15) ^ cur_lfo_invert;
-            } else {
-                if (cur_lfo_twave & 0x8000)
-                    magnitude = (cur_lfo_twave ^ 0x7FFF) & 0x7fff;
-                else
-                    magnitude = cur_lfo_twave & 0x7FFF;
-                magnitude_sign = cur_lfo_invert;
-            }
-            cur_lfo_final = (((magnitude * cur_lfo_depth) >> 8) & 0x7f) | (magnitude_sign << 7);
-            /* a new LFO value changes what the voice plays, also at rest */
-            if (cur_lfo_final != (gus->lfo_cur_mode ? gus->lfo_freq[gus->lfo_cur_voice] : gus->lfo_vol[gus->lfo_cur_voice]))
-                gus->still &= ~(1u << gus->lfo_cur_voice);
-            if (gus->lfo_cur_mode)
-                gus->lfo_freq[gus->lfo_cur_voice] = cur_lfo_final;
-            else
-                gus->lfo_vol[gus->lfo_cur_voice] = cur_lfo_final;
-        }
-
-        gus->lfo_cur_mode++;
-        if (gus->lfo_cur_mode == 0)
-            gus->lfo_cur_voice++;
-    }
+    if ((gus->type == GUS_INTERWAVE) && gus->iw_enhanced && (gus->synth_global & 0x02))
+        gus_iw_lfo_frame(gus);
 
     /* the frame counter stands while the reset bit holds the GF1, and the
        first frame after that is frame 0 */
@@ -3449,8 +3552,6 @@ gus_poll_wave(void *priv)
        does not move. The enhanced mode has all 32. */
     count = gus->iw_enhanced ? 32 : gus->voices;
     for (uint8_t d = 0; d < count; d++) {
-        uint8_t mulaw = (gus->type == GUS_INTERWAVE && gus->iw_enhanced && (gus->synth_mode[d] & 0x40)) ? 1 : 0;
-
         const uint32_t bit      = 1u << d;
         const int32_t  l        = gus->out_l;
         const int32_t  r        = gus->out_r;
@@ -3466,156 +3567,24 @@ gus_poll_wave(void *priv)
         } else if (gus->iw_enhanced && (gus->synth_mode[d] & 0x02))
             rest = 1; /* the enhanced mode has switched this voice off */
         else {
-            /* what changes a voice's sound from frame to frame without a
-               write to the card: the enhanced mode's pan offsets on their
-               way (and its LFOs, which end a voice's rest themselves) */
-            const int moving = (gus->synth_mode[d] & 0x20) && ((gus->l_offset[d] != gus->l_offset_final[d]) || (gus->r_offset[d] != gus->r_offset_final[d]));
+            /* what changes a voice from frame to frame without a write to
+               the card: its offsets and its effects volume on their way
+               (and the enhanced mode's LFOs, which end a voice's rest
+               themselves) */
+            int moving;
             /* A stopped voice is heard like a running one: it plays the
                sample it stands on, at its volume (a real UltraSound PnP
                keeps its output level when a voice is stopped). */
-            int16_t tempfreq = gus->freq[d];
-            if (gus->ctrl[d] & 4) {
-                addr = gus->cur[d] >> 9;
-                if (gus->type == GUS_INTERWAVE && gus->iw_enhanced)
-                    addr = (addr & 0x7fffff) << 1;
-                else
-                    addr = (addr & 0xC0000) | ((addr << 1) & 0x3FFFE);
-                if (gus->type == GUS_INTERWAVE && gus->iw_enhanced && (gus->synth_global & 0x02)) {
-                    if (gus->lfo_freq[d] & 0x80) {
-                        if ((tempfreq - (gus->lfo_freq[d] & 0x7f)) < 1)
-                            tempfreq = 1;
-                        else
-                            tempfreq -= (gus->lfo_freq[d] & 0x7f);
-                    } else
-                        tempfreq += (gus->lfo_freq[d] & 0x7f);
-                }
-                if (!(tempfreq >> 10)) {
-                    if (gus->type == GUS_INTERWAVE && gus->iw_enhanced && (gus->synth_mode[d] & 0x80)) {
-                        /* Interpolate */
-                        if (((addr + 1) & gus_addr_mask) < gus->gus_end_rom)
-                            vl = gus_sample16(gus->rom, addr, gus_addr_mask) * (511 - (gus->cur[d] & 511));
-                        else
-                            vl = 0;
+            /* The frequency with the voice's frequency LFO value added, in
+               the 10 bits of its fraction: the lowest one is the enhanced
+               mode's (on a real UltraSound PnP 401h is 975 ppm above 400h
+               there and the same as 400h in the GF1 mode, and an LFO value
+               of 31 raises the pitch by 31/1024). The address has 9 bits
+               of fraction: the tenth is kept beside it. */
+            const int inc = gus_iw_inc(gus, d);
 
-                        if (((addr + 3) & gus_addr_mask) < gus->gus_end_rom)
-                            vl += gus_sample16(gus->rom, addr + 2, gus_addr_mask) * (gus->cur[d] & 511);
-
-                        v = vl >> 9;
-                    } else {
-                        /* Interpolate */
-                        if (((addr + 1) & gus_addr_mask) < gus->gus_end_ram)
-                            vl = gus_sample16(gus->ram, addr, gus_addr_mask) * (511 - (gus->cur[d] & 511));
-                        else
-                            vl = 0;
-
-                        if (((addr + 3) & gus_addr_mask) < gus->gus_end_ram)
-                            vl += gus_sample16(gus->ram, addr + 2, gus_addr_mask) * (gus->cur[d] & 511);
-
-                        v = vl >> 9;
-                    }
-                } else if (((addr + 1) & gus_addr_mask) < ((gus->synth_mode[d] & 0x80) ? gus->gus_end_rom : gus->gus_end_ram)) {
-                    if (gus->type == GUS_INTERWAVE && gus->iw_enhanced && (gus->synth_mode[d] & 0x80))
-                        v = gus_sample16(gus->rom, addr, gus_addr_mask);
-                    else
-                        v = gus_sample16(gus->ram, addr, gus_addr_mask);
-                } else
-                    v = 0x0000;
-            } else {
-                if (gus->type == GUS_INTERWAVE && gus->iw_enhanced && (gus->synth_global & 0x02)) {
-                    if (gus->lfo_freq[d] & 0x80) {
-                        if ((tempfreq - (gus->lfo_freq[d] & 0x7f)) < 1)
-                            tempfreq = 1;
-                        else
-                            tempfreq -= (gus->lfo_freq[d] & 0x7f);
-                    } else
-                        tempfreq += (gus->lfo_freq[d] & 0x7f);
-                }
-                if (!(tempfreq >> 10)) {
-                    if (gus->type == GUS_INTERWAVE && gus->iw_enhanced && (gus->synth_mode[d] & 0x80)) {
-                        /* Interpolate */
-                        if (((gus->cur[d] >> 9) & gus_addr_mask) < gus->gus_end_rom)
-                            vl = ((int8_t) ((gus->rom[(gus->cur[d] >> 9) & gus_addr_mask] ^ 0x80) - 0x80)) *
-                                           (511 - (gus->cur[d] & 511));
-                        else
-                            vl = 0;
-
-                        if ((((gus->cur[d] >> 9) + 1) & gus_addr_mask) < gus->gus_end_rom)
-                            vl += ((int8_t) ((gus->rom[((gus->cur[d] >> 9) + 1) & gus_addr_mask] ^ 0x80) - 0x80)) *
-                                  (gus->cur[d] & 511);
-
-                        v = vl >> 9;
-                    } else {
-                        /* Interpolate */
-                        if (mulaw && (((gus->cur[d] >> 9) & gus_addr_mask) < gus->gus_end_ram))
-                            vl = (((iw_process_mulaw(gus->ram[(gus->cur[d] >> 9) & gus_addr_mask]) ^ 0x80) - 0x80)) *
-                                           (511 - (gus->cur[d] & 511));
-                        else if (((gus->cur[d] >> 9) & gus_addr_mask) < gus->gus_end_ram)
-                            vl = ((int8_t) ((gus->ram[(gus->cur[d] >> 9) & gus_addr_mask] ^ 0x80) - 0x80)) *
-                                           (511 - (gus->cur[d] & 511));
-                        else
-                            vl = 0;
-
-                        if (mulaw && ((((gus->cur[d] >> 9) + 1) & gus_addr_mask) < gus->gus_end_ram))
-                            vl += (((iw_process_mulaw(gus->ram[((gus->cur[d] >> 9) + 1) & gus_addr_mask]) ^ 0x80) - 0x80)) *
-                                  (gus->cur[d] & 511);
-                        else if ((((gus->cur[d] >> 9) + 1) & gus_addr_mask) < gus->gus_end_ram)
-                            vl += ((int8_t) ((gus->ram[((gus->cur[d] >> 9) + 1) & gus_addr_mask] ^ 0x80) - 0x80)) *
-                                  (gus->cur[d] & 511);
-
-                        v = vl >> 9;
-                    }
-                } else if (((gus->cur[d] >> 9) & gus_addr_mask) < ((gus->synth_mode[d] & 0x80) ? gus->gus_end_rom : gus->gus_end_ram))
-                    if (gus->type == GUS_INTERWAVE && gus->iw_enhanced && (gus->synth_mode[d] & 0x80))
-                        v = (int16_t) (int8_t) ((gus->rom[(gus->cur[d] >> 9) & gus_addr_mask] ^ 0x80) - 0x80);
-                    else if (mulaw)
-                        v = ((iw_process_mulaw(gus->ram[(gus->cur[d] >> 9) & gus_addr_mask]) ^ 0x80) - 0x80);
-                    else
-                        v = (int16_t) (int8_t) ((gus->ram[(gus->cur[d] >> 9) & gus_addr_mask] ^ 0x80) - 0x80);
-                else
-                    v = 0x0000;
-            }
-
-            int temp_rcur = gus->rcur[d];
-            if (gus->type == GUS_INTERWAVE && gus->iw_enhanced && (gus->synth_global & 0x02)) {
-                if (gus->lfo_vol[d] & 0x80)
-                    temp_rcur += ((gus->lfo_vol[d] & 0x7f) << 12) | (0x07 << 19);
-                else
-                    temp_rcur += ((gus->lfo_vol[d] & 0x7f) << 12);
-            }
-
-            /* a 16-bit sample is 256 times an 8-bit one */
-            const double gain = (gus->ctrl[d] & 4) ? (24.0 / 256.0) : 24.0;
-
-            if ((temp_rcur >> 14) > 4095)
-                v = (int16_t) (v * gain * vol16bit[4095]);
-            else
-                v = (int16_t) (v * gain * vol16bit[(temp_rcur >> 10) & 4095]);
-
-            if (gus->type == GUS_INTERWAVE && (gus->synth_mode[d] & 0x20)) {
-                /* each voice adds whole numbers, so that what it adds does
-                   not depend on the voices before it */
-                gus->out_l += (int32_t) (v * vol16bit[gus->pan_l[d]]);
-                gus->out_r += (int32_t) (v * vol16bit[gus->pan_r[d]]);
-
-                /* Auto-increment/decrement if the offset and final offset registers do not match */
-                if (gus->l_offset[d] > gus->l_offset_final[d]) {
-                    gus->l_offset[d] -= 16;
-                    gus->pan_l[d] = 0xFFF - (gus->l_offset[d] >> 4);
-                } else if (gus->l_offset[d] < gus->l_offset_final[d]) {
-                    gus->l_offset[d] += 16;
-                    gus->pan_l[d] = 0xFFF - (gus->l_offset[d] >> 4);
-                }
-                if (gus->r_offset[d] > gus->r_offset_final[d]) {
-                    gus->r_offset[d] -= 16;
-                    gus->pan_r[d] = 0xFFF - (gus->r_offset[d] >> 4);
-                } else if (gus->r_offset[d] < gus->r_offset_final[d]) {
-                    gus->r_offset[d] += 16;
-                    gus->pan_r[d] = 0xFFF - (gus->r_offset[d] >> 4);
-                }
-            } else {
-                gus->out_l += (v * gus->pan_l[d]) / 7;
-                gus->out_r += (v * gus->pan_r[d]) / 7;
-            }
+            gus_iw_mix_voice(gus, d);
+            moving = gus_iw_slew_voice(gus, d);
 
             /* The address and the ramp step as on the GF1 (gus_step_wave()),
                the ramp by its increment's share on every frame. A real
@@ -3626,7 +3595,9 @@ gus_poll_wave(void *priv)
                stopped address or ramp stands only counts when it can ask
                for an IRQ. */
             if (!(gus->ctrl[d] & 3) || (gus->ctrl[d] & 0x20))
-                wave_end = gus_step_wave(gus, d, (uint16_t) tempfreq >> 1, gus->iw_enhanced ? 0x1ffffffffULL : 0x1fffffff);
+                wave_end = gus_step_wave(gus, d, (uint64_t) ((inc + gus->cur_half[d]) >> 1), 0);
+            if (!(gus->ctrl[d] & 3))
+                gus->cur_half[d] = (inc + gus->cur_half[d]) & 1;
             if (!(gus->rctrl[d] & 3) || (gus->rctrl[d] & 0x20))
                 ramp_end = gus_step_ramp(gus, d, gus->rfreq[d], 0x3fffff);
 
@@ -3649,6 +3620,16 @@ gus_poll_wave(void *priv)
         if (((gus->ctrl[d] | gus->rctrl[d]) & 0x20) || (d == gus->irq_voice))
             update_irqs |= gus_voice_irq(gus, d, wave_end, ramp_end);
     }
+    /* the sum is kept in 16 bits, as on the GF1: on a real UltraSound PnP
+       five voices at a quarter of the range are no louder than four */
+    if (gus->out_l > 32767)
+        gus->out_l = 32767;
+    else if (gus->out_l < -32768)
+        gus->out_l = -32768;
+    if (gus->out_r > 32767)
+        gus->out_r = 32767;
+    else if (gus->out_r < -32768)
+        gus->out_r = -32768;
     gus_frame_keep(gus, (count >= 32) ? UINT32_MAX : ((1u << count) - 1), count);
 
     if (update_irqs)
@@ -4080,9 +4061,21 @@ gus_get_buffer(int32_t *buffer, uint16_t len, void *priv)
                 temp_l = temp_r = 0;
             buffer[c]     += (int32_t) temp_l;
             buffer[c + 1] += (int32_t) temp_r;
+        } else if ((gus->type == GUS_INTERWAVE) && gus->dac_direct) {
+            buffer[c] += (int32_t) gus->buffer[0][c >> 1];
+            buffer[c + 1] += (int32_t) gus->buffer[1][c >> 1];
         } else if (gus->type == GUS_INTERWAVE) {
-            temp_l = (double) gus->buffer[0][c >> 1];
-            temp_r = (double) gus->buffer[1][c >> 1];
+            /* The synthesizer's 16 bits are as loud as the codec's: on a
+               real UltraSound PnP a voice at a quarter of the range is 0.25
+               of the full scale of a WAV file played through the codec,
+               with the synthesizer's input and the playback level of the
+               codec's mixer both at 0 dB. Both come out at the source's
+               full scale with the master volume at 0 dB, which is four
+               times the samples here (gus_iw_output()): the GF1 cards'
+               16 bits do too, and a real UltraSound PnP's line output is
+               5 dB above a real GUS's for the same voice. */
+            temp_l = (double) gus->buffer[0][c >> 1] / 4.0;
+            temp_r = (double) gus->buffer[1][c >> 1] / 4.0;
             ad1848_filter_channel(&gus->ad1848, AD1848_AUX1, &temp_l, &temp_r);
             gus_iw_output(gus, GUS_TONE_GF1, &temp_l, &temp_r);
             /* Mixer Control bit 1 controls audio ouput for all sources on InterWave */
@@ -4116,8 +4109,11 @@ gus_get_codec_buffer(int32_t *buffer, uint16_t len, void *priv)
     ad1848_update(&gus->ad1848);
     for (int c = 0; c < len * 2; c += 2) {
         if (gus->type == GUS_INTERWAVE) {
-            double temp_l = (low_fir_ad1848(0, (double) (gus->ad1848.buffer[c]))) / 16;
-            double temp_r = (low_fir_ad1848(1, (double) (gus->ad1848.buffer[c + 1]))) / 16;
+            /* a quarter: the master volume is four times at 0 dB
+               (gus_iw_output()), and the codec's full scale is the
+               source's then, like the synthesizer's 16 bits */
+            double temp_l = (low_fir_ad1848(0, (double) (gus->ad1848.buffer[c]))) / 4;
+            double temp_r = (low_fir_ad1848(1, (double) (gus->ad1848.buffer[c + 1]))) / 4;
 
             gus_iw_output(gus, GUS_TONE_CODEC, &temp_l, &temp_r);
             if (gf1_mute)
