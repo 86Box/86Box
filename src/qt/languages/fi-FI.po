@@ -3274,6 +3274,9 @@ msgstr "MPU-401-IRQ"
 msgid "Receive MIDI input"
 msgstr "Vastaanota MIDI-tulo"
 
+msgid "Add loopback noise for diagnostics"
+msgstr ""
+
 msgid "Low DMA"
 msgstr "Matala DMA"
 

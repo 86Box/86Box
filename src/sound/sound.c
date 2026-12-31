@@ -912,6 +912,12 @@ sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *
     }
 }
 
+int
+sound_in_line_connected(void)
+{
+    return sound_in_sources_num != 0;
+}
+
 /* frames of the line in at rate, meant to be heard from emulated time ts on */
 static void
 sound_line_push(const int16_t *buf, const size_t frames, const int rate, const uint128_t ts)
