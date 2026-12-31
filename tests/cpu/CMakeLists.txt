@@ -17,6 +17,15 @@ if(BUILD_TESTING)
     )
     add_test(NAME x87_8087_status_tests COMMAND x87_8087_status_tests)
 
+    add_executable(pop_ss_tests pop_ss_test.c)
+    target_include_directories(pop_ss_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    target_compile_options(pop_ss_tests PRIVATE -Wno-unused-function)
+    add_test(NAME pop_ss_tests COMMAND pop_ss_tests)
+
     add_executable(codegen_reuse_tests codegen_reuse_test.cpp)
     set(cpu_test_targets codegen_reuse_tests)
     foreach(target ${cpu_test_targets})
