@@ -331,7 +331,7 @@ typedef struct {
     uint32_t handover_walk;
     uint32_t handover_walk_part;
 
-#    if defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64)
+#    if defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64) || defined(__loongarch_lp64)
     /* For the block link routines (codegen_link.h). link_short is 0 once C
        may have run since they last made every check, else the state they
        found, and link_floor then is how many cycles must be left for no
@@ -520,6 +520,7 @@ extern uint64_t star;
 
 extern void cpu_dr7_update(void);
 
+
 #define ISA_CYCLES(x) (x * isa_cycles)
 
 extern int cpu_cycles_read;
@@ -657,11 +658,13 @@ extern void x87_reset(void);
 #endif
 
 extern int  cpu_alt_reset;
-extern void cpu_dynamic_switch(int new_cpu);
 
-extern void cpu_reset_clock(void);
-extern void cpu_set_turbo(int turbo);
-extern void cpu_set_clock_divider(int divider);
+/* The clock of the IBM PC and XT, and of the turbo boards' slow mode, in Hz. */
+#define CPU_CLOCK_XT 4772728
+
+extern void   cpu_reset_clock(void);
+extern double cpu_get_normal_clock(void);
+extern void   cpu_set_input_clock(double clock);
 
 extern int  cpu_turbo_button_available(void);
 extern int  cpu_turbo_button_get(void);
@@ -1401,6 +1404,21 @@ extern void    wait_cycs_cpu(x86_cpu_t *cpu, int c, int bus);
 
 #define prefetch_queue_set_suspended(s) prefetch_queue_set_prefetching(!s)
 #define prefetch_queue_get_suspended !prefetch_queue_get_prefetching
+
+/* DR7 as the CPU holds it. From the Pentium on bit 10 reads 1, and bits 11,
+   12, 14 and 15 read 0. On the 386 (230985, Figure 12-1), the 486
+   (273021, Table 9-8: 0 after RESET) and the Am486 (Hardware Reference
+   Manual, Table 6-2: the same) bit 10 is not fixed. It is 1 on the Cyrix
+   CPUs (Cx486SLC/e data sheet, Table 2-1: 400h after RESET) and on the
+   Enhanced Am486 and Am5x86 (19225 and 19751, Table 11: 400h on entry to
+   SMM). */
+static __inline uint32_t
+cpu_dr7_value(uint32_t val)
+{
+    if (is586)
+        return (val | 0x00000400) & ~0x0000d800;
+    return (cpu_iscyrix || is_am486) ? (val | 0x00000400) : val;
+}
 
 extern void    fpu_postamble(void);
 

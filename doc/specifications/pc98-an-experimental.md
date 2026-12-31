@@ -1,15 +1,9 @@
-# PC-9821An experimental firmware profile
+# PC-9821An firmware and hardware
 
-The `pc9821an` profile runs NEC's PC-9821An firmware from the user's supplied
-ROM banks. It is an experimental development target, not complete emulation
-of the machine. In 86Box the An has its own ID (`PC98_MODEL_AN`) and shares
-the PC-9821Ap2's hardware features (`pc98_features()` in `pc98_rom.h`), plus
-the DRAM decoding of the BX4 and Xe10. It differs further where its firmware
-or hardware is known to.
-
-This document records everything found about the An while bringing it up,
-including what is not modelled and why. Where a statement is an inference
-rather than a measurement or a quotation, it says so.
+The `pc9821an` profile uses its own eight ROM banks. It shares the Ap2's
+display and sound hardware model, the BX4/Xe10 SIMM decoder and a
+two-bank IDE interface. The An also has an ECP printer port and the
+serial FIFOs found on early boards.
 
 ## The machine
 
@@ -82,7 +76,10 @@ and traces, and are marked as such.
 
 ## Firmware
 
-The supplied dump was read with getitf98 V3.26 by まりも on a real An and
+The character generator requires `machines/pc9821/font.rom` (46800h
+bytes) in the ROM root.
+
+The firmware dump was read with getitf98 V3.26 by まりも on a real An and
 reports the CPU as "Pentium またはその上位互換品". It is eight 32 KiB logical
 banks. getitf98 reported every bank by its own number, banks 3-7 summing to
 00h on both the even and odd byte lanes, and banks 0-3 together summing to
@@ -104,6 +101,12 @@ treats the first eight banks of the Ap2's flash image. Offsets below are
 `bank:offset` within these files.
 
 ### IDE BIOS (bank 3)
+
+The ITF checks 00F0h bit 5 before copying and enabling the IDE BIOS
+(F800:1D6Bh and F800:332Ah). Only bank 0 contributes to this check.
+An empty primary bank reads 60h at 00F0h, a populated one 40h.
+Port 0435h bit 1 is a separate writable latch initialised from the
+presence of drives on either bank.
 
 The An's IDE BIOS is the Ap2's with three bug fixes. It uses the same ports
 (task file 0640h-064Eh, 074Ch, 1E8Eh, IRQ 9 through the slave 8259), the same
@@ -195,23 +198,19 @@ Error messages and where they are raised:
   0534h bit 1 the Ap2 sets on a cold boot.
 * The local-bus video initialisation through AC6Ch/AC6Eh changed (the An
   drops the Ap2's 5421h/5430h/5440h setup and adds 5433h/5432h with a table
-  at 4:08BD); not analysed further.
+  at 4:08BD).
 
-The full disassembly comparison (banks 3 and 4, with offsets) was done with
-capstone against the Ap2's banks; this section keeps its findings that
-matter for emulation.
+## Machine configuration
 
-## Implemented
-
-| | |
+| Component | Emulation |
 |---|---|
 | Machine | `pc9821an`, "[C-BUS] NEC PC-9821An", `MACHINE_TYPE_SOCKET5`, 4-128 MiB in 4 MiB steps |
-| Board | `PC98_MODEL_AN` (the Ap2's features plus DRAM decoding), own motherboard, video and cache devices |
-| ROM files | `roms/machines/pc9821an/PC98BANK0-7.BIN` (getitf98 V3.26 writes them as `BANK0-7.BIN`; rename them), each exactly 32,768 bytes; all eight required, no fallback to Ap2 firmware |
+| Board | `PC98_MODEL_AN` with dedicated motherboard, video and cache devices |
+| ROM files | Eight 32,768-byte banks under `machines/pc9821an/`, named `PC98BANK0.BIN` through `PC98BANK7.BIN`. The getitf98 V3.26 names omit the `PC98` prefix. |
 | NVR files | `pc9821an.sdip`, `pc9821an_sram.nvr`, `pc9821an_memsw.nvr` |
-| CPUs | Pentium (P54C) 90, 120 and 150, IDT WinChip C6 240, IDT WinChip 2 240, AMD K5 PR90, PR120 and PR150, Cyrix 6x86 PR150+; re-clocked to 60 MHz: Pentium 200, WinChip 2A 233, Cyrix MII PR300, AMD K6-2 333/66 (`cpu_is_eligible()`, `machine_pc98_cpu_board_speed()`) |
-| IDE | `ide_pc9821an_device`: the BX4's two-bank interface (0430h-0435h); an empty bank reads FFh |
-| Video | A-Mate dual GDC + GRCG/EGC/PEGC, optional onboard S3 86C928 (the Ap2's G8PHH model) |
+| CPUs | Pentium (P54C) 90, 120 and 150, IDT WinChip C6 240, IDT WinChip 2 240, AMD K5 PR90, PR120 and PR150, Cyrix 6x86 PR150+, and those under Re-clocked CPUs (`.cpu.fits` in `machine_table.c`) |
+| IDE | `ide_pc9821an_device` with two banks, 256-byte sector support and FFh reads on an empty bank |
+| Video | [Dual µPD72020, GRCG, EGC and PEGC](pc98-video.md), optional [S3 86C928 or window accelerator board](pc98-window-accelerators.md) |
 | Sound | built-in 86 (YM2608), as the Ap2 |
 
 * **CPU list.** The board has no multiplier or bus setting. These drop into
@@ -229,29 +228,29 @@ matter for emulation.
   the CPUs need no interposer model.
 * **Re-clocked CPUs.** Owners also ran 66 MHz parts in the An, at 60 MHz
   times their multiplier, and 86Box has no 60 MHz entries for those speeds.
-  The An offers four such table entries and runs each at the board's clock:
-  `machine_pc98_cpu_board_speed()` (`m_pc9821.c`) returns 60 MHz times the
-  entry's multiplier, and `cpu_select_clock()` runs a copy of the entry at
-  that clock, as it does for a slowed-down CPU. The entries skip the bus and
+  The An offers the entries below and runs each at the board's clock:
+  `machine_pc9821an_cpu_board()` (`m_pc9821.c`) gives the 60 MHz bus, and
+  `cpu_select_clock()` runs a copy of the entry at that clock times its
+  multiplier, as it does for a slowed-down CPU. The entries skip the bus and
   voltage checks, as the interposers supply the voltage. The CPU list still
   shows the entries' rated names.
 
   | Entry | Runs at | Real An |
   |---|---|---|
   | Pentium (P54C) 200 | 180 MHz (3x) | MTC-40001; one owner's everyday setup |
+  | Pentium MMX 200, 233 | 180 MHz (3x), 210 MHz (3.5x) | drops in, usually after lowering the CPU voltage; works in some Ans only |
   | WinChip 2A 233 | 210 MHz (reads 1.5x as 3.5x) | drops in; owners ran Windows 95, 98 and NT 4.0 |
   | Cyrix MII 233 (PR300) | 210 MHz (3.5x) | A20 and voltage interposers; success high |
-  | AMD K6-2 333/66 (old core) | 300 MHz (5x) | PK-686P125 and a voltage interposer (PL-Pro MMX, preset for this chip at 5x), frame cutting, PSU load resistor; owners set 5.5x for 330 MHz; success low |
+  | AMD K6 233 | 210 MHz (3.5x) | on a PK-686P125 in one An/U8W; the report gives neither the model (6 or 7) nor the clock |
+  | AMD K6-2 333/66 (old core) | 300 MHz (5x) | PK-686P125 and a voltage interposer (PL-Pro MMX, preset for this chip at 5x), frame cutting, PSU load resistor; most owners set 5.5x for 330 MHz; success low |
+  | AMD K6-2 366, 400/66 (new core), K6-2+ 366, 400/66, K6-III 366, K6-III+ 366 | 330 MHz (5.5x), 360 MHz (6x) | as above; `CACHE ERROR`, L1 off until a cache utility re-enables it |
 
-  Each reaches the system disk prompt with no POST error and the CPU cache
-  on. Left out: the new-core K6-2 (350 MHz and up, including the K6-2 366,
-  reset ID 058Ch), K6-III, K6-2+ and K6-III+, which give `CACHE ERROR` and
-  run with L1 off on a real An with the usual interposers; 86Box boots them
-  clean, as the An's cache test does not catch them here; the Pentium MMX, which owners never got stable; and the
-  Melco N4's 480 MHz K6-III, whose card doubles the bus.
+  Left out, as 86Box has no entries with the right multiple of the bus: the
+  old-core K6-2 at 330 MHz, the K6-III and K6-III+ at 360 MHz, and the 420 to
+  540 MHz of Melco's N4 and NV4 cards, which double the bus clock for the CPU.
 * **CPU fallback.** The machine's CPU
   window (60 MHz bus, 3.52 V, 1.5x-4x) admits other CPUs too, so
-  `cpu_is_eligible()` names these explicitly; the OverDrive families share
+  the machine table names these explicitly (`.fits`); the OverDrive families share
   the P54C's package and CPU type, so the window alone cannot exclude them.
   A configuration naming any other CPU falls back to one of them.
 * **Cache test** (`pc9821an_cache_device`, `pc9821_cache.c`). 043Dh bit 2
@@ -259,6 +258,24 @@ matter for emulation.
   043Fh <- A0h flush, so the ITF's L1 and L2 tests pass. With 16-byte lines
   or the Ap2's 8 KiB window the ITF printed `CACHE ERROR` and left the CPU
   cache disabled (CR0 60000032h); now CR0 reads 00000032h at the boot prompt.
+* **K6 data prefetch.** The new-core K6-2, K6-III and their "+" versions fail
+  the L1 test on a real An, and the old-core K6-2 passes. AMD gives only the
+  failing ones a Data Prefetch Enable bit (EFER bit 1, set after reset; 21850J
+  Table 13, 21329L MSR summary): a read miss is "conditionally followed" by a
+  fetch of the other line of the 64-byte sector. The ITF never writes EFER.
+  `pc9821_cache.c` therefore fills both lines of a sector on a miss while
+  EFER.DPE is set and CR0.CD is clear, and the ITF finds no miss at offset 20h
+  (4:3087), prints `CACHE ERROR` and sets CR0.CD itself. The CPU's signature is
+  not looked at.
+  * Measured: on a K6-2+ (05D4h) in a PC-9821V200, in three runs, the other line
+    was cached after 120 of 120 misses with DPE set and after none with it
+    clear, whichever line was read first.
+  * Inferred: that this is what fails the An's test. The V200 has no 043Dh miss
+    latch, and no real An has been tested with DPE on and off.
+  * The PC-9821Xn also gives `CACHE ERROR` with CPUs that have no such bit
+    (Pentium MMX, WinChip, 6x86MX, an old K6-233). Its BIOS update cures only the
+    MMX OverDrive, so it probably checks the CPU's signature; the An's ITF does
+    not.
 * **DRAM row controller.** See Memory.
 * **No 384 KiB top remap.** As on the BX4, the RAM under A0000h-FFFFFh is
   not remapped above the top of RAM, because the ITF sizes by address
@@ -268,7 +285,7 @@ matter for emulation.
 
 The An sizes its SIMMs with the BX4's DRAM row controller registers: 0530h
 index, 0531h data; index n is the first MiB row n decodes and 80h|n the last.
-The BX4 model (`pc98_simm_*`, see `pc98-bx4-experimental.md`) runs the An
+The [BX4 memory model](pc98-bx4-experimental.md#memory) (`pc98_simm_*`) runs the An
 with four rows, banks of up to 32 MiB and no fixed DRAM below the rows.
 
 * The ITF (4:2B68-2C3C) sets row n's start just above the DRAM found so far
@@ -306,27 +323,11 @@ when it stops changing (it finishes at about 9 s with 128 MiB on the P90).
 What a real An reports below 16 MiB is not known; with the Ap2's 384 KiB
 remap the An reported RAM less 640 KB there instead.
 
-## Verification
+## System setup
 
-With the supplied banks, on the P90 and the WinChip 2 240:
-
-* POST shows `CPU MODE  High` and the memory line with no error, and reaches
-  "システムディスクをセットしてください" with no boot media. The same holds, with
-  64 MiB and the CPU cache left on, for the WinChip C6 240, the K5 PR90,
-  PR120 and PR150, the P54C 120 and 150, and the Cyrix 6x86 PR150+ (which
-  the ITF records with the Pentium's CPU code).
-* HELP at power-on opens the setup menu (システムセットアップメニュー,
-  "Copyright (C) NEC Corporation 1994"): 動作環境の設定, ディップスイッチ1-3の設定,
-  省電力の設定, 入出力デバイスの設定. 入出力デバイス has the window accelerator
-  address (F00/F20/F40/F60), ディスク接続ユニット and H/N switching; no CPU,
-  cache or IDE settings.
-* The IDE BIOS registers an attached disk (BIOS data area 055Ch/055Dh = 03h
-  01h with a 500 MB disk), and DOS sees a large disk.
-* Memory counts as in the table above for 4-128 MiB, including after a hard
-  reset and when the configured RAM changes between boots (16, 128, 64, 32,
-  128 MiB in one VM).
-* The PC-9821Ap2 and PC-9801BX4 still reach their boot prompts, the BX4 with
-  the same counts (16 MiB `640KB +14336KB`, 64 MiB `640KB + 63488KB`).
+Holding HELP at power-on opens the setup menu in bank 3. The I/O device
+settings include the window accelerator address (F00/F20/F40/F60), disk
+unit and H/N switching.
 
 ## Printer port
 
@@ -335,7 +336,7 @@ The An has the 36-pin IEEE 1284 port at 0140h-014Eh with ECP mode
 The ITF announces it in 0:0458h bit 1 and 0:05B3h bit 7 (4:34E3), from which
 Windows 98 installs "36pin Parallel Interface" (`*nEC1401`); with the ports
 missing it reports Code 24. The Ap2's ITF does the same (`itf.rom` 1825h).
-The registers are described in pc98-bx4-experimental.md.
+See the [BX4 and Xe10 register descriptions](pc98-bx4-experimental.md#board-registers).
 
 ## RS-232C FIFO
 
@@ -350,16 +351,11 @@ ITF's writes to 0138h prove nothing, because the Ap2's ITF makes them too.
 
 ## Not modelled
 
-* **0434h, 0435h, 0436h, 063Fh, 0535h.** Their functions on the An are
-  unknown, so they are left undecoded: writes go nowhere and reads return
-  FFh. The firmware only ever reads 0435h, 0436h and 063Fh to modify and
-  write them back (every reference in all eight banks); none is compared
-  against an expected value. Undecoded, 063Fh reads bit 7 set, so the ITF
-  always takes its extra 043Dh check after the L2 test, which passes. On the
-  BX4, 0434h is the extended RS-232C clock/detach register and 0435h is IDE
-  HDD presence. The An's ITF writes 40h to 0434h where the BX4's writes 00h,
-  and `io_rs.txt` gives bit 6 the opposite sense on the two, so the BX4's
-  register must not be reused for the An.
+* **0434h, 0436h, 063Fh, 0535h.** The An model leaves these ports
+  undecoded. The ITF reads bit 7 of 063Fh as set and performs an extra
+  043Dh check after the L2 test. The An writes 40h to 0434h where the
+  BX4 writes 00h. `io_rs.txt` gives bit 6 opposite senses on these two
+  boards.
 * **The i82497 and its L2** beyond the 043Dh test latch: no cache timing.
 * **CPU clock.** 045Fh keeps the value the ITF writes and lengthens `OUT 5Fh`
   accordingly; it does not change the emulated CPU speed, and the ITF reports
@@ -389,9 +385,11 @@ frame, speaker frame and file-slot frame block the socket for most of them.
 | Cyrix 6x86MX, MII | 210 MHz | A20 interposer and PowerLeap PL-Pro NB voltage interposer | high |
 | AMD K6-2 (old core) | 330 MHz (5.5x) | PK-686P125 (jumper 7-8) and PowerLeap PL-K6-III, frame cutting, 1 ohm load on the PSU's 3.3 V rail | low |
 | AMD K6-2 (new core), K6-III, K6-2+, K6-III+ | 360 MHz (6x) | as above | low; `CACHE ERROR` and L1 disabled ("386相当") until a cache utility re-enables it |
-| AMD K6-III on Melco HK6-MS400-V2 | 400 MHz | V2 card on the PK-686 interposer | one owner: Windows booted normally where the PL-K6-III gave `CACHE ERROR` |
-| AMD K6-III on Melco HK6-MS466-N4 | 480 MHz (the card runs the CPU at 120 MHz) | N4 stacked on the PK-686P125's interposer | one unit; 540 MHz fails |
-| Pentium MMX | 210 MHz | A20 and voltage interposers, PSU adjustment | "極めて低い"; another owner's MMX 233 at 210 MHz gave `MEMORY PARITY ERROR` and was "never stable" |
+| AMD K6-III on Melco HK6-MS400-V2 | 400 MHz | V2 card on the PK-686 interposer | one owner: Windows booted normally (the post does not mention `CACHE ERROR` either way); on the PL-K6III the same CPU gave `CACHE ERROR`, ran slowly with the L1 off, and hung once a cache utility enabled it |
+| AMD K6-III on Melco HK6-MS466-N4 | 480 MHz (the card runs the CPU at 120 MHz) | N4 stacked on the PK-686P125's interposer | one unit; `CACHE ERROR` at every speed tried, cleared up by K6WAIPL.EXE; Windows 95 fails at 540 MHz |
+| Melco HK6-MS500-N4 | 480 MHz, benchmarked at 540 MHz | phase setting -2 | one owner: a month at 480 MHz without major trouble |
+| AMD K6-2+ on Melco HK6-MD500P-NV4 | 540 MHz (60 MHz x 2 x 4.5) | PK-686P125, phase setting -3, the card's power taken from the PSU | one owner: benchmarked, reset within two minutes; its 1.5x setting never worked |
+| Pentium MMX | 210 MHz | A20 and voltage interposers, PSU adjustment | "極めて低い" on the 第三研究所 page, and another owner's MMX 233 gave `MEMORY PARITY ERROR` and was "never stable"; but at least three others ran an MMX 233 at 210 MHz and two an MMX 200 at 180 MHz, most of them straight in the socket |
 
 Interposers that derive the core voltage from 5 V unload the PU732's 3.3 V
 rail, which then rises to about 3.9-4.4 V; owners fix it with a 1 ohm 1 W
@@ -413,7 +411,11 @@ resistor across the rail inside the supply.
   (OverDrive does not fit, P54C 200 at 180 MHz, WinChip 2, MMX 233, K6-2
   330); どるこむ logs
   http://weblabo.griffonworks.net/dorlog/2nddorcom/mmx/15040.html (K6-2,
-  K6-III) and https://weblabo.griffonworks.net/dorlog/2nddorcom/pc-98/51315.html
+  K6-III), 5139.html (NV4 and N4 cards), 1441.html (N4 card), 8965.html (K6-233,
+  K6-III), 11172.html, 14977.html and 199808-199905/sled03137.html (Pentium MMX
+  233), 199808-199905/sled05103.html (Pentium MMX 200) under the same path,
+  https://weblabo.griffonworks.net/dorlog/2nddorcom/pc-98/40381.html (`CACHE ERROR`
+  with a new-core K6-2, none with an old-core one in the same An) and https://weblabo.griffonworks.net/dorlog/2nddorcom/pc-98/51315.html
   (WinChip 2A at 210 MHz); ainanda's WinChip page with IDT's pin table,
   https://ainanda.web.fc2.com/computer/cpu/winchip.html (C6 and WinChip 2
   run at 4x and the WinChip 2A at 3.5x on the 1.5x setting); どるこむ log
@@ -424,5 +426,3 @@ resistor across the rail inside the supply.
   https://inversenet.co.jp/pclist/product/NEC-desk/PC-9821An-C9T.html
 * The getitf98 dump of a real An, ITF revision 0.22, compared byte-for-byte
   and by disassembly against the PC-9821Ap2's `phd0104.rom`.
-
-No firmware bytes are committed to this repository.

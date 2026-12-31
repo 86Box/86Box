@@ -208,7 +208,7 @@ typedef struct rage128_draw_state_t {
     int      tex_en, sec_en;
     int      premult, do_persp;
     int      need_lod, need_lod2;
-    float    lod_bias;
+    int32_t  lod_bias;
     float    texw0, texh0, texw1, texh1;
     int      sec_sel;
     r3d_stage_hdr_t sh[2];
@@ -328,7 +328,7 @@ typedef struct seg_tri_t {
 } seg_tri_t;
 
 typedef struct seg_draw_t {
-    float    lod_bias;
+    int32_t  lod_bias;
     float    texw0, texh0, texw1, texh1;
     uint32_t zfn, z_wr;
     uint32_t atest_en, atest_fn, atest_ref;
@@ -426,8 +426,9 @@ r128_zfx_fogpos(uint64_t zc)
  * (rr_* sampler chain + ref_* pixel loop).
  * ---------------------------------------------------------------------- */
 
-static uint32_t g_texpals[4][256]; /* CI4/CI8 palette snapshots; each state
-   picks one, mirrored verbatim in the binding-8 arena at idx*256 words */
+static uint32_t g_texpals[5][256]; /* CI4/CI8 palette views; a state picks
+   view idx for stage 0 and idx + 1 for stage 1, and the binding-8 arena
+   mirrors them verbatim at idx * 256 words */
 
 /* GPUTRI_PIXDUMP=<vram byte address>: trace the reference's sampler and
    pre-quantization color at that one destination pixel. For diagnosing a
@@ -469,16 +470,28 @@ rr_tex_wrap_next(int c, int n, uint32_t mode)
     return rr_tex_wrap(next, n, mode);
 }
 
-static inline float
-rr_log2f_fast(float x)
+static inline uint32_t
+rr_abs_bits(float x)
 {
     union { float f; uint32_t u; } v = { x };
-    float e = (float) (int) ((v.u >> 23) & 0xff) - 127.0f;
-    float m;
 
-    v.u = (v.u & 0x007fffffu) | 0x3f800000u;
-    m   = v.f;
-    return e + (-2.133847707f + m * (3.010783972f + m * (-1.029521946f + m * 0.153918478f)));
+    return v.u & 0x7fffffffu;
+}
+
+/* mip level in sixteenths, a mirror of the measure and r3d_lod: v holds
+   the four derivatives in texels, w the 1/W (1 for an affine stage) */
+static inline int
+rr_lod(const float v[4], float w, int32_t bias)
+{
+    uint32_t n = 0, q = rr_abs_bits(w);
+
+    for (int k = 0; k < 4; k++)
+        if (rr_abs_bits(v[k]) > n)
+            n = rr_abs_bits(v[k]);
+    if (!q)
+        return -1;
+    return ((int32_t) (n >> 3) - 2 * (int32_t) (q >> 3) + bias
+            + 0x07f00000 + 0xfc00) >> 16;
 }
 
 static inline float
@@ -526,6 +539,31 @@ rr_yuv_to_argb(uint32_t a, int y, int cb, int cr)
     if (g < 0) g = 0; else if (g > 255) g = 255;
     if (b < 0) b = 0; else if (b > 255) b = 255;
     return (a << 24) | ((uint32_t) r << 16) | ((uint32_t) g << 8) | (uint32_t) b;
+}
+
+/* An n-bit channel to 8 bits by repeating its bits from the top down. */
+static uint32_t
+ref_rep(uint32_t v, int n)
+{
+    uint32_t out = 0;
+
+    for (int sh = 8 - n; sh > -n; sh -= n)
+        out |= sh >= 0 ? v << sh : v >> -sh;
+    return out;
+}
+
+/* A 16-bit pixel or texel (datatype 3, 4 or 15) to ARGB8888. */
+static uint32_t
+ref_widen16(uint32_t v, uint32_t dt)
+{
+    if (dt == 3)
+        return ((v & 0x8000) ? 0xff000000u : 0) | (ref_rep((v >> 10) & 31, 5) << 16)
+             | (ref_rep((v >> 5) & 31, 5) << 8) | ref_rep(v & 31, 5);
+    if (dt == 15)
+        return (ref_rep((v >> 12) & 15, 4) << 24) | (ref_rep((v >> 8) & 15, 4) << 16)
+             | (ref_rep((v >> 4) & 15, 4) << 8) | ref_rep(v & 15, 4);
+    return 0xff000000u | (ref_rep((v >> 11) & 31, 5) << 16)
+         | (ref_rep((v >> 5) & 63, 6) << 8) | ref_rep(v & 31, 5);
 }
 
 static inline uint32_t
@@ -611,7 +649,7 @@ rr_texel(const uint8_t *texbase, uint32_t base, uint32_t mask, uint32_t lw, uint
         case 7: /* RGB332 */
             p     = &texbase[(base + off) & mask];
             texel = *p;
-            return 0xff000000 | ((texel & 0xe0) << 16) | ((texel & 0x1c) << 11) | ((texel & 0x03) << 6);
+            return 0xff000000 | (ref_rep(texel >> 5, 3) << 16) | (ref_rep((texel >> 2) & 7, 3) << 8) | ref_rep(texel & 3, 2);
         case 8: /* Y8 */
             p     = &texbase[(base + off) & mask];
             texel = *p;
@@ -623,18 +661,15 @@ rr_texel(const uint8_t *texbase, uint32_t base, uint32_t mask, uint32_t lw, uint
         case 3: /* ARGB1555 */
             p     = &texbase[(base + off * 2) & mask];
             texel = *(const uint16_t *) p;
-            return ((texel & 0x8000) ? 0xff000000 : 0)
-                 | ((texel & 0x7c00) << 9) | ((texel & 0x03e0) << 6) | ((texel & 0x001f) << 3)
-                 | amask;
+            return ref_widen16(texel, 3) | amask;
         case 4: /* RGB565 */
             p     = &texbase[(base + off * 2) & mask];
             texel = *(const uint16_t *) p;
-            return 0xff000000 | ((texel & 0xf800) << 8) | ((texel & 0x07e0) << 5) | ((texel & 0x001f) << 3);
+            return ref_widen16(texel, 4);
         case 15: /* ARGB4444 */
             p     = &texbase[(base + off * 2) & mask];
             texel = *(const uint16_t *) p;
-            return ((texel & 0xf000) << 16) | ((texel & 0x0f00) << 12)
-                 | ((texel & 0x00f0) << 8) | ((texel & 0x000f) << 4) | amask;
+            return ref_widen16(texel, 15) | amask;
         case 6: /* ARGB8888 */
             p = &texbase[(base + off * 4) & mask];
             return *(const uint32_t *) p | amask;
@@ -675,6 +710,16 @@ rr_lerp_packed(uint32_t x, uint32_t y, uint32_t w)
     return ((ag & 0x00ff00ffu) << 8) | (rb & 0x00ff00ffu);
 }
 
+/* r3d_texcoord_hold: clamp mode 3 holds a texel coordinate to 0 to n and
+   keeps a NaN */
+static inline float
+rr_texcoord_hold(float c, uint32_t n, uint32_t mode)
+{
+    if (mode != 3)
+        return c;
+    return c < 0.0f ? 0.0f : c > (float) n ? (float) n : c;
+}
+
 static uint32_t
 rr_tex_level(const r3d_stage_desc_t *d, int slot, float s, float t, int linear,
              uint32_t *nearest)
@@ -689,20 +734,19 @@ rr_tex_level(const r3d_stage_desc_t *d, int slot, float s, float t, int linear,
     uint32_t       lw = sl->lw, lh = sl->lh;
 
     if (!linear || nearest) {
-        u    = rr_tex_wrap(rr_f2i(floorf(rr_texcoord_fx(s * (float) lw))), lw, d->clamp_s);
-        v    = rr_tex_wrap(rr_f2i(floorf(rr_texcoord_fx(t * (float) lh))), lh, d->clamp_t);
-        near = (u < 0 || v < 0) ? d->border
-                                : rr_texel(texbase, basesel, masksel, lw, d->dt, d->amask, d->s3tc, d->pal, u, v);
+        u    = rr_tex_wrap(rr_f2i(floorf(rr_texcoord_fx(s * (float) lw))), lw, d->clamp_s == 3 ? 2 : d->clamp_s);
+        v    = rr_tex_wrap(rr_f2i(floorf(rr_texcoord_fx(t * (float) lh))), lh, d->clamp_t == 3 ? 2 : d->clamp_t);
+        near = rr_texel(texbase, basesel, masksel, lw, d->dt, d->amask, d->s3tc, d->pal, u, v);
         if (nearest) {
             /* The keys compare the texel as stored, as r3d_tex_level
                does: CI formats key on the raw palette index
                (r3d_texel_ci_raw), other formats on the texel before the
                TEX_MAP_AEN override */
-            if ((d->dt == 1 || d->dt == 2) && u >= 0 && v >= 0) {
+            if (d->dt == 1 || d->dt == 2) {
                 uint32_t idx = texbase[(basesel + (uint32_t) v * lw + (uint32_t) u) & masksel];
 
                 *nearest = d->dt == 1 ? (idx & 0xfu) : idx;
-            } else if (d->amask && u >= 0 && v >= 0)
+            } else if (d->amask)
                 *nearest = rr_texel(texbase, basesel, masksel, lw, d->dt, 0, d->s3tc, d->pal, u, v);
             else
                 *nearest = near;
@@ -718,8 +762,8 @@ rr_tex_level(const r3d_stage_desc_t *d, int slot, float s, float t, int linear,
     }
 
     {
-        float    fu = rr_texcoord_fx(s * (float) lw) - 0.5f;
-        float    fv = rr_texcoord_fx(t * (float) lh) - 0.5f;
+        float    fu = rr_texcoord_hold(rr_texcoord_fx(s * (float) lw), lw, d->clamp_s) - 0.5f;
+        float    fv = rr_texcoord_hold(rr_texcoord_fx(t * (float) lh), lh, d->clamp_t) - 0.5f;
         int      u0 = rr_f2i(floorf(fu));
         int      v0 = rr_f2i(floorf(fv));
         uint32_t wu = rr_f2u((fu - (float) u0) * 256.0f + 0.5f);
@@ -771,13 +815,7 @@ rr_tex_level(const r3d_stage_desc_t *d, int slot, float s, float t, int linear,
 }
 
 static uint32_t
-rr_lerp_argb(uint32_t x, uint32_t y, float f)
-{
-    return rr_lerp_packed(x, y, rr_f2u(f * 256.0f + 0.5f));
-}
-
-static uint32_t
-rr_tex_sample(const r3d_stage_desc_t *d, float s, float t, float lod, int has_lod,
+rr_tex_sample(const r3d_stage_desc_t *d, float s, float t, int lod, int has_lod,
               uint32_t *nearest)
 {
     uint32_t   minb   = d->minb;
@@ -786,32 +824,28 @@ rr_tex_sample(const r3d_stage_desc_t *d, float s, float t, float lod, int has_lo
     int        top    = d->top;
 
     if (!has_lod || mipdis || minb < 2) {
-        int linear = has_lod ? (lod > 0.0f ? (int) (minb & 1) : (mag == 1))
+        int linear = has_lod ? (lod >= 0 ? (int) (minb & 1) : (mag == 1))
                              : !(minb == 0 && mag == 0);
         return rr_tex_level(d, top, s, t, linear, nearest);
     }
 
-    if (lod <= 0.0f)
+    if (lod < 0)
         return rr_tex_level(d, top, s, t, mag == 1, nearest);
 
     {
-        float lvl          = lod > (float) top ? (float) top : lod;
-        int   texel_linear = (minb == 3 || minb == 5);
-        int   mip_linear   = (minb == 4 || minb == 5);
+        int lvl          = lod > top * 16 ? top * 16 : lod;
+        int texel_linear = (minb == 3 || minb == 5);
+        int mip_linear   = (minb == 4 || minb == 5);
 
         if (mip_linear) {
-            int      l0    = rr_f2i(floorf(lvl));
-            float    f     = lvl - (float) l0;
-            int      slotA = top - l0;
-            int      slotB = top - (l0 + 1);
-            uint32_t ca, cb;
+            int      slotA = top - (lvl >> 4);
+            int      slotB = slotA > 0 ? slotA - 1 : 0;
+            uint32_t ca    = rr_tex_level(d, slotA, s, t, texel_linear, nearest);
+            uint32_t cb    = rr_tex_level(d, slotB, s, t, texel_linear, NULL);
 
-            if (slotB < 0) slotB = 0;
-            ca = rr_tex_level(d, slotA, s, t, texel_linear, nearest);
-            cb = rr_tex_level(d, slotB, s, t, texel_linear, NULL);
-            return rr_lerp_argb(ca, cb, f);
+            return rr_lerp_packed(ca, cb, (uint32_t) (lvl & 15) << 4);
         }
-        return rr_tex_level(d, top - rr_f2i(lvl + 0.5f), s, t, texel_linear, nearest);
+        return rr_tex_level(d, top - ((lvl + 15) >> 4), s, t, texel_linear, nearest);
     }
 }
 
@@ -1010,30 +1044,26 @@ rr_texstage_run(const r3d_texctx_t *tc, const rage128_draw_state_t *ds,
         float tp = w0 * tc->tta + w1 * tc->ttb + w2 * tc->ttc;
         float s  = sp * ir;
         float t  = tp * ir;
-        float lod = 0.0f;
+        int   lod = 0;
         uint32_t tx;
 
         if (ds->need_lod) {
-            float dsx, dsy, dtx, dty, ax2, ay2, rho2;
+            float dsx, dsy, dtx, dty;
 
             if (ds->do_persp) {
                 float wp  = rhw;
-                float iw2 = (wp != 0.0f) ? 1.0f / (wp * wp) : 0.0f;
 
-                dsx = (tc->dSdx * wp - sp * tc->dWdx) * iw2;
-                dsy = (tc->dSdy * wp - sp * tc->dWdy) * iw2;
-                dtx = (tc->dTdx * wp - tp * tc->dWdx) * iw2;
-                dty = (tc->dTdy * wp - tp * tc->dWdy) * iw2;
+                dsx = tc->dSdx * wp - sp * tc->dWdx;
+                dsy = tc->dSdy * wp - sp * tc->dWdy;
+                dtx = tc->dTdx * wp - tp * tc->dWdx;
+                dty = tc->dTdy * wp - tp * tc->dWdy;
             } else {
                 dsx = tc->dSdx; dsy = tc->dSdy; dtx = tc->dTdx; dty = tc->dTdy;
             }
             dsx *= ds->texw0; dsy *= ds->texw0;
             dtx *= ds->texh0; dty *= ds->texh0;
-            ax2  = dsx * dsx + dtx * dtx;
-            ay2  = dsy * dsy + dty * dty;
-            rho2 = ax2 > ay2 ? ax2 : ay2;
-            lod  = rho2 > 0.0f ? 0.5f * rr_log2f_fast(rho2) + ds->lod_bias
-                               : -1000.0f;
+            lod = rr_lod((float[4]) { dsx, dsy, dtx, dty }, ds->do_persp ? rhw : 1.0f,
+                         ds->lod_bias);
         }
         uint32_t tnear = 0;
         tx = rr_tex_sample(&tc->sd0, s, t, lod, ds->need_lod,
@@ -1065,32 +1095,28 @@ rr_texstage_run(const r3d_texctx_t *tc, const rage128_draw_state_t *ds,
                             : (w0 * tc->tta + w1 * tc->ttb + w2 * tc->ttc);
         float    s    = sp2 * ir;
         float    t    = tp2 * ir;
-        float    lod2 = 0.0f;
+        int      lod2 = 0;
         uint32_t tx;
 
         if (ds->need_lod2) {
             float gsx = sel ? tc->dS2dx : tc->dSdx, gsy = sel ? tc->dS2dy : tc->dSdy;
             float gtx = sel ? tc->dT2dx : tc->dTdx, gty = sel ? tc->dT2dy : tc->dTdy;
-            float dsx, dsy, dtx, dty, ax2, ay2, rho2;
+            float dsx, dsy, dtx, dty;
 
             if (ds->do_persp) {
                 float wp  = rhw;
-                float iw2 = (wp != 0.0f) ? 1.0f / (wp * wp) : 0.0f;
 
-                dsx = (gsx * wp - sp2 * tc->dWdx) * iw2;
-                dsy = (gsy * wp - sp2 * tc->dWdy) * iw2;
-                dtx = (gtx * wp - tp2 * tc->dWdx) * iw2;
-                dty = (gty * wp - tp2 * tc->dWdy) * iw2;
+                dsx = gsx * wp - sp2 * tc->dWdx;
+                dsy = gsy * wp - sp2 * tc->dWdy;
+                dtx = gtx * wp - tp2 * tc->dWdx;
+                dty = gty * wp - tp2 * tc->dWdy;
             } else {
                 dsx = gsx; dsy = gsy; dtx = gtx; dty = gty;
             }
             dsx *= ds->texw1; dsy *= ds->texw1;
             dtx *= ds->texh1; dty *= ds->texh1;
-            ax2  = dsx * dsx + dtx * dtx;
-            ay2  = dsy * dsy + dty * dty;
-            rho2 = ax2 > ay2 ? ax2 : ay2;
-            lod2 = rho2 > 0.0f ? 0.5f * rr_log2f_fast(rho2) + ds->lod_bias
-                               : -1000.0f;
+            lod2 = rr_lod((float[4]) { dsx, dsy, dtx, dty }, ds->do_persp ? rhw : 1.0f,
+                         ds->lod_bias);
         }
         tx = rr_tex_sample(&tc->sd1, s, t, lod2, ds->need_lod2, NULL);
         rr_tex_combine(&ds->comb[1], col, tx, int_color, ds->cc, 0);
@@ -1110,34 +1136,28 @@ static const uint8_t ref_bayer4[4][4] = {
     { 15,  7, 13,  5 },
 };
 
-static uint32_t
-ref_dq(uint32_t v8, uint32_t add)
+static int
+ref_bay(int px, int py)
 {
-    v8 += add;
-    return v8 > 255 ? 255 : v8;
+    return ref_bayer4[py & 3][(px + ((py >> 1) & 2)) & 3];
+}
+
+/* r3d_dither: scaled to sixteenths of a destination step, then rounded
+   by the threshold. */
+static uint32_t
+ref_dither(uint32_t v, int n, int top, int bay)
+{
+    uint32_t s = (v * ((1u << n) - 1) + (((v >> (8 - top)) + 1) << (n - top)) - 1) >> 4;
+
+    return (s + 15 - (uint32_t) bay) >> 4;
 }
 
 static uint32_t
 ref_dst_read(const uint8_t *p, uint32_t dt)
 {
-    uint32_t v;
-
-    switch (dt) {
-        case 3: /* ARGB1555 */
-            v = *(const uint16_t *) p;
-            return ((v & 0x8000) ? 0xff000000 : 0)
-                 | ((v & 0x7c00) << 9) | ((v & 0x03e0) << 6) | ((v & 0x001f) << 3);
-        case 4: /* RGB565 */
-            v = *(const uint16_t *) p;
-            return 0xff000000 | ((v & 0xf800) << 8) | ((v & 0x07e0) << 5)
-                 | ((v & 0x001f) << 3);
-        case 15: /* ARGB4444 */
-            v = *(const uint16_t *) p;
-            return ((v & 0xf000) << 16) | ((v & 0x0f00) << 12)
-                 | ((v & 0x00f0) << 8) | ((v & 0x000f) << 4);
-        default: /* 6 = ARGB8888 */
-            return *(const uint32_t *) p;
-    }
+    if (dt == 3 || dt == 4 || dt == 15)
+        return ref_widen16(*(const uint16_t *) p, dt);
+    return *(const uint32_t *) p;
 }
 
 /* Destination-surface coverage, counted at the write, not at
@@ -1479,36 +1499,28 @@ ref_span(const r128_jit_tri_t *t, const rage128_draw_state_t *d,
             uint32_t r   = (out >> 16) & 0xff;
             uint32_t g   = (out >> 8) & 0xff;
             uint32_t b   = out & 0xff;
-            int      bay = d->dither ? ref_bayer4[py & 3][px & 3] : -1;
+            int      bay = d->dither ? ref_bay(px, py) : -1;
             uint32_t raw, m;
 
             switch (d->dst_dt) {
                 case 3: /* ARGB1555 */
-                    if (bay >= 0) {
-                        r = ref_dq(r, (uint32_t) bay >> 1);
-                        g = ref_dq(g, (uint32_t) bay >> 1);
-                        b = ref_dq(b, (uint32_t) bay >> 1);
-                    }
-                    raw = ((a << 8) & 0x8000) | ((r << 7) & 0x7c00)
-                        | ((g << 2) & 0x03e0) | (b >> 3);
+                    if (bay >= 0)
+                        raw = ((a << 8) & 0x8000) | (ref_dither(r, 5, 1, bay) << 10)
+                            | (ref_dither(g, 5, 2, bay) << 5) | ref_dither(b, 5, 1, bay);
+                    else
+                        raw = ((a << 8) & 0x8000) | ((r << 7) & 0x7c00)
+                            | ((g << 2) & 0x03e0) | (b >> 3);
                     break;
-                case 15: /* ARGB4444 */
-                    if (bay >= 0) {
-                        a = ref_dq(a, (uint32_t) bay);
-                        r = ref_dq(r, (uint32_t) bay);
-                        g = ref_dq(g, (uint32_t) bay);
-                        b = ref_dq(b, (uint32_t) bay);
-                    }
+                case 15: /* ARGB4444, never dithered */
                     raw = ((a << 8) & 0xf000) | ((r << 4) & 0x0f00)
                         | (g & 0x00f0) | (b >> 4);
                     break;
                 default: /* 4 = RGB565 */
-                    if (bay >= 0) {
-                        r = ref_dq(r, (uint32_t) bay >> 1);
-                        g = ref_dq(g, (uint32_t) bay >> 2);
-                        b = ref_dq(b, (uint32_t) bay >> 1);
-                    }
-                    raw = ((r << 8) & 0xf800) | ((g << 3) & 0x07e0) | (b >> 3);
+                    if (bay >= 0)
+                        raw = (ref_dither(r, 5, 1, bay) << 11)
+                            | (ref_dither(g, 6, 2, bay) << 5) | ref_dither(b, 5, 1, bay);
+                    else
+                        raw = ((r << 8) & 0xf800) | ((g << 3) & 0x07e0) | (b >> 3);
                     break;
             }
             m = d->wmask & 0xffff;
@@ -2252,7 +2264,7 @@ init_vulkan(void)
     mkb(&b_stage, STAGE_SZ + 4); /* +4: same guard contract as vram */
     mkb(&b_cstage, CZSTG_SZ + 4);
     mkb(&b_zstage, CZSTG_SZ + 4);
-    mk_buf(&b_pal, 4 * 256 * sizeof(uint32_t));
+    mk_buf(&b_pal, 5 * 256 * sizeof(uint32_t));
 
     /* raster: the production binding layout + 8-byte push constants */
     VkDescriptorSetLayoutBinding rb[13];
@@ -2829,7 +2841,7 @@ mk_state(int kern, rage128_draw_state_t *d)
            runtime selector it skips the rhw dot, sets ir to 1.0, and
            uses screen-space LOD gradients. */
         d->do_persp = rhi(4) != 0;
-        d->lod_bias = rhi(4) ? 0.0f : frand(-2.0f, 2.0f);
+        d->lod_bias = rhi(4) ? 0 : ((int32_t) rhi(256) - 128) * (1 << 13);
         mk_stagehdr(&d->sh[0], kern_axes[kern].lod);
         d->need_lod = stage_need_lod(&d->sh[0]);
         d->texw0    = (float) (1u << (d->sh[0].tsp & 0xf));
@@ -2949,11 +2961,11 @@ mk_draw(fz_draw_t *dr, int kern, int py_lim)
         setup_stage_desc(&dr->d.sh[0], &dr->tc.sd0);
     if (dr->d.sec_en)
         setup_stage_desc(&dr->d.sh[1], &dr->tc.sd1);
-    /* one palette per draw, both stages (the device has a single global
-       TEX_PALETTE); reference reads the host copy, GPU reads the arena */
+    /* one palette view per stage, stage 1's 256 words after stage 0's;
+       the reference reads the host copy, the GPU reads the arena */
     dr->pal_idx    = rhi(4);
     dr->tc.sd0.pal = g_texpals[dr->pal_idx];
-    dr->tc.sd1.pal = g_texpals[dr->pal_idx];
+    dr->tc.sd1.pal = g_texpals[dr->pal_idx + 1];
 
     dr->nrows = 1 + (int) rhi(4);
     int base_py = (int) rhi((uint32_t) (py_lim - dr->nrows));
@@ -4090,7 +4102,7 @@ mk_probe_draw(fz_draw_t *dr, int kern)
 
         h->dt = sd->dt = 6;
         h->minb = sd->minb = kern_axes[kern].lod ? 2 : 0;
-        sd->pal = g_texpals[0];
+        sd->pal = g_texpals[st]; /* stage 1 reads the view after stage 0's */
         sd->slot_valid = 1;
         sd->slot[0].texbase = vram_ref;
         sd->slot[0].lw = sd->slot[0].lh = 1;
@@ -6319,7 +6331,7 @@ main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "headroom"))
         return headroom_check();
     if (argc > 1 && !strcmp(argv[1], "bench")) {
-        for (int k = 0; k < 4; k++)
+        for (int k = 0; k < 5; k++)
             for (int i = 0; i < 256; i++)
                 g_texpals[k][i] = rng();
         memcpy(b_pal.map, g_texpals, sizeof(g_texpals));
@@ -6327,7 +6339,7 @@ main(int argc, char **argv)
         return 0;
     }
     if (argc > 1 && !strcmp(argv[1], "profbench")) {
-        for (int k = 0; k < 4; k++)
+        for (int k = 0; k < 5; k++)
             for (int i = 0; i < 256; i++)
                 g_texpals[k][i] = rng();
         memcpy(b_pal.map, g_texpals, sizeof(g_texpals));
@@ -6335,7 +6347,7 @@ main(int argc, char **argv)
         return 0;
     }
     if (argc > 1 && !strcmp(argv[1], "menubench")) {
-        for (int k = 0; k < 4; k++)
+        for (int k = 0; k < 5; k++)
             for (int i = 0; i < 256; i++)
                 g_texpals[k][i] = rng();
         memcpy(b_pal.map, g_texpals, sizeof(g_texpals));
@@ -6346,7 +6358,7 @@ main(int argc, char **argv)
         printf("FAIL: shipped kernel matrix is not the complete axis set\n");
         return 1;
     }
-    for (int k = 0; k < 4; k++)
+    for (int k = 0; k < 5; k++)
         for (int i = 0; i < 256; i++)
             g_texpals[k][i] = rng();
     memcpy(b_pal.map, g_texpals, sizeof(g_texpals));

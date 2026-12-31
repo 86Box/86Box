@@ -390,7 +390,7 @@ seg_load_fields(x86seg *s, uint16_t word0, uint16_t word1, uint16_t word2, uint1
     if (word3 & 0x0080)
         s->limit = (s->limit << 12) | 0xfff;
     s->base = word1 | ((word2 & 0x00ff) << 16);
-    s->base |= ((word3 >> 8) << 24);
+    s->base |= ((uint32_t) (word3 >> 8) << 24);
     s->access   = word2 >> 8;
     s->ar_high  = word3 & 0xff;
     s->checked  = 0;
@@ -1049,7 +1049,7 @@ loadcsjmp(uint16_t seg, uint32_t old_pc)
             type  = segdat[2] & 0x0f00;
             newpc = segdat[0];
             if (type & 0x0800)
-                newpc |= (segdat[3] << 16);
+                newpc |= ((uint32_t) segdat[3] << 16);
             switch (type) {
                 case 0x0400: /* Call gate */
                 case 0x0c00:
@@ -1261,7 +1261,7 @@ POPL(void)
 
     if (cpu_16bitbus) {
         templ = POPW();
-        templ |= (POPW() << 16);
+        templ |= ((uint32_t) POPW() << 16);
     } else {
         if (cpu_stack32) {
             templ = readmeml(ss, ESP);
@@ -1390,7 +1390,7 @@ loadcscall(uint16_t seg, uint32_t old_pc, int is32)
         type  = segdat[2] & 0x0f00;
         newpc = segdat[0];
         if (type & 0x0800)
-            newpc |= segdat[3] << 16;
+            newpc |= (uint32_t) segdat[3] << 16;
 
         x86seg_log("Code seg call - %04X - %04X %04X %04X\n", seg, segdat[0], segdat[1], segdat[2]);
         if (segdat[2] & 0x1000) {
@@ -1532,7 +1532,7 @@ loadcscall(uint16_t seg, uint32_t old_pc, int is32)
                                     newss = readmemw(0, addr + 4);
                                     if (cpu_16bitbus) {
                                         newsp = readmemw(0, addr);
-                                        newsp |= (readmemw(0, addr + 2) << 16);
+                                        newsp |= ((uint32_t) readmemw(0, addr + 2) << 16);
                                     } else
                                         newsp = readmeml(0, addr);
                                 } else {
@@ -1624,25 +1624,27 @@ loadcscall(uint16_t seg, uint32_t old_pc, int is32)
                                                 case 3:
                                                     /* We are at least an entire DWORD away from the limit,
                                                        read long. */
-                                                    PUSHL(readmeml(oldssbase, oldsp + (count << 2)));
+                                                    temp_val = readmeml(oldssbase, oldsp + (count << 2));
                                                     break;
                                                 case 2:
                                                     /* We are 3 bytes away from the limit,
                                                        read word + byte. */
                                                     temp_val = readmemw(oldssbase, oldsp + (count << 2));
-                                                    temp_val |= (readmemb(oldssbase, oldsp +
-                                                                          (count << 2) + 2) << 16);
-                                                    PUSHL(temp_val);
+                                                    if (!cpu_state.abrt)
+                                                        temp_val |= (readmemb(oldssbase, oldsp +
+                                                                              (count << 2) + 2) << 16);
                                                     break;
                                                 case 1:
                                                     /* We are a WORD away from the limit, read word. */
-                                                    PUSHL(readmemw(oldssbase, oldsp + (count << 2)));
+                                                    temp_val = readmemw(oldssbase, oldsp + (count << 2));
                                                     break;
                                                 case 0:
                                                     /* We are a BYTE away from the limit, read byte. */
-                                                    PUSHL(readmemb(oldssbase, oldsp + (count << 2)));
+                                                    temp_val = readmemb(oldssbase, oldsp + (count << 2));
                                                     break;
                                             }
+                                            if (!cpu_state.abrt)
+                                                PUSHL(temp_val);
                                             if (cpu_state.abrt) {
                                                 if (call_gate_undo.active)
                                                     call_gate_undo_restore();
@@ -1673,20 +1675,23 @@ loadcscall(uint16_t seg, uint32_t old_pc, int is32)
                                     x86seg_log("Write SP to %04X:%04X\n", SS, SP);
                                     if (count) {
                                         while (count--) {
+                                            uint16_t temp_val;
                                             switch (oldss_limit_high - (oldsp & 0xffff) - (count << 1)) {
                                                 default:
                                                 case 1:
                                                     /* We are at least an entire WORD away from the limit,
                                                        read word. */
-                                                    PUSHW(readmemw(oldssbase, (oldsp & 0xffff) +
-                                                          (count << 1)));
+                                                    temp_val = readmemw(oldssbase, (oldsp & 0xffff) +
+                                                                        (count << 1));
                                                     break;
                                                 case 0:
                                                     /* We are a BYTE away from the limit, read byte. */
-                                                    PUSHW(readmemb(oldssbase, (oldsp & 0xffff) +
-                                                          (count << 1)));
+                                                    temp_val = readmemb(oldssbase, (oldsp & 0xffff) +
+                                                                        (count << 1));
                                                     break;
                                             }
+                                            if (!cpu_state.abrt)
+                                                PUSHW(temp_val);
                                             if (cpu_state.abrt) {
                                                 if (call_gate_undo.active)
                                                     call_gate_undo_restore();
@@ -2235,43 +2240,12 @@ cs_load_cache_fill(uint16_t seg, uint32_t addr, const uint16_t *segdat)
     e->use32 = cpu_use32;
 }
 
-/* Where the aligned push of width bytes at a goes: the writememw() /
-   writememl() hit, or on a page holding code (page_lookup) a 64-byte chunk
-   where mem_write_ramw_page() / mem_write_raml_page() would store the data
-   and change no mask: no code in it, and all its bytes dirty
-   (store_full_mask) or the pushed ones (store_fast_mask). *tracked is set
-   for those, which writememwl() / writememll() reach with no breakpoint
-   armed and no entry held for the page. NULL when the C path is to run. */
+/* Where the aligned push of width bytes at a goes, NULL when the C path is to
+   run */
 static inline uint8_t *
 far_pm_fast_push_ptr(uint32_t a, uint32_t width, int *tracked)
 {
-    const uintptr_t w = writelookup2[a >> 12];
-#ifndef USE_GDBSTUB
-    const page_t *p;
-    uint32_t      c;
-    uint64_t      bytes;
-#endif
-
-    *tracked = 0;
-    if (a & (width - 1))
-        return NULL;
-    if (w != (uintptr_t) LOOKUP_INV)
-        return (uint8_t *) (w + a);
-#ifdef USE_GDBSTUB
-    return NULL;
-#else
-    p = page_lookup[a >> 12];
-    if (!p || cpu_dr_armed || (mem_held_num && mem_held_write_listed(a >> 12)))
-        return NULL;
-    c = (a >> PAGE_BYTE_MASK_SHIFT) & PAGE_BYTE_MASK_OFFSET_MASK;
-    if (!((p->store_full_mask >> c) & 1)) {
-        bytes = (((uint64_t) 1 << width) - 1) << (a & PAGE_BYTE_MASK_MASK);
-        if (!((p->store_fast_mask >> c) & 1) || ((p->byte_dirty_mask[c] & bytes) != bytes))
-            return NULL;
-    }
-    *tracked = 1;
-    return &p->mem[a & 0xfff];
-#endif
+    return (a & (width - 1)) ? NULL : mem_direct_store_ptr(a, width, tracked);
 }
 
 /* What writememwl() / writememll() leave besides the store */
@@ -2577,6 +2551,8 @@ pmodeint(int num, int soft)
                             newsp = readmemw(0, addr);
                         }
                         cpl_override = 0;
+                        if (cpu_state.abrt)
+                            return;
                         /* The new stack from the TSS is checked as the TSS's:
                            #TS for a null, out-of-table, wrong-privilege or
                            wrong-type SS, #SS only for one not present
@@ -2658,6 +2634,7 @@ pmodeint(int num, int soft)
                                 if (cpu_state.abrt) {
                                     if (int_frame_fault_restores)
                                         int_stack_restore(&old_seg_ss, oldsp, old_stack32, old_status);
+                                    cpl_override = 0;
                                     return;
                                 }
                                 if (!int_frame_fault_restores) {
@@ -2675,6 +2652,7 @@ pmodeint(int num, int soft)
                             if (cpu_state.abrt) {
                                 if (int_frame_fault_restores)
                                     int_stack_restore(&old_seg_ss, oldsp, old_stack32, old_status);
+                                cpl_override = 0;
                                 return;
                             }
                         } else {
@@ -2686,6 +2664,7 @@ pmodeint(int num, int soft)
                             if (cpu_state.abrt) {
                                 if (int_frame_fault_restores)
                                     int_stack_restore(&old_seg_ss, oldsp, old_stack32, old_status);
+                                cpl_override = 0;
                                 return;
                             }
                         }
@@ -2775,7 +2754,7 @@ pmodeint(int num, int soft)
                 flushmmucache_ring3();
             oldcpl = CPL;
             if (type > 0x0800)
-                cpu_state.pc = segdat[0] | (segdat[3] << 16);
+                cpu_state.pc = segdat[0] | ((uint32_t) segdat[3] << 16);
             else
                 cpu_state.pc = segdat[0];
             set_use32(segdat2[3] & 0x40);
@@ -2890,7 +2869,7 @@ pmodeiret(int is32)
         cpu_state.seg_cs.ar_high = 0x10;
         cpu_state.seg_cs.checked = 1;
         CS                       = seg;
-        cpu_state.flags          = (cpu_state.flags & 0x3000) | (tempflags & 0xcfd5) | 2;
+        cpu_state.flags          = (cpu_state.flags & 0x3000) | (tempflags & 0x4fd5) | 2;
         /* IRETD in V86 mode loads all but VM, IOPL, VIP and VIF */
         if (is32)
             cpu_state.eflags = (cpu_state.eflags & (VM_FLAG | VIF_FLAG | VIP_FLAG)) |
@@ -2998,7 +2977,7 @@ pmodeiret(int is32)
             cpu_update_64k_status();
             cpu_use32 = 0;
             cpu_cur_status &= ~CPU_STATUS_USE32;
-            cpu_state.flags = (tempflags & 0xffd5) | 2;
+            cpu_state.flags = (tempflags & 0x7fd5) | 2;
             cycles -= timing_iret_v86;
             return;
         }
@@ -3185,7 +3164,7 @@ pmodeiret(int is32)
         cycles -= timing_iret_pm_outer;
     }
     cpu_state.pc    = newpc;
-    cpu_state.flags = (cpu_state.flags & ~flagmask) | (tempflags & flagmask & 0xffd5) | 2;
+    cpu_state.flags = (cpu_state.flags & ~flagmask) | (tempflags & flagmask & 0x7fd5) | 2;
     if (is32)
         cpu_state.eflags = (cpu_state.eflags & (uint16_t) ~eflagmask) |
                            ((tempflags >> 16) & eflagmask);
@@ -3311,7 +3290,7 @@ task_load_ldt(const uint16_t *sd)
         ldt.limit |= (sd[3] & 0x000f) << 16;
         if (sd[3] & 0x0080)
             ldt.limit = (ldt.limit << 12) | 0xfff;
-        ldt.base |= (sd[3] >> 8) << 24;
+        ldt.base |= (uint32_t) (sd[3] >> 8) << 24;
     }
 }
 
@@ -3637,7 +3616,7 @@ taskswitch286(uint16_t seg, uint16_t *segdat, int is32)
     base  = segdat[1] | ((segdat[2] & 0x00ff) << 16);
     limit = segdat[0];
     if (is386) {
-        base |= (segdat[3] >> 8) << 24;
+        base |= (uint32_t) (segdat[3] >> 8) << 24;
         limit |= (segdat[3] & 0x000f) << 16;
         if (segdat[3] & 0x0080)
             limit = (limit << 12) | 0xfff;

@@ -755,16 +755,9 @@ VMManagerSystem::setupVars()
     if (video_config.contains("pc98_wab") && (video_config["pc98_wab"].toInt() != 0)) {
         char temp[512];
         device_get_name(&pc98_wab_device, 0, temp);
-        auto wab_config = getCategory(QString(temp));
-        int  wab_model  = PC98_WAB_B3;
-        if (!wab_config["model"].isEmpty())
-            wab_model = wab_config["model"].toInt();
-
-        for (const device_config_t *cfg = pc98_wab_device.config; cfg->type != CONFIG_END; ++cfg)
-            if (!strcmp("model", cfg->name))
-                for (auto *sel = cfg->selection; (sel != nullptr) && (sel->description != nullptr) && (strlen(sel->description) > 0); ++sel)
-                    if (sel->value == wab_model)
-                        display_table[VMManager::Display::Name::Video].append(tr(sel->description).prepend(VMManagerDetailSection::sectionSeparator));
+        const auto wab_config = getCategory(QString(temp));
+        const auto *model = pc98_wab_get_model(wab_config["model"].toUtf8().constData());
+        display_table[VMManager::Display::Name::Video].append(tr(model->description).prepend(VMManagerDetailSection::sectionSeparator));
     }
 
     // Video capture
@@ -1450,6 +1443,11 @@ VMManagerSystem::processStatusChanged()
         process_status  = VMManagerSystem::ProcessStatus::Stopped;
         window_obscured = false;
         settingsOnly    = false;
+        // Clean up the manager socket after the VM process exits
+        if (socket_server && serverIsRunning) {
+            socket_server->stopServer();
+            serverIsRunning = false;
+        }
     }
     emit itemDataChanged();
     emit clientProcessStatusChanged();

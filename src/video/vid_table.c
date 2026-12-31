@@ -225,6 +225,7 @@ video_cards[] = {
     { .device = &millennium_ii_device,                          .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &mystique_device,                               .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &mystique_220_device,                           .flags = VIDEO_FLAG_TYPE_SEC       },
+    { .device = &number9_revolution3d_pci_device,               .flags = VIDEO_FLAG_TYPE_SPECIAL   },
     { .device = &s3_86c928_pci_device,                          .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &s3_savage4_pci_device,                         .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &s3_trio32_pci_device,                          .flags = VIDEO_FLAG_TYPE_NONE      },
@@ -263,9 +264,7 @@ video_cards[] = {
     { .device = &mach64gtc_agp_device,                          .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &mach64ragelt_agp_device,                       .flags = VIDEO_FLAG_TYPE_SEC       },
     { .device = &millennium_ii_agp_device,                      .flags = VIDEO_FLAG_TYPE_SEC       },
-#ifdef USE_G100
     { .device = &productiva_g100_device,                        .flags = VIDEO_FLAG_TYPE_SEC       },
-#endif /*USE_G100 */
     { .device = &s3_savage4_agp_device,                         .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &s3_trio3d2x_agp_device,                        .flags = VIDEO_FLAG_TYPE_NONE      },
     { .device = &s3_virge_gx2_agp_device,                       .flags = VIDEO_FLAG_TYPE_NONE      },
@@ -300,6 +299,7 @@ video_cards_migrate[] = {
     { .device = &gd5446_pci_device,                             .old_internal_name = "cl_gd5446_pci"                  },
     { .device = &gd5446_pci_device,                             .old_internal_name = "cl_gd5446_stb_pci"              },
     /* S3 86c911 ISA */
+    { .device = &s3_86c911_isa_device,                          .old_internal_name = "stealthvram_isa"                },
     { .device = &s3_86c911_isa_device,                          .old_internal_name = "stealthvram911_isa"             },
     { .device = &s3_86c911_isa_device,                          .old_internal_name = "orchid_s3_911"                  },
     /* S3 86c924 ISA */

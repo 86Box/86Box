@@ -88,6 +88,7 @@ double    isa_timing;
 dbcs_font_t *fontdatksc5601;
 dbcs_font_t *fontdatksc5601_user;
 int       xga_active;
+vga_window_t vga_window;
 int       vid_cga_contrast;
 int       video_grayscale;
 int       video_graytype;

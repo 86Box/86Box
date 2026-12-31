@@ -387,7 +387,7 @@ rebuild_c(ir_data_t *ir)
     }
 
     if (needs_rebuild && !codegen_flags_rebuild_known(ir, 1)) {
-#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
+#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64 || defined __loongarch_lp64
         /*flags_rebuild_c() writes only flags, so the cached registers are
           written back but left loaded, and flags is reloaded after it. The
           wrapper is the one for the op this pass runs after*/
@@ -502,12 +502,7 @@ ropFF_16(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
         case 0x28: /*JMP far*/
             uop_MOVZX(ir, IREG_pc, src_reg);
             uop_MEM_LOAD_REG_OFFSET(ir, IREG_temp1_W, ireg_seg_base(target_seg), IREG_eaaddr, 2);
-            uop_LOAD_FUNC_ARG_REG(ir, 0, IREG_temp1_W);
-            uop_LOAD_FUNC_ARG_IMM(ir, 1, op_pc + 1);
-            uop_CALL_FUNC(ir, loadcsjmp_pm_fast);
-            /*A task switch can keep the RF it loads*/
-            if (cpu_debug_regs_486)
-                uop_CALL_FUNC(ir, dynarec_rf_after_op);
+            jmp_far(ir, IREG_temp1_W, 0, op_pc + 1);
             return -1;
 
         case 0x30: /*PUSH*/
@@ -628,11 +623,7 @@ ropFF_32(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
         case 0x28: /*JMP far*/
             uop_MOV(ir, IREG_pc, src_reg);
             uop_MEM_LOAD_REG_OFFSET(ir, IREG_temp1_W, ireg_seg_base(target_seg), IREG_eaaddr, 4);
-            uop_LOAD_FUNC_ARG_REG(ir, 0, IREG_temp1_W);
-            uop_LOAD_FUNC_ARG_IMM(ir, 1, op_pc + 1);
-            uop_CALL_FUNC(ir, loadcsjmp_pm_fast);
-            if (cpu_debug_regs_486)
-                uop_CALL_FUNC(ir, dynarec_rf_after_op);
+            jmp_far(ir, IREG_temp1_W, 0, op_pc + 1);
             return -1;
 
         case 0x30: /*PUSH*/

@@ -31,6 +31,7 @@
 #include <86box/86box.h>
 #include <86box/timer.h>
 #include <86box/device.h>
+#include <86box/board_led.h>
 #include <86box/i8018x.h>
 #include <86box/dma.h>
 #include <86box/fdc.h>
@@ -40,7 +41,9 @@
 #include <86box/machine.h>
 #include <86box/hdc.h>
 #include <86box/hdd.h>
+#include <86box/sound.h>
 #include <86box/m_mindset.h>
+#include <86box/snd_speaker.h>
 #include <86box/plat_unused.h>
 #include <86box/ui.h>
 
@@ -57,6 +60,14 @@
 /* Channel 1 of the 80186's own DMA unit moves the floppy's sector bytes from
    the controller's data port into memory. */
 #define MIND_FDC_DMA_CH   1
+
+#define MIND_LED_COUNT            3
+#define MIND_LED_RED              0
+#define MIND_LED_YELLOW           1
+#define MIND_LED_GREEN            2
+#define MIND_LED_COLOR_RED        0xe04040
+#define MIND_LED_COLOR_YELLOW     0xe0d040
+#define MIND_LED_COLOR_GREEN      0x40e040
 
 /* The keyboard's 8749 scans the matrix and shifts its scan codes to the
    system controller over a single wire: U5 P2.6 to U17 T0. */
@@ -179,9 +190,23 @@ mind_sys_module_window(int on)
 }
 
 static void
-mind_sys_display_device(int tv)
+mind_sys_display_bw(int bw)
 {
-    mindset_video_set_display_device(tv);
+    mindset_video_set_bw(bw);
+}
+
+static void
+mind_sys_front_leds(int red, int yellow, int green)
+{
+    board_led_set(MIND_LED_RED, red);
+    board_led_set(MIND_LED_YELLOW, yellow);
+    board_led_set(MIND_LED_GREEN, green);
+}
+
+static void
+mind_sys_beeper(int on)
+{
+    speaker_set_mindset_state(on);
 }
 
 static const kbc_mindset_hooks_t mind_sys_hooks = {
@@ -192,8 +217,10 @@ static const kbc_mindset_hooks_t mind_sys_hooks = {
     .fdc_ack          = mind_sys_fdc_ack,
     .gcp_irq          = mind_sys_gcp_irq,
     .irq_out          = mind_sys_irq_out,
-    .display_device   = mind_sys_display_device,
-    .module_window_id = mind_sys_module_window
+    .display_bw       = mind_sys_display_bw,
+    .module_window_id = mind_sys_module_window,
+    .front_leds       = mind_sys_front_leds,
+    .beeper           = mind_sys_beeper
 };
 
 /* The display leaves two separate lines: INT1 is vertical blank, held as a
@@ -471,9 +498,8 @@ mind_roms_present(void)
     return ok;
 }
 
-/* The hard disk module and its BIOS cartridge are plugged in together, when
-   there is a disk for them: without one the cartridge holds up the boot
-   waiting for the drive. */
+/* The hard disk module is present whenever a SASI disk is attached;
+   its BIOS cartridge is loaded through the cartridge slots. */
 static void
 mind_add_hard_disk(void)
 {
@@ -484,10 +510,7 @@ mind_add_hard_disk(void)
         if (hdd[i].bus_type != HDD_BUS_SASI)
             continue;
 
-        if (mindset_sasi_available())
-            device_add(&mindset_sasi_device);
-        else
-            ui_msgbox(MBX_ERROR, "The Mindset hard disk cartridge ROMs are missing from roms/hdd/mindset, so the SASI disks are not connected.");
+        device_add_inst(&mindset_sasi_device, 1);
         return;
     }
 }
@@ -510,6 +533,12 @@ machine_mindset_init(const machine_t *model)
     /* Sets up the DMA core the 80186 unit registers itself with below; the
        board itself has no separate 8237 or 8259. */
     machine_common_init(model);
+
+    /* Three front LEDs: red power, yellow attention, green activity. */
+    device_add_params(&board_led_device, (void *) MIND_LED_COUNT);
+    board_led_set_color(MIND_LED_RED, MIND_LED_COLOR_RED);
+    board_led_set_color(MIND_LED_YELLOW, MIND_LED_COLOR_YELLOW);
+    board_led_set_color(MIND_LED_GREEN, MIND_LED_COLOR_GREEN);
 
     /* The display owns the 32 KB of display RAM and the GCP's ports. */
     device_add(&mindset_video_device);
@@ -588,4 +617,10 @@ machine_mindset_init(const machine_t *model)
           mem_size, MIND_BIOS_ADDR, (mind_pcb != NULL) ? "up" : "missing");
 
     return ret;
+}
+
+int
+machine_is_mindset(int m)
+{
+    return machines[m].init == machine_mindset_init;
 }

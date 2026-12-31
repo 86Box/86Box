@@ -49,6 +49,9 @@ typedef struct tvp3026_ramdac_t {
     uint8_t  pll_addr;
     uint8_t  clock_sel;
     uint8_t  color_key_ctrl;
+    uint8_t  color_key[8]; /* 30h-37h, kept for read-back only */
+    uint8_t  sense_test;
+    uint8_t  ind_last; /* The last byte read or written through the indexed data register. */
     struct {
         uint8_t m;
         uint8_t n;
@@ -175,6 +178,7 @@ tvp3026_ramdac_out(uint16_t addr, int rs2, int rs3, uint8_t val, void *priv, svg
             }
             break;
         case 0x0a: /* Indexed Data (RS value = 1010) */
+            ramdac->ind_last = val;
             switch (ramdac->ind_idx) {
                 case 0x06: /* Indirect Cursor Control */
                     ramdac->ccr = val;
@@ -278,11 +282,17 @@ tvp3026_ramdac_out(uint16_t addr, int rs2, int rs3, uint8_t val, void *priv, svg
                     }
                     ramdac->pll_addr = ((ramdac->pll_addr + 0x10) & 0x30) | (ramdac->pll_addr & 0xcf);
                     break;
+                case 0x30 ... 0x37: /* Color-Key Overlay, Red, Green, Blue Low and High */
+                    ramdac->color_key[ramdac->ind_idx & 7] = val;
+                    break;
                 case 0x38: /* Color-Key Control */
                     ramdac->color_key_ctrl = val;
                     break;
                 case 0x39: /* MCLK/Loop Clock Control */
                     ramdac->mclk = val;
+                    break;
+                case 0x3a: /* Sense Test */
+                    ramdac->sense_test = val & 0x80;
                     break;
 
                 default:
@@ -378,8 +388,9 @@ tvp3026_ramdac_in(uint16_t addr, int rs2, int rs3, void *priv, svga_t *svga)
             break;
         case 0x0a: /* Indexed Data (RS value = 1010) */
             switch (ramdac->ind_idx) {
-                case 0x01: /* Silicon Revision */
-                    temp = 0x00;
+                case 0x01: /* Silicon Revision: 1.1 (revision A), as read from the TVP3026 of
+                              a Millennium II; 00h was first pass silicon only. */
+                    temp = 0x11;
                     break;
                 case 0x06: /* Indirect Cursor Control */
                     temp = ramdac->ccr;
@@ -472,19 +483,39 @@ tvp3026_ramdac_in(uint16_t addr, int rs2, int rs3, void *priv, svga_t *svga)
                             break;
                     }
                     break;
+                case 0x30 ... 0x37: /* Color-Key Overlay, Red, Green, Blue Low and High */
+                    temp = ramdac->color_key[ramdac->ind_idx & 7];
+                    break;
                 case 0x38: /* Color-Key Control */
                     temp = ramdac->color_key_ctrl;
                     break;
                 case 0x39: /* MCLK/Loop Clock Control */
                     temp = ramdac->mclk;
                     break;
+                case 0x3a: /* Sense Test: no comparator output is set. */
+                    temp = ramdac->sense_test;
+                    break;
+                case 0x3b: /* Test Mode Data */
+                    temp = 0xff;
+                    break;
+                case 0x3c: /* CRC Remainder LSB */
+                case 0x3d: /* CRC Remainder MSB */
+                case 0x3e: /* CRC Bit Select */
+                    temp = 0x00;
+                    break;
                 case 0x3f: /* ID */
                     temp = 0x26;
                     break;
 
                 default:
+                    /* A reserved index returns the byte that went through the indexed data
+                       register last, read or written (seen on the TVP3026 of a real
+                       Millennium II: 02h-05h repeat what 01h read, 40h and above what 3Fh
+                       read). */
+                    temp = ramdac->ind_last;
                     break;
             }
+            ramdac->ind_last = temp;
             break;
         case 0x0b: /* Cursor RAM Data Register (RS value = 1011) */
             index = ((svga->dac_addr - 1) & da_mask) | ((ramdac->ccr & 0x0c) << 6);
@@ -735,6 +766,7 @@ tvp3026_ramdac_init(const device_t *info)
     ramdac->mcr        = 0x98;
     ramdac->clock_sel  = 0x07;
     ramdac->mclk       = 0x18;
+    memset(ramdac->color_key, 0xff, sizeof(ramdac->color_key));
 
     return ramdac;
 }

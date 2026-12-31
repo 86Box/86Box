@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-06 11:41+0000\n"
-"Last-Translator: ciapciong <thepatryczek12@gmail.com>\n"
+"PO-Revision-Date: 2026-12-27 08:52+0000\n"
+"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Polish <https://weblate.86box.net/projects/86box/86box/pl/>\n"
 "Language: pl-PL\n"
 "MIME-Version: 1.0\n"
@@ -9,7 +9,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 "
 "|| n%100>=20) ? 1 : 2;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: pl_PL\n"
 "X-Source-Language: en_US\n"
 
@@ -1640,6 +1640,9 @@ msgstr "MD DATA %1 (%2): %3"
 msgid "Welcome to 86Box!"
 msgstr "Witamy w 86Boxie!"
 
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr ""
+
 msgid "Internal device"
 msgstr "Urządzenie wewnętrzne"
 
@@ -1926,8 +1929,8 @@ msgstr "1 MB (2HD)"
 msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
-msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr "Pomiń sprawdzanie timerów BIOS-u (wymiana CPU)"
+msgid "CPU mode"
+msgstr ""
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Interfejs SASI NEC PC-9801-27"
@@ -2482,11 +2485,11 @@ msgstr "Urządzenie blokowe jest zbyt duże, by użyć jako dysk twardy."
 msgid "Block device detected"
 msgstr "Wykryto urządzenie blokowe"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Wykryte urządzenie blokowe: %1\n"
 "Rozmiar: %2 MB\n"
-"Geometria: cylindry - %3, głowice - %4, sektory - %5"
+"Geometria (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Nie udało się zapisać obrazu dysku."
@@ -4825,6 +4828,9 @@ msgstr "Robocza"
 msgid "(Near) Letter"
 msgstr "(Niemal) Listowa"
 
+msgid "Draft font"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "Automatyczny LF"
 
@@ -5164,8 +5170,8 @@ msgstr "Zrzut…"
 msgid "Commands"
 msgstr "Komendy"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "Pokaż lub ukryj komendy debugowania (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "Pokaż lub ukryj komendy debugowania (%1)"
 
 msgid "Hex bytes"
 msgstr "Hex bajty"
@@ -5190,16 +5196,15 @@ msgstr ""
 msgid "Memory search"
 msgstr "Wyszukiwanie pamięci"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
 msgstr ""
-"Ctrl+F zaznacza to pole; Enter lub F3 znajduje następne dopasowanie, a Shift+"
-"F3 - poprzednie."
+"%1 zaznacza to pole; Enter lub F3 znajduje następne dopasowanie, a %2 - poprzednie."
 
 msgid "Find previous"
 msgstr "Znajdź poprzednie"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "Wyszukaj w górę od zaznaczenia (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "Wyszukaj w górę od zaznaczenia (%1)"
 
 msgid "Find next"
 msgstr "Znajdź następny"
@@ -5441,9 +5446,9 @@ msgstr "wyczyszczono"
 
 msgid "%n breakpoint(s), linear addresses:"
 msgid_plural "%n breakpoints, linear addresses:"
-msgstr[0] "&n punkt przerwania, adres liniowy:"
-msgstr[1] "&n punkty przerwania, adresy liniowe:"
-msgstr[2] "&n punktów przerwania, adresy liniowe:"
+msgstr[0] "%n punkt przerwania, adres liniowy:"
+msgstr[1] "%n punkty przerwania, adresy liniowe:"
+msgstr[2] "%n punktów przerwania, adresy liniowe:"
 
 msgid "Pause the processor before accessing I/O ports."
 msgstr "Wstrzymaj procesor przed dostępem do portów wejścia/wyjścia."
@@ -5620,6 +5625,9 @@ msgstr "Nazwa użytkownika"
 msgid "Password"
 msgstr "Hasło"
 
+msgid "PPP and SLIP"
+msgstr "PPP i SLIP"
+
 msgid "PPP Compression and Encryption"
 msgstr "Kompresja i szyfrowanie w protokole PPP"
 
@@ -5664,6 +5672,9 @@ msgstr "Wymagane (dzwoniący musi zaakceptować)"
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr ""
+
+msgid "Calls"
+msgstr "Połączenia telefoniczne"
 
 msgid "Report received DTMF to the host (<DLE>digit)"
 msgstr ""
@@ -5822,7 +5833,7 @@ msgid "USB port"
 msgstr "Port USB"
 
 msgid "%1 (write-protected)"
-msgstr "&1 (chroniony przed zapisem)"
+msgstr "%1 (chroniony przed zapisem)"
 
 msgid "USB flash drive"
 msgstr "Pamięć flash USB"
@@ -6904,6 +6915,9 @@ msgstr ""
 msgid "Odd raster brightness (200-line mode)"
 msgstr ""
 
+msgid "Use GDC microcode"
+msgstr ""
+
 msgid "Linear interpolation (200-line graphics)"
 msgstr ""
 
@@ -7256,4 +7270,25 @@ msgid "SCSI address"
 msgstr ""
 
 msgid "SCSI IRQ"
+msgstr ""
+
+msgid "Drive type"
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
 msgstr ""

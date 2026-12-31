@@ -25,7 +25,7 @@
 #include "codegen_timing_common.h"
 
 /*Instruction has different execution time for 16 and 32 bit data. Does not pair */
-#define CYCLES_HAS_MULTI    (1 << 31)
+#define CYCLES_HAS_MULTI    (1u << 31)
 
 #define CYCLES_FPU          (1 << 30)
 
@@ -729,6 +729,7 @@ codegen_timing_winchip2_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNU
             codegen_instruction(u_pipe_timings, u_pipe_deps, u_pipe_opcode, u_pipe_fetchdat, u_pipe_decode_delay_offset, u_pipe_op_32, agi_stall);
             u_pipe_full      = 0;
             regmask_modified = u_pipe_regmask;
+            agi_stall        = 0; /*Paid by the first instruction*/
         }
     }
     if (timings[opcode] & CYCLES_IS_MMX) {

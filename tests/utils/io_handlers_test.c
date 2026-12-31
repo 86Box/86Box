@@ -2,10 +2,10 @@
    often it is set, and removing it leaves nothing behind. */
 #include "../../src/io.c"
 
-/* ---- stand-ins: no machine, no PCI ----------------------------------- */
+/* ---- stand-ins -------------------------------------------------------- */
 
 CPU_DEFINE_TEST_STUB();
-const machine_t machines[1];
+const machine_t machines[] = { [1] = { .bus_flags = MACHINE_PC98 } };
 int             machine;
 uint32_t        amstrad_latch;
 int             cpu_pc98_hooks;
@@ -14,6 +14,7 @@ int             io_delay_multi;
 int             pci_flags;
 uint32_t        pci_base;
 uint32_t        pci_size;
+vga_window_t    vga_window;
 
 void
 fatal(const char *fmt, ...)
@@ -29,7 +30,6 @@ void     pci_write(uint16_t port, uint8_t val, void *priv) { (void) port; (void)
 void     pci_writew(uint16_t port, uint16_t val, void *priv) { (void) port; (void) val; (void) priv; }
 void     pci_writel(uint16_t port, uint32_t val, void *priv) { (void) port; (void) val; (void) priv; }
 int  cpu_pc98_vx_bus_active_impl(void) { return 0; }
-void cpu_pc98_io_wait_impl(uint16_t port, unsigned size) { (void) port; (void) size; }
 void fdc37mx0x_watchdog_reset_ext(int origin) { (void) origin; }
 int  machine_xt_ibm5550_init(const machine_t *m) { (void) m; return 0; }
 int  machine_xt_ibm5550m_init(const machine_t *m) { (void) m; return 0; }
@@ -52,6 +52,22 @@ static int checks;
     } while (0)
 
 static int calls[2];
+static int waits;
+
+void
+cpu_pc98_io_wait_impl(uint16_t port, unsigned size)
+{
+    CHECK(port == 0x62 && size == 1, "unexpected wait on port %04X, size %u", port, size);
+    waits++;
+}
+
+static uint8_t
+rd_waits(uint16_t port, void *priv)
+{
+    (void) port;
+    (void) priv;
+    return waits;
+}
 
 static uint8_t
 rd(uint16_t port, void *priv)
@@ -157,6 +173,17 @@ main(void)
 
     io_init();
     CHECK(!on_port(0x3df) && !on_port(0x300), "none after io_init()");
+
+    /* The text GDC has one byte handler. Each CURD read needs its wait
+       before the handler runs, including reads after the first one. */
+    machine        = 1;
+    cpu_pc98_hooks = 1;
+    io_sethandler(0x62, 1, rd_waits, NULL, NULL, NULL, NULL, NULL, NULL);
+    for (int i = 1; i <= 5; i++) {
+        int seen = inb(0x62);
+        CHECK(seen == i, "CURD read %d: expected %d waits, got %d", i, i, seen);
+    }
+    io_init();
 
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

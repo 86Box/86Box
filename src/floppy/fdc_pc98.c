@@ -550,25 +550,40 @@ pc98_fdc_seek_busy(const pc98_fdc_t *d)
     return busy;
 }
 
+static int
+pc98_fdc_busy(const pc98_fdc_t *d)
+{
+    return d->fdc_in_params || d->wrapper_seek_need || d->fdc_route_lock || (d->fdc->stat & 0x10u);
+}
+
+static void
+pc98_fdc_sis_irq(pc98_fdc_t *d, unsigned bank)
+{
+    /* A transfer may have discarded the queued completions. */
+    if (!d || !d->sis_q_n[bank])
+        return;
+
+    /* A command may have started since the READY poll. If we interrupt
+     * SENSE DRIVE STATUS, the PC-98 BIOS IRQ handler reads ST3 before the
+     * caller can and misses the media change. Keep the attention queued. */
+    if ((d->sis_q[bank][0][0] & 0xc0u) == 0xc0u && pc98_fdc_busy(d)) {
+        timer_set_delay_u64(&d->seek_irq_timer[bank], 500ULL * TIMER_USEC);
+        return;
+    }
+
+    picint(1u << (bank ? 11 : 10));
+}
+
 static void
 pc98_seek_irq_640_tick(void *priv)
 {
-    pc98_fdc_t *d = (pc98_fdc_t *) priv;
-
-    /* A transfer command can supersede an undrained synthetic seek queue.
-     * Do not let its old timer turn into a ghost IRQ after the queue has been
-     * discarded. */
-    if (d && d->sis_q_n[0])
-        picint(1u << 10);
+    pc98_fdc_sis_irq((pc98_fdc_t *) priv, 0);
 }
 
 static void
 pc98_seek_irq_1mb_tick(void *priv)
 {
-    pc98_fdc_t *d = (pc98_fdc_t *) priv;
-
-    if (d && d->sis_q_n[1])
-        picint(1u << 11);
+    pc98_fdc_sis_irq((pc98_fdc_t *) priv, 1);
 }
 
 /* The uPD765 interrupts with ST0 IC=11 when a drive's READY changes (data
@@ -610,7 +625,7 @@ pc98_fdc_ready_poll(void *priv)
     }
 
     /* Changes during a command are reported once the controller is idle. */
-    if (d->fdc_in_params || d->wrapper_seek_need || d->fdc_route_lock || (d->fdc->stat & 0x10u))
+    if (pc98_fdc_busy(d))
         return;
 
     /* A host swap ejects and inserts while paused, so READY may look

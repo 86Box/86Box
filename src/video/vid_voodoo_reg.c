@@ -118,7 +118,6 @@ voodoo_reg_writel(uint32_t addr, uint32_t val, void *priv)
                     if (voodoo->swap_count > 0)
                         voodoo->swap_count--;
                     thread_release_mutex(voodoo->swap_mutex);
-                    voodoo->frame_count++;
                 } else if (TRIPLE_BUFFER) {
                     if (voodoo->swap_pending)
                         voodoo_wait_for_swap_complete(voodoo);

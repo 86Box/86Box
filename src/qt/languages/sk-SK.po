@@ -25,10 +25,10 @@ msgid "&Hard reset"
 msgstr "&Resetovať"
 
 msgid "Hard reset into &Setup (hold HELP)"
-msgstr ""
+msgstr "Resetovať do &Setupu (podržať HELP)"
 
 msgid "Hard reset holding the HELP key, to enter the setup menu"
-msgstr ""
+msgstr "Resetovať s podržaním klávesu HELP pre vstup do ponuky setup"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -55,7 +55,7 @@ msgid "&Hide status bar"
 msgstr "&Skryť stavový riadok"
 
 msgid "Show US&B activity"
-msgstr ""
+msgstr "Zobraziť aktivitu US&B"
 
 msgid "Hide &toolbar"
 msgstr "Skryť panel &nástrojov"
@@ -91,7 +91,7 @@ msgid "Force &4:3 display ratio"
 msgstr "Zachovať pomer strán &4:3"
 
 msgid "Force &machine display ratio"
-msgstr ""
+msgstr "Vynútiť pomer strán &počítača"
 
 msgid "Force &%1:%2 display ratio"
 msgstr "Zachovať pomer strán &%1:%2"
@@ -139,13 +139,13 @@ msgid "4:&3 Integer scale"
 msgstr "4:&3 Celočíselné škálovanie"
 
 msgid "&Center"
-msgstr ""
+msgstr "&Na stred"
 
 msgid "4:3 Cen&ter"
-msgstr ""
+msgstr "4:3 na &stred"
 
 msgid "4:3 Integer scale (&vertical)"
-msgstr ""
+msgstr "4:3 celočíselná mierka (&vertikálne)"
 
 msgid "Inverted VGA monitor"
 msgstr "Obrátiť farby"
@@ -187,133 +187,133 @@ msgid "Change contrast for monochrome display"
 msgstr "Úprava kontrastu čiernobielej obrazovky"
 
 msgid "Disable pixel and line doubling"
-msgstr ""
+msgstr "Vypnúť zdvojenie pixelov a riadkov"
 
 msgid "Video capture card:"
-msgstr ""
+msgstr "Karta pre video vstup:"
 
 msgid "Video input"
-msgstr ""
+msgstr "Video vstup"
 
 msgid "Source:"
-msgstr ""
+msgstr "Zdroj:"
 
 msgid "Field standard:"
-msgstr ""
+msgstr "Štandard polí:"
 
 msgid "RF channel:"
-msgstr ""
+msgstr "RF kanál:"
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
-msgstr ""
+msgstr "Kanál, na ktorom TV tunery prijímajú video vstup, tak ako by ho vysielal RF modulátor regiónu daného štandardu, ak nie sú nastavené žiadne TV stanice."
 
 msgid "Aspect ratio:"
-msgstr ""
+msgstr "Pomer strán:"
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
-msgstr ""
+msgstr "Ako sa obraz z obrázkov, video súborov a streamov vkladá do video rámca 4:3."
 
 msgid "Letterbox"
-msgstr ""
+msgstr "Čierne pruhy"
 
 msgid "Stretch to 4:3"
-msgstr ""
+msgstr "Roztiahnuť na 4:3"
 
 msgid "Stretch to 16:9 with letterbox"
-msgstr ""
+msgstr "Roztiahnuť na 16:9 s čiernymi pruhmi"
 
 msgid "Image file:"
-msgstr ""
+msgstr "Obrázok:"
 
 msgid "Video file:"
-msgstr ""
+msgstr "Video súbor:"
 
 msgid "Stream URL:"
-msgstr ""
+msgstr "URL streamu:"
 
 msgid "TV stations:"
-msgstr ""
+msgstr "TV stanice:"
 
 msgid "TV Stations…"
-msgstr ""
+msgstr "TV stanice…"
 
 msgid "Test pattern"
-msgstr ""
+msgstr "Testovací obrazec"
 
 msgid "Image"
-msgstr ""
+msgstr "Obrázok"
 
 msgid "Local video"
-msgstr ""
+msgstr "Lokálne video"
 
 msgid "Raw YUYV file"
-msgstr ""
+msgstr "Surový súbor YUYV"
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Japan (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
-msgstr ""
+msgstr "%1 (%L2 polí/s)"
 
 msgid "Images"
-msgstr ""
+msgstr "Obrázky"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
-msgstr ""
+msgstr "Virtuálne TV stanice prijímané emulovanými TV tunermi,\nako sú tie na kartách 3dfx Voodoo3 3500 TV a Bt848."
 
 msgid "Raw YUYV video"
-msgstr ""
+msgstr "Surové video YUYV"
 
 msgid "Video files"
-msgstr ""
+msgstr "Video súbory"
 
 msgid "Channel %1"
-msgstr ""
+msgstr "Kanál %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "Kábel %1"
 
 msgid "TV Stations"
-msgstr ""
+msgstr "TV stanice"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
-msgstr ""
+msgstr "Stanice vysielané do emulovaných TV tunerov tohto počítača na kanáloch video štandardu nastaveného v nastaveniach video vstupu. Video súbory a sieťové streamy sa dekódujú pomocou FFmpeg. Ak nie sú žiadne stanice, video vstup sa vysiela na svojom RF kanáli."
 
 msgid "%1 (not in this standard)"
-msgstr ""
+msgstr "%1 (nie je v tomto štandarde)"
 
 msgid "Video file"
-msgstr ""
+msgstr "Video súbor"
 
 msgid "Image file"
-msgstr ""
+msgstr "Obrázok"
 
 msgid "Color bars, or #RRGGBB for a plain color"
-msgstr ""
+msgstr "Farebné pruhy, alebo #RRGGBB pre jednu farbu"
 
 msgid "The video input set in the display settings"
-msgstr ""
+msgstr "Video vstup nastavený v nastaveniach zobrazenia"
 
 msgid "Select image"
-msgstr ""
+msgstr "Vybrať obrázok"
 
 msgid "Select video file"
-msgstr ""
+msgstr "Vybrať video súbor"
 
 msgid "Two stations are on %1. Give each station its own channel."
-msgstr ""
+msgstr "Dve stanice sú na %1. Pridelte každej stanici vlastný kanál."
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
-msgstr ""
+msgstr "%1 a %2 sú na rovnakej frekvencii. Pridelte každej stanici vlastnú frekvenciu."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
-msgstr ""
+msgstr "Stanica na %1 nemá čo vysielať. Vyberte jej súbor, stream alebo obrázok."
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
-msgstr ""
+msgstr "Testovací obrazec na %1 berie farbu ako #RRGGBB, alebo nič pre farebné pruhy."
 
 msgid "The station on %1: %2"
-msgstr ""
+msgstr "Stanica na %1: %2"
 
 msgid "&Media"
 msgstr "&Média"
@@ -364,40 +364,40 @@ msgid "Sound &gain…"
 msgstr "&Zosilnenie zvuku…"
 
 msgid "M&IDI output device"
-msgstr ""
+msgstr "Zariadenie pre M&IDI výstup"
 
 msgid "Restart &device"
-msgstr ""
+msgstr "Reštartovať &zariadenie"
 
 msgid "Send MIDI &command"
-msgstr ""
+msgstr "Poslať MIDI &príkaz"
 
 msgid "&GM System On"
-msgstr ""
+msgstr "&GM System On"
 
 msgid "G&S Reset"
-msgstr ""
+msgstr "G&S Reset"
 
 msgid "&XG System On"
-msgstr ""
+msgstr "&XG System On"
 
 msgid "&MT-32 Reset"
-msgstr ""
+msgstr "&MT-32 Reset"
 
 msgid "All &notes off"
-msgstr ""
+msgstr "Vypnúť všetky &noty"
 
 msgid "Show MIDI &LCD"
-msgstr ""
+msgstr "Zobraziť MIDI &LCD"
 
 msgid "MIDI LCD"
-msgstr ""
+msgstr "MIDI LCD"
 
 msgid "Always on &top"
-msgstr ""
+msgstr "Vždy &navrchu"
 
 msgid "&Close"
-msgstr ""
+msgstr "&Zavrieť"
 
 msgid "Begin trace"
 msgstr "Začať trace"
@@ -445,16 +445,16 @@ msgid "E&xport to 86F…"
 msgstr "E&xportovať do 86F…"
 
 msgid "Nex&t disk"
-msgstr ""
+msgstr "&Ďalšia disketa"
 
 msgid "Nex&t disc"
-msgstr ""
+msgstr "&Ďalší disk"
 
 msgid "Pre&vious disk"
-msgstr ""
+msgstr "&Predchádzajúca disketa"
 
 msgid "Pre&vious disc"
-msgstr ""
+msgstr "&Predchádzajúci disk"
 
 msgid "&Mute"
 msgstr "&Stíšiť"
@@ -466,10 +466,10 @@ msgid "Mount &folder…"
 msgstr "Pripojiť &zložku…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "Pripojiť zložku (&High Sierra)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "Pripojiť zložku (&iba UDF)…"
 
 msgid "Preferences"
 msgstr "Predvoľby"
@@ -481,10 +481,10 @@ msgid "New Image"
 msgstr "Nový obraz"
 
 msgid "Removable disk type:"
-msgstr ""
+msgstr "Typ vymeniteľného disku:"
 
 msgid "MO type:"
-msgstr ""
+msgstr "Typ MO:"
 
 msgid "Settings"
 msgstr "Nastavenia"
@@ -556,13 +556,13 @@ msgid "Frequency:"
 msgstr "Frekvencia:"
 
 msgid "Underclocked"
-msgstr ""
+msgstr "Podtaktované"
 
 msgid "Overclocked"
-msgstr ""
+msgstr "Pretaktované"
 
 msgid "Engineering Sample"
-msgstr ""
+msgstr "Inžinierska vzorka"
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -571,10 +571,10 @@ msgid "FPU:"
 msgstr "Koprocesor:"
 
 msgid "Weitek WTL 3167/4167 coprocessor"
-msgstr ""
+msgstr "Koprocesor Weitek WTL 3167/4167"
 
 msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
-msgstr ""
+msgstr "Koprocesor pre výpočty s pohyblivou rádovou čiarkou mapovaný do pamäte na C0000000h pre kompatibilný softvér 386/486."
 
 msgid "Internal"
 msgstr "Integrovaný"
@@ -586,46 +586,46 @@ msgid "MB"
 msgstr "MB"
 
 msgid "GB"
-msgstr ""
+msgstr "GB"
 
 msgid "%1 MB"
-msgstr ""
+msgstr "%1 MB"
 
 msgid "%1 GB"
-msgstr ""
+msgstr "%1 GB"
 
 msgid "Memory:"
 msgstr "Pamäť:"
 
 msgid "Synchronize with host clock"
-msgstr ""
+msgstr "Synchronizovať s hodinami hostiteľa"
 
 msgid "Time zone:"
-msgstr ""
+msgstr "Časové pásmo:"
 
 msgid "Local"
-msgstr ""
+msgstr "Lokálne"
 
 msgid "UTC"
-msgstr ""
+msgstr "UTC"
 
 msgid "Date:"
-msgstr ""
+msgstr "Dátum:"
 
 msgid "Match the host"
-msgstr ""
+msgstr "Zhodný s hostiteľom"
 
 msgid "Offset the year by:"
-msgstr ""
+msgstr "Posun roku o:"
 
 msgid "(currently %1)"
-msgstr ""
+msgstr "(momentálne %1)"
 
 msgid "Always use the year:"
-msgstr ""
+msgstr "Vždy použiť rok:"
 
 msgid "Do not synchronize the date"
-msgstr ""
+msgstr "Nesynchronizovať dátum"
 
 msgid "Use the 486 interpreter for 286 and 386 processors"
 msgstr "Použi interpret 486 pre procesory 286 a 386"
@@ -634,13 +634,13 @@ msgid "Dynamic recompiler"
 msgstr "Dynamický prekladač"
 
 msgid "Dynamic recompiler is active"
-msgstr ""
+msgstr "Dynamický rekompilátor je aktívny"
 
 msgid "Dynamic recompiler is inactive"
-msgstr ""
+msgstr "Dynamický rekompilátor je neaktívny"
 
 msgid "Debug registers on 486 and later processors"
-msgstr ""
+msgstr "Ladiace registre na procesoroch 486 a novších"
 
 msgid "Video:"
 msgstr "Grafika:"
@@ -670,7 +670,7 @@ msgid "IBM PS/55 Display Adapter Graphics"
 msgstr "Grafika zobrazovacieho adaptéru IBM PS/55"
 
 msgid "PowerVR PCX1/PCX2 Graphics"
-msgstr ""
+msgstr "Grafika PowerVR PCX1/PCX2"
 
 msgid "SCSI:"
 msgstr "SCSI:"
@@ -682,13 +682,13 @@ msgid "Keyboard:"
 msgstr "Klávesnica:"
 
 msgid "Key repeat:"
-msgstr ""
+msgstr "Opakovanie klávesov:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
-msgstr ""
+msgstr "Určuje, či sa podržané klávesy opakujú tak, ako ich opakuje emulovaná klávesnica (v emulovanom čase), alebo tak, ako ich posiela opakovanie klávesov hostiteľa."
 
 msgid "Emulated keyboard"
-msgstr ""
+msgstr "Emulovaná klávesnica"
 
 msgid "Keyboard"
 msgstr "Klávesnica"
@@ -703,16 +703,16 @@ msgid "&Mouse"
 msgstr "&Myš"
 
 msgid "Tablet:"
-msgstr ""
+msgstr "Tablet:"
 
 msgid "Tablet"
-msgstr ""
+msgstr "Tablet"
 
 msgid "&Tablet"
-msgstr ""
+msgstr "&Tablet"
 
 msgid "Tablet (&Crosshair)"
-msgstr ""
+msgstr "Tablet (&Zameriavací kríž)"
 
 msgid "Joystick:"
 msgstr "Joystick:"
@@ -760,7 +760,7 @@ msgid "FM synth driver:"
 msgstr "Ovládač FM syntetizátora:"
 
 msgid "C/MS synth driver:"
-msgstr ""
+msgstr "Ovládač syntetizátora C/MS:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (presnejší)"
@@ -769,76 +769,76 @@ msgid "YMFM (faster)"
 msgstr "YMFM (rýchlejší)"
 
 msgid "SAASound (more accurate)"
-msgstr ""
+msgstr "SAASound (presnejší)"
 
 msgid "Legacy"
-msgstr ""
+msgstr "Staršie"
 
 msgid "FM Radio Stations"
-msgstr ""
+msgstr "FM rádiové stanice"
 
 msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
-msgstr ""
+msgstr "Stanice vysielané do emulovaných FM tunerov tohto počítača. Zvukové súbory a sieťové streamy sa dekódujú pomocou FFmpeg (nastavuje sa v nastaveniach video vstupu)."
 
 msgid "Frequency (MHz)"
-msgstr ""
+msgstr "Frekvencia (MHz)"
 
 msgid "Program"
-msgstr ""
+msgstr "Program"
 
 msgid "Stereo"
-msgstr ""
+msgstr "Stereo"
 
 msgid "Stereo Sound Module"
-msgstr ""
+msgstr "Stereo zvukový modul"
 
 msgid "&Add"
-msgstr ""
+msgstr "&Pridať"
 
 msgid "Audio file"
-msgstr ""
+msgstr "Zvukový súbor"
 
 msgid "Audio and video files"
-msgstr ""
+msgstr "Zvukové a video súbory"
 
 msgid "Network stream"
-msgstr ""
+msgstr "Sieťový stream"
 
 msgid "Video input audio"
-msgstr ""
+msgstr "Zvuk video vstupu"
 
 msgid "Test tone"
-msgstr ""
+msgstr "Testovací tón"
 
 msgid "Audio or video file"
-msgstr ""
+msgstr "Zvukový alebo video súbor"
 
 msgid "Stream URL (http://, https://, rtp://…)"
-msgstr ""
+msgstr "URL streamu (http://, https://, rtp://…)"
 
 msgid "Audio of the video input set in the display settings"
-msgstr ""
+msgstr "Zvuk video vstupu nastaveného v nastaveniach zobrazenia"
 
 msgid "Tone frequency in Hz (1000 if empty)"
-msgstr ""
+msgstr "Frekvencia tónu v Hz (1000, ak je prázdne)"
 
 msgid "Select audio file"
-msgstr ""
+msgstr "Vybrať zvukový súbor"
 
 msgid "Two stations are on %1 MHz. Give each station its own frequency."
-msgstr ""
+msgstr "Dve stanice sú na %1 MHz. Pridelte každej stanici vlastnú frekvenciu."
 
 msgid "The station on %1 MHz has no file or stream to play."
-msgstr ""
+msgstr "Stanica na %1 MHz nemá súbor ani stream na prehrávanie."
 
 msgid "FM radio stations:"
-msgstr ""
+msgstr "FM rádiové stanice:"
 
 msgid "FM Radio…"
-msgstr ""
+msgstr "FM rádio…"
 
 msgid "Virtual FM radio stations received by emulated FM tuners,\nsuch as the one on the 3dfx Voodoo3 3500 TV (NTSC)."
-msgstr ""
+msgstr "Virtuálne FM rádiové stanice prijímané emulovanými FM tunermi,\nako je ten na karte 3dfx Voodoo3 3500 TV (NTSC)."
 
 msgid "Internal LPT ECP DMA:"
 msgstr "DMA kanál ECP interného LPT portu:"
@@ -847,19 +847,19 @@ msgid "Floppy disk controller:"
 msgstr "Disketový radič:"
 
 msgid "Floppy disk controller"
-msgstr ""
+msgstr "Radič disketovej mechaniky"
 
 msgid "CD-ROM controller:"
 msgstr "Radič CD-ROM:"
 
 msgid "CD-ROM interface"
-msgstr ""
+msgstr "Rozhranie CD-ROM"
 
 msgid "CD-ROM interface address"
-msgstr ""
+msgstr "Adresa rozhrania CD-ROM"
 
 msgid "Enable Creative CD-ROM interface (MKE)"
-msgstr ""
+msgstr "Povoliť rozhranie Creative CD-ROM (MKE)"
 
 msgid "Mitsumi interface"
 msgstr "Rozhranie Mitsumi"
@@ -928,24 +928,22 @@ msgid "Cassette"
 msgstr "Kazeta"
 
 msgid "Turbo IDE"
-msgstr ""
+msgstr "Turbo IDE"
 
 msgid "Removes the IDE transfer mode speed limit. Hard disk and CD-ROM drive timings still apply."
-msgstr ""
+msgstr "Odstráni obmedzenie rýchlosti prenosového režimu IDE. Časovanie pevného disku a mechaniky CD-ROM sa stále uplatňuje."
 
 msgid "DSP Version"
 msgstr "Verzia DSP-u"
 
-#, fuzzy
 msgid "&Add new…"
-msgstr "&Nový…"
+msgstr "&Pridať nový…"
 
-#, fuzzy
 msgid "Add &existing…"
-msgstr "&Existujúcý…"
+msgstr "Pridať &existujúcý…"
 
 msgid "&Add…"
-msgstr ""
+msgstr "&Pridať…"
 
 msgid "&Remove"
 msgstr "&Odobrať"
@@ -957,49 +955,49 @@ msgid "Channel:"
 msgstr "Kanál:"
 
 msgid "%1 (Onboard)"
-msgstr ""
+msgstr "%1 (na doske)"
 
 msgid "(none)"
-msgstr ""
+msgstr "(žiadne)"
 
 msgid "Onboard"
-msgstr ""
+msgstr "Na doske"
 
 msgid "Onboard %1"
-msgstr ""
+msgstr "%1 na doske"
 
 msgid "Onboard S3 86C928 (1 MB, An/U8W)"
-msgstr ""
+msgstr "S3 86C928 na doske (1 MB, An/U8W)"
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
-msgstr ""
+msgstr "Karta WSN-V MPEG (MELCO MBO-D, S3 Scenic/MX2)"
 
 msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
-msgstr ""
+msgstr "Zvuková karta WSN-V FM (MELCO SRO-F, YMF288)"
 
 msgid "Onboard controller"
-msgstr ""
+msgstr "Radič na doske"
 
 msgid "No controller"
-msgstr ""
+msgstr "Žiadny radič"
 
 msgid "Size"
 msgstr "Veľkosť"
 
 msgid "%1: no free channels"
-msgstr ""
+msgstr "%1: žiadne voľné kanály"
 
 msgid "%1: channels %2 in use"
-msgstr ""
+msgstr "%1: kanály %2 sú obsadené"
 
 msgid "IDE Conflict"
-msgstr ""
+msgstr "Konflikt IDE"
 
 msgid "These IDE controllers need channels that another device already has, and will not work:"
-msgstr ""
+msgstr "Tieto radiče IDE potrebujú kanály, ktoré už používa iné zariadenie, a nebudú fungovať:"
 
 msgid "Do you want to save the configuration anyway?"
-msgstr ""
+msgstr "Chcete konfiguráciu napriek tomu uložiť?"
 
 msgid "Sectors:"
 msgstr "Sektory:"
@@ -1011,19 +1009,19 @@ msgid "Cylinders:"
 msgstr "Cylindre:"
 
 msgid "Sector size:"
-msgstr ""
+msgstr "Veľkosť sektora:"
 
 msgid "Sector size in bytes"
-msgstr ""
+msgstr "Veľkosť sektora v bajtoch"
 
 msgid "256-byte sector images are only offered on PC-98 machines"
-msgstr ""
+msgstr "Obrazy s 256-bajtovými sektormi sú ponúkané iba na počítačoch PC-98"
 
 msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
-msgstr ""
+msgstr "PC-9801-27 používa 256-bajtové sektory pre pevné disky SASI"
 
 msgid "Image creation on this interface uses 512-byte sectors"
-msgstr ""
+msgstr "Vytváranie obrazov na tomto rozhraní používa 512-bajtové sektory"
 
 msgid "Size (MB):"
 msgstr "Veľkosť (MB):"
@@ -1035,10 +1033,10 @@ msgid "Image Format:"
 msgstr "Formát obrazu:"
 
 msgid "Allocation:"
-msgstr ""
+msgstr "Alokácia:"
 
 msgid "Cluster size:"
-msgstr ""
+msgstr "Veľkosť klastra:"
 
 msgid "Block Size:"
 msgstr "Veľkosť blokov:"
@@ -1098,7 +1096,7 @@ msgid "MO:"
 msgstr "Magnetooptické jednotky:"
 
 msgid "MD DATA drives"
-msgstr ""
+msgstr "Mechaniky MD DATA"
 
 msgid "MD DATA:"
 msgstr "MD DATA:"
@@ -1140,25 +1138,25 @@ msgid "Generic ISA ROM Board"
 msgstr "Obecná ISA karta s pamäťou ROM"
 
 msgid "No devices found. Make sure VT-d or IOMMU is enabled on your system."
-msgstr ""
+msgstr "Nenašli sa žiadne zariadenia. Uistite sa, že je vo vašom systéme povolené VT-d alebo IOMMU."
 
 msgid "Custom ROM:"
-msgstr ""
+msgstr "Vlastná ROM:"
 
 msgid "Group"
-msgstr ""
+msgstr "Skupina"
 
 msgid "Location"
-msgstr ""
+msgstr "Umiestnenie"
 
 msgid "Name"
-msgstr ""
+msgstr "Názov"
 
 msgid "ROM images"
-msgstr ""
+msgstr "Obrazy ROM"
 
 msgid "Unknown device"
-msgstr ""
+msgstr "Neznáme zariadenie"
 
 msgid "Generic Dual ISA ROM Board"
 msgstr "Obecná karta ISA s dvoma pamäťami ROM"
@@ -1212,7 +1210,7 @@ msgid "(empty)"
 msgstr "(prázdne)"
 
 msgid "(not available)"
-msgstr ""
+msgstr "(nedostupné)"
 
 msgid "All files"
 msgstr "Všetky súbory"
@@ -1254,37 +1252,37 @@ msgid "Input devices"
 msgstr "Vstupné zariadenie"
 
 msgid "Input &device"
-msgstr ""
+msgstr "Vstupné &zariadenie"
 
 msgid "Sound"
 msgstr "Zvuk"
 
 msgid "%1 (not detected)"
-msgstr ""
+msgstr "%1 (nezistené)"
 
 msgid "Network"
 msgstr "Sieť"
 
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
-msgstr ""
+msgstr "Prijímať IPv4 a ARP ako 802.3 LLC/SNAP"
 
 msgid "Subnet:"
-msgstr ""
+msgstr "Podsieť:"
 
 msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
-msgstr ""
+msgstr "Vlastná podsieť /24 pre tento adaptér SLiRP, zadávajú sa iba prvé tri oktety. Pre predvolenú hodnotu nechajte prázdne."
 
 msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
-msgstr ""
+msgstr "Prefixy loopback (127.0.0.0/8), triedy D/E (224.0.0.0/3) a tejto siete (0.0.0.0/24) nie sú povolené."
 
 msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
-msgstr ""
+msgstr "Tento prefix je mimo súkromných rozsahov (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Prístup na internet môže byť narušený."
 
 msgid "Ports (COM & LPT)"
 msgstr "COM a LPT porty"
 
 msgid "Port"
-msgstr ""
+msgstr "Port"
 
 msgid "Ports"
 msgstr "Porty"
@@ -1296,16 +1294,16 @@ msgid "Serial ports:"
 msgstr "Sériové porty:"
 
 msgid "Adapters"
-msgstr ""
+msgstr "Adaptéry"
 
 msgid "Primary (COM1, COM2)"
-msgstr ""
+msgstr "Primárne (COM1, COM2)"
 
 msgid "Secondary (COM3, COM4)"
-msgstr ""
+msgstr "Sekundárne (COM3, COM4)"
 
 msgid "Both"
-msgstr ""
+msgstr "Obe"
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -1362,67 +1360,67 @@ msgid "Other peripherals"
 msgstr "Iné príslušenstvo"
 
 msgid "CompactFlash: %1 (write-protected)"
-msgstr ""
+msgstr "CompactFlash: %1 (chránené proti zápisu)"
 
 msgid "CompactFlash: %1"
-msgstr ""
+msgstr "CompactFlash: %1"
 
 msgid "Empty (take the card out)"
-msgstr ""
+msgstr "Prázdne (vybrať kartu)"
 
 msgid "CompactFlash"
-msgstr ""
+msgstr "CompactFlash"
 
 msgid "&New CompactFlash card…"
-msgstr ""
+msgstr "&Nová karta CompactFlash…"
 
 msgid "New CompactFlash card"
-msgstr ""
+msgstr "Nová karta CompactFlash"
 
 msgid "Insert CompactFlash card"
-msgstr ""
+msgstr "Vložiť kartu CompactFlash"
 
 msgid "&Remove CompactFlash card"
-msgstr ""
+msgstr "&Odstrániť kartu CompactFlash"
 
 msgid "Could not use %1 as a CompactFlash image."
-msgstr ""
+msgstr "%1 sa nepodarilo použiť ako obraz CompactFlash."
 
 msgid "PCMCIA:"
 msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
-msgstr ""
+msgstr "Mostík PC Card:"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
-msgstr ""
+msgstr "Radiče PC Card kompatibilné s Intel 82365SL, aké sa nachádzajú v prenosných počítačoch a na adaptérových kartách PC Card."
 
 msgid "Network:"
-msgstr ""
+msgstr "Sieť:"
 
 msgid "Socket %1"
-msgstr ""
+msgstr "Zásuvka %1"
 
 msgid "Socket %1: %2"
-msgstr ""
+msgstr "Zásuvka %1: %2"
 
 msgid "PC Cards"
-msgstr ""
+msgstr "Karty PC Card"
 
 msgid "PC Card &%1 (%2) %3"
-msgstr ""
+msgstr "PC Card &%1 (%2) %3"
 
 msgid "PC Card %1 (%2) %3"
-msgstr ""
+msgstr "PC Card %1 (%2) %3"
 
 msgid "Interrupt wiring"
-msgstr ""
+msgstr "Zapojenie prerušení"
 
 msgid "ISA IRQs (laptop)"
-msgstr ""
+msgstr "ISA IRQ (notebook)"
 
 msgid "PCI INTA# (add-in card)"
-msgstr ""
+msgstr "PCI INTA# (rozširujúca karta)"
 
 msgid "Other devices"
 msgstr "Iné zariadenia"
@@ -1431,19 +1429,19 @@ msgid "Click to capture mouse"
 msgstr "Kliknite pre zabráni myši"
 
 msgid "Click to capture input"
-msgstr ""
+msgstr "Kliknutím zachytíte vstup"
 
 msgid "Press %1 to release mouse"
 msgstr "Stlačte %1 pre uvoľnenie myši"
 
 msgid "Press %1 to release input"
-msgstr ""
+msgstr "Stlačením %1 uvoľníte vstup"
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Stlačte %1 alebo prostredné tlačidlo na uvoľnenie myši"
 
 msgid "Press %1 or side button to release mouse"
-msgstr ""
+msgstr "Stlačením %1 alebo bočného tlačidla uvoľníte myš"
 
 msgid "File"
 msgstr "Súbor"
@@ -1599,40 +1597,43 @@ msgid "MO images"
 msgstr "Obrazy MO"
 
 msgid "MD DATA images"
-msgstr ""
+msgstr "Obrazy MD DATA"
 
 msgid "&MD DATA %1 (%2): %3"
-msgstr ""
+msgstr "&MD DATA %1 (%2): %3"
 
 msgid "MD DATA %1 (%2): %3"
-msgstr ""
+msgstr "MD DATA %1 (%2): %3"
 
 msgid "Welcome to 86Box!"
 msgstr "Vitajte v programe 86Box!"
+
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr "<html><head/><body><h1>Vitajte v 86Box!</h1><p>Na začiatok <a href=\"#newmachine\">vytvorte nový počítač</a>.</p></body></html>"
 
 msgid "Internal device"
 msgstr "Vstavané zariadenie"
 
 msgid "Do not touch unless you know what you're doing."
-msgstr ""
+msgstr "Nemeňte, ak neviete, čo robíte."
 
 msgid "Clear a switch to use the corresponding datasheet behavior."
-msgstr ""
+msgstr "Vypnutím prepínača sa použije správanie podľa príslušného datasheetu."
 
 msgid "I know what I'm doing"
-msgstr ""
+msgstr "Viem, čo robím"
 
 msgid "Driver compatibility"
-msgstr ""
+msgstr "Kompatibilita ovládačov"
 
 msgid "Advanced settings differ from their defaults."
-msgstr ""
+msgstr "Rozšírené nastavenia sa líšia od predvolených."
 
 msgid "NEC PC-9872 mouse"
-msgstr ""
+msgstr "Myš NEC PC-9872"
 
 msgid "External"
-msgstr ""
+msgstr "Externé"
 
 msgid "&File"
 msgstr "&Súbor"
@@ -1656,94 +1657,94 @@ msgid "No ROMs found"
 msgstr "Neboli nájdené žiadne obrazy ROM"
 
 msgid "Unsupported Hardware"
-msgstr ""
+msgstr "Nepodporovaný hardvér"
 
 msgid "Hardware in this machine profile is not supported by this current build of 86Box."
-msgstr ""
+msgstr "Hardvér v tomto profile počítača nie je podporovaný touto verziou 86Box."
 
 msgid "(and %i others)"
-msgstr ""
+msgstr "(a %i ďalších)"
 
 msgid "Loading the configuration anyway will replace the machine and overwrite the existing configuration."
-msgstr ""
+msgstr "Napriek tomu načítanie konfigurácie nahradí počítač a prepíše existujúcu konfiguráciu."
 
 msgid "Loading the configuration anyway will remove these components and overwrite the existing configuration."
-msgstr ""
+msgstr "Napriek tomu načítanie konfigurácie odstráni tieto komponenty a prepíše existujúcu konfiguráciu."
 
 msgid "Loading the configuration anyway will replace the machine, remove the other components and overwrite the existing configuration."
-msgstr ""
+msgstr "Napriek tomu načítanie konfigurácie nahradí počítač, odstráni ostatné komponenty a prepíše existujúcu konfiguráciu."
 
 msgid "Do you want to continue?"
-msgstr ""
+msgstr "Chcete pokračovať?"
 
 msgid "Machine type \"%s\""
-msgstr ""
+msgstr "Typ počítača \"%s\""
 
 msgid "Video card \"%s\""
-msgstr ""
+msgstr "Video adaptér \"%s\""
 
 msgid "Keyboard \"%s\""
-msgstr ""
+msgstr "Klávesnica \"%s\""
 
 msgid "Mouse \"%s\""
-msgstr ""
+msgstr "Myš \"%s\""
 
 msgid "Tablet \"%s\""
-msgstr ""
+msgstr "Tablet \"%s\""
 
 msgid "Joystick \"%s\""
-msgstr ""
+msgstr "Joystick \"%s\""
 
 msgid "Sound card \"%s\""
-msgstr ""
+msgstr "Zvuková karta \"%s\""
 
 msgid "MIDI output device \"%s\""
-msgstr ""
+msgstr "Zariadenie pre MIDI výstup \"%s\""
 
 msgid "MIDI input device \"%s\""
-msgstr ""
+msgstr "Zariadenie pre MIDI vstup \"%s\""
 
 msgid "Network card \"%s\""
-msgstr ""
+msgstr "Sieťová karta \"%s\""
 
 msgid "Serial port device \"%s\""
-msgstr ""
+msgstr "Zariadenie sériového portu \"%s\""
 
 msgid "Parallel port device \"%s\""
-msgstr ""
+msgstr "Zariadenie paralelného portu \"%s\""
 
 msgid "Game port \"%s\""
-msgstr ""
+msgstr "Port pre joystick \"%s\""
 
 msgid "SCSI card \"%s\""
-msgstr ""
+msgstr "Karta SCSI \"%s\""
 
 msgid "Floppy controller \"%s\""
-msgstr ""
+msgstr "Radič disketovej mechaniky \"%s\""
 
 msgid "Disk controller \"%s\""
-msgstr ""
+msgstr "Radič diskov \"%s\""
 
 msgid "CD-ROM interface \"%s\""
-msgstr ""
+msgstr "Rozhranie CD-ROM \"%s\""
 
 msgid "Memory expansion card \"%s\""
-msgstr ""
+msgstr "Karta rozšírenia pamäte \"%s\""
 
 msgid "ROM expansion card \"%s\""
-msgstr ""
+msgstr "Karta rozšírenia ROM \"%s\""
 
 msgid "RTC card \"%s\""
-msgstr ""
+msgstr "Karta RTC \"%s\""
 
 msgid "The image \"%s\" exceeds the maximum capacity of this drive and will be ignored."
-msgstr ""
+msgstr "Obraz \"%s\" presahuje maximálnu kapacitu tejto mechaniky a bude ignorovaný."
 
 msgid "%s was not connected: every USB port of this machine is in use."
-msgstr ""
+msgstr "%s nebolo pripojené: všetky porty USB tohto počítača sú obsadené."
 
 msgid "%s was not connected: this machine has no USB controller that can take devices."
-msgstr ""
+msgstr "%s nebolo pripojené: tento počítač nemá radič USB, ktorý by mohol prijať zariadenia."
 
 msgid "Do you want to save the settings?"
 msgstr "Chcete uložiť nastavenia?"
@@ -1770,193 +1771,193 @@ msgid "CD-ROM images"
 msgstr "Obraz CD-ROM disku"
 
 msgid "DVD-RAM images"
-msgstr ""
+msgstr "Obrazy DVD-RAM"
 
 msgid "DVD-RAM image"
-msgstr ""
+msgstr "Obraz DVD-RAM"
 
 msgid "ISO DVD-RAM images"
-msgstr ""
+msgstr "Obrazy ISO DVD-RAM"
 
 msgid "Raw DVD-RAM images"
-msgstr ""
+msgstr "Surové obrazy DVD-RAM"
 
 msgid "PD cartridge image"
-msgstr ""
+msgstr "Obraz kazety PD"
 
 msgid "PD cartridge images"
-msgstr ""
+msgstr "Obrazy kaziet PD"
 
 msgid "&New CD-R image…"
-msgstr ""
+msgstr "&Nový obraz CD-R…"
 
 msgid "New CD-R&W image…"
-msgstr ""
+msgstr "Nový obraz CD-R&W…"
 
 msgid "New &DVD-RAM image…"
-msgstr ""
+msgstr "Nový obraz &DVD-RAM…"
 
 msgid "New &PD cartridge image…"
-msgstr ""
+msgstr "Nový obraz kazety &PD…"
 
 msgid "CD-RW image"
-msgstr ""
+msgstr "Obraz CD-RW"
 
 msgid "CD-R image"
-msgstr ""
+msgstr "Obraz CD-R"
 
 msgid "Aaru images"
-msgstr ""
+msgstr "Obrazy Aaru"
 
 msgid "Unable to create image"
-msgstr ""
+msgstr "Nepodarilo sa vytvoriť obraz"
 
 msgid "The DVD-RAM image could not be created:\n%1"
-msgstr ""
+msgstr "Obraz DVD-RAM sa nepodarilo vytvoriť:\n%1"
 
 msgid "The PD cartridge image could not be created:\n%1"
-msgstr ""
+msgstr "Obraz kazety PD sa nepodarilo vytvoriť:\n%1"
 
 msgid "%1 Device Configuration"
 msgstr "Konfigurácia zariadenia %1"
 
 msgid "Advanced"
-msgstr ""
+msgstr "Rozšírené"
 
 msgid "Compatibility"
-msgstr ""
+msgstr "Kompatibilita"
 
 msgid "Host keyboard mapping"
-msgstr ""
+msgstr "Mapovanie klávesnice hostiteľa"
 
 msgid "PC-98 key positions"
-msgstr ""
+msgstr "Pozície klávesov PC-98"
 
 msgid "US ANSI symbols (PC-98 keymap)"
-msgstr ""
+msgstr "Symboly US ANSI (mapa klávesov PC-98)"
 
 msgid "US ANSI symbols (Plamo Linux)"
-msgstr ""
+msgstr "Symboly US ANSI (Plamo Linux)"
 
 msgid "Initialize memory switch on boot (SW3)"
-msgstr ""
+msgstr "Inicializovať pamäťový prepínač pri štarte (SW3)"
 
 msgid "Onboard FM sound (SW7)"
-msgstr ""
+msgstr "FM zvuk na doske (SW7)"
 
 msgid "Floppy port switching (SW3-1)"
-msgstr ""
+msgstr "Prepínanie portov disketových mechaník (SW3-1)"
 
 msgid "Automatic port exchange"
-msgstr ""
+msgstr "Automatická výmena portov"
 
 msgid "Fixed port range"
-msgstr ""
+msgstr "Pevný rozsah portov"
 
 msgid "Floppy density preference (SW3-2)"
-msgstr ""
+msgstr "Preferovaná hustota diskety (SW3-2)"
 
 msgid "From configured drives"
-msgstr ""
+msgstr "Podľa nakonfigurovaných mechaník"
 
 msgid "1 MB (2HD)"
-msgstr ""
+msgstr "1 MB (2HD)"
 
 msgid "640 KB (2DD)"
-msgstr ""
+msgstr "640 KB (2DD)"
 
-msgid "Skip BIOS timer checks (CPU upgrades)"
+msgid "CPU mode"
 msgstr ""
 
 msgid "NEC PC-9801-27 SASI interface"
-msgstr ""
+msgstr "Rozhranie NEC PC-9801-27 SASI"
 
 msgid "I/O base"
-msgstr ""
+msgstr "Základ I/O"
 
 msgid "FreeDOS(98) boot compatibility"
-msgstr ""
+msgstr "Kompatibilita štartu FreeDOS(98)"
 
 msgid "Unit 0 drive type switches"
-msgstr ""
+msgstr "Prepínače typu mechaniky jednotky 0"
 
 msgid "Automatic from image"
-msgstr ""
+msgstr "Automaticky z obrazu"
 
 msgid "Disconnected"
-msgstr ""
+msgstr "Odpojené"
 
 msgid "Unit 1 drive type switches"
-msgstr ""
+msgstr "Prepínače typu mechaniky jednotky 1"
 
 msgid "BIOS ROM address switches"
-msgstr ""
+msgstr "Prepínače adresy BIOS ROM"
 
 msgid "IRQ 13 (PC-98 mouse clock)"
-msgstr ""
+msgstr "IRQ 13 (takt myši PC-98)"
 
 msgid "Host SCSI ID"
-msgstr ""
+msgstr "SCSI ID hostiteľa"
 
 msgid "DMA channel"
-msgstr ""
+msgstr "Kanál DMA"
 
 msgid "Channel 0"
-msgstr ""
+msgstr "Kanál 0"
 
 msgid "Channel 2"
-msgstr ""
+msgstr "Kanál 2"
 
 msgid "Channel 3"
-msgstr ""
+msgstr "Kanál 3"
 
 msgid "Port base (JP6A4)"
-msgstr ""
+msgstr "Základ portu (JP6A4)"
 
 msgid "Interrupt level (JP6A1/JP6A3)"
-msgstr ""
+msgstr "Úroveň prerušenia (JP6A1/JP6A3)"
 
 msgid "Sound BIOS address (JP6A2)"
-msgstr ""
+msgstr "Adresa zvukového BIOSu (JP6A2)"
 
 msgid "Port base (SW1)"
-msgstr ""
+msgstr "Základ portu (SW1)"
 
 msgid "Interrupt level (SW3/SW4)"
-msgstr ""
+msgstr "Úroveň prerušenia (SW3/SW4)"
 
 msgid "Chibi-oto ADPCM memory (256 KiB)"
-msgstr ""
+msgstr "Pamäť ADPCM Chibi-oto (256 KiB)"
 
 msgid "Sound BIOS at CC000H (SW2)"
-msgstr ""
+msgstr "Zvukový BIOS na CC000H (SW2)"
 
 msgid "Port base"
-msgstr ""
+msgstr "Základ portu"
 
 msgid "Interrupt level"
-msgstr ""
+msgstr "Úroveň prerušenia"
 
 msgid "20 MB (8-head)"
-msgstr ""
+msgstr "20 MB (8 hláv)"
 
 msgid "20 MB (4-head)"
-msgstr ""
+msgstr "20 MB (4 hlavy)"
 
 msgid "Graphics GDC clock (SW2-8)"
-msgstr ""
+msgstr "Takt grafického GDC (SW2-8)"
 
 msgid "2.5 MHz"
-msgstr ""
+msgstr "2.5 MHz"
 
 msgid "5 MHz"
-msgstr ""
+msgstr "5 MHz"
 
 msgid "Monitor in sleep mode"
 msgstr "Monitor je v režime spánku"
 
 msgid "No signal"
-msgstr ""
+msgstr "Žiadny signál"
 
 msgid "GLSL shaders"
 msgstr "Shadery GLSL"
@@ -2079,36 +2080,40 @@ msgid "Use regular expressions in search box"
 msgstr "Použiť v poli vyhľadávania regulárne výrazy"
 
 msgid "Delete virtual machines to Recycle Bin"
-msgstr ""
+msgstr "Odstraňovať virtuálne počítače do Koša"
 
 msgid "Discord"
-msgstr ""
+msgstr "Discord"
 
 msgid "Show running machines in my Discord status"
-msgstr ""
+msgstr "Zobrazovať bežiace počítače v mojom stave Discord"
 
 msgid "Details shown:"
-msgstr ""
+msgstr "Zobrazené podrobnosti:"
 
 msgid "Machine name and hardware"
-msgstr ""
+msgstr "Názov počítača a hardvér"
 
 msgid "Hardware only"
-msgstr ""
+msgstr "Iba hardvér"
 
 msgid "No details"
-msgstr ""
+msgstr "Bez podrobností"
 
 msgid "Using %1"
-msgstr ""
+msgstr "Používa %1"
 
 msgid "%n machine(s) active"
 msgid_plural "%n machines active"
-msgstr[0] ""
+msgstr[0] "%n aktívny stroj"
+msgstr[1] "%n aktívne stroje"
+msgstr[2] "%n aktívnych strojov"
 
 msgid " (+%n more)"
 msgid_plural " (+%n more)"
-msgstr[0] ""
+msgstr[0] " (+%n ďalší)"
+msgstr[1] " (+%n ďalšie)"
+msgstr[2] " (+%n ďalších)"
 
 msgid "%n machine(s) are currently active. Are you sure you want to exit the VM manager anyway?"
 msgid_plural "%n machines are currently active. Are you sure you want to exit the VM manager anyway?"
@@ -2210,10 +2215,10 @@ msgid "Select an icon"
 msgstr "Vyberte ikonu"
 
 msgid "Use a custom icon:"
-msgstr ""
+msgstr "Použiť vlastnú ikonu:"
 
 msgid "Could not open the icon file."
-msgstr ""
+msgstr "Súbor ikony sa nepodarilo otvoriť."
 
 msgid "C&lone…"
 msgstr "K&lonovať…"
@@ -2324,28 +2329,28 @@ msgid "&ACPI shutdown"
 msgstr "Vypnúť cez rozhranie &ACPI"
 
 msgid "Power off"
-msgstr ""
+msgstr "Vypnúť"
 
 msgid "Power &off"
-msgstr ""
+msgstr "&Vypnúť"
 
 msgid "Suspen&d"
-msgstr ""
+msgstr "&Uspať"
 
 msgid "Suspend"
-msgstr ""
+msgstr "Uspať"
 
 msgid "Powering off the emulated machine may cause data loss. Are you sure you want to continue?"
-msgstr ""
+msgstr "Vypnutie emulovaného počítača môže spôsobiť stratu dát. Naozaj chcete pokračovať?"
 
 msgid "Hard disk (%1)"
 msgstr "Pevný disk (%1)"
 
 msgid "Board LED"
-msgstr ""
+msgstr "LED dosky"
 
 msgid "Board LED %1"
-msgstr ""
+msgstr "LED dosky %1"
 
 msgid "Custom…"
 msgstr "Vlastná…"
@@ -2416,11 +2421,11 @@ msgstr ""
 msgid "Block device detected"
 msgstr "Zistené blokové zariadenie"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Zistené blokové zariadenie: %1\n"
 "Veľkosť: %2 MB\n"
-"Geometria: %3 valcov, %4 hláv, %5 sektorov"
+"Geometria (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Zlyhal zápis obrazu disku."
@@ -2441,7 +2446,7 @@ msgid "HDX image"
 msgstr "HDX obraz"
 
 msgid "Dynamic VHD images"
-msgstr ""
+msgstr "Dynamické obrazy VHD"
 
 msgid "Fixed-size VHD"
 msgstr "VHD s pevnou veľkosťou"
@@ -2453,13 +2458,13 @@ msgid "Differencing VHD"
 msgstr "Rozdielový VHD"
 
 msgid "QCOW2 image"
-msgstr ""
+msgstr "Obraz QCOW2"
 
 msgid "QCOW2 images"
-msgstr ""
+msgstr "Obrazy QCOW2"
 
 msgid "Differencing QCOW2 image"
-msgstr ""
+msgstr "Rozdielový obraz QCOW2"
 
 msgid "(N/A)"
 msgstr "(Žiadne)"
@@ -2483,16 +2488,16 @@ msgid "Differencing VHD (.vhd)"
 msgstr "Rozdielový VHD (.vhd)"
 
 msgid "QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "Obraz QCOW2 (.qcow2)"
 
 msgid "Differencing QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "Rozdielový obraz QCOW2 (.qcow2)"
 
 msgid "Safe writes (QCOW2): order every write on the host disk; slower"
-msgstr ""
+msgstr "Bezpečné zápisy (QCOW2): usporiadať každý zápis na disk hostiteľa; pomalšie"
 
 msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
-msgstr ""
+msgstr "Zachová konzistenciu obrazu, ak hostiteľ zlyhá alebo stratí napájanie, a spôsobí, že vyprázdnenia cache hosťa počkajú, kým budú jeho dáta na disku hostiteľa."
 
 msgid "Large blocks (2 MB)"
 msgstr "Veľké bloky (2 MB)"
@@ -2627,7 +2632,7 @@ msgid "Auto-pause on focus loss"
 msgstr "Automatická pauza pri strate fokusu okna"
 
 msgid "Auto-pause on dialog boxes"
-msgstr ""
+msgstr "Automaticky pozastaviť pri dialógových oknách"
 
 msgid "WinBox is no longer supported"
 msgstr "WinBox už nie je podporovaný"
@@ -2648,22 +2653,22 @@ msgid "Joystick configuration"
 msgstr "Konfigurácia joysticku"
 
 msgid "GamePad model"
-msgstr ""
+msgstr "Model GamePadu"
 
 msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
-msgstr ""
+msgstr "Sloty 3 a 4 sú zreťazené za slotmi 1 a 2. GamePad-I nemôže hostiť zreťazený ovládač."
 
 msgid "GamePad configuration"
-msgstr ""
+msgstr "Konfigurácia GamePadu"
 
 msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
-msgstr ""
+msgstr "GamePad-I v slote %1 nemôže hostiť zreťazený ovládač. Ovládač v slote %2 nebude dostupný."
 
 msgid "Device"
 msgstr "Zariadenie"
 
 msgid "Triggers (combined)"
-msgstr ""
+msgstr "Spúšte (kombinované)"
 
 msgid "%1 (X axis)"
 msgstr "%1 (os X)"
@@ -2672,25 +2677,25 @@ msgid "%1 (Y axis)"
 msgstr "%1 (os Y)"
 
 msgid "No devices."
-msgstr ""
+msgstr "Žiadne zariadenia."
 
 msgid "Expansion bus devices"
-msgstr ""
+msgstr "Zariadenia rozširujúcej zbernice"
 
 msgid "&Expansion bus devices…"
-msgstr ""
+msgstr "&Zariadenia rozširujúcej zbernice…"
 
 msgid "Download file"
-msgstr ""
+msgstr "Stiahnuť súbor"
 
 msgid "Main window monitor"
-msgstr ""
+msgstr "Monitor hlavného okna"
 
 msgid "Show non-&primary monitors"
 msgstr "Zobrazenie iných ako primárnych monitorov"
 
 msgid "Non-primary monitors"
-msgstr ""
+msgstr "Nehlavné monitory"
 
 msgid "Open screenshots &folder…"
 msgstr "Otvorte priečinok so snímkami obrazovky…"
@@ -2993,10 +2998,10 @@ msgid "Host CD/DVD Drive (%1)"
 msgstr "Jednotka CD/DVD hostiteľa (%1)"
 
 msgid "The drive is in use by another application. Close it and select the drive again."
-msgstr ""
+msgstr "Mechanika je používaná inou aplikáciou. Zavrite ju a vyberte mechaniku znova."
 
 msgid "The drive cannot be opened. See the log for more information."
-msgstr ""
+msgstr "Mechaniku nie je možné otvoriť. Ďalšie informácie nájdete v logu."
 
 msgid "Unknown Bus"
 msgstr "Neznáma zbernica"
@@ -3128,7 +3133,7 @@ msgid "PS/55 Keyboard"
 msgstr "Klávesnica PS/55"
 
 msgid "USB Keyboard"
-msgstr ""
+msgstr "Klávesnica USB"
 
 msgid "Keys"
 msgstr "Klávesy"
@@ -3161,13 +3166,13 @@ msgid "PS/2 QuickPort Mouse"
 msgstr "Myš PS/2 QuickPort"
 
 msgid "USB Mouse"
-msgstr ""
+msgstr "Myš USB"
 
 msgid "3M MicroTouch (Serial)"
 msgstr "3M MicroTouch (sériová)"
 
 msgid "USB Tablet"
-msgstr ""
+msgstr "Tablet USB"
 
 msgid "Default Baud rate"
 msgstr "Východná prenosová rýchlosť"
@@ -3194,13 +3199,13 @@ msgid "System MIDI"
 msgstr "Systém MIDI"
 
 msgid "USB Speaker"
-msgstr ""
+msgstr "Reproduktor USB"
 
 msgid "MIDI Input Device"
 msgstr "Vstupné zariadenie MIDI"
 
 msgid "Emulate MIDI cable delay"
-msgstr ""
+msgstr "Emulovať oneskorenie MIDI kábla"
 
 msgid "BIOS file"
 msgstr "Súbor BIOS"
@@ -3347,7 +3352,7 @@ msgid "Output Gain"
 msgstr "Zosilnenie výstupu"
 
 msgid "ROM folder"
-msgstr ""
+msgstr "Zložka ROM"
 
 msgid "Chorus"
 msgstr "Zbor"
@@ -3455,7 +3460,7 @@ msgid "Host ID"
 msgstr "ID hostiteľa"
 
 msgid "Host"
-msgstr ""
+msgstr "Hostiteľ"
 
 msgid "FDC Address"
 msgstr "Adresa FDC"
@@ -3491,25 +3496,25 @@ msgid "SB Address"
 msgstr "Adresa SB"
 
 msgid "SB Address (SW1-3)"
-msgstr ""
+msgstr "Adresa SB (SW1-3)"
 
 msgid "SB IRQ (SW4-5)"
-msgstr ""
+msgstr "IRQ SB (SW4-5)"
 
 msgid "Initial DMA"
-msgstr ""
+msgstr "Počiatočné DMA"
 
 msgid "Enable OPN (SW6, JP4/JP5)"
-msgstr ""
+msgstr "Povoliť OPN (SW6, JP4/JP5)"
 
 msgid "OPN Address (SW7)"
-msgstr ""
+msgstr "Adresa OPN (SW7)"
 
 msgid "OPN IRQ (SW8-9)"
-msgstr ""
+msgstr "IRQ OPN (SW8-9)"
 
 msgid "Enable ASP (JP2/JP3)"
-msgstr ""
+msgstr "Povoliť ASP (JP2/JP3)"
 
 msgid "Adlib Address"
 msgstr "Adresa Adlib"
@@ -3521,7 +3526,7 @@ msgid "RTC IRQ"
 msgstr "IRQ hodin reálneho času"
 
 msgid "GLaTICK BIOS extension"
-msgstr ""
+msgstr "Rozšírenie BIOSu GLaTICK"
 
 msgid "RTC Port Address"
 msgstr "Adresa hodin reálneho času"
@@ -3554,7 +3559,7 @@ msgid "Control PC speaker"
 msgstr "Ovládací reproduktor PC"
 
 msgid "Control MIDI volume"
-msgstr ""
+msgstr "Ovládať hlasitosť MIDI"
 
 msgid "Memory size"
 msgstr "Veľkosť pamäte"
@@ -3566,10 +3571,10 @@ msgid "Codec"
 msgstr "Kodek"
 
 msgid "Enable legacy audio at power-on"
-msgstr ""
+msgstr "Povoliť staršie audio po zapnutí"
 
 msgid "Connect SB-Link cable with supported boards"
-msgstr ""
+msgstr "Pripojiť kábel SB-Link s podporovanými kartami"
 
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Povolenie príkazu 0x04 \"Ukončiť 86Box\""
@@ -3590,7 +3595,7 @@ msgid "Snow emulation"
 msgstr "Emulácia snehu"
 
 msgid "Display Enhancement Board (GO329)"
-msgstr ""
+msgstr "Display Enhancement Board (GO329)"
 
 msgid "Monitor type"
 msgstr "Typ monitora"
@@ -3647,7 +3652,7 @@ msgid "Start Address"
 msgstr "Počiatočná adresa"
 
 msgid "Allow RAM up to the system ROM"
-msgstr ""
+msgstr "Povoliť RAM až po systémovú ROM"
 
 msgid "Contiguous Size"
 msgstr "Súvislá veľkosť"
@@ -3680,115 +3685,115 @@ msgid "EMS 2 Memory Size"
 msgstr "Veľkosť pamäte EMS 2"
 
 msgid "Range 1 start address (KB)"
-msgstr ""
+msgstr "Počiatočná adresa rozsahu 1 (KB)"
 
 msgid "Range 1 size (KB, 0 = none)"
-msgstr ""
+msgstr "Veľkosť rozsahu 1 (KB, 0 = žiadny)"
 
 msgid "Range 2 start address (KB)"
-msgstr ""
+msgstr "Počiatočná adresa rozsahu 2 (KB)"
 
 msgid "Range 2 size (KB, 0 = none)"
-msgstr ""
+msgstr "Veľkosť rozsahu 2 (KB, 0 = žiadny)"
 
 msgid "EMS Fast Mode (16-bit EMS)"
-msgstr ""
+msgstr "Rýchly režim EMS (16-bitové EMS)"
 
 msgid "Off (8-bit)"
-msgstr ""
+msgstr "Vypnuté (8-bit)"
 
 msgid "On (16-bit)"
-msgstr ""
+msgstr "Zapnuté (16-bit)"
 
 msgid "Dual Page Mode"
-msgstr ""
+msgstr "Režim dvojitej stránky"
 
 msgid "Conventional Memory Starting Address"
-msgstr ""
+msgstr "Počiatočná adresa konvenčnej pamäte"
 
 msgid "Memory used for Base 640K"
-msgstr ""
+msgstr "Pamäť použitá pre základných 640K"
 
 msgid "Up to 256K"
-msgstr ""
+msgstr "Do 256K"
 
 msgid "Up to 512K"
-msgstr ""
+msgstr "Do 512K"
 
 msgid "Up to 768K"
-msgstr ""
+msgstr "Do 768K"
 
 msgid "Conventional Memory"
-msgstr ""
+msgstr "Konvenčná pamäť"
 
 msgid "260H (default)"
-msgstr ""
+msgstr "260H (predvolené)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
-msgstr ""
+msgstr "Vyplniť základnú pamäť od (KB, 0 = bez vyplnenia)"
 
 msgid "Fill base memory from (KB)"
-msgstr ""
+msgstr "Vyplniť základnú pamäť od (KB)"
 
 msgid "Conventional memory start KB (640 = none)"
-msgstr ""
+msgstr "Začiatok konvenčnej pamäte v KB (640 = žiadna)"
 
 msgid "Conventional fill"
-msgstr ""
+msgstr "Vyplnenie konvenčnej pamäte"
 
 msgid "Extended memory start (KB)"
-msgstr ""
+msgstr "Začiatok rozšírenej pamäte (KB)"
 
 msgid "Extended memory size (KB)"
-msgstr ""
+msgstr "Veľkosť rozšírenej pamäte (KB)"
 
 msgid "EMS transfer width"
-msgstr ""
+msgstr "Šírka prenosu EMS"
 
 msgid "Board control address"
-msgstr ""
+msgstr "Riadiaca adresa dosky"
 
 msgid "I/O address (switches)"
-msgstr ""
+msgstr "I/O adresa (prepínače)"
 
 msgid "I/O address (new EEPROM)"
-msgstr ""
+msgstr "I/O adresa (nová EEPROM)"
 
 msgid "268H (factory)"
-msgstr ""
+msgstr "268H (z výroby)"
 
 msgid "Bus (PC selection plug)"
-msgstr ""
+msgstr "Zbernica (výberová zástrčka PC)"
 
 msgid "8-bit (plug fitted)"
-msgstr ""
+msgstr "8-bit (zástrčka osadená)"
 
 msgid "16-bit (no plug)"
-msgstr ""
+msgstr "16-bit (bez zástrčky)"
 
 msgid "Conventional fill (new EEPROM)"
-msgstr ""
+msgstr "Vyplnenie konvenčnej pamäte (nová EEPROM)"
 
 msgid "Extended memory start KB (new EEPROM, 0 = none)"
-msgstr ""
+msgstr "Začiatok rozšírenej pamäte v KB (nová EEPROM, 0 = žiadna)"
 
 msgid "Extended memory size KB (new EEPROM)"
-msgstr ""
+msgstr "Veľkosť rozšírenej pamäte v KB (nová EEPROM)"
 
 msgid "ASIC revision"
-msgstr ""
+msgstr "Revízia ASIC"
 
 msgid "Rev 1 (512K extended granularity)"
-msgstr ""
+msgstr "Rev 1 (granularita rozšírenej pamäte 512K)"
 
 msgid "Rev 2 (128K extended granularity)"
-msgstr ""
+msgstr "Rev 2 (granularita rozšírenej pamäte 128K)"
 
 msgid "6MB Piggyback Option"
-msgstr ""
+msgstr "Možnosť 6MB Piggyback"
 
 msgid "Board number (jumper E9-E12)"
-msgstr ""
+msgstr "Číslo dosky (jumper E9-E12)"
 
 msgid "Address for > 2 MB"
 msgstr "Adresa pre > 2 MB"
@@ -4201,9 +4206,8 @@ msgstr "&Vystrihnúť %1"
 msgid "&Unmute"
 msgstr "&Roztíšiť"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "Softfloat FPU"
+msgstr "Presná 80-bitová aritmetika FPU (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[Všeobecný] Disk RAM (max. rýchlosť)"
@@ -4284,7 +4288,7 @@ msgid "Ask for confirmation before quitting"
 msgstr "Vyžadovať potvrdenie pred ukončením"
 
 msgid "Precache CHD files into memory"
-msgstr ""
+msgstr "Vopred načítať súbory CHD do pamäte"
 
 msgid "Options"
 msgstr "Možnosti"
@@ -4296,34 +4300,34 @@ msgid "Model:"
 msgstr "Model:"
 
 msgid "Brand:"
-msgstr ""
+msgstr "Značka:"
 
 msgid "Revision:"
-msgstr ""
+msgstr "Revízia:"
 
 msgid "[Generic HDD] Device Configuration"
-msgstr ""
+msgstr "[Generic HDD] Konfigurácia zariadenia"
 
 msgid "Failed to initialize Vulkan renderer."
 msgstr "Inicializácia renderera Vulkan zlyhala."
 
 msgid "Failed to create Vulkan 1.3 instance."
-msgstr ""
+msgstr "Nepodarilo sa vytvoriť inštanciu Vulkan 1.3."
 
 msgid "No usable Vulkan physical devices found."
-msgstr ""
+msgstr "Nenašli sa žiadne použiteľné fyzické zariadenia Vulkan."
 
 msgid "No Vulkan-capable physical devices found."
-msgstr ""
+msgstr "Nenašli sa žiadne fyzické zariadenia podporujúce Vulkan."
 
 msgid "librashader not found. Shaders will not be available."
-msgstr ""
+msgstr "librashader sa nenašiel. Shadery nebudú dostupné."
 
 msgid "Vulkan device lost."
-msgstr ""
+msgstr "Zariadenie Vulkan sa stratilo."
 
 msgid "Vulkan surface lost."
-msgstr ""
+msgstr "Povrch Vulkan sa stratil."
 
 msgid "GLSL Error"
 msgstr "Chyba GLSL"
@@ -4347,7 +4351,7 @@ msgid "Shader Configuration"
 msgstr "Konfigurácia shaderu"
 
 msgid "GPU:"
-msgstr ""
+msgstr "GPU:"
 
 msgid "Add"
 msgstr "Pridať"
@@ -4371,7 +4375,7 @@ msgid "Key bindings"
 msgstr "Nastavenie klávesov"
 
 msgid "VM Manager"
-msgstr ""
+msgstr "Správca VM"
 
 msgid "Action"
 msgstr "Akcia"
@@ -4419,10 +4423,10 @@ msgid "Toggle mute"
 msgstr "Prepnúť stlmenie"
 
 msgid "Toggle on-screen display"
-msgstr ""
+msgstr "Prepnúť zobrazenie na obrazovke (OSD)"
 
 msgid "Toggle &on-screen display"
-msgstr ""
+msgstr "Prepnúť zobrazenie &na obrazovke (OSD)"
 
 msgid "Text files"
 msgstr "Textové súbory"
@@ -4581,7 +4585,7 @@ msgid "Monitor EDID"
 msgstr "EDID monitora"
 
 msgid "VGA Interrupt"
-msgstr ""
+msgstr "Prerušenie VGA"
 
 msgid "Export…"
 msgstr "Exportovať…"
@@ -4590,7 +4594,7 @@ msgid "Export EDID"
 msgstr "Exportovať EDID"
 
 msgid "EDID file \"%s\" is invalid."
-msgstr ""
+msgstr "Súbor EDID \"%s\" je neplatný."
 
 msgid "EDID file \"%s\" is too large."
 msgstr "Súbor EDID \"%s\" je príliš veľký."
@@ -4611,13 +4615,13 @@ msgid "Dark"
 msgstr "Tmavá"
 
 msgid "Style:"
-msgstr ""
+msgstr "Štýl:"
 
 msgid "Windows Native"
-msgstr ""
+msgstr "Natívny Windows"
 
 msgid "Windows Classic"
-msgstr ""
+msgstr "Klasický Windows"
 
 msgid "Force interpretation"
 msgstr "Vynútiť interpretáciu"
@@ -4638,10 +4642,10 @@ msgid "Fast forward"
 msgstr "Rýchly posun dopredu"
 
 msgid "&Non-maskable interrupt"
-msgstr ""
+msgstr "&Nemaskovateľné prerušenie"
 
 msgid "Non-maskable interrupt"
-msgstr ""
+msgstr "Nemaskovateľné prerušenie"
 
 msgid "To change the system directory, stop all running machines."
 msgstr "Ak chcete zmeniť systémový adresár, zastavte všetky bežiace stroje."
@@ -4659,13 +4663,13 @@ msgid "System Default"
 msgstr "Predvolené nastavenie systému"
 
 msgid "Resampler:"
-msgstr ""
+msgstr "Resampler:"
 
 msgid "fastest, lowest quality"
-msgstr ""
+msgstr "najrýchlejší, najnižšia kvalita"
 
 msgid "slowest, best quality"
-msgstr ""
+msgstr "najpomalší, najlepšia kvalita"
 
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Nepodarilo sa otvoriť obraz alebo priečinok \"%s\"."
@@ -4685,7 +4689,7 @@ msgstr ""
 "potrebná na podporu obrazov vo Daemon Tools formátoch MDS v2 a MDX."
 
 msgid "Unable to load image \"%s\": %1 is missing, which is required for Aaru format image support."
-msgstr ""
+msgstr "Nepodarilo sa načítať obraz \"%s\": chýba %1, ktoré je potrebné pre podporu obrazov vo formáte Aaru."
 
 msgid "The DVD image \"%s\" has been inserted into a drive that does not support DVD media and will be ignored."
 msgstr ""
@@ -4741,13 +4745,13 @@ msgid "B4 (sideways)"
 msgstr "B4 (na šírku)"
 
 msgid "A4 (sideways)"
-msgstr ""
+msgstr "A4 (na šírku)"
 
 msgid "Continuous, 10 x 11 inches"
-msgstr ""
+msgstr "Súvislý, 10 x 11 palcov"
 
 msgid "Continuous, 15 x 11 inches"
-msgstr ""
+msgstr "Súvislý, 15 x 11 palcov"
 
 msgid "Quality"
 msgstr "Kvalita"
@@ -4758,17 +4762,20 @@ msgstr "Koncepcia"
 msgid "(Near) Letter"
 msgstr "(Takmer) písomná"
 
+msgid "Draft font"
+msgstr "Písmo konceptu"
+
 msgid "Auto LF"
 msgstr "Automatický posun riadku"
 
 msgid "Mincho font"
-msgstr ""
+msgstr "Písmo Mincho"
 
 msgid "Gothic font"
-msgstr ""
+msgstr "Písmo Gothic"
 
 msgid "ESC/P (Japanese)"
-msgstr ""
+msgstr "ESC/P (japonská)"
 
 msgid "Tandy PSSJ Clone"
 msgstr "Klon Tandy PSSJ"
@@ -4846,2227 +4853,2257 @@ msgid "938 (Traditional Chinese)"
 msgstr "938 (klasická čínština)"
 
 msgid "Enable audio input (mic/line-in)"
-msgstr ""
+msgstr "Povoliť zvukový vstup (mikrofón/line-in)"
 
 msgid "Audio input device:"
-msgstr ""
+msgstr "Zariadenie zvukového vstupu:"
 
 msgid "Audio input sample rate:"
-msgstr ""
+msgstr "Vzorkovacia frekvencia zvukového vstupu:"
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
-msgstr ""
+msgstr "Frekvencia, na ktorej sa otvorí vstupné zariadenie hostiteľa.\n\n44100 sa rovnomerne delí frekvenciami SB16/AWE32 44.1/22/11 kHz."
 
 msgid "CGA lightpen"
-msgstr ""
+msgstr "Svetelné pero CGA"
 
 msgid "Luminance threshold (%)"
-msgstr ""
+msgstr "Prah jasu (%)"
 
 msgid "VFIO: Could not open /dev/vfio/vfio: %s. Make sure the vfio-pci module is loaded."
-msgstr ""
+msgstr "VFIO: Nepodarilo sa otvoriť /dev/vfio/vfio: %s. Uistite sa, že je načítaný modul vfio-pci."
 
 msgid "VFIO %s: Invalid device location."
-msgstr ""
+msgstr "VFIO %s: Neplatné umiestnenie zariadenia."
 
 msgid "VFIO %s: Device not found."
-msgstr ""
+msgstr "VFIO %s: Zariadenie sa nenašlo."
 
 msgid "VFIO %s: Device has no IOMMU group. Make sure VT-d or IOMMU is enabled on your system."
-msgstr ""
+msgstr "VFIO %s: Zariadenie nemá skupinu IOMMU. Uistite sa, že je vo vašom systéme povolené VT-d alebo IOMMU."
 
 msgid "VFIO %s: Device is not bound to vfio-pci."
-msgstr ""
+msgstr "VFIO %s: Zariadenie nie je viazané na vfio-pci."
 
 msgid "VFIO %s: Could not open IOMMU group %d: %s"
-msgstr ""
+msgstr "VFIO %s: Nepodarilo sa otvoriť skupinu IOMMU %d: %s"
 
 msgid "VFIO %s: IOMMU group %d is not viable. All devices in the group must be bound to vfio-pci."
-msgstr ""
+msgstr "VFIO %s: Skupina IOMMU %d nie je použiteľná. Všetky zariadenia v skupine musia byť viazané na vfio-pci."
 
 msgid "VFIO: Could not map guest memory for DMA: %s. The locked memory limit (ulimit -l) may be too low."
-msgstr ""
+msgstr "VFIO: Nepodarilo sa namapovať pamäť hosťa pre DMA: %s. Limit uzamknutej pamäte (ulimit -l) môže byť príliš nízky."
 
 msgid "VFIO %s: Could not read ROM file \"%s\"; using the device's own ROM."
-msgstr ""
+msgstr "VFIO %s: Nepodarilo sa prečítať súbor ROM \"%s\"; použije sa vlastná ROM zariadenia."
 
 msgid "VFIO %s: Could not read ROM file \"%s\"; the ROM is disabled."
-msgstr ""
+msgstr "VFIO %s: Nepodarilo sa prečítať súbor ROM \"%s\"; ROM je vypnutá."
 
 msgid "VFIO %s: The ROM looks invalid. A custom ROM can be loaded through the VFIO settings."
-msgstr ""
+msgstr "VFIO %s: ROM vyzerá neplatne. Vlastnú ROM je možné načítať v nastaveniach VFIO."
 
 msgid "VFIO: These devices must be bound to vfio-pci, which requires administrator rights:\n\n%s\nBind them now?"
-msgstr ""
+msgstr "VFIO: Tieto zariadenia musia byť viazané na vfio-pci, čo vyžaduje oprávnenia správcu:\n\n%s\nViazať ich teraz?"
 
 msgid "VFIO: Administrator rights are required to give 86Box access to the passed-through devices. Continue?"
-msgstr ""
+msgstr "VFIO: Na poskytnutie prístupu 86Box k presmerovaným zariadeniam sú potrebné oprávnenia správcu. Pokračovať?"
 
 msgid "These devices were not selected, but share an IOMMU group with a selected device, so they will be bound as well:"
-msgstr ""
+msgstr "Tieto zariadenia neboli vybrané, ale zdieľajú skupinu IOMMU s vybraným zariadením, preto budú tiež viazané:"
 
 msgid "VFIO %s: IOMMU group %d also contains %s, which the host needs. The group will not be bound to vfio-pci."
-msgstr ""
+msgstr "VFIO %s: Skupina IOMMU %d obsahuje aj %s, ktoré hostiteľ potrebuje. Skupina nebude viazaná na vfio-pci."
 
 msgid "VFIO: Could not prepare the devices for passthrough:\n%s"
-msgstr ""
+msgstr "VFIO: Nepodarilo sa pripraviť zariadenia na presmerovanie:\n%s"
 
 msgid "VFIO: Administrator rights could not be requested. To prepare the devices for passthrough, run this command, then hard reset:\n\n%s"
-msgstr ""
+msgstr "VFIO: Oprávnenia správcu sa nepodarilo vyžiadať. Na prípravu zariadení na presmerovanie spustite tento príkaz a potom vykonajte reset:\n\n%s"
 
 msgid "Prepare PCI devices for VFIO passthrough"
-msgstr ""
+msgstr "Pripraviť zariadenia PCI na presmerovanie VFIO"
 
 msgid "Authentication is required to prepare PCI devices for passthrough to 86Box."
-msgstr ""
+msgstr "Na prípravu zariadení PCI na presmerovanie do 86Box je potrebné overenie totožnosti."
 
 msgid "Disabled"
-msgstr ""
+msgstr "Zakázané"
 
 msgid "Unlimited capacity"
-msgstr ""
+msgstr "Neobmedzená kapacita"
 
 msgid "CD speed:"
-msgstr ""
+msgstr "Rýchlosť CD:"
 
 msgid "DVD speed:"
-msgstr ""
+msgstr "Rýchlosť DVD:"
 
 msgid "HD/BD speed:"
-msgstr ""
+msgstr "Rýchlosť HD/BD:"
 
 msgid "Software-initiated poweroff device (IBM 5140)"
-msgstr ""
+msgstr "Zariadenie softvérového vypnutia (IBM 5140)"
 
 msgid "Memory &viewer"
-msgstr ""
+msgstr "&Prehliadač pamäte"
 
 msgid "The emulator is busy; the memory view was not updated."
-msgstr ""
+msgstr "Emulátor je zaneprázdnený; zobrazenie pamäte nebolo aktualizované."
 
 msgid "The match is not on mapped memory; the selection and the view did not move."
-msgstr ""
+msgstr "Zhoda nie je v mapovanej pamäti; výber ani zobrazenie sa nepohli."
 
 msgid "Only RAM and video memory can be written."
-msgstr ""
+msgstr "Zapisovať je možné iba do RAM a video pamäte."
 
 msgid "not written (not writable RAM or video memory, or the emulator is busy)."
-msgstr ""
+msgstr "nezapísané (nie je zapisovateľná RAM ani video pamäť, alebo je emulátor zaneprázdnený)."
 
 msgid "The emulator is busy; try again."
-msgstr ""
+msgstr "Emulátor je zaneprázdnený; skúste to znova."
 
 msgid "Copied %1 bytes from %2 to the clipboard"
-msgstr ""
+msgstr "Skopírovaných %1 bajtov z %2 do schránky"
 
 msgid " (%1 could not be read)"
-msgstr ""
+msgstr " (%1 sa nepodarilo prečítať)"
 
 msgid " of a %1 byte selection"
-msgstr ""
+msgstr " z výberu s %1 bajtmi"
 
 msgid "There is no mapped memory to search."
-msgstr ""
+msgstr "Nie je k dispozícii žiadna mapovaná pamäť na prehľadávanie."
 
 msgid "There is no mapped memory in the requested range."
-msgstr ""
+msgstr "V požadovanom rozsahu nie je žiadna mapovaná pamäť."
 
 msgid "The search is limited to %1 bytes."
-msgstr ""
+msgstr "Vyhľadávanie je obmedzené na %1 bajtov."
 
 msgid "Searching memory…"
-msgstr ""
+msgstr "Prehľadávanie pamäte…"
 
 msgid "The search was cancelled. The selection did not move."
-msgstr ""
+msgstr "Vyhľadávanie bolo zrušené. Výber sa nepohol."
 
 msgid "Found at %1."
-msgstr ""
+msgstr "Nájdené na %1."
 
 msgid "Not found. The selection did not move."
-msgstr ""
+msgstr "Nenájdené. Výber sa nepohol."
 
 msgid "Fill selection"
-msgstr ""
+msgstr "Vyplniť výber"
 
 msgid "Fill %1 bytes from %2 with (hex):"
-msgstr ""
+msgstr "Vyplniť %1 bajtov od %2 hodnotou (hex):"
 
 msgid "Enter a hex byte from 00 to FF."
-msgstr ""
+msgstr "Zadajte hex bajt od 00 do FF."
 
 msgid "Filled %1 of %2 bytes with %3 (%4 were not writable RAM or video memory)."
-msgstr ""
+msgstr "Vyplnených %1 z %2 bajtov hodnotou %3 (%4 nebolo zapisovateľnou RAM ani video pamäťou)."
 
 msgid " Selected: %1 bytes (%2 were skipped)."
-msgstr ""
+msgstr " Vybrané: %1 bajtov (%2 preskočených)."
 
 msgid "Edit byte"
-msgstr ""
+msgstr "Upraviť bajt"
 
 msgid "Copy selection (hex)"
-msgstr ""
+msgstr "Kopírovať výber (hex)"
 
 msgid "Copy selection (ASCII)"
-msgstr ""
+msgstr "Kopírovať výber (ASCII)"
 
 msgid "Fill selection…"
-msgstr ""
+msgstr "Vyplniť výber…"
 
 msgid "Copy address"
-msgstr ""
+msgstr "Kopírovať adresu"
 
 msgid "Disassemble here"
-msgstr ""
+msgstr "Disassemblovať tu"
 
 msgid "Dump memory from here…"
-msgstr ""
+msgstr "Vypísať pamäť odtiaľto…"
 
 msgid "Memory viewer"
-msgstr ""
+msgstr "Prehliadač pamäte"
 
 msgid "Pause / Resume"
-msgstr ""
+msgstr "Pozastaviť / Obnoviť"
 
 msgid "Step"
-msgstr ""
+msgstr "Krok"
 
 msgid "Run the given number of instructions (F11)"
-msgstr ""
+msgstr "Vykonať zadaný počet inštrukcií (F11)"
 
 msgid "Instructions per step"
-msgstr ""
+msgstr "Inštrukcií na krok"
 
 msgid "Physical"
-msgstr ""
+msgstr "Fyzický"
 
 msgid "Address, register or seg:off"
-msgstr ""
+msgstr "Adresa, register alebo seg:off"
 
 msgid "Go"
-msgstr ""
+msgstr "Prejsť"
 
 msgid "Live update"
-msgstr ""
+msgstr "Živá aktualizácia"
 
 msgid "Dump…"
-msgstr ""
+msgstr "Výpis…"
 
 msgid "Commands"
-msgstr ""
+msgstr "Príkazy"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr ""
+msgid "Show or hide debugger commands (%1)"
+msgstr "Zobraziť alebo skryť príkazy debuggera (%1)"
 
 msgid "Hex bytes"
-msgstr ""
+msgstr "Hex bajty"
 
 msgid "ASCII text"
-msgstr ""
+msgstr "Text ASCII"
 
 msgid "Value, byte"
-msgstr ""
+msgstr "Hodnota, bajt"
 
 msgid "Value, word"
-msgstr ""
+msgstr "Hodnota, slovo"
 
 msgid "Value, dword"
-msgstr ""
+msgstr "Hodnota, dword"
 
 msgid "What to look for: raw hex bytes, text, or a hex value stored little-endian, as in the hex view."
-msgstr ""
+msgstr "Čo hľadať: surové hex bajty, text alebo hex hodnotu uloženú v little-endian, ako v hex zobrazení."
 
 msgid "Memory search"
-msgstr ""
+msgstr "Vyhľadávanie v pamäti"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
-msgstr ""
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
+msgstr "%1 presunie fokus na toto pole; Enter alebo F3 nájde ďalšiu zhodu, %2 predchádzajúcu."
 
 msgid "Find previous"
-msgstr ""
+msgstr "Nájsť predchádzajúce"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr ""
+msgid "Search upwards from the selection (%1)"
+msgstr "Hľadať smerom nahor od výberu (%1)"
 
 msgid "Find next"
-msgstr ""
+msgstr "Nájsť ďalšie"
 
 msgid "Search downwards from the selection (F3)"
-msgstr ""
+msgstr "Hľadať smerom nadol od výberu (F3)"
 
 msgid "Range…"
-msgstr ""
+msgstr "Rozsah…"
 
 msgid "Search within an address range instead of all memory"
-msgstr ""
+msgstr "Hľadať v rozsahu adries namiesto celej pamäte"
 
 msgid "From"
-msgstr ""
+msgstr "Od"
 
 msgid "Where the search starts (hex, register or seg:off; empty means the first mapped byte; . means the selection start)."
-msgstr ""
+msgstr "Kde vyhľadávanie začína (hex, register alebo seg:off; prázdne znamená prvý mapovaný bajt; . znamená začiatok výberu)."
 
 msgid "To (inclusive)"
-msgstr ""
+msgstr "Do (vrátane)"
 
 msgid "Where the search ends, that address included (hex, register or seg:off; empty means the last mapped byte; . means the selection end)."
-msgstr ""
+msgstr "Kde vyhľadávanie končí, vrátane tejto adresy (hex, register alebo seg:off; prázdne znamená posledný mapovaný bajt; . znamená koniec výberu)."
 
 msgid "Range from"
-msgstr ""
+msgstr "Rozsah od"
 
 msgid "to"
-msgstr ""
+msgstr "do"
 
 msgid "RAM"
-msgstr ""
+msgstr "RAM"
 
 msgid "Mapped, not RAM"
-msgstr ""
+msgstr "Mapované, nie RAM"
 
 msgid "Unmapped"
-msgstr ""
+msgstr "Nemapované"
 
 msgid "Inaccessible"
-msgstr ""
+msgstr "Neprístupné"
 
 msgid "Inaccessible: only device handlers answer there (reading would have side effects), or the linear page is not present."
-msgstr ""
+msgstr "Neprístupné: odpovedajú tam iba obslužné rutiny zariadení (čítanie by malo vedľajšie účinky), alebo lineárna stránka nie je prítomná."
 
 msgid "Linear address, register or seg:off"
-msgstr ""
+msgstr "Lineárna adresa, register alebo seg:off"
 
 msgid "Follow CS:IP"
-msgstr ""
+msgstr "Sledovať CS:IP"
 
 msgid "Bytes"
-msgstr ""
+msgstr "Bajty"
 
 msgid "Instruction"
-msgstr ""
+msgstr "Inštrukcia"
 
 msgid "Note"
-msgstr ""
+msgstr "Poznámka"
 
 msgid "Double-click a line to set or clear a breakpoint there"
-msgstr ""
+msgstr "Dvojitým kliknutím na riadok nastavíte alebo zrušíte breakpoint"
 
 msgid "Disassembly"
-msgstr ""
+msgstr "Disassembly"
 
 msgid "Disassembly (not available in this build)"
-msgstr ""
+msgstr "Disassembly (nie je dostupné v tomto zostavení)"
 
 msgid "Viewer message"
-msgstr ""
+msgstr "Správa prehliadača"
 
 msgid "Selected range"
-msgstr ""
+msgstr "Vybraný rozsah"
 
 msgid "Debugger commands"
-msgstr ""
+msgstr "Príkazy debuggera"
 
 msgid "Debugger command output"
-msgstr ""
+msgstr "Výstup príkazu debuggera"
 
 msgid "Debugger command"
-msgstr ""
+msgstr "Príkaz debuggera"
 
 msgid "help — commands; Up/Down — history; . — selected address"
-msgstr ""
+msgstr "help — príkazy; Hore/Dole — história; . — vybraná adresa"
 
 msgid "Commands share the memory viewer's address space and selection. Type help for commands."
-msgstr ""
+msgstr "Príkazy zdieľajú adresný priestor a výber prehliadača pamäte. Pre zoznam príkazov zadajte help."
 
 msgid "Let the processor run (F5)"
-msgstr ""
+msgstr "Nechať procesor bežať (F5)"
 
 msgid "Stop the processor at the next instruction (F5)"
-msgstr ""
+msgstr "Zastaviť procesor pri ďalšej inštrukcii (F5)"
 
 msgid "Too many breakpoints."
-msgstr ""
+msgstr "Príliš veľa breakpointov."
 
 msgid "Stopped: %1"
-msgstr ""
+msgstr "Zastavené: %1"
 
 msgid "The emulator is busy; the view was not updated."
-msgstr ""
+msgstr "Emulátor je zaneprázdnený; zobrazenie nebolo aktualizované."
 
 msgid "Stopped at a breakpoint."
-msgstr ""
+msgstr "Zastavené na breakpointe."
 
 msgid "Stopped after stepping."
-msgstr ""
+msgstr "Zastavené po kroku."
 
 msgid "Stopped."
-msgstr ""
+msgstr "Zastavené."
 
 msgid "Stepping…"
-msgstr ""
+msgstr "Krokovanie…"
 
 msgid "Running."
-msgstr ""
+msgstr "Beží."
 
 msgid "The emulator is paused; resume it to run or step."
-msgstr ""
+msgstr "Emulátor je pozastavený; obnovte ho pre spustenie alebo krokovanie."
 
 msgid "The dynamic recompiler is off while this window is open."
-msgstr ""
+msgstr "Dynamický rekompilátor je vypnutý, kým je toto okno otvorené."
 
 msgid "Enter an address."
-msgstr ""
+msgstr "Zadajte adresu."
 
 msgid "The selector cannot be looked up."
-msgstr ""
+msgstr "Selektor sa nepodarilo vyhľadať."
 
 msgid "Unknown segment \"%1\"."
-msgstr ""
+msgstr "Neznámy segment \"%1\"."
 
 msgid "Unknown offset \"%1\"."
-msgstr ""
+msgstr "Neznámy offset \"%1\"."
 
 msgid "The linear address is not mapped to physical memory."
-msgstr ""
+msgstr "Lineárna adresa nie je namapovaná na fyzickú pamäť."
 
 msgid "\"%1\" is not an address or a register."
-msgstr ""
+msgstr "\"%1\" nie je adresa ani register."
 
 msgid "Usage: %1"
-msgstr ""
+msgstr "Použitie: %1"
 
 msgid "The selection is physical; use a linear address or switch to linear space."
-msgstr ""
+msgstr "Výber je fyzický; použite lineárnu adresu alebo prepnite na lineárny priestor."
 
 msgid "r name [hex-value]: read or edit a register supported by the current processor.\nEAX ECX EDX EBX ESP EBP ESI EDI; AX CX DX BX SP BP SI DI; AL CL DL BL AH CH DH BH\nIP EIP FLAGS EFLAGS; CS SS DS ES FS GS; MSW CR0 CR2 CR3 CR4; DR0..DR7\nGDTR.base GDTR.limit IDTR.base IDTR.limit LDTR TR\nCS/SS/DS/ES/FS/GS/LDTR/TR: .base .limit .access .flags (hidden descriptor cache)\nSelectors load descriptors without executing guest instructions; cache fields are literal edits.\nWrites require pause at a complete instruction boundary. NEC 8080-mode register edits are unavailable."
-msgstr ""
+msgstr "r názov [hex-hodnota]: prečítať alebo upraviť register podporovaný aktuálnym procesorom.\nEAX ECX EDX EBX ESP EBP ESI EDI; AX CX DX BX SP BP SI DI; AL CL DL BL AH CH DH BH\nIP EIP FLAGS EFLAGS; CS SS DS ES FS GS; MSW CR0 CR2 CR3 CR4; DR0..DR7\nGDTR.base GDTR.limit IDTR.base IDTR.limit LDTR TR\nCS/SS/DS/ES/FS/GS/LDTR/TR: .base .limit .access .flags (skrytá cache deskriptora)\nSelektory načítajú deskriptory bez vykonávania inštrukcií hosťa; polia cache sú doslovné úpravy.\nZápisy vyžadujú pozastavenie na hranici úplnej inštrukcie. Úpravy registrov v režime NEC 8080 nie sú dostupné."
 
 msgid "Numbers are hexadecimal; step counts are decimal. Addresses accept registers and seg:off.\n. means the hex selection; omitted memory addresses use it.\nhelp | clear | refresh | regs\nrun | pause | step [count]\nspace physical|linear | goto address | db [address [length]] (max 1000 hex bytes)\nwrite address byte [byte ...] | dump (opens selection export)\ndbio [address [length]] | writeio address byte [byte ...] (device side effects; requires pause)\nu address (linear disassembly) | follow on|off\nbp address | bc address|all | bl (linear breakpoints)\nr [register [value]] (read/set; values are hex); help registers lists names\npeek port [b|w|d] | poke port value [b|w|d]\nRegister/memory writes and I/O require pause. I/O invokes device handlers, including read side effects."
-msgstr ""
+msgstr "Čísla sú hexadecimálne; počty krokov sú desiatkové. Adresy akceptujú registre a seg:off.\n. znamená hex výber; vynechané adresy pamäte ho používajú.\nhelp | clear | refresh | regs\nrun | pause | step [count]\nspace physical|linear | goto address | db [address [length]] (max 1000 hex bajtov)\nwrite address byte [byte ...] | dump (otvorí export výberu)\ndbio [address [length]] | writeio address byte [byte ...] (vedľajšie účinky zariadení; vyžaduje pozastavenie)\nu address (lineárny disassembly) | follow on|off\nbp address | bc address|all | bl (lineárne breakpointy)\nr [register [value]] (čítanie/nastavenie; hodnoty sú hex); help registers vypíše názvy\npeek port [b|w|d] | poke port value [b|w|d]\nZápisy do registrov/pamäte a I/O vyžadujú pozastavenie. I/O volá obslužné rutiny zariadení vrátane vedľajších účinkov čítania."
 
 msgid "Register unavailable, value invalid, or processor not paused at a complete instruction boundary."
-msgstr ""
+msgstr "Register je nedostupný, hodnota je neplatná, alebo procesor nie je pozastavený na hranici úplnej inštrukcie."
 
 msgid "Pause the processor before side-effecting memory access."
-msgstr ""
+msgstr "Pred prístupom k pamäti s vedľajšími účinkami pozastavte procesor."
 
 msgid "Write exceeds 4096 bytes or wraps the address space."
-msgstr ""
+msgstr "Zápis presahuje 4096 bajtov alebo pretečie adresný priestor."
 
 msgid "Pause the processor before writing memory."
-msgstr ""
+msgstr "Pred zápisom do pamäte pozastavte procesor."
 
 msgid "Issued %1 of %2 byte writes; devices may ignore writes. Untranslated addresses are skipped."
-msgstr ""
+msgstr "Vykonaných %1 z %2 bajtových zápisov; zariadenia môžu zápisy ignorovať. Neprekladané adresy sú preskočené."
 
 msgid "Wrote %1 of %2 bytes; read-only or inaccessible bytes are skipped."
-msgstr ""
+msgstr "Zapísaných %1 z %2 bajtov; bajty iba na čítanie alebo neprístupné sú preskočené."
 
 msgid "Disassembly is not available in this build."
-msgstr ""
+msgstr "Disassembly nie je dostupný v tomto zostavení."
 
 msgid "Breakpoint %1 at %2."
-msgstr ""
+msgstr "Breakpoint %1 na %2."
 
 msgid "set"
-msgstr ""
+msgstr "nastavený"
 
 msgid "cleared"
-msgstr ""
+msgstr "zrušený"
 
 msgid "%n breakpoint(s), linear addresses:"
 msgid_plural "%n breakpoints, linear addresses:"
-msgstr[0] ""
-msgstr[1] ""
-msgstr[2] ""
+msgstr[0] "%n bod prerušenia, lineárne adresy:"
+msgstr[1] "%n body prerušenia, lineárne adresy:"
+msgstr[2] "%n bodov prerušenia, lineárne adresy:"
 
 msgid "Pause the processor before accessing I/O ports."
-msgstr ""
+msgstr "Pred prístupom k I/O portom pozastavte procesor."
 
 msgid "Unknown command or invalid arguments. Type help for syntax."
-msgstr ""
+msgstr "Neznámy príkaz alebo neplatné argumenty. Syntax zobrazíte zadaním help."
 
 msgid "Dump memory"
-msgstr ""
+msgstr "Výpis pamäte"
 
 msgid "Start (hex, register or seg:off):"
-msgstr ""
+msgstr "Začiatok (hex, register alebo seg:off):"
 
 msgid "Address space:"
-msgstr ""
+msgstr "Adresný priestor:"
 
 msgid "Fill byte for memory that cannot be read:"
-msgstr ""
+msgstr "Vypĺňací bajt pre pamäť, ktorú nie je možné čítať:"
 
 msgid "File:"
-msgstr ""
+msgstr "Súbor:"
 
 msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessible bytes are not read; the fill byte is written in their place."
-msgstr ""
+msgstr "Číta sa iba RAM a iná priamo mapovaná pamäť. Nemapované a neprístupné bajty sa nečítajú; namiesto nich sa zapíše vypĺňací bajt."
 
 msgid "Binary files"
-msgstr ""
+msgstr "Binárne súbory"
 
 msgid "The fill byte must be a hex number from 00 to FF."
-msgstr ""
+msgstr "Vypĺňací bajt musí byť hex číslo od 00 do FF."
 
 msgid "Could not open %1 for writing."
-msgstr ""
+msgstr "Súbor %1 sa nepodarilo otvoriť na zápis."
 
 msgid "Dumping memory…"
-msgstr ""
+msgstr "Výpis pamäte…"
 
 msgid "Could not write to %1."
-msgstr ""
+msgstr "Do súboru %1 sa nepodarilo zapísať."
 
 msgid "Dumped %1 bytes from %2 to %3 (%4 bytes could not be read and were filled)."
-msgstr ""
+msgstr "Vypísaných %1 bajtov z %2 do %3 (%4 bajtov sa nepodarilo prečítať a boli vyplnené)."
 
 msgid "Enter hex bytes in pairs, e.g. \"8B 44 24 08\"."
-msgstr ""
+msgstr "Zadajte hex bajty v pároch, napr. \"8B 44 24 08\"."
 
 msgid "\"%1\" is not made of hex bytes."
-msgstr ""
+msgstr "\"%1\" nie je zložené z hex bajtov."
 
 msgid "Enter a hex value from 0 to %1."
-msgstr ""
+msgstr "Zadajte hex hodnotu od 0 do %1."
 
 msgid "The value is too large for %1 bytes."
-msgstr ""
+msgstr "Hodnota je príliš veľká pre %1 bajtov."
 
 msgid "Enter something to search for."
-msgstr ""
+msgstr "Zadajte, čo chcete hľadať."
 
 msgid "The range ends before it starts."
-msgstr ""
+msgstr "Rozsah končí skôr, než začína."
 
 msgid "Serial Plug and Play"
-msgstr ""
+msgstr "Sériové Plug and Play"
 
 msgid "Standard 9600 bps modem (PNPC100)"
-msgstr ""
+msgstr "Štandardný modem 9600 bps (PNPC100)"
 
 msgid "Standard 14400 bps modem (PNPC101)"
-msgstr ""
+msgstr "Štandardný modem 14400 bps (PNPC101)"
 
 msgid "Standard 28800 bps modem (PNPC102)"
-msgstr ""
+msgstr "Štandardný modem 28800 bps (PNPC102)"
 
 msgid "Standard modem (PNPC103)"
-msgstr ""
+msgstr "Štandardný modem (PNPC103)"
 
 msgid "Enhanced 9600 bps modem (PNPC104)"
-msgstr ""
+msgstr "Rozšírený modem 9600 bps (PNPC104)"
 
 msgid "Enhanced 14400 bps modem (PNPC105)"
-msgstr ""
+msgstr "Rozšírený modem 14400 bps (PNPC105)"
 
 msgid "Enhanced 28800 bps modem (PNPC106)"
-msgstr ""
+msgstr "Rozšírený modem 28800 bps (PNPC106)"
 
 msgid "Enhanced modem (PNPC107)"
-msgstr ""
+msgstr "Rozšírený modem (PNPC107)"
 
 msgid "Telephone Tone Region"
-msgstr ""
+msgstr "Región telefónnych tónov"
 
 msgid "Automatic (system language)"
-msgstr ""
+msgstr "Automaticky (jazyk systému)"
 
 msgid "Automatic (emulator language)"
-msgstr ""
+msgstr "Automaticky (jazyk emulátora)"
 
 msgid "North America"
-msgstr ""
+msgstr "Severná Amerika"
 
 msgid "United Kingdom"
-msgstr ""
+msgstr "Spojené kráľovstvo"
 
 msgid "Continental Europe"
-msgstr ""
+msgstr "Kontinentálna Európa"
 
 msgid "Italy"
-msgstr ""
+msgstr "Taliansko"
 
 msgid "Greece / former Yugoslavia"
-msgstr ""
+msgstr "Grécko / bývalá Juhoslávia"
 
 msgid "Czech Republic / Slovakia"
-msgstr ""
+msgstr "Česká republika / Slovensko"
 
 msgid "Nordic / Latin America"
-msgstr ""
+msgstr "Severská Európa / Latinská Amerika"
 
 msgid "France / francophone Africa"
-msgstr ""
+msgstr "Francúzsko / frankofónna Afrika"
 
 msgid "Russia / CIS"
-msgstr ""
+msgstr "Rusko / SNŠ"
 
 msgid "China"
-msgstr ""
+msgstr "Čína"
 
 msgid "Hong Kong"
-msgstr ""
+msgstr "Hongkong"
 
 msgid "Korea"
-msgstr ""
+msgstr "Kórea"
 
 msgid "Australia / Southeast Asia"
-msgstr ""
+msgstr "Austrália / Juhovýchodná Ázia"
 
 msgid "New Zealand / Pacific"
-msgstr ""
+msgstr "Nový Zéland / Tichomorie"
 
 msgid "Southern Africa / India"
-msgstr ""
+msgstr "Južná Afrika / India"
 
 msgid "Japan"
-msgstr ""
+msgstr "Japonsko"
 
 msgid "Handshake Modem Standard"
-msgstr ""
+msgstr "Štandard modemu pre handshake"
 
 msgid "Modem Standard"
-msgstr ""
+msgstr "Štandard modemu"
 
 msgid "V.8bis negotiation"
-msgstr ""
+msgstr "Vyjednávanie V.8bis"
 
 msgid "Automatic (from DTE speed)"
-msgstr ""
+msgstr "Automaticky (podľa rýchlosti DTE)"
 
 msgid "Connection Type"
-msgstr ""
+msgstr "Typ pripojenia"
 
 msgid "Username"
-msgstr ""
+msgstr "Používateľské meno"
 
 msgid "Password"
-msgstr ""
+msgstr "Heslo"
+
+msgid "PPP and SLIP"
+msgstr "PPP a SLIP"
 
 msgid "PPP Compression and Encryption"
-msgstr ""
+msgstr "Kompresia a šifrovanie PPP"
 
 msgid "Automatic"
-msgstr ""
+msgstr "Automaticky"
 
 msgid "Require MPPE"
-msgstr ""
+msgstr "Vyžadovať MPPE"
 
 msgid "PPP Multilink Group (same on each link)"
-msgstr ""
+msgstr "Skupina PPP Multilink (rovnaká na každom spojení)"
 
 msgid "PPP Primary DNS Server"
-msgstr ""
+msgstr "Primárny DNS server PPP"
 
 msgid "PPP Secondary DNS Server"
-msgstr ""
+msgstr "Sekundárny DNS server PPP"
 
 msgid "CCP Directional Negotiation"
-msgstr ""
+msgstr "Smerové vyjednávanie CCP"
 
 msgid "Bidirectional"
-msgstr ""
+msgstr "Obojsmerné"
 
 msgid "Transmit-Only"
-msgstr ""
+msgstr "Iba vysielanie"
 
 msgid "Receive-Only"
-msgstr ""
+msgstr "Iba príjem"
 
 msgid "Asymmetric Preferred"
-msgstr ""
+msgstr "Preferované asymetrické"
 
 msgid "PPP Callback (Microsoft CBCP)"
-msgstr ""
+msgstr "Spätné volanie PPP (Microsoft CBCP)"
 
 msgid "Offered (caller may decline)"
-msgstr ""
+msgstr "Ponúknuté (volajúci môže odmietnuť)"
 
 msgid "Required (caller must accept)"
-msgstr ""
+msgstr "Vyžadované (volajúci musí prijať)"
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
-msgstr ""
+msgstr "Interval keepalive PPP (sekundy, 0 = vypnuté)"
+
+msgid "Calls"
+msgstr "Hovory"
 
 msgid "Report received DTMF to the host (<DLE>digit)"
-msgstr ""
+msgstr "Hlásiť prijaté DTMF hostiteľovi (<DLE>číslica)"
 
 msgid "Off (only with +VDR=1)"
-msgstr ""
+msgstr "Vypnuté (iba s +VDR=1)"
 
 msgid "Caller ID between emulator instances (enable on both)"
-msgstr ""
+msgstr "Identifikácia volajúceho medzi inštanciami emulátora (povoľte na oboch)"
 
 msgid "Caller ID sent when dialing (number,name)"
-msgstr ""
+msgstr "Identifikácia volajúceho odosielaná pri vytáčaní (číslo,meno)"
 
 msgid "Network to guest queue limit (back-pressure)"
-msgstr ""
+msgstr "Limit fronty zo siete do hosťa (back-pressure)"
 
 msgid "Unlimited (legacy)"
-msgstr ""
+msgstr "Neobmedzené (staršie)"
 
 msgid "250 ms of line time"
-msgstr ""
+msgstr "250 ms času linky"
 
 msgid "500 ms of line time"
-msgstr ""
+msgstr "500 ms času linky"
 
 msgid "1 s of line time"
-msgstr ""
+msgstr "1 s času linky"
 
 msgid "2 s of line time"
-msgstr ""
+msgstr "2 s času linky"
 
 msgid "TCP send timeout"
-msgstr ""
+msgstr "Časový limit odosielania TCP"
 
 msgid "Card:"
-msgstr ""
+msgstr "Karta:"
 
 msgid "Hub 1:"
-msgstr ""
+msgstr "Hub 1:"
 
 msgid "Hub 2:"
-msgstr ""
+msgstr "Hub 2:"
 
 msgid "Mass storage:"
-msgstr ""
+msgstr "Veľkokapacitné úložisko:"
 
 msgid "Its drives are hard disks, CD-ROM drives and other removable devices set up on their own pages, on bus SCSI, in the channels named \"USB Mass Storage\". Each drive is one logical unit, in channel order."
-msgstr ""
+msgstr "Jeho mechaniky sú pevné disky, mechaniky CD-ROM a ďalšie vymeniteľné zariadenia nastavené na vlastných stránkach, na zbernici SCSI, v kanáloch s názvom \"USB Mass Storage\". Každá mechanika je jedna logická jednotka v poradí kanálov."
 
 msgid "Hard disks…"
-msgstr ""
+msgstr "Pevné disky…"
 
 msgid "CD-ROM drives…"
-msgstr ""
+msgstr "Mechaniky CD-ROM…"
 
 msgid "Other removable devices…"
-msgstr ""
+msgstr "Ďalšie vymeniteľné zariadenia…"
 
 msgid "4-port USB 1.1 hub"
-msgstr ""
+msgstr "4-portový hub USB 1.1"
 
 msgid "USB Mass Storage"
-msgstr ""
+msgstr "USB Mass Storage"
 
 msgid "USB Hub"
-msgstr ""
+msgstr "Hub USB"
 
 msgid "Mount folder as a temporary floppy"
-msgstr ""
+msgstr "Pripojiť zložku ako dočasnú disketu"
 
 msgid "The selected drive does not support folder mounting."
-msgstr ""
+msgstr "Vybraná mechanika nepodporuje pripájanie zložiek."
 
 msgid "The contents exceed the capacity of the configured floppy drive."
-msgstr ""
+msgstr "Obsah presahuje kapacitu nakonfigurovanej disketovej mechaniky."
 
 msgid "Mount folder as a temporary removable disk"
-msgstr ""
+msgstr "Pripojiť zložku ako dočasný vymeniteľný disk"
 
 msgid "Unable to mount folder or archive"
-msgstr ""
+msgstr "Nepodarilo sa pripojiť zložku alebo archív"
 
 msgid "The contents don't fit on any medium the drive takes, or a file is 4 GB or larger."
-msgstr ""
+msgstr "Obsah sa nezmestí na žiadne médium, ktoré mechanika prijíma, alebo je niektorý súbor veľký 4 GB či viac."
 
 msgid "There are too many files in the top folder for the root directory of the medium."
-msgstr ""
+msgstr "V najvyššej zložke je príliš veľa súborov pre koreňový adresár média."
 
 msgid "The temporary image could not be written."
-msgstr ""
+msgstr "Dočasný obraz sa nepodarilo zapísať."
 
 msgid "There is not enough memory to build the image."
-msgstr ""
+msgstr "Nie je dostatok pamäte na vytvorenie obrazu."
 
 msgid "The folder or archive could not be read."
-msgstr ""
+msgstr "Zložku alebo archív sa nepodarilo prečítať."
 
 msgid "Archives"
-msgstr ""
+msgstr "Archívy"
 
 msgid "Playlists"
-msgstr ""
+msgstr "Zoznamy skladieb"
 
 msgid "The playlist could not be read, or it lists no images."
-msgstr ""
+msgstr "Zoznam skladieb sa nepodarilo prečítať, alebo neobsahuje žiadne obrazy."
 
 msgid "New USB flash drive"
-msgstr ""
+msgstr "Nový USB flash disk"
 
 msgid "&New USB flash drive…"
-msgstr ""
+msgstr "&Nový USB flash disk…"
 
 msgid "unplugged"
-msgstr ""
+msgstr "odpojené"
 
 msgid "&Unplug"
-msgstr ""
+msgstr "&Odpojiť"
 
 msgid "&Unplug %1"
-msgstr ""
+msgstr "&Odpojiť %1"
 
 msgid "Plug in %1 (%2)"
-msgstr ""
+msgstr "Pripojiť %1 (%2)"
 
 msgid "&Move %1 to"
-msgstr ""
+msgstr "&Presunúť %1 do"
 
 msgid "Size:"
-msgstr ""
+msgstr "Veľkosť:"
 
 msgid "Custom size:"
-msgstr ""
+msgstr "Vlastná veľkosť:"
 
 msgid "None (blank)"
-msgstr ""
+msgstr "Žiadne (prázdne)"
 
 msgid "Format:"
-msgstr ""
+msgstr "Formát:"
 
 msgid "Could not create %1."
-msgstr ""
+msgstr "Súbor %1 sa nepodarilo vytvoriť."
 
 msgid "%1 already exists. Replace it?"
-msgstr ""
+msgstr "%1 už existuje. Nahradiť ho?"
 
 msgid "USB port %1 (%2)"
-msgstr ""
+msgstr "Port USB %1 (%2)"
 
 msgid "USB port"
-msgstr ""
+msgstr "Port USB"
 
 msgid "%1 (write-protected)"
-msgstr ""
+msgstr "%1 (chránené proti zápisu)"
 
 msgid "USB flash drive"
-msgstr ""
+msgstr "USB flash disk"
 
 msgid "%1 is not a disk image."
-msgstr ""
+msgstr "%1 nie je obraz disku."
 
 msgid "Flash drive images"
-msgstr ""
+msgstr "Obrazy flash diskov"
 
 msgid "PCI card"
-msgstr ""
+msgstr "Karta PCI"
 
 msgid "hub"
-msgstr ""
+msgstr "hub"
 
 msgid "board"
-msgstr ""
+msgstr "doska"
 
 msgid "now in port %1"
-msgstr ""
+msgstr "teraz v porte %1"
 
 msgid "Accurate"
-msgstr ""
+msgstr "Presný"
 
 msgid "Accuracy"
-msgstr ""
+msgstr "Presnosť"
 
 msgid "These settings are only needed by software that depends on very specific hardware behavior. They can greatly reduce performance."
-msgstr ""
+msgstr "Tieto nastavenia potrebuje iba softvér, ktorý závisí od veľmi špecifického správania hardvéru. Môžu výrazne znížiť výkon."
 
 msgid "Track FPU instruction and data pointers"
-msgstr ""
+msgstr "Sledovať ukazovatele inštrukcií a dát FPU"
 
 msgid "Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the cycle-exact XTCE ones. Faster and less accurate."
-msgstr ""
+msgstr "Spúšťa 8088, 8086, V20 a V30 na starších jadrách 86Box namiesto taktovo presných jadier XTCE. Rýchlejšie a menej presné."
 
 msgid "Use the legacy 8088/8086/V20/V30 cores"
-msgstr ""
+msgstr "Použiť staršie jadrá 8088/8086/V20/V30"
 
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
-msgstr ""
+msgstr "Ako funguje emulovaný programovateľný intervalový časovač (PIT).\nNiektorý softvér číta jeho čítače pre presné časovanie.\n\nAuto: Vyberie odporúčaný režim pre zvolený počítač.\nPresný: Posúva čítače pri každom takte ako skutočný čip, ale je pomalší.\nRýchly: Aktualizuje čítače iba na požiadanie, čo môže narušiť softvér citlivý na časovanie."
 
 msgid "Translates guest code into host code in blocks instead of interpreting it one instruction at a time. Much faster, and required by the fastest processors."
-msgstr ""
+msgstr "Prekladá kód hosťa na kód hostiteľa po blokoch namiesto interpretácie po jednej inštrukcii. Oveľa rýchlejšie a vyžadované najrýchlejšími procesormi."
 
 msgid "Runs these processors on the faster interpreter used for the 486 instead of their own, more accurate one. Has no effect while the dynamic recompiler is on."
-msgstr ""
+msgstr "Spúšťa tieto procesory na rýchlejšom interpretri používanom pre 486 namiesto ich vlastného, presnejšieho. Nemá účinok, kým je zapnutý dynamický rekompilátor."
 
 msgid "Emulates the FPU's 80-bit arithmetic, rounding and exceptions exactly, instead of the faster but less precise 64-bit approximation."
-msgstr ""
+msgstr "Presne emuluje 80-bitovú aritmetiku, zaokrúhľovanie a výnimky FPU namiesto rýchlejšej, ale menej presnej 64-bitovej aproximácie."
 
 msgid "Keeps the FPU's last instruction and operand pointers, as saved by FNSTENV and FNSAVE, up to date in recompiled code. Some FPU exception handlers and diagnostics need them."
-msgstr ""
+msgstr "Udržiava aktuálne ukazovatele poslednej inštrukcie a operandu FPU, ako ich ukladajú FNSTENV a FNSAVE, v rekompilovanom kóde. Niektoré obslužné rutiny výnimiek FPU a diagnostika ich potrebujú."
 
 msgid "Makes breakpoints set in the debug registers (DR0 to DR7) trigger on 486 and later processors. Only needed by debuggers and software that relies on them."
-msgstr ""
+msgstr "Umožní spúšťanie breakpointov nastavených v ladiacich registroch (DR0 až DR7) na procesoroch 486 a novších. Potrebné iba pre debuggery a softvér, ktorý sa na ne spolieha."
 
 msgid "Invalid disk image header or unsupported sector size."
-msgstr ""
+msgstr "Neplatná hlavička obrazu disku alebo nepodporovaná veľkosť sektora."
 
 msgid "&Use Host Floppy Drive"
-msgstr ""
+msgstr "&Použiť disketovú mechaniku hostiteľa"
 
 msgid "Drive not empty"
-msgstr ""
+msgstr "Mechanika nie je prázdna"
 
 msgid "The drive must be empty to add a blank disc."
-msgstr ""
+msgstr "Na pridanie prázdneho disku musí byť mechanika prázdna."
 
 msgid "Length (hex bytes, up to 4 GiB):"
-msgstr ""
+msgstr "Dĺžka (hex bajty, až 4 GiB):"
 
 msgid "The length must be a hex number from 1 to 100000000."
-msgstr ""
+msgstr "Dĺžka musí byť hex číslo od 1 do 100000000."
 
 msgid "Tape type:"
-msgstr ""
+msgstr "Typ pásky:"
 
 msgid "FFmpeg executable:"
-msgstr ""
+msgstr "Spustiteľný súbor FFmpeg:"
 
 msgid "Leave blank to find FFmpeg on the system PATH."
-msgstr ""
+msgstr "Nechajte prázdne, aby sa FFmpeg hľadal v systémovej premennej PATH."
 
 msgid "Executables"
-msgstr ""
+msgstr "Spustiteľné súbory"
 
 msgid "Host bridge"
-msgstr ""
+msgstr "Hostiteľský mostík"
 
 msgid "Second host bridge"
-msgstr ""
+msgstr "Druhý hostiteľský mostík"
 
 msgid "AGP bridge"
-msgstr ""
+msgstr "Mostík AGP"
 
 msgid "ISA/LPC bridge"
-msgstr ""
+msgstr "Mostík ISA/LPC"
 
 msgid "Power management"
-msgstr ""
+msgstr "Správa napájania"
 
 msgid "USB controller"
-msgstr ""
+msgstr "Radič USB"
 
 msgid "HID version"
-msgstr ""
+msgstr "Verzia HID"
 
 msgid "Keyboard type"
-msgstr ""
+msgstr "Typ klávesnice"
 
 msgid "AGP card"
-msgstr ""
+msgstr "Karta AGP"
 
 msgid "Add-in card"
-msgstr ""
+msgstr "Rozširujúca karta"
 
 msgid "Video card"
-msgstr ""
+msgstr "Video adaptér"
 
 msgid "Hangul card"
-msgstr ""
+msgstr "Karta Hangul"
 
 msgid "IDE card"
-msgstr ""
+msgstr "Karta IDE"
 
 msgid "SCSI card"
-msgstr ""
+msgstr "Karta SCSI"
 
 msgid "Sound card"
-msgstr ""
+msgstr "Zvuková karta"
 
 msgid "Modem"
-msgstr ""
+msgstr "Modem"
 
 msgid "Network card"
-msgstr ""
+msgstr "Sieťová karta"
 
 msgid "Serial card"
-msgstr ""
+msgstr "Sériová karta"
 
 msgid "USB card"
-msgstr ""
+msgstr "Karta USB"
 
 msgid "PCI bridge"
-msgstr ""
+msgstr "Mostík PCI"
 
 msgid "Unknown"
-msgstr ""
+msgstr "Neznáme"
 
 msgid "Select an image file."
-msgstr ""
+msgstr "Vyberte súbor obrázka."
 
 msgid "Image file was not found."
-msgstr ""
+msgstr "Súbor obrázka sa nenašiel."
 
 msgid "Cannot decode image: %1"
-msgstr ""
+msgstr "Obrázok sa nepodarilo dekódovať: %1"
 
 msgid "FFmpeg executable was not found. Set its path in Preferences under Emulator."
-msgstr ""
+msgstr "Spustiteľný súbor FFmpeg sa nenašiel. Nastavte jeho cestu v Predvoľbách v časti Emulátor."
 
 msgid "Enter a valid stream URL."
-msgstr ""
+msgstr "Zadajte platnú URL streamu."
 
 msgid "Video file was not found."
-msgstr ""
+msgstr "Video súbor sa nenašiel."
 
 msgid "Unsupported video input mode."
-msgstr ""
+msgstr "Nepodporovaný režim video vstupu."
 
 msgid "Port Forwarding…"
-msgstr ""
+msgstr "Presmerovanie portov…"
 
 msgid "SLiRP Port Forwarding (Adapter %1)"
-msgstr ""
+msgstr "Presmerovanie portov SLiRP (adaptér %1)"
 
 msgid "Protocol"
-msgstr ""
+msgstr "Protokol"
 
 msgid "External port"
-msgstr ""
+msgstr "Externý port"
 
 msgid "Internal port"
-msgstr ""
+msgstr "Interný port"
 
 msgid "Master"
-msgstr ""
+msgstr "Master"
 
 msgid "&Continue"
-msgstr ""
+msgstr "&Pokračovať"
 
 msgid "Slang shaders"
-msgstr ""
+msgstr "Shadery Slang"
 
 msgid "Slang Error"
-msgstr ""
+msgstr "Chyba Slang"
 
 msgid "Vérité Debug"
-msgstr ""
+msgstr "Ladenie Vérité"
 
 msgid "Dynarec Settings…"
-msgstr ""
+msgstr "Nastavenia Dynarec…"
 
 msgid "Vérité Dynarec Settings"
-msgstr ""
+msgstr "Nastavenia Dynarec Vérité"
 
 msgid "Force interpreter"
-msgstr ""
+msgstr "Vynútiť interpreter"
 
 msgid "Direct block chaining"
-msgstr ""
+msgstr "Priame zreťazenie blokov"
 
 msgid "Compile self-loops"
-msgstr ""
+msgstr "Kompilovať samosmyčky"
 
 msgid "Optimize intermediate code"
-msgstr ""
+msgstr "Optimalizovať medzikód"
 
 msgid "Maximum instructions per block"
-msgstr ""
+msgstr "Maximum inštrukcií na blok"
 
 msgid "Allow one depth step in multipass blending"
-msgstr ""
+msgstr "Povoliť jeden hĺbkový krok vo viacprechodovom miešaní"
 
 msgid "Clock Overrides…"
-msgstr ""
+msgstr "Prepísanie taktov…"
 
 msgid "Vérité Clock Overrides"
-msgstr ""
+msgstr "Prepísanie taktov Vérité"
 
 msgid "Guest PLL"
-msgstr ""
+msgstr "PLL hosťa"
 
 msgid "RISC clock (SClk)"
-msgstr ""
+msgstr "Takt RISC (SClk)"
 
 msgid "Memory clock (MClk)"
-msgstr ""
+msgstr "Takt pamäte (MClk)"
 
 msgid "Native pixel clock (PClk)"
-msgstr ""
+msgstr "Natívny pixelový takt (PClk)"
 
 msgid "Log Dynarec Statistics"
-msgstr ""
+msgstr "Zaznamenávať štatistiky Dynarec"
 
 msgid "Disable APIC"
-msgstr ""
+msgstr "Vypnúť APIC"
 
 msgid "Base memory"
-msgstr ""
+msgstr "Základná pamäť"
 
 msgid "Clock 1"
-msgstr ""
+msgstr "Takt 1"
 
 msgid "Clock 2"
-msgstr ""
+msgstr "Takt 2"
 
 msgid "Chain address"
-msgstr ""
+msgstr "Adresa reťazenia"
 
 msgid "Unit 0"
-msgstr ""
+msgstr "Jednotka 0"
 
 msgid "Unit 1"
-msgstr ""
+msgstr "Jednotka 1"
 
 msgid "Unit 2"
-msgstr ""
+msgstr "Jednotka 2"
 
 msgid "Unit 3"
-msgstr ""
+msgstr "Jednotka 3"
 
 msgid "Power-off delay (ms)"
-msgstr ""
+msgstr "Oneskorenie vypnutia (ms)"
 
 msgid "Raise system suspend NMI when enabled"
-msgstr ""
+msgstr "Vyvolať NMI uspania systému, ak je povolené"
 
 msgid "Plug and Play"
-msgstr ""
+msgstr "Plug and Play"
 
 msgid "ISA Plug and Play"
-msgstr ""
+msgstr "ISA Plug and Play"
 
 msgid "Default/legacy address"
-msgstr ""
+msgstr "Predvolená/staršia adresa"
 
 msgid "Default/legacy IRQ"
-msgstr ""
+msgstr "Predvolené/staršie IRQ"
 
 msgid "IRQ (jumper)"
-msgstr ""
+msgstr "IRQ (jumper)"
 
 msgid "Address (jumper)"
-msgstr ""
+msgstr "Adresa (jumper)"
 
 msgid "DMA (jumper)"
-msgstr ""
+msgstr "DMA (jumper)"
 
 msgid "Chipset register address (JP3)"
-msgstr ""
+msgstr "Adresa registra čipsetu (JP3)"
 
 msgid "IDE channel (JP4)"
-msgstr ""
+msgstr "Kanál IDE (JP4)"
 
 msgid "Primary"
-msgstr ""
+msgstr "Primárny"
 
 msgid "Secondary"
-msgstr ""
+msgstr "Sekundárny"
 
 msgid "Channel IRQ (JP15)"
-msgstr ""
+msgstr "IRQ kanála (JP15)"
 
 msgid "Enable secondary controller"
-msgstr ""
+msgstr "Povoliť sekundárny radič"
 
 msgid "Secondary controller IRQ"
-msgstr ""
+msgstr "IRQ sekundárneho radiča"
 
 msgid "Secondary controller DMA"
-msgstr ""
+msgstr "DMA sekundárneho radiča"
 
 msgid "Floppy controller enabled (jumper)"
-msgstr ""
+msgstr "Radič disketovej mechaniky povolený (jumper)"
 
 msgid "DMA 2 (Fixed IRQ 6)"
-msgstr ""
+msgstr "DMA 2 (pevné IRQ 6)"
 
 msgid "1.2MB Spindle Speed"
-msgstr ""
+msgstr "Rýchlosť vretena 1.2MB"
 
 msgid "Single Speed"
-msgstr ""
+msgstr "Jedna rýchlosť"
 
 msgid "Dual Speed"
-msgstr ""
+msgstr "Dve rýchlosti"
 
 msgid "Drive Position 0 Type"
-msgstr ""
+msgstr "Typ mechaniky na pozícii 0"
 
 msgid "No Drive / Other (720KB, 8 inch)"
-msgstr ""
+msgstr "Žiadna mechanika / Iná (720KB, 8 palcov)"
 
 msgid "360KB or 1.2MB"
-msgstr ""
+msgstr "360KB alebo 1.2MB"
 
 msgid "Drive Position 1 Type"
-msgstr ""
+msgstr "Typ mechaniky na pozícii 1"
 
 msgid "Drive Position 2 Type"
-msgstr ""
+msgstr "Typ mechaniky na pozícii 2"
 
 msgid "Drive Position 3 Type"
-msgstr ""
+msgstr "Typ mechaniky na pozícii 3"
 
 msgid "Zero wait state"
-msgstr ""
+msgstr "Nulový čakací stav"
 
 msgid "Write to the file immediately"
-msgstr ""
+msgstr "Zapisovať do súboru okamžite"
 
 msgid "Connection handshake sounds"
-msgstr ""
+msgstr "Zvuky handshake pripojenia"
 
 msgid "Simple"
-msgstr ""
+msgstr "Jednoduché"
 
 msgid "Full (answer tone, negotiation and training)"
-msgstr ""
+msgstr "Úplné (odpoveďový tón, vyjednávanie a tréning)"
 
 msgid "Fax and voice AT class support"
-msgstr ""
+msgstr "Podpora tried AT pre fax a hlas"
 
 msgid "Class 0"
-msgstr ""
+msgstr "Trieda 0"
 
 msgid "Class 1"
-msgstr ""
+msgstr "Trieda 1"
 
 msgid "Class 0 + Class 1"
-msgstr ""
+msgstr "Trieda 0 + Trieda 1"
 
 msgid "Class 8 (voice)"
-msgstr ""
+msgstr "Trieda 8 (hlas)"
 
 msgid "Class 0 + Class 8"
-msgstr ""
+msgstr "Trieda 0 + Trieda 8"
 
 msgid "Class 0 + Class 1 + Class 8"
-msgstr ""
+msgstr "Trieda 0 + Trieda 1 + Trieda 8"
 
 msgid "PPP authentication"
-msgstr ""
+msgstr "Overenie PPP"
 
 msgid "MPPE key strength policy"
-msgstr ""
+msgstr "Politika sily kľúča MPPE"
 
 msgid "Required (strongest offered)"
-msgstr ""
+msgstr "Vyžadované (najsilnejšie ponúknuté)"
 
 msgid "40+56-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+56-bit (vyžadovať 40-bit)"
 
 msgid "40+128-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+128-bit (vyžadovať 40-bit)"
 
 msgid "56+128-Bit (require 56-Bit)"
-msgstr ""
+msgstr "56+128-bit (vyžadovať 56-bit)"
 
 msgid "40+56+128-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+56+128-bit (vyžadovať 40-bit)"
 
 msgid "PPP payload compression"
-msgstr ""
+msgstr "Kompresia dát PPP"
 
 msgid "Prefer Stac LZS Extended to MPPC"
-msgstr ""
+msgstr "Uprednostniť Stac LZS Extended pred MPPC"
 
 msgid "Prefer MPPC to Stac LZS Extended"
-msgstr ""
+msgstr "Uprednostniť MPPC pred Stac LZS Extended"
 
 msgid "Prefer Predictor Type 1 to Stac LZS Extended / MPPC"
-msgstr ""
+msgstr "Uprednostniť Predictor Type 1 pred Stac LZS Extended / MPPC"
 
 msgid "CCP negotiation mode"
-msgstr ""
+msgstr "Režim vyjednávania CCP"
 
 msgid "Disabled (skip CCP phase entirely)"
-msgstr ""
+msgstr "Zakázané (úplne preskočiť fázu CCP)"
 
 msgid "Passive (respond to peer requests only)"
-msgstr ""
+msgstr "Pasívne (odpovedať iba na požiadavky protistrany)"
 
 msgid "IPCP header compression"
-msgstr ""
+msgstr "Kompresia hlavičiek IPCP"
 
 msgid "Allow VJ TCP/IP header compression (slot IDs compression allowed)"
-msgstr ""
+msgstr "Povoliť kompresiu hlavičiek VJ TCP/IP (kompresia ID slotov povolená)"
 
 msgid "Require VJ TCP/IP header compression (compress slot IDs disabled)"
-msgstr ""
+msgstr "Vyžadovať kompresiu hlavičiek VJ TCP/IP (kompresia ID slotov zakázaná)"
 
 msgid "MPPE key state mode"
-msgstr ""
+msgstr "Režim stavu kľúča MPPE"
 
 msgid "Offer stateless"
-msgstr ""
+msgstr "Ponúknuť bezstavový"
 
 msgid "Offer stateful"
-msgstr ""
+msgstr "Ponúknuť stavový"
 
 msgid "Require stateless"
-msgstr ""
+msgstr "Vyžadovať bezstavový"
 
 msgid "Require stateful"
-msgstr ""
+msgstr "Vyžadovať stavový"
 
 msgid "Auto-negotiate (stateless preferred, stateful fallback)"
-msgstr ""
+msgstr "Automatické vyjednávanie (preferovaný bezstavový, záložný stavový)"
 
 msgid "Auto-negotiate (stateful preferred, stateless fallback)"
-msgstr ""
+msgstr "Automatické vyjednávanie (preferovaný stavový, záložný bezstavový)"
 
 msgid "MPPE specification format"
-msgstr ""
+msgstr "Formát špecifikácie MPPE"
 
 msgid "Standard MS-MPPE (RFC 3078 / Type 18)"
-msgstr ""
+msgstr "Štandardné MS-MPPE (RFC 3078 / Type 18)"
 
 msgid "Legacy draft MPPE (40/128-bit only, tolerate obsolete D bit)"
-msgstr ""
+msgstr "Starý návrh MPPE (iba 40/128-bit, tolerovať zastaraný bit D)"
 
 msgid "LCP address/control field compression (ACFC)"
-msgstr ""
+msgstr "Kompresia poľa adresy/riadenia LCP (ACFC)"
 
 msgid "Disabled (always send 2-byte header 0xFF03)"
-msgstr ""
+msgstr "Zakázané (vždy posielať 2-bajtovú hlavičku 0xFF03)"
 
 msgid "Offer ACFC"
-msgstr ""
+msgstr "Ponúknuť ACFC"
 
 msgid "Require ACFC"
-msgstr ""
+msgstr "Vyžadovať ACFC"
 
 msgid "LCP protocol field compression (PFC)"
-msgstr ""
+msgstr "Kompresia poľa protokolu LCP (PFC)"
 
 msgid "Disabled (always send 2-byte protocol ID)"
-msgstr ""
+msgstr "Zakázané (vždy posielať 2-bajtové ID protokolu)"
 
 msgid "Offer PFC (compress 0x0021 to 0x21)"
-msgstr ""
+msgstr "Ponúknuť PFC (komprimovať 0x0021 na 0x21)"
 
 msgid "Require PFC"
-msgstr ""
+msgstr "Vyžadovať PFC"
 
 msgid "IPCP DNS/WINS information delivery"
-msgstr ""
+msgstr "Doručovanie informácií DNS/WINS cez IPCP"
 
 msgid "Don't supply name servers"
-msgstr ""
+msgstr "Neposkytovať servery názvov"
 
 msgid "Offer primary/secondary DNS & WINS"
-msgstr ""
+msgstr "Ponúknuť primárny/sekundárny DNS a WINS"
 
 msgid "Require client to accept primary/secondary DNS & WINS"
-msgstr ""
+msgstr "Vyžadovať, aby klient prijal primárny/sekundárny DNS a WINS"
 
 msgid "PPP Numbered-Mode (RFC 1663 reliable link)"
-msgstr ""
+msgstr "PPP Numbered-Mode (spoľahlivé spojenie RFC 1663)"
 
 msgid "Automatic (when the peer asks)"
-msgstr ""
+msgstr "Automaticky (keď o to protistrana požiada)"
 
 msgid "Enabled (request and accept)"
-msgstr ""
+msgstr "Povolené (požiadať a prijať)"
 
 msgid "PPP Numbered-Mode window"
-msgstr ""
+msgstr "Okno PPP Numbered-Mode"
 
 msgid "1 frame (modulo 8)"
-msgstr ""
+msgstr "1 rámec (modulo 8)"
 
 msgid "3 frames (modulo 8)"
-msgstr ""
+msgstr "3 rámce (modulo 8)"
 
 msgid "7 frames (modulo 8)"
-msgstr ""
+msgstr "7 rámcov (modulo 8)"
 
 msgid "PPP Self-Describing-Pad (RFC 1570)"
-msgstr ""
+msgstr "PPP Self-Describing-Pad (RFC 1570)"
 
 msgid "Pad when the peer asks"
-msgstr ""
+msgstr "Vypĺňať, keď o to protistrana požiada"
 
 msgid "Request and pad when asked"
-msgstr ""
+msgstr "Požiadať a vypĺňať na požiadanie"
 
 msgid "PPP Callback delay"
-msgstr ""
+msgstr "Oneskorenie spätného volania PPP"
 
 msgid "2 seconds"
-msgstr ""
+msgstr "2 sekundy"
 
 msgid "5 seconds"
-msgstr ""
+msgstr "5 sekúnd"
 
 msgid "PPP Link Quality Monitoring (RFC 1989)"
-msgstr ""
+msgstr "PPP Link Quality Monitoring (RFC 1989)"
 
 msgid "Report when the peer asks"
-msgstr ""
+msgstr "Hlásiť, keď o to protistrana požiada"
 
 msgid "Request and report"
-msgstr ""
+msgstr "Požiadať a hlásiť"
 
 msgid "PPP FCS-Alternatives (32-bit FCS)"
-msgstr ""
+msgstr "PPP FCS-Alternatives (32-bitové FCS)"
 
 msgid "Disabled (16-bit FCS)"
-msgstr ""
+msgstr "Zakázané (16-bitové FCS)"
 
 msgid "Accept when the peer asks"
-msgstr ""
+msgstr "Prijať, keď o to protistrana požiada"
 
 msgid "Offer 32-bit FCS"
-msgstr ""
+msgstr "Ponúknuť 32-bitové FCS"
 
 msgid "PPP Compound-Frames (RFC 1570, receive)"
-msgstr ""
+msgstr "PPP Compound-Frames (RFC 1570, príjem)"
 
 msgid "Accept (also enables Self-Describing-Pad)"
-msgstr ""
+msgstr "Prijať (povolí aj Self-Describing-Pad)"
 
 msgid "Raw SPP with handshaking"
-msgstr ""
+msgstr "Surový SPP s handshakingom"
 
 msgid "Command set (DS1-1,2)"
-msgstr ""
+msgstr "Sada príkazov (DS1-1,2)"
 
 msgid "Data format (DS1-3)"
-msgstr ""
+msgstr "Formát dát (DS1-3)"
 
 msgid "Command set default"
-msgstr ""
+msgstr "Predvolená sada príkazov"
 
 msgid "Binary"
-msgstr ""
+msgstr "Binárny"
 
 msgid "Operation mode (DS1-4,5)"
-msgstr ""
+msgstr "Prevádzkový režim (DS1-4,5)"
 
 msgid "Point"
-msgstr ""
+msgstr "Bod"
 
 msgid "Suppressed"
-msgstr ""
+msgstr "Potlačené"
 
 msgid "Switch stream"
-msgstr ""
+msgstr "Prepínaný stream"
 
 msgid "Stream"
-msgstr ""
+msgstr "Stream"
 
 msgid "Remote request"
-msgstr ""
+msgstr "Vzdialená požiadavka"
 
 msgid "Origin type (DS1-6)"
-msgstr ""
+msgstr "Typ počiatku (DS1-6)"
 
 msgid "Absolute"
-msgstr ""
+msgstr "Absolútny"
 
 msgid "Relative"
-msgstr ""
+msgstr "Relatívny"
 
 msgid "Unit of measure (DS1-7)"
-msgstr ""
+msgstr "Merná jednotka (DS1-7)"
 
 msgid "Inches"
-msgstr ""
+msgstr "Palce"
 
 msgid "Millimeters"
-msgstr ""
+msgstr "Milimetre"
 
 msgid "Always transmit (DS1-8)"
-msgstr ""
+msgstr "Vždy vysielať (DS1-8)"
 
 msgid "Baud rate (DS2-1..3)"
-msgstr ""
+msgstr "Prenosová rýchlosť (DS2-1..3)"
 
 msgid "Parity (DS2-4,5)"
-msgstr ""
+msgstr "Parita (DS2-4,5)"
 
 msgid "Odd"
-msgstr ""
+msgstr "Nepárna"
 
 msgid "Even"
-msgstr ""
+msgstr "Párna"
 
 msgid "Stop bits (DS2-6)"
-msgstr ""
+msgstr "Stop bity (DS2-6)"
 
 msgid "DSR monitor (DS2-7)"
-msgstr ""
+msgstr "Monitor DSR (DS2-7)"
 
 msgid "Data length (DS2-8)"
-msgstr ""
+msgstr "Dĺžka dát (DS2-8)"
 
 msgid "7 bits"
-msgstr ""
+msgstr "7 bitov"
 
 msgid "8 bits"
-msgstr ""
+msgstr "8 bitov"
 
 msgid "Transfer rate (DS3-1..3)"
-msgstr ""
+msgstr "Prenosová rýchlosť (DS3-1..3)"
 
 msgid "Maximum"
-msgstr ""
+msgstr "Maximum"
 
 msgid "Origin location (DS3-4)"
-msgstr ""
+msgstr "Umiestnenie počiatku (DS3-4)"
 
 msgid "Upper left"
-msgstr ""
+msgstr "Vľavo hore"
 
 msgid "Lower left"
-msgstr ""
+msgstr "Vľavo dole"
 
 msgid "Data terminator (DS3-6,7)"
-msgstr ""
+msgstr "Ukončovač dát (DS3-6,7)"
 
 msgid "Resolution (Bit Pad Two / MM)"
-msgstr ""
+msgstr "Rozlíšenie (Bit Pad Two / MM)"
 
 msgid "Cursor output code (Bit Pad Two)"
-msgstr ""
+msgstr "Výstupný kód kurzora (Bit Pad Two)"
 
 msgid "Output A"
-msgstr ""
+msgstr "Výstup A"
 
 msgid "Output B"
-msgstr ""
+msgstr "Výstup B"
 
 msgid "JP1: Manufacturing mode"
-msgstr ""
+msgstr "JP1: Výrobný režim"
 
 msgid "JP2: Redirect console to COM2"
-msgstr ""
+msgstr "JP2: Presmerovať konzolu na COM2"
 
 msgid "JP3: Enable flash write"
-msgstr ""
+msgstr "JP3: Povoliť zápis do flash"
 
 msgid "JP4: Reduced clock rate"
-msgstr ""
+msgstr "JP4: Znížená taktovacia frekvencia"
 
 msgid "JP5: User jumper"
-msgstr ""
+msgstr "JP5: Používateľský jumper"
 
 msgid "Initialize EISA configuration store"
-msgstr ""
+msgstr "Inicializovať úložisko konfigurácie EISA"
 
 msgid "External cache"
-msgstr ""
+msgstr "Externá cache"
 
 msgid "Boot logo"
-msgstr ""
+msgstr "Logo pri štarte"
 
 msgid "Logo 2"
-msgstr ""
+msgstr "Logo 2"
 
 msgid "Logo 3"
-msgstr ""
+msgstr "Logo 3"
 
 msgid "Memory card inserted"
-msgstr ""
+msgstr "Pamäťová karta vložená"
 
 msgid "Backlit LCD"
-msgstr ""
+msgstr "Podsvietený LCD"
 
 msgid "Improved-contrast LCD"
-msgstr ""
+msgstr "LCD so zlepšeným kontrastom"
 
 msgid "IBM 5144 monochrome CRT"
-msgstr ""
+msgstr "Monochromatický CRT IBM 5144"
 
 msgid "IBM 5145 color CRT"
-msgstr ""
+msgstr "Farebný CRT IBM 5145"
 
 msgid "TV connector 8285989 (composite)"
-msgstr ""
+msgstr "TV konektor 8285989 (kompozitný)"
 
 msgid "Composite model"
-msgstr ""
+msgstr "Kompozitný model"
 
 msgid "Old CGA"
-msgstr ""
+msgstr "Staré CGA"
 
 msgid "New CGA"
-msgstr ""
+msgstr "Nové CGA"
 
 msgid "Serial/parallel adapter"
-msgstr ""
+msgstr "Sériový/paralelný adaptér"
 
 msgid "Clock option"
-msgstr ""
+msgstr "Možnosť hodín"
 
 msgid "Japanese (Font 16)"
-msgstr ""
+msgstr "Japonské (písmo 16)"
 
 msgid "Japanese (Font 24)"
-msgstr ""
+msgstr "Japonské (písmo 24)"
 
 msgid "Japanese (5250 Emulation)"
-msgstr ""
+msgstr "Japonské (emulácia 5250)"
 
 msgid "Simplified Chinese (Font 24)"
-msgstr ""
+msgstr "Zjednodušená čínština (písmo 24)"
 
 msgid "A (Font 16)"
-msgstr ""
+msgstr "A (písmo 16)"
 
 msgid "B (Font 24)"
-msgstr ""
+msgstr "B (písmo 24)"
 
 msgid "EISA slot"
-msgstr ""
+msgstr "Slot EISA"
 
 msgid "EISA configuration ID type"
-msgstr ""
+msgstr "Typ ID konfigurácie EISA"
 
 msgid "Slot 1"
-msgstr ""
+msgstr "Slot 1"
 
 msgid "Slot 2"
-msgstr ""
+msgstr "Slot 2"
 
 msgid "Slot 3"
-msgstr ""
+msgstr "Slot 3"
 
 msgid "Slot 4"
-msgstr ""
+msgstr "Slot 4"
 
 msgid "Boot ROM"
-msgstr ""
+msgstr "Boot ROM"
 
 msgid "Memory Address"
-msgstr ""
+msgstr "Adresa pamäte"
 
 msgid "Remote boot (SW6)"
-msgstr ""
+msgstr "Vzdialený štart (SW6)"
 
 msgid "Remote boot timeout (SW7)"
-msgstr ""
+msgstr "Časový limit vzdialeného štartu (SW7)"
 
 msgid "30 seconds"
-msgstr ""
+msgstr "30 sekúnd"
 
 msgid "150 seconds"
-msgstr ""
+msgstr "150 sekúnd"
 
 msgid "Boot ROM image"
-msgstr ""
+msgstr "Obraz Boot ROM"
 
 msgid "Duplex (EEPROM)"
-msgstr ""
+msgstr "Duplex (EEPROM)"
 
 msgid "Half duplex"
-msgstr ""
+msgstr "Poloduplex"
 
 msgid "Full duplex (10BASE-T)"
-msgstr ""
+msgstr "Plný duplex (10BASE-T)"
 
 msgid "Full duplex (10BASE-T and AUI)"
-msgstr ""
+msgstr "Plný duplex (10BASE-T a AUI)"
 
 msgid "Enable SCSI BIOS"
-msgstr ""
+msgstr "Povoliť SCSI BIOS"
 
 msgid "Daughter card address"
-msgstr ""
+msgstr "Adresa dcérskej karty"
 
 msgid "Daughter card IRQ"
-msgstr ""
+msgstr "IRQ dcérskej karty"
 
 msgid "Daughter card DMA"
-msgstr ""
+msgstr "DMA dcérskej karty"
 
 msgid "Enable IDE (secondary channel)"
-msgstr ""
+msgstr "Povoliť IDE (sekundárny kanál)"
 
 msgid "Enable MPU-401"
-msgstr ""
+msgstr "Povoliť MPU-401"
 
 msgid "Chip revision"
-msgstr ""
+msgstr "Revízia čipu"
 
 msgid "Pass MIDI to external output"
-msgstr ""
+msgstr "Posielať MIDI na externý výstup"
 
 msgid "Enable SCSI"
-msgstr ""
+msgstr "Povoliť SCSI"
 
 msgid "Wave port"
-msgstr ""
+msgstr "Port Wave"
 
 msgid "Mix rear channels into the stereo output"
-msgstr ""
+msgstr "Primiešať zadné kanály do stereo výstupu"
 
 msgid "Game port"
-msgstr ""
+msgstr "Port pre joystick"
 
 msgid "Write diagnostic log"
-msgstr ""
+msgstr "Zapisovať diagnostický log"
 
 msgid "Write register trace (Warning: Very large!)"
-msgstr ""
+msgstr "Zapisovať trasovanie registrov (Pozor: Veľmi veľké!)"
 
 msgid "16-bit recording daughter card"
-msgstr ""
+msgstr "16-bitová dcérska karta pre nahrávanie"
 
 msgid "IBM 5272 color"
-msgstr ""
+msgstr "Farebný IBM 5272"
 
 msgid "IBM 5151 monochrome"
-msgstr ""
+msgstr "Monochromatický IBM 5151"
 
 msgid "Monochrome display type"
-msgstr ""
+msgstr "Typ monochromatického displeja"
 
 msgid "White"
-msgstr ""
+msgstr "Biela"
 
 msgid "All Points Addressable board"
-msgstr ""
+msgstr "Karta All Points Addressable"
 
 msgid "Bus width"
-msgstr ""
+msgstr "Šírka zbernice"
 
 msgid "Assigned by the BIOS"
-msgstr ""
+msgstr "Pridelené BIOSom"
 
 msgid "Coprocessor bus I/O width (JU1)"
-msgstr ""
+msgstr "Šírka I/O zbernice koprocesora (JU1)"
 
 msgid "8-bit (top pins closed - required for XT-class 8-bit slots)"
-msgstr ""
+msgstr "8-bit (horné piny uzavreté - vyžadované pre 8-bitové sloty triedy XT)"
 
 msgid "GPU raster backend (uses 1 render thread)"
-msgstr ""
+msgstr "Rasterizačný backend GPU (používa 1 renderovacie vlákno)"
 
 msgid "Off (CPU renderer)"
-msgstr ""
+msgstr "Vypnuté (renderer CPU)"
 
 msgid "Video capture"
-msgstr ""
+msgstr "Video záznam"
 
 msgid "Video capture:"
-msgstr ""
+msgstr "Video záznam:"
 
 msgid "Direct V-Port input"
-msgstr ""
+msgstr "Priamy vstup V-Port"
 
 msgid "Memory option"
-msgstr ""
+msgstr "Možnosť pamäte"
 
 msgid "None (GB1024)"
-msgstr ""
+msgstr "Žiadna (GB1024)"
 
 msgid "Onboard LCD bus"
-msgstr ""
+msgstr "Zbernica LCD na doske"
 
 msgid "Wiring"
-msgstr ""
+msgstr "Zapojenie"
 
 msgid "4-bit"
-msgstr ""
+msgstr "4-bit"
 
 msgid "Columns"
-msgstr ""
+msgstr "Stĺpce"
 
 msgid "Rows"
-msgstr ""
+msgstr "Riadky"
 
 msgid "Blue"
-msgstr ""
+msgstr "Modrá"
 
 msgid "Dot spacing"
-msgstr ""
+msgstr "Rozstup bodov"
 
 msgid "Panel"
-msgstr ""
+msgstr "Panel"
 
 msgid "Dark background, bright text"
-msgstr ""
+msgstr "Tmavé pozadie, svetlý text"
 
 msgid "Bright background, dark text"
-msgstr ""
+msgstr "Svetlé pozadie, tmavý text"
 
 msgid "Power Graphic window"
-msgstr ""
+msgstr "Okno Power Graphic"
 
 msgid "PCB revision"
-msgstr ""
+msgstr "Revízia PCB"
 
 msgid "Product ID low bits strap"
-msgstr ""
+msgstr "Strap nižších bitov ID produktu"
 
 msgid "Diagnostic log"
-msgstr ""
+msgstr "Diagnostický log"
 
 msgid "Summary"
-msgstr ""
+msgstr "Súhrn"
 
 msgid "Registers"
-msgstr ""
+msgstr "Registre"
 
 msgid "Everything (slow)"
-msgstr ""
+msgstr "Všetko (pomalé)"
 
 msgid "Video BIOS"
-msgstr ""
+msgstr "Video BIOS"
 
 msgid "Board"
-msgstr ""
+msgstr "Doska"
 
 msgid "Chip"
-msgstr ""
+msgstr "Čip"
 
 msgid "PCX2 REVISION register"
-msgstr ""
+msgstr "Register PCX2 REVISION"
 
 msgid "PCI revision ID"
-msgstr ""
+msgstr "ID revízie PCI"
 
 msgid "Subsystem vendor ID"
-msgstr ""
+msgstr "ID výrobcu subsystému"
 
 msgid "Subsystem ID"
-msgstr ""
+msgstr "ID subsystému"
 
 msgid "Interrupt acknowledge"
-msgstr ""
+msgstr "Potvrdenie prerušenia"
 
 msgid "Reading INTSTATUS clears it (measured)"
-msgstr ""
+msgstr "Čítanie INTSTATUS ho vymaže (nameraná hodnota)"
 
 msgid "Writing 1 to INTSTATUS"
-msgstr ""
+msgstr "Zápis 1 do INTSTATUS"
 
 msgid "SOFTRESET clears it"
-msgstr ""
+msgstr "SOFTRESET ho vymaže"
 
 msgid "Render time (microseconds)"
-msgstr ""
+msgstr "Čas renderovania (mikrosekundy)"
 
 msgid "Debug: draw a marker tile at the frame origin"
-msgstr ""
+msgstr "Ladenie: vykresliť značkovaciu dlaždicu na počiatku snímky"
 
 msgid "Logging"
-msgstr ""
+msgstr "Zaznamenávanie"
 
 msgid "Summary and speed every 100 frames"
-msgstr ""
+msgstr "Súhrn a rýchlosť každých 100 snímok"
 
 msgid "Every render and interrupt"
-msgstr ""
+msgstr "Každé renderovanie a prerušenie"
 
 msgid "Every register access"
-msgstr ""
+msgstr "Každý prístup k registru"
 
 msgid "Dump N frames to powervr_dumps"
-msgstr ""
+msgstr "Vypísať N snímok do powervr_dumps"
 
 msgid "Start dumping at frame"
-msgstr ""
+msgstr "Začať výpis od snímky"
 
 msgid "S3 Scenic/MX2 MPEG decoder"
-msgstr ""
+msgstr "Dekodér MPEG S3 Scenic/MX2"
 
 msgid "Scenic/MX2 video digitizer"
-msgstr ""
+msgstr "Video digitalizér Scenic/MX2"
 
 msgid "Direct LPB input"
-msgstr ""
+msgstr "Priamy vstup LPB"
 
 msgid "Video input digitizer"
-msgstr ""
+msgstr "Digitalizér video vstupu"
 
 msgid "Graphics Card"
-msgstr ""
+msgstr "Grafická karta"
 
 msgid "Graphics Adapter"
-msgstr ""
+msgstr "Grafický adaptér"
 
 msgid "Color Graphics Option"
-msgstr ""
+msgstr "Možnosť Color Graphics"
 
 msgid "Video input decoder"
-msgstr ""
+msgstr "Dekodér video vstupu"
 
 msgid "Model shared VRAM timing"
-msgstr ""
+msgstr "Modelovať časovanie zdieľanej VRAM"
 
 msgid "Model native RISC cache timing"
-msgstr ""
+msgstr "Modelovať časovanie natívnej cache RISC"
 
 msgid "Keep DMA enabled across card soft reset"
-msgstr ""
+msgstr "Ponechať DMA povolené po softvérovom resete karty"
 
 msgid "Allow packed RGB palette reads"
-msgstr ""
+msgstr "Povoliť čítanie zbalenej palety RGB"
 
 msgid "Enable VPX 3225D video pixel decoder"
-msgstr ""
+msgstr "Povoliť video pixelový dekodér VPX 3225D"
 
 msgid "16-bit (bottom pins closed - AT-class 16-bit slots only)"
-msgstr ""
+msgstr "16-bit (spodné piny uzavreté - iba 16-bitové sloty triedy AT)"
 
 msgid "A00 (Japanese)"
-msgstr ""
+msgstr "A00 (japonské)"
 
 msgid "A02 (European)"
-msgstr ""
+msgstr "A02 (európske)"
 
 msgid "FM radio"
-msgstr ""
+msgstr "FM rádio"
 
 msgid "Odd raster brightness (200-line mode)"
+msgstr "Jas nepárnych rastrových riadkov (200-riadkový režim)"
+
+msgid "Use GDC microcode"
 msgstr ""
 
 msgid "Linear interpolation (200-line graphics)"
-msgstr ""
+msgstr "Lineárna interpolácia (200-riadková grafika)"
 
 msgid "0% (black)"
-msgstr ""
+msgstr "0% (čierna)"
 
 msgid "Hardware Monitor"
-msgstr ""
+msgstr "Hardvérový monitor"
 
 msgid "Generic"
-msgstr ""
+msgstr "Generické"
 
 msgid "RS-MIDI Sound Module"
-msgstr ""
+msgstr "Zvukový modul RS-MIDI"
 
 msgid "Computer interface"
-msgstr ""
+msgstr "Rozhranie počítača"
 
 msgid "Any bit rate"
-msgstr ""
+msgstr "Ľubovoľná prenosová rýchlosť"
 
 msgid "PC-1 (31250 bps, NEC PC-9800)"
-msgstr ""
+msgstr "PC-1 (31250 bps, NEC PC-9800)"
 
 msgid "PC-2 (38400 bps, IBM PC/AT)"
-msgstr ""
+msgstr "PC-2 (38400 bps, IBM PC/AT)"
 
 msgid "NEC PC-9861K RS-232C Expansion Board"
-msgstr ""
+msgstr "Rozširujúca karta NEC PC-9861K RS-232C"
 
 msgid "Channel 2 (COM2) interrupt"
-msgstr ""
+msgstr "Prerušenie kanála 2 (COM2)"
 
 msgid "Channel 2 (COM2) bit rate (bps)"
-msgstr ""
+msgstr "Prenosová rýchlosť kanála 2 (COM2) (bps)"
 
 msgid "Channel 3 (COM3) interrupt"
-msgstr ""
+msgstr "Prerušenie kanála 3 (COM3)"
 
 msgid "Channel 3 (COM3) bit rate (bps)"
-msgstr ""
+msgstr "Prenosová rýchlosť kanála 3 (COM3) (bps)"
 
 msgid "PC-98 Window Accelerator Board"
-msgstr ""
+msgstr "Akcelerátorová karta pre Windows PC-98"
 
 msgid "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
-msgstr ""
+msgstr "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
 
 msgid "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
-msgstr ""
+msgstr "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
 
 msgid "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
-msgstr ""
+msgstr "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
-msgstr ""
+msgstr "Adresa okna VRAM B3 (SW1-1, SW1-2)"
 
 msgid "TFTP folder:"
-msgstr ""
+msgstr "Zložka TFTP:"
 
 msgid "Boot file:"
-msgstr ""
+msgstr "Štartovací súbor:"
 
 msgid "Select TFTP folder"
-msgstr ""
+msgstr "Vybrať zložku TFTP"
 
 msgid "Select boot file"
-msgstr ""
+msgstr "Vybrať štartovací súbor"
 
 msgid "Display output"
-msgstr ""
+msgstr "Výstup zobrazenia"
 
 msgid "VGA passthrough"
-msgstr ""
+msgstr "Presmerovanie VGA"
 
 msgid "Separate monitor"
-msgstr ""
+msgstr "Samostatný monitor"
 
 msgid "Send &underscore"
-msgstr ""
+msgstr "Odoslať &podčiarkovník"
 
 msgid "Type an underscore (Shift+RO)"
-msgstr ""
+msgstr "Napísať podčiarkovník (Shift+RO)"
 
 msgid "%1x"
-msgstr ""
+msgstr "%1x"
 
 msgid "&Properties"
-msgstr ""
+msgstr "&Vlastnosti"
 
 msgid "Data file: %1"
-msgstr ""
+msgstr "Dátový súbor: %1"
 
 msgid "Parent: %1"
-msgstr ""
+msgstr "Nadradený: %1"
 
 msgid "Host disk"
-msgstr ""
+msgstr "Disk hostiteľa"
 
 msgid "%1 RPM"
-msgstr ""
+msgstr "%1 RPM"
 
 msgid "File path: %1"
-msgstr ""
+msgstr "Cesta k súboru: %1"
 
 msgid "Model: %1"
-msgstr ""
+msgstr "Model: %1"
 
 msgid "Speed: %1"
-msgstr ""
+msgstr "Rýchlosť: %1"
 
 msgid "Image format: %1"
-msgstr ""
+msgstr "Formát obrazu: %1"
 
 msgid "Media"
-msgstr ""
+msgstr "Médiá"
 
 msgid "unlimited read"
-msgstr ""
+msgstr "neobmedzené čítanie"
 
 msgid "read"
-msgstr ""
+msgstr "čítanie"
 
 msgid "%1x read"
-msgstr ""
+msgstr "%1x čítanie"
 
 msgid "%1x write"
-msgstr ""
+msgstr "%1x zápis"
 
 msgid "write"
-msgstr ""
+msgstr "zápis"
 
 msgid "read/write"
-msgstr ""
+msgstr "čítanie/zápis"
 
 msgid "unlimited read/write"
-msgstr ""
+msgstr "neobmedzené čítanie/zápis"
 
 msgid "%1x read/write"
-msgstr ""
+msgstr "%1x čítanie/zápis"
 
 msgid "CD-ROM drive properties"
-msgstr ""
+msgstr "Vlastnosti mechaniky CD-ROM"
 
 msgid "Floppy drive properties"
-msgstr ""
+msgstr "Vlastnosti disketovej mechaniky"
 
 msgid "Hard disk properties"
-msgstr ""
+msgstr "Vlastnosti pevného disku"
 
 msgid "MD DATA drive properties"
-msgstr ""
+msgstr "Vlastnosti mechaniky MD DATA"
 
 msgid "Magneto-optical drive properties"
-msgstr ""
+msgstr "Vlastnosti magnetooptickej mechaniky"
 
 msgid "Removable disk drive properties"
-msgstr ""
+msgstr "Vlastnosti mechaniky vymeniteľného disku"
 
 msgid "Tape drive properties"
-msgstr ""
+msgstr "Vlastnosti páskovej mechaniky"
 
 msgid "FDC %1"
-msgstr ""
+msgstr "FDC %1"
 
 msgid "Add a new CD-ROM drive"
-msgstr ""
+msgstr "Pridať novú mechaniku CD-ROM"
 
 msgid "Add a new MD DATA drive"
-msgstr ""
+msgstr "Pridať novú mechaniku MD DATA"
 
 msgid "Add a new floppy drive"
-msgstr ""
+msgstr "Pridať novú disketovú mechaniku"
 
 msgid "Add a new magneto-optical drive"
-msgstr ""
+msgstr "Pridať novú magnetooptickú mechaniku"
 
 msgid "Add a new removable disk drive"
-msgstr ""
+msgstr "Pridať novú mechaniku vymeniteľného disku"
 
 msgid "Add a new tape drive"
-msgstr ""
+msgstr "Pridať novú páskovú mechaniku"
 
 msgid "No drives"
-msgstr ""
+msgstr "Žiadne mechaniky"
 
 msgid "No free channels"
-msgstr ""
+msgstr "Žiadne voľné kanály"
 
 msgid "Mitsumi interface (hosted)"
-msgstr ""
+msgstr "Rozhranie Mitsumi (hostené)"
 
 msgid "Mitsumi interface (Tandy VIS)"
-msgstr ""
+msgstr "Rozhranie Mitsumi (Tandy VIS)"
 
 msgid "SONY CDU31A interface"
-msgstr ""
+msgstr "Rozhranie SONY CDU31A"
 
 msgid "SONY/Creative interface"
-msgstr ""
+msgstr "Rozhranie SONY/Creative"
 
 msgid "TEAC CD-55A interface (8-bit)"
-msgstr ""
+msgstr "Rozhranie TEAC CD-55A (8-bit)"
 
 msgid "TEAC CD-55A interface (16-bit)"
-msgstr ""
+msgstr "Rozhranie TEAC CD-55A (16-bit)"
 
 msgid "Packet RAM"
-msgstr ""
+msgstr "Packet RAM"
 
 msgid "When \"None\" is selected, the network card will not be used."
-msgstr ""
+msgstr "Ak je vybrané \"Žiadna\", sieťová karta sa nepoužije."
 
 msgid "ECC"
-msgstr ""
+msgstr "ECC"
 
 msgid "Correctable error rate:"
-msgstr ""
+msgstr "Frekvencia opraviteľných chýb:"
 
 msgid " per hour"
-msgstr ""
+msgstr " za hodinu"
 
 msgid "Reported by the chipset; memory contents are not changed."
-msgstr ""
+msgstr "Hlásené čipsetom; obsah pamäte sa nemení."
 
 msgid "Software &keyboard"
-msgstr ""
+msgstr "Softvérová &klávesnica"
 
 msgid "Software Keyboard"
-msgstr ""
+msgstr "Softvérová klávesnica"
 
 msgid "Layout:"
-msgstr ""
+msgstr "Rozloženie:"
 
 msgid "Auto (match machine)"
-msgstr ""
+msgstr "Auto (podľa počítača)"
 
 msgid "Release All"
-msgstr ""
+msgstr "Uvoľniť všetko"
 
 msgid "Hold \"%1\" down"
-msgstr ""
+msgstr "Podržať \"%1\""
 
 msgid "&Layout"
-msgstr ""
+msgstr "&Rozloženie"
 
 msgid "&Release all held keys"
-msgstr ""
+msgstr "&Uvoľniť všetky podržané klávesy"
 
 msgid "PC-9801 (Classic / Katakana)"
-msgstr ""
+msgstr "PC-9801 (klasické / katakana)"
 
 msgid "PC-9801-119 (Extended / Hiragana)"
-msgstr ""
+msgstr "PC-9801-119 (rozšírené / hiragana)"
 
 msgid "Plug and Play (SW1)"
-msgstr ""
+msgstr "Plug and Play (SW1)"
 
 msgid "Machine group (SW2/SW3/SW11)"
-msgstr ""
+msgstr "Skupina počítača (SW2/SW3/SW11)"
 
 msgid "Group 1 (built-in FM and WSS)"
-msgstr ""
+msgstr "Skupina 1 (vstavané FM a WSS)"
 
 msgid "Group 3 (built-in WSS)"
-msgstr ""
+msgstr "Skupina 3 (vstavané WSS)"
 
 msgid "Groups 2/4/5 (use all board functions)"
-msgstr ""
+msgstr "Skupiny 2/4/5 (využiť všetky funkcie karty)"
 
 msgid "PnP DMA channels (SW7)"
-msgstr ""
+msgstr "Kanály DMA pre PnP (SW7)"
 
 msgid "One channel"
-msgstr ""
+msgstr "Jeden kanál"
 
 msgid "Two channels"
-msgstr ""
+msgstr "Dva kanály"
 
 msgid "FM interrupt (SW5/SW6)"
-msgstr ""
+msgstr "Prerušenie FM (SW5/SW6)"
 
 msgid "PCM interrupt (SW8/SW9)"
-msgstr ""
+msgstr "Prerušenie PCM (SW8/SW9)"
 
 msgid "Enable MIDI interrupt (SW10 off)"
-msgstr ""
+msgstr "Povoliť prerušenie MIDI (SW10 vypnutý)"
 
 msgid "Joystick port at 1480h"
-msgstr ""
+msgstr "Port pre joystick na 1480h"
 
 msgid "Sound BIOS at CC000H (SW4 off)"
-msgstr ""
+msgstr "Zvukový BIOS na CC000H (SW4 vypnutý)"
 
 msgid "PnP assigned"
-msgstr ""
+msgstr "Pridelené PnP"
 
 msgid "Not applicable (PnP off)"
-msgstr ""
+msgstr "Neuplatňuje sa (PnP vypnuté)"
 
 msgid "Not applicable (machine group)"
-msgstr ""
+msgstr "Neuplatňuje sa (skupina počítača)"
 
 msgid "Sparse"
-msgstr ""
+msgstr "Riedky"
 
 msgid "Preallocated"
-msgstr ""
+msgstr "Vopred alokovaný"
 
 msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
-msgstr ""
+msgstr "Vytvorí obraz okamžite; zaberá miesto na disku, iba ako sa zapisujú dáta. Vyžaduje súborový systém podporujúci riedke súbory."
 
 msgid "Reserve all of the disk space now without writing it. Where the file system cannot, the image is written with zeros."
-msgstr ""
+msgstr "Vyhradí všetko miesto na disku hneď bez zápisu. Ak to súborový systém nedokáže, obraz sa zapíše nulami."
 
 msgid "Write the whole image with zeros."
-msgstr ""
+msgstr "Zapíše celý obraz nulami."
 
 msgid "Parent image not found"
-msgstr ""
+msgstr "Nadradený obraz sa nenašiel"
 
 msgid "Select the parent image"
-msgstr ""
+msgstr "Vyberte nadradený obraz"
 
 msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
-msgstr ""
+msgstr "Nadradený obraz tohto obrazu QCOW2 sa nenašiel:\n%1\n\nChcete ho vyhľadať?"
 
 msgid "Could not change the parent image."
-msgstr ""
+msgstr "Nadradený obraz sa nepodarilo zmeniť."
 
 msgid "QCOW2, VHD and raw images"
-msgstr ""
+msgstr "Obrazy QCOW2, VHD a surové obrazy"
 
 msgid "Unsupported parent image"
-msgstr ""
+msgstr "Nepodporovaný nadradený obraz"
 
 msgid "A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."
-msgstr ""
+msgstr "Rozdielový obraz QCOW2 vyžaduje nadradený obraz QCOW2, VHD alebo surový obraz."
 
 msgid "Failed to read the parent image."
-msgstr ""
+msgstr "Nadradený obraz sa nepodarilo prečítať."
 
 msgid "The parent image of this disk image cannot be read."
-msgstr ""
+msgstr "Nadradený obraz tohto obrazu disku nie je možné prečítať."
 
 msgid "SB IRQ"
-msgstr ""
+msgstr "IRQ SB"
 
 msgid "SCSI address"
-msgstr ""
+msgstr "Adresa SCSI"
 
 msgid "SCSI IRQ"
+msgstr "IRQ SCSI"
+
+msgid "Drive type"
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
 msgstr ""

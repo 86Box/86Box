@@ -36,6 +36,7 @@
 #include <86box/sound.h>
 #include <86box/timer.h>
 #include <86box/upi42.h>
+#include <86box/m_mindset.h>
 #include <86box/plat_unused.h>
 
 #define MIND_SND_ROM_FILE "roms/sound/mindset/U16_253006-001.bin"

@@ -764,7 +764,7 @@ load_machine(void)
         { .old = "deskpro386_05_1988", .new = "deskpro386", .new_bios = "deskpro386_05_1988" },
         { .old = "mr495", .new = "ami495", .new_bios = "mr495" },
         { .old = "403tg_d", .new = "403tg", .new_bios = "403tg_d" },
-        { .old = "403tg_d_mr", .new = "403tg", .new_bios = "403tg_d_mr" },
+        { .old = "403tg_d_mr", .new = "403tg", .new_bios = "403tg_mr" },
         { .old = "aptiva510", .new = "pc330_6573", .new_bios = "aptiva510" },
         { .old = "ambradp60", .new = "batman", .new_bios = "ambradp60" },
         { .old = "dellxp60", .new = "batman", .new_bios = "dellxp60" },
@@ -873,7 +873,20 @@ load_machine(void)
     }
 
     cpu_f                    = NULL;
-    p                        = ini_section_get_string(cat, "cpu_family", NULL);
+    p = ini_section_get_string(cat, "cpu_family", NULL);
+    if (machines[machine].init == machine_pc9801da_init) {
+        /* Older configurations only stored the core speed. Keep the 16 MHz
+           position for both the stock CPU and the clock-doubled DRx2. */
+        const char *section = machines[machine].device->name;
+        const int   clock   = config_get_int(section, "cpu_clock", 0);
+        if (clock != 8 && clock != 16 && clock != 20) {
+            const int  old_speed = ini_section_get_int(cat, "cpu_speed", 0);
+            const int  low       = old_speed == 16000000 ||
+                                   (p && !strcmp(p, "cx486drx2") && old_speed == 32000000);
+            config_set_int(section, "cpu_clock", low ? 16 : 20);
+        }
+        config_delete_var(section, "skip_timer_checks");
+    }
     if (p) {
         /* Migrate CPU family changes. */
         if ((machines[machine].init == machine_at_deskpro386_init) && !strcmp(p, "i386dx"))
@@ -1027,6 +1040,10 @@ load_video(void)
             p = (char *) malloc((strlen("cl_gd5422_boca_isa") + 1) * sizeof(char));
             strcpy(p, "cl_gd5422_boca_isa");
             free_p = 1;
+        } else if (!strcmp(p, "radius_isa")) {
+            p = (char *) malloc((strlen("v7_vram_2_ergo") + 1) * sizeof(char));
+            strcpy(p, "v7_vram_2_ergo");
+            free_p = 1;
         }
         const device_t *gfx_dev = video_get_video_from_old_internal_name(p);
         if (gfx_dev == NULL) {
@@ -1112,6 +1129,8 @@ load_video(void)
         char key[32];
         snprintf(key, sizeof(key), "gfxcard_%d", i + 1);
         p = ini_section_get_string(cat, key, "none");
+        if (!strcmp(p, "radius_isa"))
+            p = "v7_vram_2_ergo";
         const device_t *gfx_dev = video_get_video_from_old_internal_name(p);
         if (gfx_dev == NULL)
             gfxcard[i] = config_known(video_get_video_from_internal_name(p), STRING_UNSUPPORTED_VIDEO, p);
@@ -2425,7 +2444,8 @@ load_hard_disks(void)
                 break;
         }
         p                   = ini_section_get_string(cat, temp, tmp2);
-        hdd[c].speed_preset = hdd_preset_get_from_internal_name(p);
+        /* Migrate the old name of the Toshiba MK2101MAN from v6.0. */
+        hdd[c].speed_preset = hdd_preset_get_from_internal_name(!strcmp(p, "HDD2616") ? "MK2101MAN" : p);
 
         /* Audio Profile */
         sprintf(temp, "hdd_%02i_audio", c + 1);
@@ -2761,7 +2781,11 @@ load_floppy_and_cdrom_drives(void)
                                        cdrom[c].bus_type == CDROM_BUS_HITACHI ? "hitachi_1503s" :
                                        cdrom[c].bus_type == CDROM_BUS_MKE ? "cr563" : "86cd");
         /* TODO: Configuration migration, remove when no longer needed. */
-        int cdrom_type = cdrom_get_from_internal_name(!strcmp(p, "goldstar") ? "goldstar_r560b" : p);
+        if (!strcmp(p, "goldstar"))
+            p = "goldstar_r560b";
+        else if (!strcmp(p, "toshiba_6720b"))
+            p = "toshiba_6702b";
+        int cdrom_type = cdrom_get_from_internal_name(p);
         if (cdrom_type == -1) {
             cdrom_type = cdrom_get_from_name(p);
             if (cdrom_type == -1)
@@ -2896,6 +2920,23 @@ load_floppy_and_cdrom_drives(void)
         if (*p != '\0')
             config_log("CD-ROM%d: %s\n", c, cdrom[c].image_path);
 #endif
+
+        if (cdrom_is_nec_changer(&cdrom[c])) {
+            /* Slot zero also accepts the legacy cdrom_NN_image_path key. */
+            for (int slot = 0; slot < NEC_CHANGER_SLOTS; slot++) {
+                sprintf(temp, "cdrom_%02i_changer_slot_%02i", c + 1, slot + 1);
+                p = ini_section_get_string(cat, temp, "");
+                if (p && *p && load_image_file(cdrom[c].changer_images[slot], p, NULL))
+                    fatal("Configuration: changer slot path too long\n");
+            }
+            if (!cdrom[c].changer_images[0][0])
+                snprintf(cdrom[c].changer_images[0], MAX_IMAGE_PATH_LEN,
+                         "%s", cdrom[c].image_path);
+            snprintf(cdrom[c].image_path, sizeof(cdrom[c].image_path),
+                     "%s", cdrom[c].changer_images[0]);
+            cdrom[c].changer_slot = 0;
+            cdrom[c].changer_loaded = 1;
+        }
 
         for (int i = 0; i < MAX_PREV_IMAGES; i++) {
             cdrom[c].image_history[i] = (char *) calloc((MAX_IMAGE_PATH_LEN + 1) << 1, sizeof(char));
@@ -3517,6 +3558,7 @@ load_other_peripherals(void)
     virtio_rng_enabled     = !!ini_section_get_int(cat, "virtio_rng_enabled", 0);
     virtio_balloon_enabled = !!ini_section_get_int(cat, "virtio_balloon_enabled", 0);
     unittester_enabled     = !!ini_section_get_int(cat, "unittester_enabled", 0);
+    courier_isa_enabled    = !!ini_section_get_int(cat, "courier_isa_enabled", 0);
     novell_keycard_enabled = !!ini_section_get_int(cat, "novell_keycard_enabled", 0);
     softpower_enabled      = !!ini_section_get_int(cat, "softpower_enabled", 0);
 
@@ -3534,6 +3576,9 @@ load_other_peripherals(void)
 
     if (!unittester_enabled)
         ini_section_delete_var(cat, "unittester_enabled");
+
+    if (!courier_isa_enabled)
+        ini_section_delete_var(cat, "courier_isa_enabled");
 
     if (!novell_keycard_enabled)
         ini_section_delete_var(cat, "novell_keycard_enabled");
@@ -4517,7 +4562,9 @@ save_machine(void)
     ini_section_set_string(cat, "machine", p);
 
     ini_section_set_string(cat, "cpu_family", cpu_f->internal_name);
-    ini_section_set_uint(cat, "cpu_speed", cpu_f->cpus[cpu].rspeed);
+    ini_section_set_uint(cat, "cpu_speed", cpu_follows_board(machine)
+                                             ? cpu_board_speed(machine, &cpu_f->cpus[cpu])
+                                             : cpu_f->cpus[cpu].rspeed);
     ini_section_set_double(cat, "cpu_multi", cpu_f->cpus[cpu].multi);
     if (cpu_override)
         ini_section_set_int(cat, "cpu_override", cpu_override);
@@ -4933,31 +4980,8 @@ save_net_conf(ini_section_t cat, const netcard_conf_t *nc, const char *pfx, int 
     snprintf(temp, sizeof(temp), "%snet_type", pfx);
     if ((nc == NULL) || (nc->net_type == def_type))
         ini_section_delete_var(cat, temp);
-    else {
-        switch (nc->net_type) {
-            case NET_TYPE_SLIRP:
-                ini_section_set_string(cat, temp, "slirp");
-                break;
-            case NET_TYPE_PCAP:
-                ini_section_set_string(cat, temp, "pcap");
-                break;
-            case NET_TYPE_VDE:
-                ini_section_set_string(cat, temp, "vde");
-                break;
-            case NET_TYPE_TAP:
-                ini_section_set_string(cat, temp, "tap");
-                break;
-            case NET_TYPE_NLSWITCH:
-                ini_section_set_string(cat, temp, "nlswitch");
-                break;
-            case NET_TYPE_NRSWITCH:
-                ini_section_set_string(cat, temp, "nrswitch");
-                break;
-            default:
-                ini_section_set_string(cat, temp, "none");
-                break;
-        }
-    }
+    else
+        ini_section_set_string(cat, temp, network_type_get_internal_name(nc->net_type));
 
     snprintf(temp, sizeof(temp), "%shost_device", pfx);
     if ((nc != NULL) && (nc->host_dev_name[0] != '\0') && strcmp(nc->host_dev_name, "none"))
@@ -5496,6 +5520,11 @@ save_other_peripherals(void)
         ini_section_delete_var(cat, "unittester_enabled");
     else
         ini_section_set_int(cat, "unittester_enabled", unittester_enabled);
+
+    if (courier_isa_enabled == 0)
+        ini_section_delete_var(cat, "courier_isa_enabled");
+    else
+        ini_section_set_int(cat, "courier_isa_enabled", courier_isa_enabled);
 
     if (novell_keycard_enabled == 0)
         ini_section_delete_var(cat, "novell_keycard_enabled");
@@ -6044,10 +6073,22 @@ save_floppy_and_cdrom_drives(void)
             ini_section_set_int(cat, temp, cdrom[c].pd_lun_1f_quirk);
 
         sprintf(temp, "cdrom_%02i_image_path", c + 1);
-        if ((cdrom[c].bus_type == 0) || (strlen(cdrom[c].image_path) == 0))
+        if ((cdrom[c].bus_type == 0) ||
+            (cdrom_is_nec_changer(&cdrom[c]) ? !cdrom[c].changer_images[0][0] :
+             !cdrom[c].image_path[0]))
             ini_section_delete_var(cat, temp);
         else
-            save_image_file(cat, temp, cdrom[c].image_path);
+            save_image_file(cat, temp, cdrom_is_nec_changer(&cdrom[c]) ?
+                            cdrom[c].changer_images[0] : cdrom[c].image_path);
+
+        for (int slot = 0; slot < NEC_CHANGER_SLOTS; slot++) {
+            sprintf(temp, "cdrom_%02i_changer_slot_%02i", c + 1, slot + 1);
+            if (!cdrom_is_nec_changer(&cdrom[c]) ||
+                !cdrom[c].changer_images[slot][0])
+                ini_section_delete_var(cat, temp);
+            else
+                save_image_file(cat, temp, cdrom[c].changer_images[slot]);
+        }
 
         save_playlist(cat, "cdrom", MEDIA_CDROM, c, cdrom[c].bus_type != 0);
 

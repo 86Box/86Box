@@ -11,6 +11,7 @@ function(add_pc98_floppy_test name source)
         ../../../src/device/serial_i8251.c
         ../../../src/device/lpt_pc98.c
         ../../../src/device/mouse_logibus.c
+        ../pc98_test_config.c
         ../../../src/device/mouse_pc98.c
         ../../../src/device/pc98_board.c
         ../../../src/device/pc98_bx4_xe10.c

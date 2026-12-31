@@ -236,6 +236,43 @@ writememl_ea_cpu(x86_cpu_t * const cpu, uint32_t s, uint32_t a, uint32_t v)
 #    define writememw_ea(s, a, v)   writememw_ea_cpu(cpu_cur, (s), (a), (v))
 #    define writememl_ea(s, a, v)   writememl_ea_cpu(cpu_cur, (s), (a), (v))
 
+/* Where aligned stores to the len bytes at a, all in one 64-byte chunk, may go
+   directly: the writememw() / writememl() hit, or on a page holding code
+   (page_lookup) a chunk where mem_write_ramw_page() / mem_write_raml_page()
+   would store the data and change no mask: no code in it, and all its bytes
+   dirty (store_full_mask) or the stored ones (store_fast_mask), with no
+   breakpoint armed and no entry held for the page. NULL when the C path is to
+   run. *tracked is set on a page holding code, which writememwl() /
+   writememll() reach: there they clear high_page, and so must the caller. */
+static __inline uint8_t *
+mem_direct_store_ptr(uint32_t a, uint32_t len, int *tracked)
+{
+    const uintptr_t w = writelookup2[a >> 12];
+#    ifndef USE_GDBSTUB
+    const page_t *p;
+    uint32_t      c;
+    uint64_t      bytes;
+#    endif
+
+    *tracked = (w == (uintptr_t) LOOKUP_INV);
+    if (!*tracked)
+        return (uint8_t *) (w + a);
+#    ifndef USE_GDBSTUB
+    p = page_lookup[a >> 12];
+    if (!p || cpu_dr_armed || (mem_held_num && mem_held_write_listed(a >> 12)))
+        return NULL;
+    c = (a >> PAGE_BYTE_MASK_SHIFT) & PAGE_BYTE_MASK_OFFSET_MASK;
+    if (!((p->store_full_mask >> c) & 1)) {
+        bytes = (((uint64_t) 1 << len) - 1) << (a & PAGE_BYTE_MASK_MASK);
+        if (!((p->store_fast_mask >> c) & 1) || ((p->byte_dirty_mask[c] & bytes) != bytes))
+            return NULL;
+    }
+    return &p->mem[a & 0xfff];
+#    else
+    return NULL;
+#    endif
+}
+
 /* With paging off and no debug register breakpoint armed, do_mmutranslate()
    has nothing to do: the _no_mmut accessors only read the addresses it fills
    in while paging is on. */
@@ -720,7 +757,7 @@ fastreadl_slow(uint32_t a)
         return *((uint32_t *) (((uintptr_t) &pccache2[a] & 0x00000000ffffffffULL) | ((uintptr_t) &pccache2[0] & 0xffffffff00000000ULL)));
     }
     val = fastreadw(a);
-    val |= (fastreadw(a + 2) << 16);
+    val |= ((uint32_t) fastreadw(a + 2) << 16);
     return val;
 }
 
@@ -846,7 +883,7 @@ fastreadl_fetch_slow(uint32_t a)
     }
     val = fastreadw_fetch(a);
     if (opcode_length[val & 0xff] > 2)
-        val |= (fastreadw(a + 2) << 16);
+        val |= ((uint32_t) fastreadw(a + 2) << 16);
     return val;
 }
 
@@ -956,7 +993,7 @@ geteal16(void)
     if (ea_outside_limit(4))
         return 0;
     return readmemw(easeg, cpu_state.eaaddr) |
-           (readmemw(easeg, cpu_state.eaaddr + 2) << 16);
+           ((uint32_t) readmemw(easeg, cpu_state.eaaddr + 2) << 16);
 }
 
 static __inline uint32_t
@@ -1035,13 +1072,17 @@ seteaq(uint64_t v)
             writememwl_2386(easeg + cpu_state.eaaddr, v);                                 \
         } else                                                                            \
             cpu_state.regs[cpu_rm].w = v
-#    define seteal16(v)                                                                   \
-        if (cpu_mod != 3) {                                                               \
-            CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 3); \
-            writememwl_2386(easeg + cpu_state.eaaddr, v);                                 \
-            writememwl_2386(easeg + cpu_state.eaaddr + 2, v >> 16);                       \
-        } else                                                                            \
-            cpu_state.regs[cpu_rm].l = v
+#    define seteal16(v)                                                                       \
+        do {                                                                                  \
+            if (cpu_mod != 3) {                                                               \
+                CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 3); \
+                writememwl_2386(easeg + cpu_state.eaaddr, v);                                 \
+                if (!cpu_state.abrt) {                                                        \
+                    writememwl_2386(easeg + cpu_state.eaaddr + 2, v >> 16);                   \
+                }                                                                             \
+            } else                                                                            \
+                cpu_state.regs[cpu_rm].l = v;                                                 \
+        } while (0)
 #    define seteal(v)                                                                     \
         if (cpu_mod != 3) {                                                               \
             CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 3); \
@@ -1121,7 +1162,7 @@ geteal16_cpu(x86_cpu_t * const cpu_cur)
     if (eal_r)
         return *eal_r;
     return readmemw_ea_cpu(cpu_cur, easeg, cpu_state.eaaddr) |
-           (readmemw_ea_cpu(cpu_cur, easeg, cpu_state.eaaddr + 2) << 16);
+           ((uint32_t) readmemw_ea_cpu(cpu_cur, easeg, cpu_state.eaaddr + 2) << 16);
 }
 #define geteal16() geteal16_cpu(cpu_cur)
 
@@ -1216,17 +1257,21 @@ seteaq(uint64_t v)
                 writememw_ea(easeg, cpu_state.eaaddr, v);                                 \
         } else                                                                            \
             cpu_state.regs[cpu_rm].w = v
-#    define seteal16(v)                                                                   \
-        if (cpu_mod != 3) {                                                               \
-            CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 3); \
-            if (eal_w)                                                                    \
-                *eal_w = v;                                                               \
-            else {                                                                        \
-                writememw_ea(easeg, cpu_state.eaaddr, v);                                 \
-                writememw_ea(easeg, cpu_state.eaaddr + 2, v >> 16);                       \
-            }                                                                             \
-        } else                                                                            \
-            cpu_state.regs[cpu_rm].l = v
+#    define seteal16(v)                                                                       \
+        do {                                                                                  \
+            if (cpu_mod != 3) {                                                               \
+                CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 3); \
+                if (eal_w)                                                                    \
+                    *eal_w = v;                                                               \
+                else {                                                                        \
+                    writememw_ea(easeg, cpu_state.eaaddr, v);                                 \
+                    if (!cpu_state.abrt) {                                                    \
+                        writememw_ea(easeg, cpu_state.eaaddr + 2, v >> 16);                   \
+                    }                                                                         \
+                }                                                                             \
+            } else                                                                            \
+                cpu_state.regs[cpu_rm].l = v;                                                 \
+        } while (0)
 #    define seteal(v)                                                                     \
         if (cpu_mod != 3) {                                                               \
             CHECK_WRITE_COMMON(cpu_state.ea_seg, cpu_state.eaaddr, cpu_state.eaaddr + 3); \

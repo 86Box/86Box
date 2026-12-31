@@ -416,7 +416,9 @@ static int ds_v42_n400(void)
    bits (ds_rx_put_bit), and the transmit-clocked timer is only a backstop for
    a receiver that delivers nothing.  0 = the default.  The bits are counted
    at line_bit_rate, so where receive is slower than that (V.90's upstream)
-   T400 is longer in proportion -- the safe direction.  The originator's T400
+   T400 is longer in proportion -- the safe direction.  x2 can start with
+   receive the faster (29333 down, 31200 up), and gives its rate
+   (ds_v42_set_t400_rx_rate).  The originator's T400
    (waiting for ADP) is unchanged. */
 static void ds_arm_t400(data_stack_t *s, int t400_ms)
 {
@@ -428,7 +430,7 @@ static void ds_arm_t400(data_stack_t *s, int t400_ms)
         return;
     }
     s->t400_ms = ms;
-    s->rx_t400_bits = (int) ((int64_t) ms*s->line_bit_rate/1000);
+    s->rx_t400_bits = (int) ((int64_t) ms*(s->t400_rx_rate > 0  ?  s->t400_rx_rate  :  s->line_bit_rate)/1000);
     if (s->rx_t400_bits < 1)
         s->rx_t400_bits = 1;
     v42_set_t400(s->v42, ms + DS_T400_TX_BACKSTOP_MS);
@@ -506,6 +508,12 @@ int ds_init_v44(data_stack_t *s, bool calling_party, bool detect, int line_bit_r
     ds_arm_t400(s, ds_v42_t400_ms());
     v42_restart(s->v42);
     return 0;
+}
+
+void ds_v42_set_t400_rx_rate(data_stack_t *s, int bit_rate)
+{
+    if (s)
+        s->t400_rx_rate = bit_rate;
 }
 
 void ds_v42_restart_t400(data_stack_t *s, int t400_ms)

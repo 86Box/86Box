@@ -165,9 +165,22 @@ voodoo_wake_fifo_thread(voodoo_t *voodoo)
     }
 }
 
+/* Hands the dwords counted in cmdfifo_pending to the FIFO thread. Called by the
+   CPU thread only: always before the guest can see the depth, and when it waits
+   for the FIFO thread, which may itself wait for the rest of a packet. */
+void
+voodoo_cmdfifo_publish(voodoo_t *voodoo)
+{
+    if (voodoo->cmdfifo_pending) {
+        ATOMIC_ADD(voodoo->cmdfifo_depth_wr, voodoo->cmdfifo_pending);
+        voodoo->cmdfifo_pending = 0;
+    }
+}
+
 void
 voodoo_wake_fifo_thread_now(voodoo_t *voodoo)
 {
+    voodoo_cmdfifo_publish(voodoo);
     thread_set_event(voodoo->wake_fifo_thread); /*Wake up FIFO thread if moving from idle*/
 }
 
@@ -176,6 +189,7 @@ voodoo_wake_timer(void *priv)
 {
     voodoo_t *voodoo = (voodoo_t *) priv;
 
+    voodoo_cmdfifo_publish(voodoo);
     thread_set_event(voodoo->wake_fifo_thread); /*Wake up FIFO thread if moving from idle*/
 }
 
@@ -242,8 +256,6 @@ static void
 voodoo_fifo_run(voodoo_t *voodoo)
 {
     while (!FIFO_EMPTY) {
-        uint64_t      start_time = plat_timer_read();
-        uint64_t      end_time;
         fifo_entry_t *fifo = &voodoo->fifo[voodoo->fifo_read_idx & FIFO_MASK];
 
         switch (fifo->addr_type & FIFO_TYPE) {
@@ -323,9 +335,6 @@ voodoo_fifo_run(voodoo_t *voodoo)
 
         if (FIFO_ENTRIES > 0xe000)
             thread_set_event(voodoo->fifo_not_full_event);
-
-        end_time = plat_timer_read();
-        voodoo->time += end_time - start_time;
     }
 
     voodoo->cmd_status |= (1 << 24);
@@ -554,8 +563,6 @@ voodoo_fifo_thread(void *param)
         thread_wait_mutex(voodoo->fifo_mutex);
         voodoo_fifo_run(voodoo);
         while (voodoo->fifo_thread_run && voodoo->cmdfifo_enabled && (voodoo->cmdfifo_depth_rd != voodoo->cmdfifo_depth_wr || voodoo->cmdfifo_in_sub)) {
-            uint64_t start_time = plat_timer_read();
-            uint64_t end_time;
             uint32_t header = cmdfifo_get(voodoo);
             uint32_t addr;
             uint32_t mask;
@@ -849,14 +856,9 @@ voodoo_fifo_thread(void *param)
                 default:
                     voodoo_fifo_log("Bad CMDFIFO packet %08x %08x\n", header, voodoo->cmdfifo_rp);
             }
-
-            end_time = plat_timer_read();
-            voodoo->time += end_time - start_time;
         }
 
         while (voodoo->fifo_thread_run && voodoo->cmdfifo_enabled_2 && (voodoo->cmdfifo_depth_rd_2 != voodoo->cmdfifo_depth_wr_2 || voodoo->cmdfifo_in_sub_2)) {
-            uint64_t start_time = plat_timer_read();
-            uint64_t end_time;
             uint32_t header = cmdfifo_get_2(voodoo);
             uint32_t addr;
             uint32_t mask;
@@ -1145,9 +1147,6 @@ voodoo_fifo_thread(void *param)
                 default:
                     voodoo_fifo_log("Bad CMDFIFO packet %08x %08x\n", header, voodoo->cmdfifo_rp);
             }
-
-            end_time = plat_timer_read();
-            voodoo->time += end_time - start_time;
         }
 
         thread_release_mutex(voodoo->fifo_mutex);

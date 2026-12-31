@@ -74,6 +74,15 @@ mem_debug_check_addr(uint32_t addr, int flags)
     }
 }
 
+/* Every byte an instruction touches comes here, its own included, and nearly
+   no program enables a breakpoint in DR7. */
+static __inline void
+debug_check_addr(uint32_t addr, int flags)
+{
+    if (cpu_dr[7] & 0x000000ff)
+        mem_debug_check_addr(addr, flags);
+}
+
 uint8_t
 mem_readb_map(uint32_t addr)
 {
@@ -218,9 +227,13 @@ mmutranslatereal_2386(uint32_t addr, int rw)
     if (((CPL == 3) && !(temp3 & 4) && !cpl_override) || (rw && !cpl_override && !(temp3 & 2) && (((CPL == 3) && !cpl_override) || ((is486 || isibm486) && (cr0 & WP_FLAG)))))
         return mmu_walk_fault_2386(addr, rw, 1);
 
-    mem_writel_map(addr2, mem_readl_map(addr2) | 0x20);
-    mem_writel_map((temp2 & ~0xfff) + ((addr >> 10) & 0xffc),
-                   mem_readl_map((temp2 & ~0xfff) + ((addr >> 10) & 0xffc)) | (rw ? 0x60 : 0x20));
+    /* Accessed and Dirty, nearly always set already */
+    temp3 = rw ? 0x60 : 0x20;
+    if (!(temp2 & 0x20) || ((temp & temp3) != temp3)) {
+        mem_writel_map(addr2, mem_readl_map(addr2) | 0x20);
+        mem_writel_map((temp2 & ~0xfff) + ((addr >> 10) & 0xffc),
+                       mem_readl_map((temp2 & ~0xfff) + ((addr >> 10) & 0xffc)) | temp3);
+    }
 
     return (uint64_t) ((temp & ~0xfff) + (addr & 0xfff));
 }
@@ -299,7 +312,7 @@ writemembl_2386(uint32_t addr, uint8_t val)
     uint64_t       a;
     uint32_t       temp_cr0 = cpu_old_paging ? (cr0 ^ 0x80000000) : cr0;
 
-    mem_debug_check_addr(addr, 2);
+    debug_check_addr(addr, 2);
     GDBSTUB_MEM_ACCESS(addr, GDBSTUB_MEM_WRITE, 1);
 
     cpu_addr64           = (uint64_t) addr;

@@ -230,6 +230,9 @@ add_library(vid OBJECT
     # Weitek
     vid_p9100.c
 
+    # Number Nine
+    vid_number9_t2r.c
+
     # Texas Instruments TMS34010 (TIGA)
     vid_tms34010.c
     vid_tms34010_ops.c
@@ -259,10 +262,6 @@ set_source_files_properties(vid_dstn.c PROPERTIES COMPILE_DEFINITIONS DSTN_THREA
 
 if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
     target_include_directories(vid PRIVATE /usr/local/include)
-endif()
-
-if(G100)
-    target_compile_definitions(vid PRIVATE USE_G100)
 endif()
 
 # PowerVR PCX: chip, revision, interrupt-ack, render-time and debug settings

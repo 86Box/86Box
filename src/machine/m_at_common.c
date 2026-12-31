@@ -60,7 +60,8 @@
 #include <86box/port_6x.h>
 #include <86box/machine.h>
 
-/* An AT's system devices, but for those flags says this one doesn't have (MACHINE_NONSTANDARD_*). */
+/* An AT's system devices, but for those flags says this one doesn't have (MACHINE_NONSTANDARD_*)
+   or has in another form (MACHINE_COMPAQ_386). */
 void
 machine_at_common_init_ex(const machine_t *model, uint32_t flags)
 {
@@ -74,7 +75,7 @@ machine_at_common_init_ex(const machine_t *model, uint32_t flags)
         dma16_init();
 
     if (model->init != machine_at_m290_init)
-        device_add(&port_6x_device);
+        device_add((flags & MACHINE_COMPAQ_386) ? &port_6x_compaq_device : &port_6x_device);
 
     standalone_gameport_type = &gameport_device;
 }

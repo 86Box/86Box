@@ -133,6 +133,31 @@ mem_held_write_page(uint32_t page)
     abort();
 }
 
+int
+mem_walk_keep(mem_walk_t *w, uint32_t addr, int write)
+{
+    (void) w;
+    (void) addr;
+    (void) write;
+    abort();
+}
+
+int
+mem_walk_holds(const mem_walk_t *w)
+{
+    (void) w;
+    abort();
+}
+
+void
+mem_walk_again(const mem_walk_t *w, uint32_t addr, uint32_t *a64)
+{
+    (void) w;
+    (void) addr;
+    (void) a64;
+    abort();
+}
+
 uint8_t
 readmembl_no_mmut(uint32_t addr, uint32_t a64)
 {

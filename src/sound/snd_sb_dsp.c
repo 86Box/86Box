@@ -651,6 +651,9 @@ sb_dsp_reset(sb_dsp_t *dsp)
     dsp->sb_irq8     = 0;
     dsp->sb_irq16    = 0;
     dsp->sb_irq401   = 0;
+    dsp->sb_irqtmr   = 0;
+    dsp->tmr_repeat  = 0;
+    timer_disable(&dsp->tmr_timer);
     dsp->sb_16_pause = 0;
     dsp->sb_read_wp = dsp->sb_read_rp = 0;
     dsp->sb_read_used                 = 0;
@@ -704,6 +707,11 @@ sb_doreset(sb_dsp_t *dsp)
             sb_commands[8] = 1;
         else
             sb_commands[8] = -1;
+
+        if ((dsp->sb_type >= SB16_DSP_404) && IS_NOT_ESS(dsp))
+            sb_commands[0x4e] = sb_commands[0x4f] = 2;
+        else
+            sb_commands[0x4e] = sb_commands[0x4f] = -1;
     }
 
     dsp->sb_asp_mode      = 0;
@@ -1430,6 +1438,8 @@ sb_ess_write_reg(sb_dsp_t *dsp, const uint8_t reg, uint8_t data)
     }
 }
 
+static void sb_dsp_tmr_start(sb_dsp_t *dsp);
+
 void
 sb_exec_command(sb_dsp_t *dsp)
 {
@@ -1468,6 +1478,19 @@ sb_exec_command(sb_dsp_t *dsp)
         case 0x01: /* ???? */
             if (dsp->sb_type >= SB16_DSP_404)
                 dsp->asp_data_len = dsp->sb_data[0] + (dsp->sb_data[1] << 8) + 1;
+            break;
+        case 0x4E: /* Set DSP timer (one-shot) */
+        case 0x4F: /* Start (repeating) or stop DSP timer */
+            if (dsp->sb_type >= SB16_DSP_404) {
+                if ((dsp->sb_command == 0x4F) && dsp->tmr_repeat) {
+                    dsp->tmr_repeat = 0;
+                    timer_disable(&dsp->tmr_timer);
+                } else {
+                    dsp->tmr_repeat = (dsp->sb_command == 0x4F);
+                    dsp->tmr_count  = dsp->sb_data[0] | (dsp->sb_data[1] << 8);
+                    sb_dsp_tmr_start(dsp);
+                }
+            }
             break;
         case 0x03: /* ASP status */
             if (dsp->sb_type >= SB16_DSP_404)
@@ -2509,6 +2532,8 @@ sb_write(uint16_t addr, uint8_t val, void *priv)
                 dsp->sb_command = val;
                 if (val == 0x01)
                     sb_add_data(dsp, 0);
+                if ((val == 0x4f) && (dsp->sb_type >= SB16_DSP_404) && IS_NOT_ESS(dsp))
+                    sb_commands[0x4f] = dsp->tmr_repeat ? 0 : 2; /* Stopping takes no data. */
                 dsp->sb_data_stat++;
                 if (IS_MV1216(dsp)) {
                     switch (dsp->sb_command) {
@@ -2681,6 +2706,7 @@ sb_read(uint16_t addr, void *priv)
         case 0xE: /* Read data ready */
             dsp->irq_update(dsp->irq_priv, 0);
             dsp->sb_irq8 = dsp->sb_irq16 = 0;
+            dsp->sb_irqtmr = 0;
             dsp->ess_irq_generic = dsp->ess_irq_dmactr = false;
             dsp->ess_irq_fifohe  = 0;
             /*
@@ -2706,7 +2732,7 @@ sb_read(uint16_t addr, void *priv)
         case 0xF: /* 16-bit ack */
             if (IS_NOT_ESS(dsp)) {
                 dsp->sb_irq16 = 0;
-                if (!dsp->sb_irq8)
+                if (!dsp->sb_irq8 && !dsp->sb_irqtmr)
                     dsp->irq_update(dsp->irq_priv, 0);
                 sb_dsp_log("SB 16-bit ACK read 0xFF\n");
                 ret = 0xff;
@@ -2798,6 +2824,28 @@ sb_dsp_irq_poll(void *priv)
     dsp->ess_irq_generic = true;
 }
 
+/* The timer counts microseconds; 8051 Timer 0 overflows after count + 1 cycles. */
+static void
+sb_dsp_tmr_start(sb_dsp_t *dsp)
+{
+    timer_on_auto(&dsp->tmr_timer, ((double) dsp->tmr_count + 1.0));
+}
+
+static void
+sb_dsp_tmr_poll(void *priv)
+{
+    sb_dsp_t *dsp = (sb_dsp_t *) priv;
+
+    dsp->sb_irqtmr = 1;
+    if (!dsp->sb_irqm8)
+        dsp->irq_update(dsp->irq_priv, 1);
+
+    if (dsp->tmr_repeat)
+        sb_dsp_tmr_start(dsp);
+    else
+        timer_disable(&dsp->tmr_timer);
+}
+
 void
 sb_dsp_irq16_poll(void *priv)
 {
@@ -2838,6 +2886,7 @@ sb_dsp_init(sb_dsp_t *dsp, int type, int subtype, void *parent)
     dsp->dma_priv   = dsp;
 
     midi_tx_init(&dsp->midi_tx, NULL, 1, NULL, NULL);
+    timer_add(&dsp->tmr_timer, sb_dsp_tmr_poll, dsp, 0);
     sb_doreset(dsp);
 
     timer_add(&dsp->output_timer, pollsb, dsp, 0);

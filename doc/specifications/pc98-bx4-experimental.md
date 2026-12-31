@@ -1,28 +1,18 @@
-# PC-9801BX4 and PC-9821Xe10 experimental firmware profiles
+# PC-9801BX4 and PC-9821Xe10 firmware and hardware
 
-The `pc9801bx4` and `pc9821xe10` profiles run NEC's firmware from the user's
-supplied ROM banks. They are experimental development targets, not complete
-emulation of either machine. The VX remains a separate model with its existing
-firmware paths, CPU upgrades and RAM limits. The requested true 386SX model
-still needs its own identified firmware and hardware profile; neither entry
-stands in for that model.
-
-Both profiles are built in every configuration; they no longer need
-`-DDEV_BRANCH=ON`, and the standalone machine tests always check them.
+The `pc9801bx4` and `pc9821xe10` profiles share the same firmware and
+[dual µPD72020 display controllers](pc98-video.md). The 063Dh strap
+identifies the board to the firmware.
 
 ## One firmware, two boards
 
-The supplied BX4 banks are also the PC-9821Xe10's firmware. The
-[MiSTer PC-9821 core](https://github.com/doublej472/MiSTer_PC9821), built from
-a real Xe10, cites the same code at the same offsets: the setup program in
-bank 3 2000h-7FFFh called from bank 4 254Ch, the sound POST at bank 4 293Bh,
-the 8F1Eh/043Bh code at bank 4 148Ah and 244Eh, and the CG accessor at bank 3
-2322h, all byte-for-byte as here. In 86Box each machine has its own ID
-(`PC98_MODEL_BX4`, `PC98_MODEL_XE10`) with the same row of hardware features
-(`pc98_features()` in `pc98_rom.h`). The firmware tells the boards apart by the 063Dh strap
-(below). What differs:
+The [MiSTer PC-9821 core](https://github.com/doublej472/MiSTer_PC9821)
+documents the same entry points in the Xe10 firmware. The setup program
+in bank 3 at 2000h–7FFFh is called from bank 4 at 254Ch. Bank 4 also
+contains the sound POST at 293Bh and the 8F1Eh/043Bh code at 148Ah and
+244Eh. The character generator accessor is at 2322h in bank 3.
 
-| | PC-9801BX4 | PC-9821Xe10 |
+| Feature | PC-9801BX4 | PC-9821Xe10 |
 |---|---|---|
 | CPU | i486DX2-66 (Intel DX4-100 OverDrive offered) | Am486DX4-100 (resets with 0432h, no CPUID) |
 | 063Dh strap | BDh: bit 6 clear | ECh (measured): bit 6 set |
@@ -33,7 +23,7 @@ the 8F1Eh/043Bh code at bank 4 148Ah and 244Eh, and the CG accessor at bank 3
 
 Everything else in this document applies to both.
 
-## Hardware and implemented scope
+## Motherboard
 
 [NEC's BX4/U2 specification](https://support.nec-lavie.jp/support/product/data/spec/cpu/95070039-1.html)
 identifies the BX4's standard CPU as an Intel i486DX2 at 66 MHz, with a DX4
@@ -64,6 +54,8 @@ through bits 0-1 (F800:52C8-5326) and leaves the bit at the configured mode.
 The MiSTer core measured the Xe10's 31 kHz oscillator at 25.168 MHz.
 
 ### Onboard GD5430
+
+See the [window accelerator register map](pc98-window-accelerators.md#nec-register-interface).
 
 Both machines have a Cirrus Logic GD5430 (1 MiB VRAM by default, 2 MiB
 optional) as standard; NEC's specification sheet lists it for the
@@ -157,6 +149,9 @@ whose results the ITF saves in CG 562Ah/562Bh (F800:546F-551A), reads FFFFh.
 
 ### Board registers
 
+See the [I/O port reference](pc98-io-ports.md) for peripheral decoders,
+configuration registers and interrupt routing.
+
 * **0439h** (DMA access control) powers on as 00h, not 04h: the ITF reads it
   at every reset (F800:40D6) and treats 00h as a cold start, which it marks by
   writing B4h. On any other value it takes the warm-start path, which trusts
@@ -207,19 +202,14 @@ whose results the ITF saves in CG 562Ah/562Bh (F800:546F-551A), reads FFFFh.
   depend on it: with the accurate PIT it latched counter 0 two OUTs after
   loading FFh before it had moved (`TIMER ERROR`, F800:0383-03C9), and with the
   recompiler IRQ0 had not followed a count of 1Ah within ten `out 5Fh` waits
-  (`TIMER INTERRUPT ERROR`, F800:04A2-04C9). POST now passes with either PIT
-  and either CPU core.
+  (`TIMER INTERRUPT ERROR`, F800:04A2-04C9).
 
 ## ROM input
 
-Both profiles load one set: `pc98BANK0.BIN` through `pc98BANK7.BIN` (the dump
-author's getitf98 names) in `roms/machines/pc9801bx4/`. It is the same
-firmware on both boards, so an Xe10 dump (the MiSTer core's `BANK0.BIN` to
-`BANK7.BIN`) goes there under these names. Each file is exactly 32,768 bytes;
-missing, truncated or oversized banks are rejected, which makes both machines
-unavailable. VX firmware is never used as a fallback. The common
-character ROMs remain under `roms/machines/pc9801/`; the bank archives contain
-no character ROMs.
+Both profiles require `PC98BANK0.BIN` through `PC98BANK7.BIN` in
+`machines/pc9801bx4/`. Each bank is exactly 32,768 bytes. The two
+profiles also require `machines/pc9821/font.rom` (46800h bytes).
+These paths are relative to a configured ROM root.
 
 These are logical `getitf98` banks, not raw physical flash-chip order. The
 [dump author's ROM-map documentation](https://www7b.biglobe.ne.jp/~marimo9821/knowhow/rommap.html)
@@ -232,62 +222,7 @@ bank 7's reset vector targets FD80:0000.
 
 [MAME's NEC driver](https://github.com/mamedev/mame/blob/master/src/mame/nec/pc9801.cpp)
 provides an independent reference for the normalized logical-bank ordering and
-later PC-98 A20 port behavior. It is not evidence of complete emulation of
-either machine. No firmware bytes are committed to this repository.
-
-## Verification
-
-The standalone machine tests use the production machine registrations, CPU
-catalogue and ROM loader. They verify the allowed CPUs of both machines (BX4:
-DX2-66 and DX4-100; Xe10: Am486DX4-100), the Xe10's registration (its video
-and IDE devices), the one ROM set both boards load, all exact
-bank lengths, ITF/BIOS normalization, the 32-bit reset alias and preservation
-of VX's 16-bit alias. The video harness exercises actual memory handlers for
-reset/normal bank selection and every logical flash bank at low, 16-bit and
-32-bit aliases. The shared motherboard harness verifies that F6h affects these
-boards only, ignores unsupported writes and reports active-low A20/NMI status
-correctly. SDIP tests cover both banks, persistence across reset/reload, erased
-defaults, invalid NVR lengths, selector writes and legacy DIP translation. It
-also checks 0439h's power-on value and its survival of a CPU reset, the 0534h
-latch and its reset on a bit-0 change, the 18F0h/18F2h registers and the backup
-RAM select line, the keyboard's command replies, F0h and 063Dh for each board,
-the 063Eh/063Fh latches and the extended printer interface's mode gate.
-
-Runtime checks with the supplied banks under both profiles (headless 86Box with
-the automation socket):
-
-* POST completes without error messages at 4, 8, 16, 24, 32, 48 and 64 MiB
-  on the BX4 and at 16 and 64 MiB on the Xe10, with the fast or the accurate
-  PIT, under the interpreter or the recompiler.
-* HELP at power-on opens the System Setup Menu; changed settings survive a
-  power cycle; leaving it resets the machine into POST.
-* Boot sectors boot from an IDE disk on bank 0, from bank 1 alone, and from a
-  PC-9801-27 SASI disk (the SASI ROM at D7000h owns 80h; with an IDE disk too
-  the SASI disk boots and the IDE BIOS installs no unit, as it claims 80h only
-  while BDA 04B0h is free, bank 3 offset 071Eh).
-* The Xe10 reads 063Dh ECh, F0h E9h/C9h/89h (no drive, disk on bank 0, disks
-  or disk and ATAPI CD-ROM on both banks; the MiSTer core's measured values),
-  shows `DX4`, `100MHz`, offers the 2nd CCU in setup, and
-  its 16550 at 238h answers with COM4 enabled.
-* With LPT1 on the text printer, bytes written to 140h with STROBE pulses on
-  142h after 149h <- 10h reach the printer output; before it, 140h-142h read
-  FFh.
-* CPU mode Low reaches the 9892h/9894h programming (9892h <- 02h,
-  9894h <- 0Bh on a DX2) and the reset that follows, and POST completes.
-
-An earlier 2026-12-10 run booted a Windows NT 3.1 IDE disk laid out in the IDE
-BIOS's logical geometry (8 heads, 17 sectors) through the IPL and NTLDR into
-the NT kernel on the BX4.
-
-```powershell
-cmake -S tests/machine/pc98 -B build/tests-pc98-machine -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build/tests-pc98-machine
-ctest --test-dir build/tests-pc98-machine --output-on-failure
-
-cmake -S tests/floppy/pc98 -B build/pc98-floppy-tests -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build/pc98-floppy-tests
-ctest --test-dir build/pc98-floppy-tests --output-on-failure
-```
+later PC-98 A20 port behavior.
 
 ## Memory
 
@@ -322,35 +257,11 @@ The ITF's BIOS shadow, cache test and DRAM sizing as modelled:
   + 2, 4, 8 and 16 MiB while the row ends at FEh, so the decoding mapping
   covers `simm->fixed` to 256 MiB; with 64 MiB the top row starts at 48 MiB
   and its 16 MiB probe lands at 64 MiB.
-* Newly wired BX4/Xe10 and shared 486 ports:
-  * **0411h/0413h** (motherboard configurator): index `00h` emits the 4-step
-    ID probe (`10h`, `50h`, `90h`, `D0h`), initialized defaults for FDD/IDE/RS-232C/calendar
-    registers, and active gating for FDD (`21h`), primary RS-232C (`81h`), and
-    calendar IRQ (`b1h`).
-  * **0B00h/0B02h** (board configuration): index/data pair; register `69h`
-    reports active-low built-in PCM sound presence in bit 3 (`30h` with
-    `SOUND_INTERNAL`, `38h` otherwise).
-  * **0434h / 0130h–013Ah / 0034h**: extended RS-232C control (clock scaling
-    and port detach), 16-byte FIFOs / LSR / MSR / IIR (bit-6 FIFO-ID toggle) / FCR /
-    V-FAST divider, and signal-change IRQ4 control.
-  * **0435h / 00F1h / 074Eh**: IDE HDD presence bit 1, two-read `00F1h`/`00F0h`
-    presence sequence (alongside direct `00F0h` reads), and IDE Digital Input
-    Register.
-  * **0463h / 0FACh / 0EAAh / 09A2h / 0068h–006Eh / 00A7h**: A0000h–BFFFFh
-    RAM window bank (R/W on BX4/Xe10), display output relay, VRAM CPU-bus
-    detach, DPMS blanking, display mode F/F read-back, GDC CLOCK-1/CLOCK-2
-    AND-logic, border/ruled-line color, and extended attribute F/Fs.
-  * **98D7h / 045Fh / 0567h / 00F4h / 0022h / 0128h**: mouse IRQ vector &
-    enable, programmable `OUT 5Fh` extra stalls, protect-memory registration,
-    DMA speed latch, μPD4993 extended-mode gate on `0020h`, and calendar
-    timer IRQ clear.
-* The PEGC 256-colour graphics, shared with the Ap2 model. The ITF tests its
+* The PEGC supports packed 256-colour graphics. The ITF tests its
   linear VRAM at F00000h (F800:1416, `EXTENDED GVRAM ERROR` without it), and
   the BIOS switches to 256 colours itself (bank 6 offsets 6231h and 7D4Fh).
 
 ## Remaining limits
-
-None of these stops POST or booting.
 
 * 18F2h index 15h reads FFFFh: what it computes is not known.
 * The CPU mode Low setting does not slow the CPU. Low (SDIP 8F1Eh bit 2)

@@ -513,7 +513,7 @@ reset_common(int hard, int src)
         for (uint8_t i = 0; i < 4; i++)
             cpu_dr[i] = 0x00000000;
         cpu_dr[6] = is586 ? 0xffff0ff0 : 0xffff1ff0;
-        cpu_dr[7] = 0x00000400;
+        cpu_dr[7] = cpu_dr7_value(0);
     }
     /* The Pentium's RESET and INIT columns alike: CR2 and CR3 0, DR0-3 0,
        DR6 FFFF0FF0h, DR7 400h (Vol. 3, Table 16-1). */

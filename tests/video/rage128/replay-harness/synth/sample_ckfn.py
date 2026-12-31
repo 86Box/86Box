@@ -29,7 +29,7 @@ def band(a):
 
 bands = [band(a) for a in sys.argv[2:]] or [(0, 0xffffffff), (3, 0xffffffff),
                                               (1, 0xffffffff), (2, 0xffffffff),
-                                              (1, 0), (3, 0)]
+                                              (1, 0), (3, 0), (2, 0)]
 BASE, PITCH = 0x100000, 1024
 names = {0: "FALSE", 1: "TRUE", 2: "NEQ", 3: "EQ"}
 for i, (fcn, msk) in enumerate(bands):

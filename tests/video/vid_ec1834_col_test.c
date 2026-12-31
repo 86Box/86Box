@@ -71,6 +71,18 @@ void timer_add(pc_timer_t *timer, void (*callback)(void *priv), void *priv, int 
 void timer_enable(pc_timer_t *timer) { timer->flags |= TIMER_ENABLED; }
 void timer_disable(pc_timer_t *timer) { timer->flags &= ~TIMER_ENABLED; }
 
+static const char *microcode_path;
+int device_get_config_int(const char *name)
+{
+    CHECK(!strcmp(name, "gdc_microcode"), "unexpected setting %s", name);
+    return microcode_path && *microcode_path;
+}
+void always_log(const char *fmt, ...) { (void) fmt; }
+FILE *rom_fopen(const char *path, char *mode)
+{
+    CHECK(!strcmp(path, UPD7220_ROM_PATH), "unexpected ROM %s", path);
+    return microcode_path ? fopen(microcode_path, mode) : NULL;
+}
 int rom_present(const char *fn) { (void) fn; return 1; }
 int rom_init(rom_t *rom, const char *fn, uint32_t address, int size, int mask, int file_offset, uint32_t flags)
 {
@@ -922,7 +934,11 @@ main(int argc, char **argv)
         bitmap->line[y] = calloc(2048, sizeof(uint32_t));
     monitor.target_buffer = bitmap;
 
-    col = ec1834_col_init(NULL);
+    CHECK(ec1834_col_device.config && !strcmp(ec1834_col_device.config[0].name, "gdc_microcode") &&
+          ec1834_col_device.config[0].default_int == 0, "GDC setting");
+    microcode_path = getenv("UPD7220_TEST_ROM");
+    col            = ec1834_col_init(NULL);
+    CHECK(!!col->gdc.control[0x40] == (microcode_path && *microcode_path), "GDC processor selection");
     test_init();
     test_alpha(dir);
     test_cursor_blink();

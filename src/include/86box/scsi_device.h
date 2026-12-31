@@ -294,6 +294,7 @@
 #define ASC_MEDIUM_NOT_PRESENT                 0x3a
 #define ASC_DATA_PHASE_ERROR                   0x4b
 #define ASC_ILLEGAL_MODE_FOR_THIS_TRACK        0x64
+#define ASC_PLAY_NOT_IN_PROGRESS               0xb9
 
 #define ASCQ_NONE                              0x00
 #define ASCQ_UNIT_IN_PROCESS_OF_BECOMING_READY 0x01

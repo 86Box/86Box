@@ -30,6 +30,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include <stdbool.h>
 #define HAVE_STDARG_H
 #include <86box/86box.h>
 #include <86box/device.h>
@@ -43,16 +44,18 @@
 #define MIND_VRAM_SIZE   0x00008000
 /* The active picture is 640 by 400, the largest mode the GCP offers (Table
    4-1 of the Software Developer's Guide). The board puts that picture inside
-   a 15 px border on each axis (655x415 window) and SET SCREEN POSITION slides
-   it in one-pixel steps from the border's upper-left origin; the 4-bit X/Y
-   values 0-15 therefore map directly to 0-15 px. enable_overscan decides
-   whether the border is shown. */
-#define MIND_XSIZE        640
-#define MIND_YSIZE        400
-#define MIND_OVERSCAN_X   15
-#define MIND_OVERSCAN_Y   15
-#define MIND_WINDOW_XSIZE (MIND_XSIZE + MIND_OVERSCAN_X)
-#define MIND_WINDOW_YSIZE (MIND_YSIZE + MIND_OVERSCAN_Y)
+   a border on each axis (16 steps of 5 px, 80 px total -> 720x480 window)
+   and SET SCREEN POSITION slides it from the border's upper-left origin in
+   5 px steps; the 4-bit X/Y values 0-15 map to 0-75 px, leaving the last
+   step (5 px) on the right and bottom unreachable. enable_overscan
+   decides whether the border is shown. */
+#define MIND_XSIZE         640
+#define MIND_YSIZE         400
+#define MIND_OVERSCAN_STEP 5
+#define MIND_OVERSCAN_X    (16 * MIND_OVERSCAN_STEP)
+#define MIND_OVERSCAN_Y    (16 * MIND_OVERSCAN_STEP)
+#define MIND_WINDOW_XSIZE  (MIND_XSIZE + MIND_OVERSCAN_X)
+#define MIND_WINDOW_YSIZE  (MIND_YSIZE + MIND_OVERSCAN_Y)
 
 /* NTSC-M composite path. Like the CGA composite model, each scan line
    is filtered on its own: the 14.318181 MHz pixel clock is four times the
@@ -76,6 +79,12 @@
    chroma amplitude; the value is calibrated approximately from a Vyper
    composite capture and is unverified on other palettes. */
 #define MIND_TV_CHROMA_GAIN  102
+
+/* The TV/RGB display encoding is fixed by the emulator's configuration rather
+   than by the guest's setup screen or BIOS SET DISPLAY DEVICE call, like CGA's
+   Display type option. Black-and-white TV remains driven by U17 P2.4. */
+#define MIND_DISPLAY_COMPOSITE 0
+#define MIND_DISPLAY_RGB       1
 
 /* The Software Developer's Guide (Display Interrupt Control and VBLANK
    Operations) puts the frame at 16.7 ms with a VBLANK of about 4 ms, so
@@ -113,6 +122,8 @@ typedef struct {
     int         tv_s[16][4]; /* composite sample per palette index and phase */
     int         overscan;   /* last enable_overscan state used for geometry */
     int         tv_mode;    /* the display device: 1 = television, 0 = RGB monitor */
+    int         bw_mode;    /* 0 = colour, 1 = black-and-white television (U17 P2.4) */
+    int         field;      /* current field (0 even, 1 odd) for interlaced modes */
 
     int         tv_line_s[MIND_TV_LINE_S_LEN];
     int         tv_line_i[MIND_TV_LINE_IQ_LEN];
@@ -658,20 +669,14 @@ mind_palette_update_entry(mindset_vid_t *vid, int idx)
                         ((uint32_t) g << 8) | b;
 }
 
-/* The system controller saw the configuration's display device. */
+/* U17 P2.4 drives the board's black-and-white flip-flop. */
 void
-mindset_video_set_display_device(int tv)
+mindset_video_set_bw(int bw)
 {
     if (mindset_vid == NULL)
         return;
 
-    tv = !!tv;
-    if (mindset_vid->tv_mode == tv)
-        return;
-
-    mindset_vid->tv_mode = tv;
-    for (int i = 0; i < 16; i++)
-        mind_palette_update_entry(mindset_vid, i);
+    mindset_vid->bw_mode = !!bw;
 }
 
 static void
@@ -844,22 +849,20 @@ mindset_video_set_irq(void (*cb)(void *priv, int line, int level), void *priv)
 }
 
 static int
-mind_overscan_shift(int nibble, int overscan)
+mind_overscan_shift(int nibble)
 {
     if (nibble < 0)
         nibble = 0;
     if (nibble > 15)
         nibble = 15;
-    if (overscan <= 0)
-        return 0;
-    return (nibble * overscan) / 15;
+    return nibble * MIND_OVERSCAN_STEP;
 }
 
 static void
 mind_screenpos_offsets(uint16_t screenpos, int *ox, int *oy)
 {
-    *ox = mind_overscan_shift((int) ((screenpos >> 8) & 15), MIND_OVERSCAN_X);
-    *oy = mind_overscan_shift((int) ((screenpos >> 12) & 15), MIND_OVERSCAN_Y);
+    *ox = mind_overscan_shift((int) ((screenpos >> 8) & 15));
+    *oy = mind_overscan_shift((int) ((screenpos >> 12) & 15));
 }
 
 /* 17-tap Blackman-windowed sinc low-pass filters, coefficients scaled to
@@ -992,16 +995,91 @@ mind_tv_filter_line(mindset_vid_t *vid, int y, uint32_t *dest)
     }
 }
 
+/* A black-and-white television receives only the luminance component: keep
+   the same luma bandwidth limit and border context, but skip the colour
+   subcarrier, demodulation and inverse matrix. */
+static void
+mind_tv_filter_line_bw(mindset_vid_t *vid, int y, uint32_t *dest)
+{
+    const uint8_t *row      = vid->indices + (y * MIND_WINDOW_XSIZE);
+    int            border   = vid->borderidx;
+    int           *scanline = vid->tv_line_s;
+    int            x;
+    int            k;
+
+    for (x = 0; x < MIND_TV_LINE_S_LEN; x++) {
+        int xo  = x - MIND_TV_LINE_PAD;
+        int idx = ((xo < 0) || (xo >= MIND_WINDOW_XSIZE)) ? border : row[xo];
+
+        scanline[x] = vid->tv_y[idx];
+    }
+
+    for (x = 0; x < MIND_WINDOW_XSIZE; x++) {
+        int sum_y = 0;
+        int y_q8;
+        int y_8;
+
+        for (k = 0; k < MIND_TV_FILTER_TAPS; k++) {
+            int xo = x - MIND_TV_FILTER_HALF + k;
+
+            sum_y += scanline[xo + MIND_TV_LINE_PAD] * mind_tv_luma_fir[k];
+        }
+        y_q8 = (sum_y + (MIND_TV_FILTER_SCALE / 2)) >> MIND_TV_FILTER_SHIFT;
+
+        y_8 = (y_q8 + 128) >> 8;
+        if (y_8 < 0)
+            y_8 = 0;
+        else if (y_8 > 255)
+            y_8 = 255;
+
+        dest[x] = ((uint32_t) y_8 << 16) | ((uint32_t) y_8 << 8) | (uint32_t) y_8;
+    }
+}
+
+/* Interlaced output: 400-line native graphics are interlaced by definition;
+   the interlaced sync feature (control word bit7, SET DISPLAY SYNC FEATURES)
+   also interlaced 200-line graphics, text and IBM-compatible modes. */
+static bool
+mind_is_interlaced(const mindset_vid_t *vid)
+{
+    const uint16_t d = vid->dispctrl;
+
+    if (d & 0x2000)
+        return (d & 0x0080) != 0;
+    if ((d & 0x5700) == 0x5500)
+        return (d & 0x0080) != 0;
+    return (d & 0x0080) != 0 || (d & 0x0800) != 0;
+}
+
 static void
 mind_render(mindset_vid_t *vid)
 {
-    int      ox, oy;
-    uint8_t  *frame  = vid->indices;
-    bitmap_t *bitmap = vid->monitor->target_buffer;
+    int         ox, oy;
+    uint8_t    *frame  = vid->indices;
+    bitmap_t   *bitmap = vid->monitor->target_buffer;
+    const bool  interlaced   = mind_is_interlaced(vid);
+    const int   field_parity = vid->field & 1;
 
     mind_screenpos_offsets(vid->screenpos, &ox, &oy);
 
-    memset(frame, vid->borderidx, MIND_WINDOW_XSIZE * MIND_WINDOW_YSIZE);
+    if (!interlaced) {
+        memset(frame, vid->borderidx, MIND_WINDOW_XSIZE * MIND_WINDOW_YSIZE);
+    } else {
+        /* Each field owns the active scan lines whose row parity matches
+           it; keep the other field's picture and only refresh the border. */
+        for (int y = 0; y < MIND_WINDOW_YSIZE; y++) {
+            uint8_t *row = frame + (y * MIND_WINDOW_XSIZE);
+
+            if (y < oy || y >= (oy + MIND_YSIZE) ||
+                (((y - oy) & 1) == field_parity)) {
+                memset(row, vid->borderidx, MIND_WINDOW_XSIZE);
+            } else {
+                memset(row, vid->borderidx, ox);
+                memset(row + ox + MIND_XSIZE, vid->borderidx,
+                       MIND_WINDOW_XSIZE - (ox + MIND_XSIZE));
+            }
+        }
+    }
 
     /* Text mode: 40x25 cells of character|attribute in the first plane and a
        de-interleaved font at 2000h, one 256-character strip per glyph row.
@@ -1028,17 +1106,22 @@ mind_render(mindset_vid_t *vid)
                 uint8_t cell = vid->vram[((row * 40) + col) * 2];
 
                 for (int line = 0; line < 8; line++) {
-                    uint8_t  bits = font[(line * 0x100) + cell];
-                    uint8_t *p0   = &frame[(oy + 2 * ((row * 8) + line)) * MIND_WINDOW_XSIZE + ox + (col * 16)];
-                    uint8_t *p1   = &frame[(oy + 2 * ((row * 8) + line) + 1) * MIND_WINDOW_XSIZE + ox + (col * 16)];
+                    uint8_t  bits  = font[(line * 0x100) + cell];
+                    int      out   = 2 * ((row * 8) + line) + (interlaced ? field_parity : 0);
+                    uint8_t *p0    = &frame[(oy + out) * MIND_WINDOW_XSIZE + ox + (col * 16)];
+                    uint8_t *p1    = interlaced
+                                         ? NULL
+                                         : &frame[(oy + 2 * ((row * 8) + line) + 1) * MIND_WINDOW_XSIZE + ox + (col * 16)];
 
                     for (int b = 0; b < 8; b++) {
                         uint8_t index = (bits >> (7 - b)) & 1;
 
                         p0[(2 * b)]     = index;
                         p0[(2 * b) + 1] = index;
-                        p1[(2 * b)]     = index;
-                        p1[(2 * b) + 1] = index;
+                        if (p1 != NULL) {
+                            p1[(2 * b)]     = index;
+                            p1[(2 * b) + 1] = index;
+                        }
                     }
                 }
             }
@@ -1075,56 +1158,77 @@ mind_render(mindset_vid_t *vid)
         per_word = 16 / bpp;
         lines    = inter ? 400 : 200;
 
-        for (int row = 0; row < lines; row++) {
-            const uint8_t *word = src;
-            uint8_t       *p0   = &frame[(oy + (inter ? row : (2 * row))) * MIND_WINDOW_XSIZE + ox];
-            uint8_t       *p1   = &frame[(oy + (inter ? row : ((2 * row) + 1))) * MIND_WINDOW_XSIZE + ox];
+        {
+            const int row_bytes = (width / per_word) * 2;
 
-            for (int x = 0; x < width; x += per_word) {
-                uint16_t sv = sw16((uint16_t) (word[0] | (word[1] << 8)));
+            for (int row = 0; row < lines; row++) {
+                int outrow;
 
-                word += 2;
+                /* In a 400-line interlaced picture each field scans every other
+                   source line. In a 200-line picture with interlaced sync each
+                   source row fills its pair's current field only. */
+                if (inter && interlaced && ((row & 1) != field_parity)) {
+                    src += row_bytes;
+                    continue;
+                }
 
-                for (int i = 0; i < per_word; i++) {
-                    int index;
-                    int at;
+                if (inter)
+                    outrow = row;
+                else
+                    outrow = (2 * row) + (interlaced ? field_parity : 0);
 
-                    if (bpp == 4)
-                        index = (sv >> (12 - (4 * i))) & 15;
-                    else if (bpp == 2) {
-                        static const int pal_half[4] = { 0, 1, 4, 5 };
-                        static const int pal_line[4] = { 0, 4, 8, 12 };
+                const uint8_t *word = src;
+                uint8_t       *p0   = &frame[(oy + outrow) * MIND_WINDOW_XSIZE + ox];
+                uint8_t       *p1   = (!inter && !interlaced)
+                                          ? &frame[(oy + (2 * row) + 1) * MIND_WINDOW_XSIZE + ox]
+                                          : NULL;
 
-                        index = large ? pal_half[(sv >> (14 - (2 * i))) & 3]
-                                      : pal_line[(sv >> (14 - (2 * i))) & 3];
-                    } else {
-                        static const int pal_one[2] = { 0, 4 };
+                for (int x = 0; x < width; x += per_word) {
+                    uint16_t sv = sw16((uint16_t) (word[0] | (word[1] << 8)));
 
-                        index = ((order == 2) && large) ? ((sv >> (15 - i)) & 1)
-                                                        : pal_one[(sv >> (15 - i)) & 1];
-                    }
+                    word += 2;
 
-                    /* A doubled source pixel covers two on screen, so the run
-                       the word writes is twice its pixel count: the address
-                       has to scale the whole position, not just the pixel
-                       inside the word, or consecutive words overwrite half
-                       of each other and the picture comes out half width. */
-                    at = (x + i) * (doubled ? 2 : 1);
-                    p0[at] = (uint8_t) index;
+                    for (int i = 0; i < per_word; i++) {
+                        int index;
+                        int at;
 
-                    if (doubled)
-                        p0[at + 1] = (uint8_t) index;
+                        if (bpp == 4)
+                            index = (sv >> (12 - (4 * i))) & 15;
+                        else if (bpp == 2) {
+                            static const int pal_half[4] = { 0, 1, 4, 5 };
+                            static const int pal_line[4] = { 0, 4, 8, 12 };
 
-                    if (!inter) {
-                        p1[at] = (uint8_t) index;
+                            index = large ? pal_half[(sv >> (14 - (2 * i))) & 3]
+                                          : pal_line[(sv >> (14 - (2 * i))) & 3];
+                        } else {
+                            static const int pal_one[2] = { 0, 4 };
+
+                            index = ((order == 2) && large) ? ((sv >> (15 - i)) & 1)
+                                                            : pal_one[(sv >> (15 - i)) & 1];
+                        }
+
+                        /* A doubled source pixel covers two on screen, so the run
+                           the word writes is twice its pixel count: the address
+                           has to scale the whole position, not just the pixel
+                           inside the word, or consecutive words overwrite half
+                           of each other and the picture comes out half width. */
+                        at = (x + i) * (doubled ? 2 : 1);
+                        p0[at] = (uint8_t) index;
 
                         if (doubled)
-                            p1[at + 1] = (uint8_t) index;
+                            p0[at + 1] = (uint8_t) index;
+
+                        if (p1 != NULL) {
+                            p1[at] = (uint8_t) index;
+
+                            if (doubled)
+                                p1[at + 1] = (uint8_t) index;
+                        }
                     }
                 }
-            }
 
-            src = word;
+                src = word;
+            }
         }
 
         goto output;
@@ -1133,17 +1237,19 @@ mind_render(mindset_vid_t *vid)
     /* IBM-compatible formats: the display word is fetched as a 16-bit value
        whose halves are swapped, and each source row is drawn twice into the
        two fields so that 200 source lines fill 400. */
-    const uint8_t *base = vid->vram + ((vid->dispctrl & 0x4000) ? 16000 : 0);
+    const uint8_t *base         = vid->vram + ((vid->dispctrl & 0x4000) ? 16000 : 0);
+    const int      out_field_lo = interlaced ? field_parity : 0;
+    const int      out_field_hi = interlaced ? field_parity : 1;
 
     if (vid->dispctrl & 0x0100) {
         static const int palind[4] = { 0, 1, 4, 5 };
 
-        for (int field = 0; field < 2; field++) {
+        for (int out_field = out_field_lo; out_field <= out_field_hi; out_field++) {
             for (uint32_t yy = 0; yy < 2; yy++) {
                 const uint8_t *src = base + (yy * 8192);
 
                 for (uint32_t y = yy; y < 200; y += 2) {
-                    uint8_t *dest = &frame[(oy + 2 * y + field) * MIND_WINDOW_XSIZE + ox];
+                    uint8_t *dest = &frame[(oy + 2 * y + out_field) * MIND_WINDOW_XSIZE + ox];
 
                     for (uint32_t x = 0; x < 320; x += 8) {
                         uint16_t sv = sw16((uint16_t) (src[0] | (src[1] << 8)));
@@ -1167,12 +1273,12 @@ mind_render(mindset_vid_t *vid)
     {
         static const int palind[2] = { 0, 4 };
 
-        for (int field = 0; field < 2; field++) {
+        for (int out_field = out_field_lo; out_field <= out_field_hi; out_field++) {
             for (uint32_t yy = 0; yy < 2; yy++) {
                 const uint8_t *src = base + (yy * 8192);
 
                 for (uint32_t y = yy; y < 200; y += 2) {
-                    uint8_t *dest = &frame[(oy + 2 * y + field) * MIND_WINDOW_XSIZE + ox];
+                    uint8_t *dest = &frame[(oy + 2 * y + out_field) * MIND_WINDOW_XSIZE + ox];
 
                     for (uint32_t x = 0; x < 640; x += 16) {
                         uint16_t sv = sw16((uint16_t) (src[0] | (src[1] << 8)));
@@ -1190,8 +1296,12 @@ mind_render(mindset_vid_t *vid)
 
 output:
     if (vid->tv_mode) {
-        for (int y = 0; y < MIND_WINDOW_YSIZE; y++)
-            mind_tv_filter_line(vid, y, bitmap->line[y]);
+        for (int y = 0; y < MIND_WINDOW_YSIZE; y++) {
+            if (vid->bw_mode)
+                mind_tv_filter_line_bw(vid, y, bitmap->line[y]);
+            else
+                mind_tv_filter_line(vid, y, bitmap->line[y]);
+        }
     } else {
         for (int y = 0; y < MIND_WINDOW_YSIZE; y++) {
             uint32_t      *dest = bitmap->line[y];
@@ -1231,6 +1341,7 @@ mind_poll(void *priv)
     video_wait_for_buffer_monitor(vid->monitor);
 
     mind_render(vid);
+    vid->monitor->mon_interlace = mind_is_interlaced(vid);
 
     mind_screenpos_offsets(vid->screenpos, &ox, &oy);
 
@@ -1259,13 +1370,15 @@ mind_poll(void *priv)
     vid->monitor->mon_res_y = vid->monitor->mon_ysize;
     vid->monitor->mon_bpp   = 8;
 
+    vid->field ^= 1;
     frames++;
 }
 
 static void *
 mind_vid_init(UNUSED(const device_t *info))
 {
-    mindset_vid_t *vid = (mindset_vid_t *) calloc(1, sizeof(mindset_vid_t));
+    int            display_type = device_get_config_int("display_type");
+    mindset_vid_t *vid          = (mindset_vid_t *) calloc(1, sizeof(mindset_vid_t));
 
     if (vid == NULL)
         return NULL;
@@ -1284,9 +1397,10 @@ mind_vid_init(UNUSED(const device_t *info))
         return NULL;
     }
 
-    mindset_vid = vid;
-    vid->tv_mode  = 1;
+    mindset_vid   = vid;
     vid->scanline = 199; /* the display interrupt starts on the last line */
+    vid->tv_mode  = (display_type != MIND_DISPLAY_RGB);
+    vid->bw_mode  = 0;
 
     /* Until the guest uploads a palette the display shows the mono ramp the
        board powers up with; the BIOS only sends colours once it believes the
@@ -1351,6 +1465,27 @@ mind_vid_speed_changed(UNUSED(void *priv))
     /* The display runs from its own crystal; the CPU speed is irrelevant. */
 }
 
+static const device_config_t mind_vid_config[] = {
+  // clang-format off
+    {
+        .name           = "display_type",
+        .description    = "Display type",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = MIND_DISPLAY_COMPOSITE,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Composite (TV)", .value = MIND_DISPLAY_COMPOSITE },
+            { .description = "RGB (Monitor)",  .value = MIND_DISPLAY_RGB       },
+            { .description = ""                                                }
+        },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+  // clang-format on
+};
+
 const device_t mindset_video_device = {
     .name          = "Mindset Personal Computer Display",
     .internal_name = "mindset_video",
@@ -1362,5 +1497,5 @@ const device_t mindset_video_device = {
     .available     = NULL,
     .speed_changed = mind_vid_speed_changed,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = mind_vid_config
 };

@@ -8,6 +8,7 @@
 extern "C" {
 #include <86box/86box.h>
 #include <86box/media.h>
+#include <86box/cartridge.h>
 }
 class QAction;
 class QIcon;
@@ -48,6 +49,8 @@ public:
     void floppyUpdateMenu(int i);
 
     void cdromMute(int i);
+    void cdromChangerMount(int i, int slot, int dir, const QString &arg);
+    void cdromChangerEject(int i, int slot);
     void cdromMount(int i, int dir, const QString &arg);
     void cdromMount(int i, const QString &filename);
     void cdromInsertBlank(int i, int type);
@@ -130,6 +133,9 @@ private:
     QMap<int, QMenu *> cartridgeMenus;
     QMap<int, QMenu *> floppyMenus;
     QMap<int, QMenu *> cdromMenus;
+    /* One status-bar icon per changer, with four direct slot menu entries. */
+    QMap<int, QMenu *> cdromChangerSlotMenus[4];
+    QMap<int, QAction *> cdromChangerEjectActions[4];
     QMap<int, QMenu *> rdiskMenus;
     QMap<int, QMenu *> moMenus;
     QMap<int, QMenu *> tapeMenus;
@@ -152,8 +158,8 @@ private:
     int cassetteEjectPos;
     int cassetteImageHistoryPos[MAX_PREV_IMAGES];
 
-    int cartridgeEjectPos;
-    int cartridgeImageHistoryPos[MAX_PREV_IMAGES];
+    int cartridgeEjectPos[CART_NUM];
+    int cartridgeImageHistoryPos[CART_NUM][MAX_PREV_IMAGES];
 
     int floppyExportPos;
     int floppyEjectPos;

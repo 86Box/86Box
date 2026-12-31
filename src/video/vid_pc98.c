@@ -29,6 +29,7 @@
 #include "cpu.h"
 #include <limits.h>
 #include "vid_pc98_internal.h"
+#include "vid_upd7220_rom.h"
 
 #define PC98_FONT_PATH            "roms/machines/pc9801/font.rom"
 #define PC9821_FONT_PATH          "roms/machines/pc9821/font.rom"
@@ -1157,8 +1158,8 @@ pc98_init(const device_t *info)
     if (!d)
         return NULL;
 
-    pc98_video_init(&d->core);
-    d->core.model = (pc98_model_t) info->local;
+    pc98_video_init(&d->core, (pc98_model_t) info->local);
+    upd7220_configure_microcode(&d->core.text_gdc, &d->core.graph_gdc);
 
     if (!load_font_from_rom_path(&d->core)) {
         pc98_video_destroy(&d->core);
@@ -1354,6 +1355,7 @@ pc9801_video_get_core(void *priv)
 }
 
 static const device_config_t pc98_video_config[] = {
+    UPD7220_MICROCODE_CONFIG,
     { .name        = "linear_line_doubling",
       .description = "Linear interpolation (200-line graphics)",
       .type        = CONFIG_BINARY,
@@ -1473,5 +1475,6 @@ const device_t pc9801da_video_device = {
     .reset         = pc98_reset,
     .available     = pc98_da_available,
     .speed_changed = pc98_speed_changed,
-    .force_redraw  = pc98_force_redraw
+    .force_redraw  = pc98_force_redraw,
+    .config        = upd7220_config
 };

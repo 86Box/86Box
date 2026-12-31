@@ -31,21 +31,24 @@
 
 struct _device_;
 
-#define CD_STATUS_EMPTY             0
-#define CD_STATUS_DATA_ONLY         1
-#define CD_STATUS_DVD               2
-#define CD_STATUS_HDDVD             3
-#define CD_STATUS_BLURAY            9
-#define CD_STATUS_PAUSED            4
-#define CD_STATUS_PLAYING           5
-#define CD_STATUS_STOPPED           6
-#define CD_STATUS_PLAYING_COMPLETED 7
-#define CD_STATUS_HOLD              8
-#define CD_STATUS_HDDVD_REJECTED    16
-#define CD_STATUS_BLURAY_REJECTED   17
-#define CD_STATUS_DVD_REJECTED      18
-#define CD_STATUS_HAS_AUDIO         0xc
+#define CD_STATUS_EMPTY              0
+#define CD_STATUS_DATA_ONLY          1
+#define CD_STATUS_DVD                2
+#define CD_STATUS_HDDVD              3
+#define CD_STATUS_BLURAY             4
+#define CD_STATUS_PAUSED             8
+#define CD_STATUS_PLAYING            9
+#define CD_STATUS_STOPPED           10
+#define CD_STATUS_PLAYING_COMPLETED 11
+#define CD_STATUS_HOLD              12
+#define CD_STATUS_DVD_REJECTED      16
+#define CD_STATUS_HDDVD_REJECTED    17
+#define CD_STATUS_BLURAY_REJECTED   18
+#define CD_STATUS_HAS_AUDIO          8
 #define CD_STATUS_MASK              0x3f
+/* A CD that has audio, playing or not: PAUSED to HOLD. */
+#define CD_STATUS_IS_AUDIO(status)  (((status) & CD_STATUS_MASK) >= CD_STATUS_PAUSED && \
+                                     ((status) & CD_STATUS_MASK) <= CD_STATUS_HOLD)
 
 #define CD_BLANK_NOT 0x00
 #define CD_BLANK_CDR 0x01
@@ -175,6 +178,9 @@ enum {
 #define CDROM_PD_SLOT_EMPTY         0
 #define CDROM_PD_SLOT_CD            1
 #define CDROM_PD_SLOT_PD            2
+
+/* NEC MultiSpin 4X4 (CDR-251) physical slots. */
+#define NEC_CHANGER_SLOTS 4
 /** @} */
 
 /** @brief A drive's speeds for one disc type: 0 if not supported, -1 if the user picks it. */
@@ -202,7 +208,7 @@ extern const struct cdrom_drive_types_s {
     const char   *inquiry_model;
     const cdrom_media_speed_t media[CDROM_MEDIA_COUNT]; /**< Indexed by CDROM_MEDIA_*. */
     const uint8_t single_sector_pio; /**< One logical block per DRQ for ATAPI PIO reads. */
-    const uint8_t audio_hold_frames; /**< Frames per pickup revolution after CD-DA playback, or zero for a fixed position. */
+    const uint8_t audio_hold; /**< Repeat the last spiral turn in position reports after CD-DA playback. */
     const uint8_t legacy_atapi; /**< Pre-ATAPI-standard behaviour: zero signature, packet-style IDENTIFY PACKET DEVICE, zero completion interrupt reason. */
 } cdrom_drive_types[];
 
@@ -345,12 +351,19 @@ typedef struct cdrom {
     uint8_t            dvd_speed;   /* user-selected DVD speed for generic 86B_DVD */
     uint8_t            hd_speed;    /* user-selected HD (HD DVD/BD) speed for generics */
     uint8_t            restricted_capacity; /* 1 = enforce media size limits (default) */
-    uint8_t            cur_speed;
+    uint8_t            cur_speed;   /* in CD speeds */
+    uint8_t            disc_speed;  /* the speed the host set for the DVD, HD DVD or Blu-ray disc in
+                                       the drive, counted in that disc's own 1x; 0 = as fast as it goes */
 
     void              *priv;
 
     char               image_path[MAX_IMAGE_PATH_LEN];
     char               prev_image_path[MAX_IMAGE_PATH_LEN + 256];
+    /* Independent backing images for the NEC four-disc ATAPI changer. */
+    char               changer_images[NEC_CHANGER_SLOTS][MAX_IMAGE_PATH_LEN];
+    uint8_t            changer_slot;
+    uint8_t            changer_loaded;
+    uint8_t            changer_changed[NEC_CHANGER_SLOTS];
 
     uint32_t           sound_on;
     uint32_t           cdrom_capacity;
@@ -500,6 +513,7 @@ extern int             cdrom_get_dvd_speed(const int type);
 extern int             cdrom_get_hd_speed(const int type);
 extern int             cdrom_get_write_speed(const int type);
 extern int             cdrom_media_is_cd(const cdrom_t *dev);
+extern int             cdrom_get_full_speed(const cdrom_t *dev);
 extern int             cdrom_get_active_speed(const cdrom_t *dev);
 extern int             cdrom_get_active_write_speed(const cdrom_t *dev);
 extern int             cdrom_get_inquiry_len(const int type);
@@ -586,6 +600,11 @@ struct scsi_device_t;
 extern struct scsi_device_t *cdrom_get_lpt_device(const uint8_t port);
 extern void            cdrom_close(void);
 extern void            cdrom_insert(const uint8_t id);
+extern int             cdrom_is_nec_changer(const cdrom_t *dev);
+extern int             cdrom_changer_select(const uint8_t id, const uint8_t slot);
+extern void            cdrom_changer_unload(const uint8_t id);
+extern int             cdrom_changer_set_image(const uint8_t id, const uint8_t slot,
+                                               const char *path);
 extern void            cdrom_exit(const uint8_t id);
 extern int             cdrom_is_empty(const uint8_t id);
 extern int             cdrom_is_playing(const uint8_t id);

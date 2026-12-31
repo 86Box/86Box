@@ -202,6 +202,7 @@
 #    define OPCODE_MUL_W              (0x1b007c00)
 #    define OPCODE_NOP                (0xd503201f)
 #    define OPCODE_ORR_V              (0x0ea01c00)
+#    define OPCODE_ORR_IMM_V2S        (0x0f001400)
 #    define OPCODE_RET                (0xd65f0000)
 #    define OPCODE_ROR                (0x1ac02c00)
 #    define OPCODE_SADDLP_V2S_4H      (0x0e602800)
@@ -1732,6 +1733,15 @@ host_arm64_ORR_IMM(codeblock_t *block, int dst_reg, int src_n_reg, uint32_t imm_
         host_arm64_mov_imm(block, REG_W16, imm_data);
         codegen_addlong(block, OPCODE_ORR_LSL | Rd(dst_reg) | Rn(src_n_reg) | Rm(REG_W16) | DATPROC_SHIFT(0));
     }
+}
+void
+host_arm64_ORR_IMM_V2S(codeblock_t *block, int dst_reg, uint8_t imm, int shift)
+{
+    if (shift < 0 || shift > 24 || (shift & 7))
+        fatal("Invalid ORR .2S shift %d\n", shift);
+
+    codegen_addlong(block, OPCODE_ORR_IMM_V2S | Rd(dst_reg) | ((imm & 0xe0) << 11) |
+                           ((imm & 0x1f) << 5) | (shift << 10));
 }
 void
 host_arm64_ORR_REG(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg, int shift)

@@ -127,10 +127,6 @@ static char *               cdrom_modes[4]        = { "Mode 1", "Mode 2", "CD-I/
 static uint8_t              cdrom_mode_masks[14]  = { 0x0f, 0x00, 0x01, 0x02, 0x04, 0x08, 0x00, 0x00,
                                                       0x05, 0x05, 0x04, 0x04, 0x0c, 0x0c };
 
-static uint8_t              status_codes[2][16]   = { { 0x13, 0x15, 0x15, 0x15, 0x12, 0x11, 0x13, 0x13,
-                                                        0x12, 0x15, 0x15, 0x15, 0x15, 0x15, 0x15, 0x15 },
-                                                      { 0x00, 0x00, 0x00, 0x00, 0x15, 0x11, 0x00, 0x00,
-                                                        0x15, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } };
 static int                  mult                  = 1;
 static int                  part                  = 0;
 static int                  ecc_diff              = 288;
@@ -1158,13 +1154,15 @@ track_type_is_valid(UNUSED(const cdrom_t *dev), const int type, const int flags,
 }
 
 static int
-read_audio(cdrom_t *dev, const uint32_t lba, uint8_t *b)
+read_audio(cdrom_t *dev, const uint32_t lba, const int cdrom_sector_flags, uint8_t *b)
 {
     const int ret = read_data(dev, lba, 0);
 
-    memcpy(b, dev->raw_buffer[dev->cur_buf], 2352);
-
-    dev->cdrom_sector_size = 2352;
+    if ((cdrom_sector_flags & 0xf8) != 0) {
+        memcpy(b, dev->raw_buffer[dev->cur_buf], 2352);
+        dev->cdrom_sector_size = 2352;
+    } else
+        dev->cdrom_sector_size = 0;
 
     return ret;
 }
@@ -1423,10 +1421,15 @@ cdrom_drive_reset(cdrom_t *dev)
 
     dev->dpm_angle = -1.0;
 
-    if (cdrom_is_generic(dev->type))
-        dev->real_speed  = dev->speed;
+    if (cdrom_is_nec_changer(dev)) {
+        /* Honor the user-selected read speed without changing the NEC
+         * mechanism's advertised maximum or its ATAPI identity. */
+        dev->real_speed = MIN(MAX((int) dev->speed, 1), cdrom_get_speed(dev->type));
+    } else if (cdrom_is_generic(dev->type))
+        dev->real_speed = dev->speed;
     else
-        dev->real_speed  = cdrom_get_speed(dev->type);
+        dev->real_speed = cdrom_get_speed(dev->type);
+    dev->disc_speed = 0;
 
     dev->write_speed = cdrom_get_write_speed(dev->type);
 }
@@ -1853,11 +1856,15 @@ cdrom_get_disc_read_speed(const cdrom_t *dev)
     return speed;
 }
 
-/* Returns the speed that should be used for transfer-rate calculations
-   given the currently inserted media. */
+/* The most the drive does with the disc in it, counted in that disc's own 1x. */
 int
-cdrom_get_active_speed(const cdrom_t *dev)
+cdrom_get_full_speed(const cdrom_t *dev)
 {
+    /* A MultiSpin may be throttled to 1x..4x or 1x..6x in Settings. The
+     * hardware model still reports its original rated maximum speed. */
+    if (cdrom_is_nec_changer(dev))
+        return MIN(MAX((int) dev->speed, 1), cdrom_get_speed(dev->type));
+
     const int speed = cdrom_get_disc_read_speed(dev);
 
     switch (dev->cd_status) {
@@ -1882,14 +1889,34 @@ cdrom_get_active_speed(const cdrom_t *dev)
         case CD_STATUS_HOLD:
             /* A CD-R or CD-RW the drive reads slower than a pressed CD. */
             if ((speed > 0) && (speed < cdrom_get_speed(dev->type)))
-                return MIN(dev->cur_speed, speed);
+                return speed;
             break;
         default:
             break;
     }
 
-    /* Use the currently selected CD speed.*/
-    return dev->cur_speed;
+    return (cdrom_get_speed(dev->type) == -1) ? dev->speed : cdrom_get_speed(dev->type);
+}
+
+/* Returns the speed that should be used for transfer-rate calculations
+   given the currently inserted media. */
+int
+cdrom_get_active_speed(const cdrom_t *dev)
+{
+    const int full = cdrom_get_full_speed(dev);
+
+    switch (dev->cd_status) {
+        case CD_STATUS_DVD:
+        case CD_STATUS_HDDVD:
+        case CD_STATUS_BLURAY:
+            return (dev->disc_speed > 0) ? MIN(dev->disc_speed, full) : full;
+        default:
+            break;
+    }
+
+    /* A CD-R or CD-RW the drive reads slower than a pressed CD. */
+    const int cd = (cdrom_get_speed(dev->type) == -1) ? dev->speed : cdrom_get_speed(dev->type);
+    return (full < cd) ? MIN(dev->cur_speed, full) : dev->cur_speed;
 }
 
 /** @return The speed a write to the disc in the drive goes at. */
@@ -2163,15 +2190,18 @@ cdrom_dpm_period(cdrom_t *dev, const int num)
 
     const double now  = cdrom_now_us();
     double       turn_us_1x;
+    int          speed = cdrom_get_active_speed(dev);
 
     if ((dev->cd_status == CD_STATUS_HDDVD) || (dev->cd_status == CD_STATUS_BLURAY))
         turn_us_1x = 74700.0;
     else if (dev->cd_status == CD_STATUS_DVD)
         turn_us_1x = 104000.0;
-    else
+    else {
         turn_us_1x = 260000.0;
+        speed      = dev->cur_speed;
+    }
 
-    const double turn_us = turn_us_1x / (double) dev->cur_speed;
+    const double turn_us = turn_us_1x / (double) MAX(speed, 1);
 
     /* Rotational latency (in us) to reach seek_lba from current head angle, plus extra turns for long seeks. */
     double seek = 0.0;
@@ -2246,8 +2276,9 @@ cdrom_audio_restart(cdrom_t *dev)
 void
 cdrom_stop(cdrom_t *dev)
 {
-    if (dev->cd_status > CD_STATUS_DVD)
-        dev->cd_status = CD_STATUS_STOPPED;
+    /* Only a CD stops: other discs keep their type, and a disc just put in stays new. */
+    if (CD_STATUS_IS_AUDIO(dev->cd_status))
+        dev->cd_status = CD_STATUS_STOPPED | (dev->cd_status & CD_STATUS_TRANSITION);
 
     /* Sectors still on their way to the audio thread are not played. */
     __atomic_add_fetch(&dev->audio_gen, 1, __ATOMIC_RELEASE);
@@ -2797,31 +2828,59 @@ cdrom_audio_pause_resume(cdrom_t *dev, const uint8_t resume)
 uint8_t
 cdrom_get_current_status(const cdrom_t *dev)
 {
-    const uint8_t ret = status_codes[dev->is_chinon]
-                                    [dev->cd_status & CD_STATUS_MASK];
+    switch (dev->cd_status & CD_STATUS_MASK) {
+        case CD_STATUS_PLAYING:
+            return 0x11;
 
-    return ret;
+        case CD_STATUS_PAUSED:
+        case CD_STATUS_HOLD:
+            return dev->is_chinon ? 0x15 : 0x12;
+
+        case CD_STATUS_EMPTY:
+        case CD_STATUS_STOPPED:
+        case CD_STATUS_PLAYING_COMPLETED:
+            return dev->is_chinon ? 0x00 : 0x13;
+
+        default:
+            return dev->is_chinon ? 0x00 : 0x15;
+    }
 }
 
-/* Policenauts waits for the relative Q time to decrease after the logo jingle.
-   In MAME's CDR-52 emulation the firmware repeatedly jumps the pickup back
-   one turn (about 18 frames at this position). The early NEC 260 behavior
-   is inferred from the game and this trace. Real hardware may differ. */
+/* Policenauts waits for relative Q time to decrease after the logo jingle.
+   Model the repeated one-turn jumps seen in the CDR-260 M16A firmware
+   and MAME's CDR-52 emulation. Actual pickup timing may differ. */
 static void
-cdrom_audio_hold_position(subchannel_t *q, const uint8_t frames)
+cdrom_audio_hold_position(subchannel_t *q)
 {
-    if (!frames || (q->attr & 0x04) || (q->index != 1))
+    /* M16A (1.01) estimates the length of a turn in quarter frames by
+       absolute minute (34E3h), returning 89 from minute 80 onwards.
+       Assume the same geometry for 1.00. */
+    static const uint8_t quarter_frames[] = {
+        37, 38, 40, 41, 42, 43, 44, 45, 45, 46,
+        47, 48, 49, 50, 51, 52, 52, 53, 54, 55,
+        56, 56, 57, 58, 58, 59, 60, 61, 61, 62,
+        63, 63, 64, 65, 65, 66, 67, 67, 68, 68,
+        69, 70, 70, 71, 71, 72, 73, 73, 74, 74,
+        75, 75, 76, 77, 77, 78, 78, 79, 79, 80,
+        80, 81, 81, 82, 82, 83, 83, 84, 84, 85,
+        85, 86, 86, 87, 87, 88, 88, 89, 89, 90
+    };
+
+    if ((q->attr & 0x04) || (q->index != 1))
         return;
 
+    const uint32_t turn     = (q->abs_m < sizeof(quarter_frames)) ? quarter_frames[q->abs_m] : 89;
+    const uint32_t max_back = (turn - 1) / 4;
     const uint32_t absolute = MSF_TO_FRAMES(q->abs_m, q->abs_s, q->abs_f);
     const uint32_t relative = MSF_TO_FRAMES(q->rel_m, q->rel_s, q->rel_f);
 
     /* Keep the whole turn within the current track and the program area. */
-    if ((relative + 1 < frames) || (absolute + 1 < 150u + frames))
+    if ((relative < max_back) || (absolute < 150u + max_back))
         return;
 
+    /* Keep fractional frames across turns, then report a whole Q frame. */
     const uint64_t ticks = (uint64_t) (cdrom_now_us() * CD_FPS / 1000000.0);
-    const uint32_t back  = frames - 1 - (ticks % frames);
+    const uint32_t back  = (turn - 1 - ((ticks * 4) % turn)) / 4;
 
     FRAMES_TO_MSF(absolute - back, &q->abs_m, &q->abs_s, &q->abs_f);
     FRAMES_TO_MSF(relative - back, &q->rel_m, &q->rel_s, &q->rel_f);
@@ -2839,9 +2898,10 @@ cdrom_get_current_subchannel(cdrom_t *dev, uint8_t *b, const int msf)
     cdrom_get_subchannel(dev, cdrom_q_sector(dev), 1);
 
     if ((format == 0x01) && (dev->bus_type == CDROM_BUS_ATAPI) &&
-        (dev->cd_status == CD_STATUS_PLAYING_COMPLETED) && dev->audio_read && (dev->seek_pos == dev->cd_end)) {
+        (dev->cd_status == CD_STATUS_PLAYING_COMPLETED) && dev->audio_read &&
+        (dev->seek_pos == dev->cd_end) && cdrom_drive_types[dev->type].audio_hold) {
         position = *subc;
-        cdrom_audio_hold_position(&position, cdrom_drive_types[dev->type].audio_hold_frames);
+        cdrom_audio_hold_position(&position);
         subc = &position;
     }
 
@@ -3714,7 +3774,7 @@ cdrom_readsector_raw(cdrom_t *dev, uint8_t *buffer, const int sector, const int 
                                          cdrom_sector_flags, 1, 0x00))
                     ret = 0;
                 else
-                    ret = read_audio(dev, lba, temp_b);
+                    ret = read_audio(dev, lba, cdrom_sector_flags, temp_b);
             } else {
                 ret = read_data(dev, lba, 1);
 
@@ -4901,9 +4961,95 @@ cdrom_insert(const uint8_t id)
 
     dev->cached_sector = -1;
     dev->subc_sector = -1;
+    dev->disc_speed = 0; /* a new disc runs as fast as it goes */
 
     if (dev->bus_type && dev->insert)
         dev->insert(dev->priv);
+}
+
+/* NEC MultiSpin CDR-C251 (4x4) and CDR-4300A (6x4) are one ATAPI
+ * mechanism with four CD slots. Both use the same changer backend.
+ * Only the selected slot uses the standard 86Box CD-ROM backend.
+ */
+int
+cdrom_is_nec_changer(const cdrom_t *dev)
+{
+    if (dev == NULL)
+        return 0;
+
+    const char *name = cdrom_get_internal_name(dev->type);
+    return !strcmp(name, "nec_251") || !strcmp(name, "nec_4300a");
+}
+
+int
+cdrom_changer_select(const uint8_t id, const uint8_t slot)
+{
+    cdrom_t *dev = &cdrom[id];
+
+    if (!cdrom_is_nec_changer(dev) || (slot >= NEC_CHANGER_SLOTS))
+        return -1;
+
+    if ((dev->changer_slot == slot) && dev->changer_loaded)
+        return (dev->ops == NULL) ? 1 : 0;
+
+    cdrom_unload(dev);
+    dev->image_path[0] = '\0';
+    dev->changer_slot = slot;
+    dev->changer_loaded = 1;
+    dev->changer_changed[slot] = 0;
+
+    if (dev->changer_images[slot][0])
+        (void) cdrom_load(dev, dev->changer_images[slot], 1);
+
+    /* Guest-initiated slot changes do not generate unit attention. */
+    cdrom_media_changed(id);
+    return (dev->ops == NULL) ? 1 : 0;
+}
+
+void
+cdrom_changer_unload(const uint8_t id)
+{
+    cdrom_t *dev = &cdrom[id];
+    if (!cdrom_is_nec_changer(dev))
+        return;
+
+    cdrom_unload(dev);
+    dev->image_path[0] = '\0';
+    dev->changer_loaded = 0;
+    cdrom_media_changed(id);
+}
+
+int
+cdrom_changer_set_image(const uint8_t id, const uint8_t slot, const char *path)
+{
+    cdrom_t *dev = &cdrom[id];
+    int was_empty;
+
+    if (!cdrom_is_nec_changer(dev) || (slot >= NEC_CHANGER_SLOTS))
+        return -1;
+    if (path == NULL)
+        path = "";
+    if (strlen(path) >= sizeof(dev->changer_images[slot]))
+        return -1;
+    if (!strcmp(dev->changer_images[slot], path))
+        return 0;
+
+    was_empty = (dev->ops == NULL);
+    strcpy(dev->changer_images[slot], path);
+    dev->changer_changed[slot] = 1;
+    if (slot == dev->changer_slot) {
+        dev->changer_loaded = 0;
+        (void) cdrom_changer_select(id, slot);
+        dev->swapped = !was_empty;
+        if (dev->insert) {
+            dev->insert(dev->priv);
+            if (was_empty && (dev->ops != NULL))
+                dev->insert(dev->priv);
+        }
+    } else
+        cdrom_media_changed(id);
+
+    return 0;
 }
 
 void
@@ -4970,6 +5116,11 @@ cdrom_is_paused(const uint8_t id)
 int
 cdrom_mount(const uint8_t id, const char *path, UNUSED(int wp), int *left_out)
 {
+    if (cdrom_is_nec_changer(&cdrom[id])) {
+        if (left_out)
+            *left_out = 0;
+        return cdrom_changer_set_image(id, cdrom[id].changer_slot, path);
+    }
     cdrom_t  *dev       = &cdrom[id];
     const int was_empty = cdrom_is_empty(id);
     char      fn[MAX_IMAGE_PATH_LEN] = { 0 };
@@ -5019,6 +5170,10 @@ cdrom_mount(const uint8_t id, const char *path, UNUSED(int wp), int *left_out)
 void
 cdrom_eject(const uint8_t id)
 {
+    if (cdrom_is_nec_changer(&cdrom[id])) {
+        (void) cdrom_changer_set_image(id, cdrom[id].changer_slot, "");
+        return;
+    }
     if (cdrom[id].image_path[0] == 0x00)
         return;
 
@@ -5193,6 +5348,10 @@ cdrom_get_data_block_size(int data_block_type)
     int block_size      = 0;
 
     switch (data_block_type) {
+        case 0x40:
+            /* SAO lead-in, of which the host only sends the 96-byte sub-channel. */
+            block_size = 96;
+            break;
         case 0:
             block_size = 2352;
             break;
@@ -5239,6 +5398,9 @@ cdrom_get_data_block_size_sao(int data_block_type)
     if (data_block_type & 0x20)
         block_size = 2352;
     else  switch (data_block_type) {
+        case 0x40:
+            block_size = 96;
+            break;
         case 0:
             block_size = 2352;
             break;

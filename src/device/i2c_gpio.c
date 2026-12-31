@@ -34,6 +34,7 @@ typedef struct i2c_gpio_t {
     uint8_t slave_read;
     uint8_t pos;
     uint8_t byte;
+    uint8_t ack; /* SDA as the slave will drive it for the 9th clock (0 = ACK) */
 } i2c_gpio_t;
 
 #ifdef ENABLE_I2C_GPIO_LOG
@@ -63,7 +64,7 @@ i2c_gpio_init(char *bus_name)
 
     dev->bus_name = bus_name;
     dev->i2c      = i2c_addbus(dev->bus_name);
-    dev->prev_scl = dev->prev_sda = dev->slave_sda = 1;
+    dev->prev_scl = dev->prev_sda = dev->slave_sda = dev->ack = 1;
     dev->slave_addr                                = 0xff;
 
     return dev;
@@ -96,6 +97,7 @@ i2c_gpio_set(void *dev_handle, uint8_t scl, uint8_t sda)
             dev->slave_addr = 0xff;
             dev->slave_read = 2; /* start with address transfer */
             dev->slave_sda  = 1;
+            dev->ack        = 1;
         } else if (!dev->prev_sda && sda) {
             i2c_gpio_log(2, "I2C GPIO %s: Stop condition\n", dev->bus_name);
             dev->started = 0;
@@ -103,6 +105,7 @@ i2c_gpio_set(void *dev_handle, uint8_t scl, uint8_t sda)
                 i2c_stop(dev->i2c, dev->slave_addr);
             dev->slave_addr = 0xff;
             dev->slave_sda  = 1;
+            dev->ack        = 1;
         }
     } else if (!dev->prev_scl && scl && dev->started) {
         if (dev->pos++ < 8) {
@@ -117,28 +120,32 @@ i2c_gpio_set(void *dev_handle, uint8_t scl, uint8_t sda)
         if (dev->pos == 8) {
             i2c_gpio_log(2, "I2C GPIO %s: Byte = %02X\n", dev->bus_name, dev->byte);
 
-            /* (N)ACKing here instead of at the 9th bit may sound odd, but is required by the Matrox Mystique Windows drivers. */
+            /* (N)ACKing here instead of at the 9th bit may sound odd, but is required by the Matrox Mystique Windows drivers.
+               The (N)ACK is known here, but it changes SDA only when SCL falls (below), so a master that reads back the
+               last bit it sends doesn't find it pulled low, and one that looks for the ACK before it raises SCL for the
+               9th clock still finds it. */
+            dev->ack = 1;
             switch (dev->slave_read) {
                 case 2: /* address transfer */
                     dev->slave_addr = dev->byte >> 1;
                     dev->slave_read = dev->byte & 1;
 
                     /* slave ACKs? */
-                    dev->slave_sda = !i2c_start(dev->i2c, dev->slave_addr, dev->slave_read);
-                    i2c_gpio_log(2, "I2C GPIO %s: Slave %02X %s %sACK\n", dev->bus_name, dev->slave_addr, dev->slave_read ? "read" : "write", dev->slave_sda ? "N" : "");
+                    dev->ack = !i2c_start(dev->i2c, dev->slave_addr, dev->slave_read);
+                    i2c_gpio_log(2, "I2C GPIO %s: Slave %02X %s %sACK\n", dev->bus_name, dev->slave_addr, dev->slave_read ? "read" : "write", dev->ack ? "N" : "");
 
-                    if (!dev->slave_sda && dev->slave_read) /* read first byte on an ACKed read transfer */
+                    if (!dev->ack && dev->slave_read) /* read first byte on an ACKed read transfer */
                         dev->byte = i2c_read(dev->i2c, dev->slave_addr);
 
-                    if (dev->slave_sda)
+                    if (dev->ack)
                         dev->slave_read = 0x83; /* NACKed address: transition to idle (3) after 9th clock */
                     else
                         dev->slave_read |= 0x80; /* slave_read was overwritten; stop the master ACK read logic from running at the 9th bit if we're reading */
                     break;
 
                 case 0: /* write transfer */
-                    dev->slave_sda = !i2c_write(dev->i2c, dev->slave_addr, dev->byte);
-                    i2c_gpio_log(2, "I2C GPIO %s: Write %02X %sACK\n", dev->bus_name, dev->byte, dev->slave_sda ? "N" : "");
+                    dev->ack = !i2c_write(dev->i2c, dev->slave_addr, dev->byte);
+                    i2c_gpio_log(2, "I2C GPIO %s: Write %02X %sACK\n", dev->bus_name, dev->byte, dev->ack ? "N" : "");
                     break;
                 
                 default:
@@ -166,9 +173,11 @@ i2c_gpio_set(void *dev_handle, uint8_t scl, uint8_t sda)
             dev->slave_sda = !!(dev->byte & 0x80);
             dev->byte <<= 1;
         } else if ((dev->pos != 8) || (dev->slave_read == 1)) {
-            /* Keep slave (N)ACK from the 8th bit during address/write transfers,
-               but release SDA after the 8th read bit so the master can ACK/NACK. */
+            /* Release SDA after the 8th read bit so the master can ACK/NACK, and
+               between bytes. */
             dev->slave_sda = 1;
+        } else {
+            dev->slave_sda = dev->ack; /* the 9th clock's (N)ACK, worked out at the 8th */
         }
     }
 

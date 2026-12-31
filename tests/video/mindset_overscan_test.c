@@ -1,10 +1,11 @@
 /*
  * Test for Mindset overscan / border geometry.
  *
- * Picture 640x400, border total 15x15 (window 655x415), upper-left origin.
+ * Picture 640x400, border total 80x80 (window 720x480), upper-left origin.
  * screenpos nibble fields follow the GCP display register 0 layout:
  *   bits 8-11 = X, bits 12-15 = Y (MAME mindset.cpp), 0 = upper-left,
- *   15 = lower-right; each nibble is one pixel.
+ *   15 = lower-right; each nibble is 5 px, so the last step (5 px) on the
+ *   right and bottom is unreachable.
  */
 #include <stdio.h>
 #include <stdint.h>
@@ -13,8 +14,9 @@
 
 #define PIC_W 640
 #define PIC_H 400
-#define OVERSCAN_X 15 /* total horizontal border, 1 px per step */
-#define OVERSCAN_Y 15 /* total vertical border, 1 px per step */
+#define OVERSCAN_STEP 5
+#define OVERSCAN_X    (16 * OVERSCAN_STEP) /* total horizontal border */
+#define OVERSCAN_Y    (16 * OVERSCAN_STEP) /* total vertical border */
 #define WIN_W (PIC_W + OVERSCAN_X)
 #define WIN_H (PIC_H + OVERSCAN_Y)
 
@@ -23,28 +25,26 @@ typedef struct {
     int h;
 } mind_geom_t;
 
-/* One nibble maps directly to one pixel with a 15 px border total. */
+/* One nibble maps to 5 px; the last 5 px step of the border is
+   unreachable with a 4-bit position field. */
 static int
-mind_overscan_shift(int nibble, int overscan)
+mind_overscan_shift(int nibble)
 {
     if (nibble < 0)
         nibble = 0;
     if (nibble > 15)
         nibble = 15;
-    if (overscan <= 0)
-        return 0;
-    return (nibble * overscan) / 15;
+    return nibble * OVERSCAN_STEP;
 }
 
 static void
-mind_screenpos_offsets(uint16_t screenpos, int overscan_x, int overscan_y,
-                       int *ox, int *oy)
+mind_screenpos_offsets(uint16_t screenpos, int *ox, int *oy)
 {
     int nx = (screenpos >> 8) & 15;
     int ny = (screenpos >> 12) & 15;
 
-    *ox = mind_overscan_shift(nx, overscan_x);
-    *oy = mind_overscan_shift(ny, overscan_y);
+    *ox = mind_overscan_shift(nx);
+    *oy = mind_overscan_shift(ny);
 }
 
 /*
@@ -57,7 +57,7 @@ mind_render_overscan(uint32_t *out, const uint32_t *pic, uint32_t border,
 {
     int ox, oy;
 
-    mind_screenpos_offsets(screenpos, OVERSCAN_X, OVERSCAN_Y, &ox, &oy);
+    mind_screenpos_offsets(screenpos, &ox, &oy);
 
     for (int y = 0; y < WIN_H; y++) {
         for (int x = 0; x < WIN_W; x++)
@@ -148,18 +148,19 @@ main(void)
 
     make_picture(pic);
 
-    fails += check(WIN_W == 655 && WIN_H == 415, "window dimensions 655x415");
+    fails += check(WIN_W == 720 && WIN_H == 480, "window dimensions 720x480");
 
-    /* Mapping: 15 px total gives one pixel per nibble step from upper-left. */
-    fails += check(mind_overscan_shift(0, OVERSCAN_X) == 0, "nibble 0 -> 0");
-    fails += check(mind_overscan_shift(15, OVERSCAN_X) == OVERSCAN_X,
-                   "nibble 15 -> full overscan");
+    /* Mapping: 5 px per nibble step from upper-left, leaving the last
+       5 px step of the border on the right and bottom unreachable. */
+    fails += check(mind_overscan_shift(0) == 0, "nibble 0 -> 0");
+    fails += check(mind_overscan_shift(15) == OVERSCAN_X - OVERSCAN_STEP,
+                   "nibble 15 -> one step short of full overscan");
     for (int n = 0; n <= 15; n++)
-        fails += check(mind_overscan_shift(n, OVERSCAN_X) == n,
-                       "one pixel per nibble step");
+        fails += check(mind_overscan_shift(n) == n * OVERSCAN_STEP,
+                       "5 px per nibble step");
     for (int n = 1; n <= 15; n++) {
-        int a = mind_overscan_shift(n - 1, OVERSCAN_X);
-        int b = mind_overscan_shift(n, OVERSCAN_X);
+        int a = mind_overscan_shift(n - 1);
+        int b = mind_overscan_shift(n);
         fails += check(b >= a, "offset monotonic");
         fails += check(b <= OVERSCAN_X, "offset within overscan");
     }
@@ -170,7 +171,7 @@ main(void)
             int      ox, oy;
             uint16_t sp = (uint16_t) ((sy << 12) | (sx << 8));
 
-            mind_screenpos_offsets(sp, OVERSCAN_X, OVERSCAN_Y, &ox, &oy);
+            mind_screenpos_offsets(sp, &ox, &oy);
             mind_render_overscan(win, pic, border, sp);
 
             fails += check(ox >= 0 && ox + PIC_W <= WIN_W,
@@ -200,7 +201,7 @@ main(void)
             int      ox, oy;
             uint16_t sp = (uint16_t) ((sy << 12) | (sx << 8));
 
-            mind_screenpos_offsets(sp, OVERSCAN_X, OVERSCAN_Y, &ox, &oy);
+            mind_screenpos_offsets(sp, &ox, &oy);
             mind_render_overscan(win, pic, border, sp);
             for (int y = 0; y < PIC_H && fails == 0; y++) {
                 if (memcmp(&win[((y + oy) * WIN_W) + ox],
@@ -218,13 +219,14 @@ main(void)
     fails += check(win[0] == 0x000000 || win[0] == pic[0],
                    "border/render consistent");
 
-    /* Upper-left origin and lower-right endpoint. */
+    /* Upper-left origin and lower-right endpoint (last border step stays). */
     {
         int ox, oy;
-        mind_screenpos_offsets(0x0000, OVERSCAN_X, OVERSCAN_Y, &ox, &oy);
+        mind_screenpos_offsets(0x0000, &ox, &oy);
         fails += check(ox == 0 && oy == 0, "screenpos 0 -> upper-left origin");
-        mind_screenpos_offsets(0xFF00, OVERSCAN_X, OVERSCAN_Y, &ox, &oy);
-        fails += check(ox == OVERSCAN_X && oy == OVERSCAN_Y,
+        mind_screenpos_offsets(0xFF00, &ox, &oy);
+        fails += check(ox == OVERSCAN_X - OVERSCAN_STEP &&
+                           oy == OVERSCAN_Y - OVERSCAN_STEP,
                        "screenpos 0xFF -> lower-right endpoint");
     }
 

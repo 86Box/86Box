@@ -2580,7 +2580,8 @@ image_load_ccd(cd_image_t *img, const char *ccdfile)
                     break;
                 uint64_t track_length = 0;
                 if ((i + 1 >= toc_entries) || rtis_sorted[i + 1].point > 99) {
-                    track_length = length_sect - MSFtoLBA(rtis_sorted[i].pm, rtis_sorted[i].ps, rtis_sorted[i].pf);
+                    /* The file starts at the first track's position minus the 2-second offset. */
+                    track_length = length_sect - (MSFtoLBA(rtis_sorted[i].pm, rtis_sorted[i].ps, rtis_sorted[i].pf) - 150);
                 } else {
                     track_length = MSFtoLBA(rtis_sorted[i + 1].pm, rtis_sorted[i + 1].ps, rtis_sorted[i + 1].pf) - MSFtoLBA(rtis_sorted[i].pm, rtis_sorted[i].ps, rtis_sorted[i].pf);
                 }

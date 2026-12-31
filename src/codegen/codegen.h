@@ -38,7 +38,7 @@ typedef struct codeblock_t {
     uint16_t flags;
     uint8_t  ins;
     uint8_t  TOP;
-#if defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64)
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64) || defined(__loongarch_lp64)
     /*Changes whenever the block is freed, recompiled or has a field a link
       slot relies on changed; never 0. See codegen_link.h.*/
     uint32_t link_gen;
@@ -614,6 +614,10 @@ extern uint32_t instr_counts[256 * 256];
 extern void dynarec_iret_pm(int is32);
 extern void dynarec_iret_cs(uint16_t seg);
 extern int  dynarec_dtr(uint32_t op);
+extern int  dynarec_pusha_16(void);
+extern int  dynarec_pusha_32(void);
+extern int  dynarec_popa_16(void);
+extern int  dynarec_popa_32(void);
 extern void dynarec_lmsw(uint16_t tempw);
 extern int  dynarec_call_far_w(uint16_t new_cs, uint32_t ret_pc);
 extern int  dynarec_call_far_l(uint16_t new_cs, uint32_t ret_pc);

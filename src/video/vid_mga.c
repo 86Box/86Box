@@ -461,7 +461,7 @@ typedef struct mystique_t {
 
     uint8_t pci_slot, irq_state, pad, pad0;
 
-    uint8_t pci_regs[256], crtcext_regs[6],
+    uint8_t pci_regs[256], crtcext_regs[8],
         xreg_regs[256], dmamap[16];
 
     int vram_size, crtcext_idx, xreg_idx, xzoomctrl;
@@ -704,6 +704,51 @@ static void     mystique_iload_write_l(uint32_t addr, uint32_t val, void *priv);
 static uint32_t blit_idump_read(mystique_t *mystique);
 static void     blit_iload_write(mystique_t *mystique, uint32_t data, int size);
 
+/* Bits the sequencer registers SEQ0 to SEQ4 and the graphics controller registers GCTL0 to
+   GCTL8 have: the others are reserved in the books of all four chips and read zero. */
+static const uint8_t mystique_seq_mask[5]  = { 0x03, 0x3d, 0x0f, 0x3f, 0x0e };
+static const uint8_t mystique_gctl_mask[9] = { 0x0f, 0x0f, 0x0f, 0x1f, 0x03, 0x7b, 0x0f, 0x0f, 0xff };
+
+/* A value of the given width in two's complement, as 32 bits. */
+static __inline uint32_t
+mystique_sext(uint32_t val, int bits)
+{
+    const uint32_t mask = (1u << bits) - 1;
+
+    return (val & (1u << (bits - 1))) ? (val | ~mask) : (val & mask);
+}
+
+/* AR0 has 18 bits: a blit's source line ends where the low 18 bits of the running source
+   address equal it, also when the source lies above 256 KB. */
+static __inline int
+mystique_at_ar0(const mystique_t *mystique, uint32_t src_addr)
+{
+    return !((src_addr ^ mystique->dwgreg.ar[0]) & 0x0003ffff);
+}
+
+/* OPTION bit 12 doubles the units of the CRTC's start address and line offset on the chips
+   with WRAM: it is interleave on the 2064W and the low bit of memconfig on the 2164W. On the
+   1064SG and 1164SG the bit is memconfig, the kind of SGRAM chips fitted, which a driver may
+   set (BeOS does) and which has nothing to do with the CRTC. The G100's bit is memconfig as
+   well, but its BIOS always sets it and the G100's offset unit of two slices is modelled
+   through it here, so the G100 is left as it was. */
+static int
+mystique_interleave(const mystique_t *mystique)
+{
+    if ((mystique->type == MGA_1064SG) || (mystique->type == MGA_1164SG))
+        return 0;
+
+    return !!(mystique->pci_regs[0x41] & (OPTION_INTERLEAVE >> 8));
+}
+
+/* Number of CRTCEXT registers: 00h to 05h, and 06h on the G100. The rest of the index range
+   (up to 07h) is reserved. */
+static int
+mystique_crtcext_count(const mystique_t *mystique)
+{
+    return (mystique->type == MGA_G100) ? 7 : 6;
+}
+
 void
 mystique_out(uint16_t addr, uint8_t val, void *priv)
 {
@@ -727,9 +772,29 @@ mystique_out(uint16_t addr, uint8_t val, void *priv)
             }
             break;
 
+        case 0x3c4:
+            /* The sequencer index has three bits (seqx<2:0>). */
+            val &= 7;
+            break;
+        case 0x3c5:
+            /* Registers 05h to 07h are reserved, and the reserved bits of SEQ0 to SEQ4 are not
+               kept: FFh written to them reads back as 03h, 3Dh, 0Fh, 3Fh and 0Eh. */
+            if (svga->seqaddr > 4)
+                return;
+            val &= mystique_seq_mask[svga->seqaddr];
+            break;
+
+        case 0x3ce:
+            /* The graphics controller index has four bits (gctlx<3:0>). */
+            val &= 15;
+            break;
         case 0x3cf:
-            if ((svga->gdcaddr & 15) == 6 && svga->gdcreg[6] != val) {
-                svga->gdcreg[svga->gdcaddr & 15] = val;
+            /* Registers 09h to 0Fh are reserved; reserved bits are not kept. */
+            if (svga->gdcaddr > 8)
+                return;
+            val &= mystique_gctl_mask[svga->gdcaddr];
+            if (svga->gdcaddr == 6 && svga->gdcreg[6] != val) {
+                svga->gdcreg[6] = val;
                 mystique_recalc_mapping(mystique);
                 return;
             }
@@ -765,12 +830,15 @@ mystique_out(uint16_t addr, uint8_t val, void *priv)
             break;
 
         case 0x3de:
-            mystique->crtcext_idx = val;
+            /* The index has three bits (crtcextx<2:0> in the books of all four chips): index 09h
+               is CRTCEXT1 and the index reads back as 01h. */
+            mystique->crtcext_idx = val & 7;
             break;
         case 0x3df:
             if (mystique->crtcext_idx == 1)
                 svga->dpms = !!(val & 0x30);
-            if (mystique->crtcext_idx >= sizeof(mystique->crtcext_regs))
+            /* Writing to a reserved index has no effect. */
+            if (mystique->crtcext_idx >= mystique_crtcext_count(mystique))
                 break;
             old = mystique->crtcext_regs[mystique->crtcext_idx];
             mystique->crtcext_regs[mystique->crtcext_idx] = val;
@@ -785,7 +853,7 @@ mystique_out(uint16_t addr, uint8_t val, void *priv)
 
                 svga->memaddr_latch      = (((mystique->crtcext_regs[0] & CRTCX_R0_STARTADD_MASK) << 16) |
                                              (svga->crtc[0xc] << 8) | svga->crtc[0xd]) + ((svga->crtc[8] & 0x60) >> 5);
-                if ((mystique->pci_regs[0x41] & (OPTION_INTERLEAVE >> 8))) {
+                if (mystique_interleave(mystique)) {
                     svga->rowoffset <<= 1;
                     svga->memaddr_latch <<= 1;
                 }
@@ -856,8 +924,35 @@ mystique_in(uint16_t addr, void *priv)
                 temp = svga->attrregs[svga->attraddr];
             break;
 
-        case 0x3c6:
+        case 0x3c2:
+            /* INSTS0: the switch sense bit and the two feature inputs always read 1; bit 7 is the
+               vertical retrace interrupt. */
+            temp = 0x70;
+            if ((mystique->status & STATUS_VSYNCPEN) && ((svga->crtc[0x11] & 0x30) == 0x10))
+                temp |= 0x80;
+            break;
+
+        case 0x3c5:
+            /* A reserved sequencer index reads zeroes. */
+            if (svga->seqaddr > 4)
+                temp = 0x00;
+            else
+                temp = svga_in(addr, svga);
+            break;
+
+        case 0x3cf:
+            /* A reserved graphics controller index reads zeroes. */
+            if (svga->gdcaddr > 8)
+                temp = 0x00;
+            else
+                temp = svga_in(addr, svga);
+            break;
+
         case 0x3c7:
+            /* The VGA's DAC state, not the TVP3026's address register. */
+            temp = svga->dac_status;
+            break;
+        case 0x3c6:
         case 0x3c8:
         case 0x3c9:
             if (mystique->type == MGA_2064W || mystique->type == MGA_2164W)
@@ -872,6 +967,26 @@ mystique_in(uint16_t addr, void *priv)
         case 0x3D5:
             if ((svga->crtcreg >= 0x19 && svga->crtcreg <= 0x21) || svga->crtcreg == 0x23 || svga->crtcreg == 0x25 || svga->crtcreg >= 0x27)
                 temp = 0;
+            else if (svga->crtcreg == 0x22) {
+                /* CRTC22, the CPU read latch: the latch of the plane GCTL4 selects, or the
+                   colour compare result in read mode 1. In odd/even mode the low bit of the
+                   plane number is the address' bit 0, which is set for this port. */
+                if (svga->readmode) {
+                    temp = 0xff;
+                    for (uint8_t i = 0; i < 4; i++) {
+                        if (svga->colournocare & (1 << i))
+                            temp &= ~(svga->latch.b[i] ^ ((svga->colourcompare & (1 << i)) ? 0xff : 0x00));
+                    }
+                } else if (svga->chain2_read)
+                    temp = svga->latch.b[(svga->readplane & 2) | 1];
+                else
+                    temp = svga->latch.b[svga->readplane];
+            } else if (svga->crtcreg == 0x24)
+                /* CRTC24: bit 7 is set while the attribute controller expects a data value. */
+                temp = svga->attrff ? 0x80 : 0x00;
+            else if (svga->crtcreg == 0x26)
+                /* CRTC26: the attribute controller's index with its palette enable bit. */
+                temp = (svga->attraddr & 0x1f) | (svga->attr_palette_enable ? 0x20 : 0x00);
             else
                 temp = svga->crtc[svga->crtcreg & 0x3f];
             break;
@@ -881,8 +996,11 @@ mystique_in(uint16_t addr, void *priv)
             break;
 
         case 0x3df:
-            if (mystique->crtcext_idx < 6)
+            /* A reserved index reads zeroes. */
+            if (mystique->crtcext_idx < mystique_crtcext_count(mystique))
                 temp = mystique->crtcext_regs[mystique->crtcext_idx];
+            else
+                temp = 0x00;
             break;
 
         default:
@@ -931,7 +1049,7 @@ mystique_vblank_start(svga_t *svga)
 
     if (mystique->crtcext_regs[3] & CRTCX_R3_MGAMODE) {
         svga->memaddr_latch      = ((mystique->crtcext_regs[0] & CRTCX_R0_STARTADD_MASK) << 16) | (svga->crtc[0xc] << 8) | svga->crtc[0xd];
-        if (mystique->pci_regs[0x41] & (OPTION_INTERLEAVE >> 8))
+        if (mystique_interleave(mystique))
             svga->memaddr_latch <<= 1;
     }
 }
@@ -1026,7 +1144,7 @@ mystique_recalctimings(svga_t *svga)
         if (mystique->type >= MGA_1064SG)
             svga->memaddr_latch = ((mystique->crtcext_regs[0] & CRTCX_R0_STARTADD_MASK) << 16) | (svga->crtc[0xc] << 8) | svga->crtc[0xd];
 
-        if ((mystique->pci_regs[0x41] & (OPTION_INTERLEAVE >> 8))) {
+        if (mystique_interleave(mystique)) {
             svga->rowoffset <<= 1;
             if (mystique->type >= MGA_1064SG)
                 svga->memaddr_latch <<= 1;
@@ -1631,6 +1749,8 @@ mystique_ctrl_read_b(uint32_t addr, void *priv)
                 ret = fifocount;
                 break;
             case REG_FIFOSTATUS + 1:
+                /* bfull <8> and bempty <9>; the reserved bits 15:10 read zero. */
+                ret = 0;
                 if (FIFO_EMPTY)
                     ret |= 2;
                 else if (FIFO_ENTRIES >= (mystique->type <= MGA_1064SG ? 32 : 64))
@@ -1790,10 +1910,18 @@ mystique_ctrl_read_b(uint32_t addr, void *priv)
             case 0x1e51:
             case 0x1e52:
             case 0x1e53:
+                break;
+
             case REG_ICLEAR:
             case REG_ICLEAR + 1:
             case REG_ICLEAR + 2:
             case REG_ICLEAR + 3:
+                /* Write-only, reads as 0 on a real MGA-2164W. msi95.dll reads it and
+                   writes the value back with bit 2 cleared: reading FFh made that
+                   write clear the vertical line and soft trap pending bits. */
+                ret = 0x00;
+                break;
+
             case 0x2c30:
             case 0x2c31:
             case 0x2c32:
@@ -2563,26 +2691,29 @@ mystique_accel_ctrl_write_l(uint32_t addr, uint32_t val, void *priv)
                 blit_iload_write(mystique, val, 32);
             break;
 
+        /* The AR registers hold values in two's complement, 18 bits wide (AR1 and AR3: 24); the
+           bits above are reserved and a driver that follows the book writes them as zero (BeOS:
+           3FD80h in AR5 for the pitch -640 of a bottom-up blit). */
         case REG_AR0:
-            mystique->dwgreg.ar[0] = val;
+            mystique->dwgreg.ar[0] = mystique_sext(val, 18);
             break;
         case REG_AR1:
-            mystique->dwgreg.ar[1] = val;
+            mystique->dwgreg.ar[1] = mystique_sext(val, 24);
             break;
         case REG_AR2:
-            mystique->dwgreg.ar[2] = val;
+            mystique->dwgreg.ar[2] = mystique_sext(val, 18);
             break;
         case REG_AR3:
-            mystique->dwgreg.ar[3] = val;
+            mystique->dwgreg.ar[3] = mystique_sext(val, 24);
             break;
         case REG_AR4:
-            mystique->dwgreg.ar[4] = val;
+            mystique->dwgreg.ar[4] = mystique_sext(val, 18);
             break;
         case REG_AR5:
-            mystique->dwgreg.ar[5] = val;
+            mystique->dwgreg.ar[5] = mystique_sext(val, 18);
             break;
         case REG_AR6:
-            mystique->dwgreg.ar[6] = val;
+            mystique->dwgreg.ar[6] = mystique_sext(val, 18);
             break;
 
         case REG_DR0_Z32LSB:
@@ -3561,7 +3692,7 @@ blit_idump_idump(mystique_t *mystique)
                             while (count < 32) {
                                 val |= (svga->vram[mystique->dwgreg.src_addr & mystique->vram_mask] << count);
 
-                                if (mystique->dwgreg.src_addr == mystique->dwgreg.ar[0]) {
+                                if (mystique_at_ar0(mystique, mystique->dwgreg.src_addr)) {
                                     mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
                                     mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
                                     mystique->dwgreg.src_addr = mystique->dwgreg.ar[3];
@@ -3588,7 +3719,7 @@ blit_idump_idump(mystique_t *mystique)
                             while (count < 32) {
                                 val |= (((uint16_t *) svga->vram)[mystique->dwgreg.src_addr & mystique->vram_mask_w] << count);
 
-                                if (mystique->dwgreg.src_addr == mystique->dwgreg.ar[0]) {
+                                if (mystique_at_ar0(mystique, mystique->dwgreg.src_addr)) {
                                     mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
                                     mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
                                     mystique->dwgreg.src_addr = mystique->dwgreg.ar[3];
@@ -3630,7 +3761,7 @@ blit_idump_idump(mystique_t *mystique)
                             while ((count < 32) && !mystique->dwgreg.idump_end_of_line) {
                                 val64 |= (uint64_t) ((*(uint32_t *) &svga->vram[(mystique->dwgreg.src_addr * 3) & mystique->vram_mask]) & 0xffffff) << count;
 
-                                if (mystique->dwgreg.src_addr == mystique->dwgreg.ar[0]) {
+                                if (mystique_at_ar0(mystique, mystique->dwgreg.src_addr)) {
                                     mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
                                     mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
                                     mystique->dwgreg.src_addr = mystique->dwgreg.ar[3];
@@ -3674,7 +3805,7 @@ blit_idump_idump(mystique_t *mystique)
                         case MACCESS_PWIDTH_32:
                             val = (((uint32_t *) svga->vram)[mystique->dwgreg.src_addr & mystique->vram_mask_l] << count);
 
-                            if (mystique->dwgreg.src_addr == mystique->dwgreg.ar[0]) {
+                            if (mystique_at_ar0(mystique, mystique->dwgreg.src_addr)) {
                                 mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
                                 mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
                                 mystique->dwgreg.src_addr = mystique->dwgreg.ar[3];
@@ -3785,7 +3916,7 @@ blit_fbitblt(mystique_t *mystique)
                 }
             }
 
-            if (src_addr == mystique->dwgreg.ar[0] || x == x_end)
+            if (mystique_at_ar0(mystique, src_addr) || x == x_end)
                 break;
             src_addr += x_dir;
             x += x_dir;
@@ -4851,7 +4982,7 @@ z_check_32(uint32_t z, uint32_t old_z, uint32_t z_mode) // mystique->dwgreg.dwgc
 }
 
 static void
-blit_line(mystique_t *mystique, int closed, int autoline)
+blit_line(mystique_t *mystique, int closed)
 {
     svga_t  *svga = &mystique->svga;
     uint32_t src = 0;
@@ -4876,13 +5007,7 @@ blit_line(mystique_t *mystique, int closed, int autoline)
                             dst = svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask];
 
                             dst                                                                              = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
-                            if (closed) {
-                                svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask] = MGA_PLNWT(dst, svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
-                            } else if (!closed && (mystique->dwgreg.length > 0) && ((mystique->dwgreg.err > 0) || (mystique->dwgreg.err < 0)) && !autoline) {
-                                svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask] = MGA_PLNWT(dst, svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
-                            } else if (!closed && (mystique->dwgreg.length > 0) && autoline) {
+                            if (closed || (mystique->dwgreg.length > 0)) {
                                 svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask] = MGA_PLNWT(dst, svga->vram[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask]);
                                 svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
                             }
@@ -4893,13 +5018,7 @@ blit_line(mystique_t *mystique, int closed, int autoline)
                             dst = ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w];
 
                             dst                                                                                = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
-                            if (closed) {
-                                ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
-                            } else if (!closed && (mystique->dwgreg.length > 0) && ((mystique->dwgreg.err > 0) || (mystique->dwgreg.err < 0)) && !autoline) {
-                                ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
-                            } else if (!closed && (mystique->dwgreg.length > 0) && autoline) {
+                            if (closed || (mystique->dwgreg.length > 0)) {
                                 ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w]);
                                 svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
                             }
@@ -4910,13 +5029,7 @@ blit_line(mystique_t *mystique, int closed, int autoline)
                             old_dst = *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask];
 
                             dst                                                                                    = bitop(src, old_dst, mystique->dwgreg.dwgctrl_running);
-                            if (closed) {
-                                *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask] = MGA_PLNWT((dst & 0xffffff) | (old_dst & 0xff000000), *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask]);
-                                svga->changedvram[(((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
-                            } else if (!closed && (mystique->dwgreg.length > 0) && ((mystique->dwgreg.err > 0) || (mystique->dwgreg.err < 0)) && !autoline) {
-                                *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask] = MGA_PLNWT((dst & 0xffffff) | (old_dst & 0xff000000), *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask]);
-                                svga->changedvram[(((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
-                            } else if (!closed && (mystique->dwgreg.length > 0) && autoline) {
+                            if (closed || (mystique->dwgreg.length > 0)) {
                                 *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask] = MGA_PLNWT((dst & 0xffffff) | (old_dst & 0xff000000), *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask]);
                                 svga->changedvram[(((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
                             }
@@ -4927,13 +5040,7 @@ blit_line(mystique_t *mystique, int closed, int autoline)
                             dst = ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l];
 
                             dst                                                                                = bitop(src, dst, mystique->dwgreg.dwgctrl_running);
-                            if (closed) {
-                                ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
-                            } else if (!closed && (mystique->dwgreg.length > 0) && ((mystique->dwgreg.err > 0) || (mystique->dwgreg.err < 0)) && !autoline) {
-                                ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
-                            } else if (!closed && (mystique->dwgreg.length > 0) && autoline) {
+                            if (closed || (mystique->dwgreg.length > 0)) {
                                 ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l]);
                                 svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
                             }
@@ -5142,7 +5249,7 @@ blit_line_start(mystique_t *mystique, int closed, int autoline)
         mystique->dwgreg.k2  = (int32_t) mystique->dwgreg.ar[2];
     }
 
-    blit_line(mystique, closed, autoline);
+    blit_line(mystique, closed);
 
     if (autoline) {
         mystique->dwgreg.ar[5]    = end_x;
@@ -5769,6 +5876,21 @@ blit_texture_trap(mystique_t *mystique)
                             if (!(mystique->dwgreg.dr[12] & (1 << 23)))
                                 i_b = (mystique->dwgreg.dr[12] >> 15) & 0xff;
 
+                            /* A modulated texture whose colour start value is exactly 256.0 (bit 23 set,
+                               bits 22:15 clear) is drawn at full brightness on real hardware, not black as
+                               a negative value would be. Tomb Raider's Mystique patch sets DR4/DR8/DR12
+                               to 0x00800000 for its text labels. Other values with bit 23 set stay
+                               negative and give 0. With TMODULATE set, the iterated colours are only
+                               used as the multiplier below, where 256 is (texel * 256) >> 8. */
+                            if (mystique->dwgreg.texctl & TEXCTL_TMODULATE) {
+                                if (((mystique->dwgreg.dr[4] >> 15) & 0x1ff) == 0x100)
+                                    i_r = 256;
+                                if (((mystique->dwgreg.dr[8] >> 15) & 0x1ff) == 0x100)
+                                    i_g = 256;
+                                if (((mystique->dwgreg.dr[12] >> 15) & 0x1ff) == 0x100)
+                                    i_b = 256;
+                            }
+
                             if (mystique->type >= MGA_G100)
                             {
                                 if (!(mystique->dwgreg.alphastart & (1 << 23)))
@@ -6073,7 +6195,7 @@ blit_bitblt(mystique_t *mystique)
                                 }
                             }
 
-                            if (src_addr == mystique->dwgreg.ar[0]) {
+                            if (mystique_at_ar0(mystique, src_addr)) {
                                 mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
                                 mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
                                 src_addr = mystique->dwgreg.ar[3];
@@ -6186,7 +6308,7 @@ blit_bitblt(mystique_t *mystique)
                                 }
                             }
 
-                            if (src_addr == mystique->dwgreg.ar[0]) {
+                            if (mystique_at_ar0(mystique, src_addr)) {
                                 mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
                                 mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
                                 src_addr = mystique->dwgreg.ar[3];
@@ -6273,7 +6395,7 @@ blit_bitblt(mystique_t *mystique)
                                 }
                             }
 
-                            if (src_addr == mystique->dwgreg.ar[0]) {
+                            if (mystique_at_ar0(mystique, src_addr)) {
                                 mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
                                 mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
                                 src_addr = mystique->dwgreg.ar[3];
@@ -6370,7 +6492,7 @@ blit_bitblt(mystique_t *mystique)
 
                             if (mystique->dwgreg.dwgctrl_running & DWGCTRL_PATTERN)
                                 src_addr = ((src_addr + x_dir) & 7) | (src_addr & ~7);
-                            else if (src_addr == mystique->dwgreg.ar[0]) {
+                            else if (mystique_at_ar0(mystique, src_addr)) {
                                 mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
                                 mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
                                 src_addr = mystique->dwgreg.ar[3];
@@ -7133,7 +7255,14 @@ mystique_pci_write(UNUSED(int func), int addr, UNUSED(int len), uint8_t val, voi
             mystique->pci_regs[0x41] = val;
             break;
         case 0x42:
-            mystique->pci_regs[0x42] = val & 0x1f;
+            /* OPTION bits 23:16. The 2064W and 2164W have nogscale in bit 21 above rfhcnt (19:16)
+               and eepromwt (20); the 1064SG and G100 have no such bit. Matrox's drivers read it
+               back: with the bit lost they take the chip for one that was never set up and reset
+               it and reprogram the memory clock at every start. */
+            if ((mystique->type == MGA_2064W) || (mystique->type == MGA_2164W))
+                mystique->pci_regs[0x42] = val & 0x3f;
+            else
+                mystique->pci_regs[0x42] = val & 0x1f;
             break;
         case 0x43:
             mystique->pci_regs[0x43] = val;
@@ -7290,6 +7419,10 @@ mystique_init(const device_t *info)
             mystique->svga.decode_mask = 0xffffff;
     }
 
+    /* CRTCEXT6 (priority request control) of the G100: the book's reset value. */
+    if (mystique->type == MGA_G100)
+        mystique->crtcext_regs[6] = 0x70;
+
     mystique->svga.read   = mystique_readb;
     mystique->svga.readw  = mystique_readw;
     mystique->svga.readl  = mystique_readl;
@@ -7439,13 +7572,11 @@ millennium_ii_agp_available(void)
     return rom_present(ROM_MILLENNIUM_II_AGP);
 }
 
-#ifdef USE_G100
 static int
 matrox_g100_available(void)
 {
     return rom_present(ROM_G100);
 }
-#endif
 
 static void
 mystique_speed_changed(void *priv)
@@ -7507,7 +7638,6 @@ static const device_config_t millennium_ii_config[] = {
   // clang-format on
 };
 
-#ifdef USE_G100
 static const device_config_t g100_config[] = {
   // clang-format off
     {
@@ -7530,7 +7660,6 @@ static const device_config_t g100_config[] = {
     { .name = "", .description = "", .type = CONFIG_END }
   // clang-format on
 };
-#endif
 
 const device_t millennium_device = {
     .name          = "Matrox Millennium",
@@ -7602,7 +7731,6 @@ const device_t millennium_ii_agp_device = {
     .config        = millennium_ii_config
 };
 
-#ifdef USE_G100
 const device_t productiva_g100_device = {
     .name          = "Matrox Productiva G100",
     .internal_name = "productiva_g100",
@@ -7616,4 +7744,3 @@ const device_t productiva_g100_device = {
     .force_redraw  = mystique_force_redraw,
     .config        = g100_config
 };
-#endif

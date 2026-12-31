@@ -132,7 +132,7 @@ static int
 duplicate_flags_read(ir_data_t *ir, uop_t *uop, const codegen_flags_read_t *rd)
 {
     if ((rd->producer >= 0) && (rd->producer < codegen_unroll_start)) {
-#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
+#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64 || defined __loongarch_lp64
         const uint32_t type = UOP_CALL_FUNC_RESULT_ORDERED;
 #else
         const uint32_t type = UOP_CALL_FUNC_RESULT;
@@ -1207,6 +1207,10 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
 #endif
 
         if (uop->type & UOP_TYPE_JUMP) {
+            /* A jump can itself be a destination. Its incoming jumps have
+               been patched above. Detach them before linking this jump
+               into its own destination's list. */
+            uop->jump_list_next = -1;
             if (uop->jump_dest_uop == ir->wr_pos) {
                 if (jump_target_at_end == -1)
                     jump_target_at_end = c;

@@ -158,9 +158,10 @@ pc98_ide_log(const char *fmt, ...)
 #endif
 
 /* device_t.local */
-#define PC98_IDE_DUAL_BANK     0x01u /* 0430h-0435h decoded, two banks */
-#define PC98_IDE_EMPTY_FF      0x02u /* a bank with no drive reads FFh */
-#define PC98_IDE_256B_MODE     0x04u /* IDE BIOS supports 256-byte sector mode (SW1-7) */
+#define PC98_IDE_DUAL_BANK      0x01u /* 0430h-0435h decoded, two banks */
+#define PC98_IDE_EMPTY_FF       0x02u /* a bank with no drive reads FFh */
+#define PC98_IDE_256B_MODE      0x04u /* IDE BIOS supports 256-byte sector mode (SW1-7) */
+#define PC98_IDE_BIOS_DUAL_BANK 0x08u /* IDE BIOS addresses bank 1 (BX4/Xe10) */
 
 typedef struct pc98_ide_t {
     void         *boards[PC98_IDE_MAX_BANKS]; /* [1] only on the dual-bank interface */
@@ -662,6 +663,21 @@ pc98_ide_init(const device_t *info)
     return dev;
 }
 
+/* IDE channels the machine's IDE BIOS can address:
+   - PC-9821Ap2 and PC-9821An: single-bank, master-only IDE BIOS (0:0 only;
+     the ITF hardcodes BDA 0457h bits 2..0 = 111b and the IDE BIOS only
+     identifies unit 0 and never switches 0432h).
+   - PC-9801BX4 and PC-9821Xe10: dual-bank, master-only via ITF (0:0 and
+     1:0; ITF F800:19DF builds F8E8:0010 from port 00F0h bits 5..6 only,
+     so bits 1 and 3 are always 0 and the IDE BIOS never probes slaves). */
+static uint32_t
+pc98_ide_channels(const device_t *info)
+{
+    return (info->local & PC98_IDE_BIOS_DUAL_BANK)
+        ? ((1u << 0) | (1u << 2))
+        : (1u << 0);
+}
+
 /* PC-9821Ap2: single bank, 256-byte sector mode supported. */
 const device_t ide_pc9821ap2_device = {
     .name          = "NEC PC-9821Ap2 Onboard IDE",
@@ -676,7 +692,8 @@ const device_t ide_pc9821ap2_device = {
     .force_redraw  = NULL,
     .config        = NULL,
     .short_name    = "PC-9821Ap2 IDE",
-    .ide_boards    = ide_boards_primary
+    .ide_boards    = ide_boards_primary,
+    .ide_channels  = pc98_ide_channels
 };
 
 /* PC-9801BX4 / PC-9821Xe10: dual bank, 512-byte-only IDE BIOS. */
@@ -684,7 +701,7 @@ const device_t ide_pc9801bx4_device = {
     .name          = "NEC PC-9801BX4/PC-9821Xe10 Onboard IDE",
     .internal_name = "ide_pc9801bx4",
     .flags         = DEVICE_ONBOARD | DEVICE_CBUS,
-    .local         = PC98_IDE_DUAL_BANK,
+    .local         = PC98_IDE_DUAL_BANK | PC98_IDE_BIOS_DUAL_BANK,
     .init          = pc98_ide_init,
     .close         = pc98_ide_close,
     .reset         = pc98_ide_reset,
@@ -693,7 +710,8 @@ const device_t ide_pc9801bx4_device = {
     .force_redraw  = NULL,
     .config        = NULL,
     .short_name    = "PC-9801BX4 IDE",
-    .ide_boards    = ide_boards_pri_sec
+    .ide_boards    = ide_boards_pri_sec,
+    .ide_channels  = pc98_ide_channels
 };
 
 /* PC-9821An: dual bank (empty bank reads FFh) with Ap2-era IDE BIOS
@@ -711,5 +729,6 @@ const device_t ide_pc9821an_device = {
     .force_redraw  = NULL,
     .config        = NULL,
     .short_name    = "PC-9821An IDE",
-    .ide_boards    = ide_boards_pri_sec
+    .ide_boards    = ide_boards_pri_sec,
+    .ide_channels  = pc98_ide_channels
 };

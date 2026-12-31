@@ -27,10 +27,10 @@ msgid "&Hard reset"
 msgstr "&Ponovni zagon"
 
 msgid "Hard reset into &Setup (hold HELP)"
-msgstr ""
+msgstr "Ponovni zagon v &Nastavitve (drži HELP)"
 
 msgid "Hard reset holding the HELP key, to enter the setup menu"
-msgstr ""
+msgstr "Ponovni zagon z pridržano tipko HELP za vstop v meni za nastavitve"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -57,7 +57,7 @@ msgid "&Hide status bar"
 msgstr "&Skrij statusno vrstico"
 
 msgid "Show US&B activity"
-msgstr ""
+msgstr "Prikaži dejavnost US&B"
 
 msgid "Hide &toolbar"
 msgstr "Skrij &orodno vrstico"
@@ -93,7 +93,7 @@ msgid "Force &4:3 display ratio"
 msgstr "Vsili razmerje zaslona &4:3"
 
 msgid "Force &machine display ratio"
-msgstr ""
+msgstr "Vsili razmerje zaslona &sistema"
 
 msgid "Force &%1:%2 display ratio"
 msgstr "Vsili razmerje zaslona &%1:%2"
@@ -141,13 +141,13 @@ msgid "4:&3 Integer scale"
 msgstr "Celoštevilsko raztezanje 4:&3"
 
 msgid "&Center"
-msgstr ""
+msgstr "&Sredina"
 
 msgid "4:3 Cen&ter"
-msgstr ""
+msgstr "Sre&dina 4:3"
 
 msgid "4:3 Integer scale (&vertical)"
-msgstr ""
+msgstr "celoštevilsko merilo 4:3 (&navpično)"
 
 msgid "Inverted VGA monitor"
 msgstr "Obrni barve zaslona VGA"
@@ -189,133 +189,133 @@ msgid "Change contrast for monochrome display"
 msgstr "Spremeni contrast za črno-beli zaslon"
 
 msgid "Disable pixel and line doubling"
-msgstr ""
+msgstr "Onemogoči podvajanje pik in vrstic"
 
 msgid "Video capture card:"
-msgstr ""
+msgstr "Kartica za zajem videa:"
 
 msgid "Video input"
-msgstr ""
+msgstr "Video vhod"
 
 msgid "Source:"
-msgstr ""
+msgstr "Vir:"
 
 msgid "Field standard:"
-msgstr ""
+msgstr "Standard polslik:"
 
 msgid "RF channel:"
-msgstr ""
+msgstr "Kanal RF:"
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
-msgstr ""
+msgstr "Kanal, na katerem televizijski sprejemniki prejemajo video vhod, kot bi ga oddajal modulator RF območja standarda, kadar ni nastavljenih televizijskih postaj."
 
 msgid "Aspect ratio:"
-msgstr ""
+msgstr "Razmerje stranic:"
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
-msgstr ""
+msgstr "Kako se slike iz slikovnih datotek, videodatotek in pretokov prilegajo video okvirju 4:3."
 
 msgid "Letterbox"
-msgstr ""
+msgstr "Črni pasovi"
 
 msgid "Stretch to 4:3"
-msgstr ""
+msgstr "Raztegni na 4:3"
 
 msgid "Stretch to 16:9 with letterbox"
-msgstr ""
+msgstr "Raztegni na 16:9 s črnimi pasovi"
 
 msgid "Image file:"
-msgstr ""
+msgstr "Slikovna datoteka:"
 
 msgid "Video file:"
-msgstr ""
+msgstr "Videodatoteka:"
 
 msgid "Stream URL:"
-msgstr ""
+msgstr "URL pretoka:"
 
 msgid "TV stations:"
-msgstr ""
+msgstr "TV postaje:"
 
 msgid "TV Stations…"
-msgstr ""
+msgstr "TV postaje…"
 
 msgid "Test pattern"
-msgstr ""
+msgstr "Testni vzorec"
 
 msgid "Image"
-msgstr ""
+msgstr "Slika"
 
 msgid "Local video"
-msgstr ""
+msgstr "Lokalni video"
 
 msgid "Raw YUYV file"
-msgstr ""
+msgstr "Surova datoteka YUYV"
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Japan (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
-msgstr ""
+msgstr "%1 (%L2 polslik/s)"
 
 msgid "Images"
-msgstr ""
+msgstr "Slike"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
-msgstr ""
+msgstr "Virtualne TV postaje, ki jih prejemajo emulirani TV sprejemniki,\nkot so tisti na karticah 3dfx Voodoo3 3500 TV in Bt848."
 
 msgid "Raw YUYV video"
-msgstr ""
+msgstr "Surov video YUYV"
 
 msgid "Video files"
-msgstr ""
+msgstr "Videodatoteke"
 
 msgid "Channel %1"
-msgstr ""
+msgstr "Kanal %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "Kabel %1"
 
 msgid "TV Stations"
-msgstr ""
+msgstr "TV postaje"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
-msgstr ""
+msgstr "Postaje oddajajo emuliranim TV sprejemnikom tega sistema na kanalih video standarda, nastavljenega v nastavitvah video vhoda. Videodatoteke in omrežne pretoke dekodira FFmpeg. Brez postaj se video vhod oddaja na svojem kanalu RF."
 
 msgid "%1 (not in this standard)"
-msgstr ""
+msgstr "%1 (ni v tem standardu)"
 
 msgid "Video file"
-msgstr ""
+msgstr "Videodatoteka"
 
 msgid "Image file"
-msgstr ""
+msgstr "Slikovna datoteka"
 
 msgid "Color bars, or #RRGGBB for a plain color"
-msgstr ""
+msgstr "Barvni trakovi ali #RRGGBB za enobarvno ploskev"
 
 msgid "The video input set in the display settings"
-msgstr ""
+msgstr "Video vhod, nastavljen v nastavitvah zaslona"
 
 msgid "Select image"
-msgstr ""
+msgstr "Izberi sliko"
 
 msgid "Select video file"
-msgstr ""
+msgstr "Izberi videodatoteko"
 
 msgid "Two stations are on %1. Give each station its own channel."
-msgstr ""
+msgstr "Dve postaji sta na %1. Vsaki postaji dodelite svoj kanal."
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
-msgstr ""
+msgstr "%1 in %2 sta na isti frekvenci. Vsaki postaji dodelite svojo frekvenco."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
-msgstr ""
+msgstr "Postaja na %1 nima ničesar za oddajanje. Izberite njeno datoteko, pretok ali sliko."
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
-msgstr ""
+msgstr "Testni vzorec na %1 sprejme barvo kot #RRGGBB ali nič za barvne trakove."
 
 msgid "The station on %1: %2"
-msgstr ""
+msgstr "Postaja na %1: %2"
 
 msgid "&Media"
 msgstr "&Mediji"
@@ -366,40 +366,40 @@ msgid "Sound &gain…"
 msgstr "&Ojačanje zvoka…"
 
 msgid "M&IDI output device"
-msgstr ""
+msgstr "Izhodna naprava M&IDI"
 
 msgid "Restart &device"
-msgstr ""
+msgstr "Znova zaženi &napravo"
 
 msgid "Send MIDI &command"
-msgstr ""
+msgstr "Pošlji ukaz &MIDI"
 
 msgid "&GM System On"
-msgstr ""
+msgstr "&GM System On"
 
 msgid "G&S Reset"
-msgstr ""
+msgstr "G&S Reset"
 
 msgid "&XG System On"
-msgstr ""
+msgstr "&XG System On"
 
 msgid "&MT-32 Reset"
-msgstr ""
+msgstr "&MT-32 Reset"
 
 msgid "All &notes off"
-msgstr ""
+msgstr "Vse &note izklopljene"
 
 msgid "Show MIDI &LCD"
-msgstr ""
+msgstr "Prikaži MIDI &LCD"
 
 msgid "MIDI LCD"
-msgstr ""
+msgstr "MIDI LCD"
 
 msgid "Always on &top"
-msgstr ""
+msgstr "Vedno &na vrhu"
 
 msgid "&Close"
-msgstr ""
+msgstr "&Zapri"
 
 msgid "Begin trace"
 msgstr "Z&ačni sledenje"
@@ -447,16 +447,16 @@ msgid "E&xport to 86F…"
 msgstr "&Izvozi v 86F…"
 
 msgid "Nex&t disk"
-msgstr ""
+msgstr "Nasl&ednji disk"
 
 msgid "Nex&t disc"
-msgstr ""
+msgstr "Nasl&ednji disk"
 
 msgid "Pre&vious disk"
-msgstr ""
+msgstr "Pre&jšnji disk"
 
 msgid "Pre&vious disc"
-msgstr ""
+msgstr "Pre&jšnji disk"
 
 msgid "&Mute"
 msgstr "&Utišaj"
@@ -468,10 +468,10 @@ msgid "Mount &folder…"
 msgstr "Priklopi &mapo…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "Priklopi mapo (&High Sierra)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "Priklopi mapo (samo &UDF)…"
 
 msgid "Preferences"
 msgstr "Možnosti"
@@ -483,10 +483,10 @@ msgid "New Image"
 msgstr "Nova slika"
 
 msgid "Removable disk type:"
-msgstr ""
+msgstr "Vrsta odstranljivega diska:"
 
 msgid "MO type:"
-msgstr ""
+msgstr "Vrsta MO:"
 
 msgid "Settings"
 msgstr "Nastavitve"
@@ -558,13 +558,13 @@ msgid "Frequency:"
 msgstr "Takt:"
 
 msgid "Underclocked"
-msgstr ""
+msgstr "Podtaktiran"
 
 msgid "Overclocked"
-msgstr ""
+msgstr "Prektaktiran"
 
 msgid "Engineering Sample"
-msgstr ""
+msgstr "Inženirski vzorec"
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -573,10 +573,10 @@ msgid "FPU:"
 msgstr "Procesor plavajoče vejice:"
 
 msgid "Weitek WTL 3167/4167 coprocessor"
-msgstr ""
+msgstr "Koprocesor Weitek WTL 3167/4167"
 
 msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
-msgstr ""
+msgstr "Pomnilniško preslikan koprocesor s plavajočo vejico na C0000000h za združljivo programsko opremo 386/486."
 
 msgid "Internal"
 msgstr "Vgrajen"
@@ -588,46 +588,46 @@ msgid "MB"
 msgstr "MB"
 
 msgid "GB"
-msgstr ""
+msgstr "GB"
 
 msgid "%1 MB"
-msgstr ""
+msgstr "%1 MB"
 
 msgid "%1 GB"
-msgstr ""
+msgstr "%1 GB"
 
 msgid "Memory:"
 msgstr "Pomnilnik:"
 
 msgid "Synchronize with host clock"
-msgstr ""
+msgstr "Sinhroniziraj z uro gostitelja"
 
 msgid "Time zone:"
-msgstr ""
+msgstr "Časovni pas:"
 
 msgid "Local"
-msgstr ""
+msgstr "Lokalni"
 
 msgid "UTC"
-msgstr ""
+msgstr "UTC"
 
 msgid "Date:"
-msgstr ""
+msgstr "Datum:"
 
 msgid "Match the host"
-msgstr ""
+msgstr "Enako kot gostitelj"
 
 msgid "Offset the year by:"
-msgstr ""
+msgstr "Zamakni leto za:"
 
 msgid "(currently %1)"
-msgstr ""
+msgstr "(trenutno %1)"
 
 msgid "Always use the year:"
-msgstr ""
+msgstr "Vedno uporabi leto:"
 
 msgid "Do not synchronize the date"
-msgstr ""
+msgstr "Ne sinhroniziraj datuma"
 
 msgid "Use the 486 interpreter for 286 and 386 processors"
 msgstr "Uporabi interpreter za 486 tudi za procesorje 286 in 386"
@@ -636,13 +636,13 @@ msgid "Dynamic recompiler"
 msgstr "Dinamični prevajalnik"
 
 msgid "Dynamic recompiler is active"
-msgstr ""
+msgstr "Dinamični prevajalnik je aktiven"
 
 msgid "Dynamic recompiler is inactive"
-msgstr ""
+msgstr "Dinamični prevajalnik ni aktiven"
 
 msgid "Debug registers on 486 and later processors"
-msgstr ""
+msgstr "Razhroščevalni registri na procesorjih 486 in novejših"
 
 msgid "Video:"
 msgstr "Video:"
@@ -672,7 +672,7 @@ msgid "IBM PS/55 Display Adapter Graphics"
 msgstr "Grafika prikazovalnika IBM PS/55"
 
 msgid "PowerVR PCX1/PCX2 Graphics"
-msgstr ""
+msgstr "PowerVR PCX1/PCX2 Graphics"
 
 msgid "SCSI:"
 msgstr "SCSI:"
@@ -684,13 +684,13 @@ msgid "Keyboard:"
 msgstr "Tipkovnica:"
 
 msgid "Key repeat:"
-msgstr ""
+msgstr "Ponavljanje tipk:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
-msgstr ""
+msgstr "Ali se držane tipke ponavljajo, kot jih ponavlja emulirana tipkovnica, v emuliranem času, ali kot jih pošilja ponavljanje tipk gostitelja."
 
 msgid "Emulated keyboard"
-msgstr ""
+msgstr "Emulirana tipkovnica"
 
 msgid "Keyboard"
 msgstr "Tipkovnica"
@@ -705,16 +705,16 @@ msgid "&Mouse"
 msgstr "&Miška"
 
 msgid "Tablet:"
-msgstr ""
+msgstr "Tablica:"
 
 msgid "Tablet"
-msgstr ""
+msgstr "Tablica"
 
 msgid "&Tablet"
-msgstr ""
+msgstr "&Tablica"
 
 msgid "Tablet (&Crosshair)"
-msgstr ""
+msgstr "Tablica (&križec)"
 
 msgid "Joystick:"
 msgstr "Igralna palica:"
@@ -762,7 +762,7 @@ msgid "FM synth driver:"
 msgstr "Gonilnik sintetizacije FM:"
 
 msgid "C/MS synth driver:"
-msgstr ""
+msgstr "Gonilnik sintetizatorja C/MS:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (natančnejši)"
@@ -771,76 +771,76 @@ msgid "YMFM (faster)"
 msgstr "YMFM (hitrejši)"
 
 msgid "SAASound (more accurate)"
-msgstr ""
+msgstr "SAASound (natančnejši)"
 
 msgid "Legacy"
-msgstr ""
+msgstr "Starejši"
 
 msgid "FM Radio Stations"
-msgstr ""
+msgstr "FM radijske postaje"
 
 msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
-msgstr ""
+msgstr "Postaje oddajajo emuliranim FM sprejemnikom tega sistema. Zvočne datoteke in omrežne pretoke dekodira FFmpeg (nastavljen v nastavitvah video vhoda)."
 
 msgid "Frequency (MHz)"
-msgstr ""
+msgstr "Frekvenca (MHz)"
 
 msgid "Program"
-msgstr ""
+msgstr "Program"
 
 msgid "Stereo"
-msgstr ""
+msgstr "Stereo"
 
 msgid "Stereo Sound Module"
-msgstr ""
+msgstr "Stereo zvočni modul"
 
 msgid "&Add"
-msgstr ""
+msgstr "&Dodaj"
 
 msgid "Audio file"
-msgstr ""
+msgstr "Zvočna datoteka"
 
 msgid "Audio and video files"
-msgstr ""
+msgstr "Zvočne in videodatoteke"
 
 msgid "Network stream"
-msgstr ""
+msgstr "Omrežni pretok"
 
 msgid "Video input audio"
-msgstr ""
+msgstr "Zvok video vhoda"
 
 msgid "Test tone"
-msgstr ""
+msgstr "Testni ton"
 
 msgid "Audio or video file"
-msgstr ""
+msgstr "Zvočna ali videodatoteka"
 
 msgid "Stream URL (http://, https://, rtp://…)"
-msgstr ""
+msgstr "URL pretoka (http://, https://, rtp://…)"
 
 msgid "Audio of the video input set in the display settings"
-msgstr ""
+msgstr "Zvok video vhoda, nastavljenega v nastavitvah zaslona"
 
 msgid "Tone frequency in Hz (1000 if empty)"
-msgstr ""
+msgstr "Frekvenca tona v Hz (1000, če je prazno)"
 
 msgid "Select audio file"
-msgstr ""
+msgstr "Izberi zvočno datoteko"
 
 msgid "Two stations are on %1 MHz. Give each station its own frequency."
-msgstr ""
+msgstr "Dve postaji sta na %1 MHz. Vsaki postaji dodelite svojo frekvenco."
 
 msgid "The station on %1 MHz has no file or stream to play."
-msgstr ""
+msgstr "Postaja na %1 MHz nima datoteke ali pretoka za predvajanje."
 
 msgid "FM radio stations:"
-msgstr ""
+msgstr "FM radijske postaje:"
 
 msgid "FM Radio…"
-msgstr ""
+msgstr "FM radio…"
 
 msgid "Virtual FM radio stations received by emulated FM tuners,\nsuch as the one on the 3dfx Voodoo3 3500 TV (NTSC)."
-msgstr ""
+msgstr "Virtualne FM radijske postaje, ki jih prejemajo emulirani FM sprejemniki,\nkot je tisti na 3dfx Voodoo3 3500 TV (NTSC)."
 
 msgid "Internal LPT ECP DMA:"
 msgstr "DMA ECP-ja notranjega LPT-ja:"
@@ -849,19 +849,19 @@ msgid "Floppy disk controller:"
 msgstr "Disketni krmilnik:"
 
 msgid "Floppy disk controller"
-msgstr ""
+msgstr "Disketni krmilnik"
 
 msgid "CD-ROM controller:"
 msgstr "Krmilnik CD-ROM:"
 
 msgid "CD-ROM interface"
-msgstr ""
+msgstr "Vmesnik CD-ROM"
 
 msgid "CD-ROM interface address"
-msgstr ""
+msgstr "Naslov vmesnika CD-ROM"
 
 msgid "Enable Creative CD-ROM interface (MKE)"
-msgstr ""
+msgstr "Omogoči vmesnik Creative CD-ROM (MKE)"
 
 msgid "Mitsumi interface"
 msgstr "Vmesnik Mitsumi"
@@ -930,24 +930,22 @@ msgid "Cassette"
 msgstr "Kasetnik"
 
 msgid "Turbo IDE"
-msgstr ""
+msgstr "Turbo IDE"
 
 msgid "Removes the IDE transfer mode speed limit. Hard disk and CD-ROM drive timings still apply."
-msgstr ""
+msgstr "Odstrani omejitev hitrosti prenosnega načina IDE. Časovni parametri trdega diska in pogona CD-ROM še vedno veljajo."
 
 msgid "DSP Version"
 msgstr "Različica DSP-ja"
 
-#, fuzzy
 msgid "&Add new…"
-msgstr "Nov…"
+msgstr "Dodaj nov…"
 
-#, fuzzy
 msgid "Add &existing…"
-msgstr "Obstoječ…"
+msgstr "Dodaj obstoječ…"
 
 msgid "&Add…"
-msgstr ""
+msgstr "&Dodaj…"
 
 msgid "&Remove"
 msgstr "Odstrani"
@@ -959,49 +957,49 @@ msgid "Channel:"
 msgstr "Kanal:"
 
 msgid "%1 (Onboard)"
-msgstr ""
+msgstr "%1 (vgrajeno)"
 
 msgid "(none)"
-msgstr ""
+msgstr "(brez)"
 
 msgid "Onboard"
-msgstr ""
+msgstr "Vgrajeno"
 
 msgid "Onboard %1"
-msgstr ""
+msgstr "Vgrajeno %1"
 
 msgid "Onboard S3 86C928 (1 MB, An/U8W)"
-msgstr ""
+msgstr "Vgrajeni S3 86C928 (1 MB, An/U8W)"
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
-msgstr ""
+msgstr "Plošča WSN-V MPEG (MELCO MBO-D, S3 Scenic/MX2)"
 
 msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
-msgstr ""
+msgstr "Zvočna plošča WSN-V FM (MELCO SRO-F, YMF288)"
 
 msgid "Onboard controller"
-msgstr ""
+msgstr "Vgrajeni krmilnik"
 
 msgid "No controller"
-msgstr ""
+msgstr "Brez krmilnika"
 
 msgid "Size"
 msgstr "Velikost"
 
 msgid "%1: no free channels"
-msgstr ""
+msgstr "%1: ni prostih kanalov"
 
 msgid "%1: channels %2 in use"
-msgstr ""
+msgstr "%1: kanali %2 v uporabi"
 
 msgid "IDE Conflict"
-msgstr ""
+msgstr "Konflikt IDE"
 
 msgid "These IDE controllers need channels that another device already has, and will not work:"
-msgstr ""
+msgstr "Ti krmilniki IDE potrebujejo kanale, ki jih že uporablja druga naprava, in ne bodo delovali:"
 
 msgid "Do you want to save the configuration anyway?"
-msgstr ""
+msgstr "Ali kljub temu želite shraniti konfiguracijo?"
 
 msgid "Sectors:"
 msgstr "Sektorji:"
@@ -1013,19 +1011,19 @@ msgid "Cylinders:"
 msgstr "Cilindri:"
 
 msgid "Sector size:"
-msgstr ""
+msgstr "Velikost sektorja:"
 
 msgid "Sector size in bytes"
-msgstr ""
+msgstr "Velikost sektorja v bajtih"
 
 msgid "256-byte sector images are only offered on PC-98 machines"
-msgstr ""
+msgstr "Slike s 256-bajtnimi sektorji so na voljo samo na sistemih PC-98"
 
 msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
-msgstr ""
+msgstr "PC-9801-27 uporablja 256-bajtne sektorje za trde diske SASI"
 
 msgid "Image creation on this interface uses 512-byte sectors"
-msgstr ""
+msgstr "Ustvarjanje slik na tem vmesniku uporablja 512-bajtne sektorje"
 
 msgid "Size (MB):"
 msgstr "Velikost (MB):"
@@ -1037,10 +1035,10 @@ msgid "Image Format:"
 msgstr "Format slike:"
 
 msgid "Allocation:"
-msgstr ""
+msgstr "Dodelitev:"
 
 msgid "Cluster size:"
-msgstr ""
+msgstr "Velikost gruče:"
 
 msgid "Block Size:"
 msgstr "Velikost bloka:"
@@ -1100,7 +1098,7 @@ msgid "MO:"
 msgstr "Magneto-optični:"
 
 msgid "MD DATA drives"
-msgstr ""
+msgstr "Pogoni MD DATA"
 
 msgid "MD DATA:"
 msgstr "MD DATA:"
@@ -1142,25 +1140,25 @@ msgid "Generic ISA ROM Board"
 msgstr "Generična plošča ISA z ROM-om"
 
 msgid "No devices found. Make sure VT-d or IOMMU is enabled on your system."
-msgstr ""
+msgstr "Ni najdenih naprav. Prepričajte se, da sta VT-d ali IOMMU omogočena v vašem sistemu."
 
 msgid "Custom ROM:"
-msgstr ""
+msgstr "Poljubni ROM:"
 
 msgid "Group"
-msgstr ""
+msgstr "Skupina"
 
 msgid "Location"
-msgstr ""
+msgstr "Lokacija"
 
 msgid "Name"
-msgstr ""
+msgstr "Ime"
 
 msgid "ROM images"
-msgstr ""
+msgstr "ROM slike"
 
 msgid "Unknown device"
-msgstr ""
+msgstr "Neznana naprava"
 
 msgid "Generic Dual ISA ROM Board"
 msgstr "Generična plošča ISA z dvema ROM-oma"
@@ -1214,7 +1212,7 @@ msgid "(empty)"
 msgstr "(prazno)"
 
 msgid "(not available)"
-msgstr ""
+msgstr "(ni na voljo)"
 
 msgid "All files"
 msgstr "Vse datoteke"
@@ -1256,37 +1254,37 @@ msgid "Input devices"
 msgstr "Vhodne naprave"
 
 msgid "Input &device"
-msgstr ""
+msgstr "Vhodna &naprava"
 
 msgid "Sound"
 msgstr "Zvok"
 
 msgid "%1 (not detected)"
-msgstr ""
+msgstr "%1 (ni zaznano)"
 
 msgid "Network"
 msgstr "Omrežje"
 
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
-msgstr ""
+msgstr "Prejemaj IPv4 in ARP kot 802.3 LLC/SNAP"
 
 msgid "Subnet:"
-msgstr ""
+msgstr "Podomrežje:"
 
 msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
-msgstr ""
+msgstr "Poljubno podomrežje /24 za ta vmesnik SLiRP; tu so določeni le prvi trije oktetji. Pustite prazno za privzeto."
 
 msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
-msgstr ""
+msgstr "Predpone povratne zanke (127.0.0.0/8), razreda D/E (224.0.0.0/3) in tega omrežja (0.0.0.0/24) niso dovoljene."
 
 msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
-msgstr ""
+msgstr "Ta predpona je zunaj zasebnih območij (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Dostop do interneta je lahko moten."
 
 msgid "Ports (COM & LPT)"
 msgstr "Vrata (COM & LPT)"
 
 msgid "Port"
-msgstr ""
+msgstr "Vrata"
 
 msgid "Ports"
 msgstr "Vrata"
@@ -1298,16 +1296,16 @@ msgid "Serial ports:"
 msgstr "Serijska vrata:"
 
 msgid "Adapters"
-msgstr ""
+msgstr "Vmesniki"
 
 msgid "Primary (COM1, COM2)"
-msgstr ""
+msgstr "Primarni (COM1, COM2)"
 
 msgid "Secondary (COM3, COM4)"
-msgstr ""
+msgstr "Sekundarni (COM3, COM4)"
 
 msgid "Both"
-msgstr ""
+msgstr "Oba"
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -1364,67 +1362,67 @@ msgid "Other peripherals"
 msgstr "Druga periferija"
 
 msgid "CompactFlash: %1 (write-protected)"
-msgstr ""
+msgstr "CompactFlash: %1 (zaščiteno pred pisanjem)"
 
 msgid "CompactFlash: %1"
-msgstr ""
+msgstr "CompactFlash: %1"
 
 msgid "Empty (take the card out)"
-msgstr ""
+msgstr "Prazno (odstrani kartico)"
 
 msgid "CompactFlash"
-msgstr ""
+msgstr "CompactFlash"
 
 msgid "&New CompactFlash card…"
-msgstr ""
+msgstr "&Nova kartica CompactFlash…"
 
 msgid "New CompactFlash card"
-msgstr ""
+msgstr "Nova kartica CompactFlash"
 
 msgid "Insert CompactFlash card"
-msgstr ""
+msgstr "Vstavi kartico CompactFlash"
 
 msgid "&Remove CompactFlash card"
-msgstr ""
+msgstr "&Odstrani kartico CompactFlash"
 
 msgid "Could not use %1 as a CompactFlash image."
-msgstr ""
+msgstr "Datoteke %1 ni bilo mogoče uporabiti kot sliko CompactFlash."
 
 msgid "PCMCIA:"
 msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
-msgstr ""
+msgstr "Most PC Card:"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
-msgstr ""
+msgstr "Krmilniki PC Card, združljivi z Intel 82365SL, kot jih najdemo v prenosnikih in na adapterskih karticah PC Card."
 
 msgid "Network:"
-msgstr ""
+msgstr "Omrežje:"
 
 msgid "Socket %1"
-msgstr ""
+msgstr "Reža %1"
 
 msgid "Socket %1: %2"
-msgstr ""
+msgstr "Reža %1: %2"
 
 msgid "PC Cards"
-msgstr ""
+msgstr "Kartice PC Card"
 
 msgid "PC Card &%1 (%2) %3"
-msgstr ""
+msgstr "PC Card &%1 (%2) %3"
 
 msgid "PC Card %1 (%2) %3"
-msgstr ""
+msgstr "PC Card %1 (%2) %3"
 
 msgid "Interrupt wiring"
-msgstr ""
+msgstr "Ožičenje prekinitev"
 
 msgid "ISA IRQs (laptop)"
-msgstr ""
+msgstr "ISA IRQ (prenosnik)"
 
 msgid "PCI INTA# (add-in card)"
-msgstr ""
+msgstr "PCI INTA# (razširitvena kartica)"
 
 msgid "Other devices"
 msgstr "Druge naprave"
@@ -1433,19 +1431,19 @@ msgid "Click to capture mouse"
 msgstr "Kliknite za zajem miške"
 
 msgid "Click to capture input"
-msgstr ""
+msgstr "Kliknite za zajem vnosa"
 
 msgid "Press %1 to release mouse"
 msgstr "Pritisnite %1 za izpust miške"
 
 msgid "Press %1 to release input"
-msgstr ""
+msgstr "Pritisnite %1 za sprostitev vnosa"
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Pritisnite %1 ali srednji gumb za izpust miške"
 
 msgid "Press %1 or side button to release mouse"
-msgstr ""
+msgstr "Pritisnite %1 ali stranski gumb za sprostitev miške"
 
 msgid "File"
 msgstr "Datoteka"
@@ -1602,40 +1600,43 @@ msgid "MO images"
 msgstr "Slike MO"
 
 msgid "MD DATA images"
-msgstr ""
+msgstr "Slike MD DATA"
 
 msgid "&MD DATA %1 (%2): %3"
-msgstr ""
+msgstr "&MD DATA %1 (%2): %3"
 
 msgid "MD DATA %1 (%2): %3"
-msgstr ""
+msgstr "MD DATA %1 (%2): %3"
 
 msgid "Welcome to 86Box!"
 msgstr "Dobrodošli v 86Box!"
+
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr "<html><head/><body><h1>Dobrodošli v 86Box!</h1><p>Za začetek <a href=\"#newmachine\">ustvarite nov sistem</a>.</p></body></html>"
 
 msgid "Internal device"
 msgstr "Vgrajena naprava"
 
 msgid "Do not touch unless you know what you're doing."
-msgstr ""
+msgstr "Ne spreminjajte, če ne veste, kaj počnete."
 
 msgid "Clear a switch to use the corresponding datasheet behavior."
-msgstr ""
+msgstr "Počistite stikalo, da uporabite ustrezno obnašanje iz podatkovnega lista."
 
 msgid "I know what I'm doing"
-msgstr ""
+msgstr "Vem, kaj počnem"
 
 msgid "Driver compatibility"
-msgstr ""
+msgstr "Združljivost gonilnikov"
 
 msgid "Advanced settings differ from their defaults."
-msgstr ""
+msgstr "Napredne nastavitve se razlikujejo od privzetih."
 
 msgid "NEC PC-9872 mouse"
-msgstr ""
+msgstr "Miška NEC PC-9872"
 
 msgid "External"
-msgstr ""
+msgstr "Zunanje"
 
 msgid "&File"
 msgstr "&Datoteka"
@@ -1659,94 +1660,94 @@ msgid "No ROMs found"
 msgstr "Nobeni ROM-i niso bili najdeni"
 
 msgid "Unsupported Hardware"
-msgstr ""
+msgstr "Nepodprta strojna oprema"
 
 msgid "Hardware in this machine profile is not supported by this current build of 86Box."
-msgstr ""
+msgstr "Strojne opreme v tem profilu sistema ta trenutna različica 86Box ne podpira."
 
 msgid "(and %i others)"
-msgstr ""
+msgstr "(in še %i drugih)"
 
 msgid "Loading the configuration anyway will replace the machine and overwrite the existing configuration."
-msgstr ""
+msgstr "Če konfiguracijo kljub temu naložite, bo sistem zamenjan in obstoječa konfiguracija prepisana."
 
 msgid "Loading the configuration anyway will remove these components and overwrite the existing configuration."
-msgstr ""
+msgstr "Če konfiguracijo kljub temu naložite, bodo te komponente odstranjene in obstoječa konfiguracija prepisana."
 
 msgid "Loading the configuration anyway will replace the machine, remove the other components and overwrite the existing configuration."
-msgstr ""
+msgstr "Če konfiguracijo kljub temu naložite, bo sistem zamenjan, druge komponente odstranjene in obstoječa konfiguracija prepisana."
 
 msgid "Do you want to continue?"
-msgstr ""
+msgstr "Ali želite nadaljevati?"
 
 msgid "Machine type \"%s\""
-msgstr ""
+msgstr "Vrsta sistema \"%s\""
 
 msgid "Video card \"%s\""
-msgstr ""
+msgstr "Video kartica \"%s\""
 
 msgid "Keyboard \"%s\""
-msgstr ""
+msgstr "Tipkovnica \"%s\""
 
 msgid "Mouse \"%s\""
-msgstr ""
+msgstr "Miška \"%s\""
 
 msgid "Tablet \"%s\""
-msgstr ""
+msgstr "Tablica \"%s\""
 
 msgid "Joystick \"%s\""
-msgstr ""
+msgstr "Igralna palica \"%s\""
 
 msgid "Sound card \"%s\""
-msgstr ""
+msgstr "Zvočna kartica \"%s\""
 
 msgid "MIDI output device \"%s\""
-msgstr ""
+msgstr "Izhodna naprava MIDI \"%s\""
 
 msgid "MIDI input device \"%s\""
-msgstr ""
+msgstr "Vhodna naprava MIDI \"%s\""
 
 msgid "Network card \"%s\""
-msgstr ""
+msgstr "Omrežna kartica \"%s\""
 
 msgid "Serial port device \"%s\""
-msgstr ""
+msgstr "Naprava na serijskih vratih \"%s\""
 
 msgid "Parallel port device \"%s\""
-msgstr ""
+msgstr "Naprava na paralelnih vratih \"%s\""
 
 msgid "Game port \"%s\""
-msgstr ""
+msgstr "Igralna vrata \"%s\""
 
 msgid "SCSI card \"%s\""
-msgstr ""
+msgstr "Kartica SCSI \"%s\""
 
 msgid "Floppy controller \"%s\""
-msgstr ""
+msgstr "Disketni krmilnik \"%s\""
 
 msgid "Disk controller \"%s\""
-msgstr ""
+msgstr "Diskovni krmilnik \"%s\""
 
 msgid "CD-ROM interface \"%s\""
-msgstr ""
+msgstr "Vmesnik CD-ROM \"%s\""
 
 msgid "Memory expansion card \"%s\""
-msgstr ""
+msgstr "Kartica za razširitev pomnilnika \"%s\""
 
 msgid "ROM expansion card \"%s\""
-msgstr ""
+msgstr "Kartica za razširitev ROM \"%s\""
 
 msgid "RTC card \"%s\""
-msgstr ""
+msgstr "Kartica RTC \"%s\""
 
 msgid "The image \"%s\" exceeds the maximum capacity of this drive and will be ignored."
-msgstr ""
+msgstr "Slika \"%s\" presega največjo zmogljivost tega pogona in bo prezrta."
 
 msgid "%s was not connected: every USB port of this machine is in use."
-msgstr ""
+msgstr "%s ni bil povezan: vsa vrata USB tega sistema so v uporabi."
 
 msgid "%s was not connected: this machine has no USB controller that can take devices."
-msgstr ""
+msgstr "%s ni bil povezan: ta sistem nima krmilnika USB, ki bi sprejel naprave."
 
 msgid "Do you want to save the settings?"
 msgstr "Želite shraniti nastavitve?"
@@ -1773,193 +1774,193 @@ msgid "CD-ROM images"
 msgstr "Slike CD-ROM"
 
 msgid "DVD-RAM images"
-msgstr ""
+msgstr "Slike DVD-RAM"
 
 msgid "DVD-RAM image"
-msgstr ""
+msgstr "Slika DVD-RAM"
 
 msgid "ISO DVD-RAM images"
-msgstr ""
+msgstr "Slike ISO DVD-RAM"
 
 msgid "Raw DVD-RAM images"
-msgstr ""
+msgstr "Surove slike DVD-RAM"
 
 msgid "PD cartridge image"
-msgstr ""
+msgstr "Slika vložka PD"
 
 msgid "PD cartridge images"
-msgstr ""
+msgstr "Slike vložkov PD"
 
 msgid "&New CD-R image…"
-msgstr ""
+msgstr "&Nova slika CD-R…"
 
 msgid "New CD-R&W image…"
-msgstr ""
+msgstr "Nova slika CD-R&W…"
 
 msgid "New &DVD-RAM image…"
-msgstr ""
+msgstr "Nova slika &DVD-RAM…"
 
 msgid "New &PD cartridge image…"
-msgstr ""
+msgstr "Nova slika vložka &PD…"
 
 msgid "CD-RW image"
-msgstr ""
+msgstr "Slika CD-RW"
 
 msgid "CD-R image"
-msgstr ""
+msgstr "Slika CD-R"
 
 msgid "Aaru images"
-msgstr ""
+msgstr "Slike Aaru"
 
 msgid "Unable to create image"
-msgstr ""
+msgstr "Slike ni mogoče ustvariti"
 
 msgid "The DVD-RAM image could not be created:\n%1"
-msgstr ""
+msgstr "Slike DVD-RAM ni bilo mogoče ustvariti:\n%1"
 
 msgid "The PD cartridge image could not be created:\n%1"
-msgstr ""
+msgstr "Slike vložka PD ni bilo mogoče ustvariti:\n%1"
 
 msgid "%1 Device Configuration"
 msgstr "Nastavitev naprave %1"
 
 msgid "Advanced"
-msgstr ""
+msgstr "Napredno"
 
 msgid "Compatibility"
-msgstr ""
+msgstr "Združljivost"
 
 msgid "Host keyboard mapping"
-msgstr ""
+msgstr "Preslikava tipkovnice gostitelja"
 
 msgid "PC-98 key positions"
-msgstr ""
+msgstr "Položaji tipk PC-98"
 
 msgid "US ANSI symbols (PC-98 keymap)"
-msgstr ""
+msgstr "Simboli US ANSI (razporeditev tipk PC-98)"
 
 msgid "US ANSI symbols (Plamo Linux)"
-msgstr ""
+msgstr "Simboli US ANSI (Plamo Linux)"
 
 msgid "Initialize memory switch on boot (SW3)"
-msgstr ""
+msgstr "Inicializiraj pomnilniško stikalo ob zagonu (SW3)"
 
 msgid "Onboard FM sound (SW7)"
-msgstr ""
+msgstr "Vgrajeni zvok FM (SW7)"
 
 msgid "Floppy port switching (SW3-1)"
-msgstr ""
+msgstr "Preklapljanje disketnih vrat (SW3-1)"
 
 msgid "Automatic port exchange"
-msgstr ""
+msgstr "Samodejna izmenjava vrat"
 
 msgid "Fixed port range"
-msgstr ""
+msgstr "Fiksno območje vrat"
 
 msgid "Floppy density preference (SW3-2)"
-msgstr ""
+msgstr "Prednost gostote disket (SW3-2)"
 
 msgid "From configured drives"
-msgstr ""
+msgstr "Iz konfiguriranih pogonov"
 
 msgid "1 MB (2HD)"
-msgstr ""
+msgstr "1 MB (2HD)"
 
 msgid "640 KB (2DD)"
-msgstr ""
+msgstr "640 KB (2DD)"
 
-msgid "Skip BIOS timer checks (CPU upgrades)"
+msgid "CPU mode"
 msgstr ""
 
 msgid "NEC PC-9801-27 SASI interface"
-msgstr ""
+msgstr "Vmesnik NEC PC-9801-27 SASI"
 
 msgid "I/O base"
-msgstr ""
+msgstr "Osnova I/O"
 
 msgid "FreeDOS(98) boot compatibility"
-msgstr ""
+msgstr "Združljivost zagona FreeDOS(98)"
 
 msgid "Unit 0 drive type switches"
-msgstr ""
+msgstr "Stikala vrste pogona enote 0"
 
 msgid "Automatic from image"
-msgstr ""
+msgstr "Samodejno iz slike"
 
 msgid "Disconnected"
-msgstr ""
+msgstr "Odklopljeno"
 
 msgid "Unit 1 drive type switches"
-msgstr ""
+msgstr "Stikala vrste pogona enote 1"
 
 msgid "BIOS ROM address switches"
-msgstr ""
+msgstr "Stikala naslova BIOS ROM"
 
 msgid "IRQ 13 (PC-98 mouse clock)"
-msgstr ""
+msgstr "IRQ 13 (ura miške PC-98)"
 
 msgid "Host SCSI ID"
-msgstr ""
+msgstr "SCSI ID gostitelja"
 
 msgid "DMA channel"
-msgstr ""
+msgstr "Kanal DMA"
 
 msgid "Channel 0"
-msgstr ""
+msgstr "Kanal 0"
 
 msgid "Channel 2"
-msgstr ""
+msgstr "Kanal 2"
 
 msgid "Channel 3"
-msgstr ""
+msgstr "Kanal 3"
 
 msgid "Port base (JP6A4)"
-msgstr ""
+msgstr "Osnova vrat (JP6A4)"
 
 msgid "Interrupt level (JP6A1/JP6A3)"
-msgstr ""
+msgstr "Raven prekinitve (JP6A1/JP6A3)"
 
 msgid "Sound BIOS address (JP6A2)"
-msgstr ""
+msgstr "Naslov zvočnega BIOS (JP6A2)"
 
 msgid "Port base (SW1)"
-msgstr ""
+msgstr "Osnova vrat (SW1)"
 
 msgid "Interrupt level (SW3/SW4)"
-msgstr ""
+msgstr "Raven prekinitve (SW3/SW4)"
 
 msgid "Chibi-oto ADPCM memory (256 KiB)"
-msgstr ""
+msgstr "Pomnilnik ADPCM Chibi-oto (256 KiB)"
 
 msgid "Sound BIOS at CC000H (SW2)"
-msgstr ""
+msgstr "Zvočni BIOS na CC000H (SW2)"
 
 msgid "Port base"
-msgstr ""
+msgstr "Osnova vrat"
 
 msgid "Interrupt level"
-msgstr ""
+msgstr "Raven prekinitve"
 
 msgid "20 MB (8-head)"
-msgstr ""
+msgstr "20 MB (8 glav)"
 
 msgid "20 MB (4-head)"
-msgstr ""
+msgstr "20 MB (4 glave)"
 
 msgid "Graphics GDC clock (SW2-8)"
-msgstr ""
+msgstr "Ura grafičnega GDC (SW2-8)"
 
 msgid "2.5 MHz"
-msgstr ""
+msgstr "2,5 MHz"
 
 msgid "5 MHz"
-msgstr ""
+msgstr "5 MHz"
 
 msgid "Monitor in sleep mode"
 msgstr "Zaslon v načinu spanja"
 
 msgid "No signal"
-msgstr ""
+msgstr "Ni signala"
 
 msgid "GLSL shaders"
 msgstr "Senčilniki GLSL"
@@ -2085,36 +2086,42 @@ msgid "Use regular expressions in search box"
 msgstr "V iskalnem polju uporabi regularne ekspresije"
 
 msgid "Delete virtual machines to Recycle Bin"
-msgstr ""
+msgstr "Izbriši virtualne sisteme v koš"
 
 msgid "Discord"
-msgstr ""
+msgstr "Discord"
 
 msgid "Show running machines in my Discord status"
-msgstr ""
+msgstr "Prikaži zagnane sisteme v mojem statusu Discord"
 
 msgid "Details shown:"
-msgstr ""
+msgstr "Prikazane podrobnosti:"
 
 msgid "Machine name and hardware"
-msgstr ""
+msgstr "Ime sistema in strojna oprema"
 
 msgid "Hardware only"
-msgstr ""
+msgstr "Samo strojna oprema"
 
 msgid "No details"
-msgstr ""
+msgstr "Brez podrobnosti"
 
 msgid "Using %1"
-msgstr ""
+msgstr "Uporablja %1"
 
 msgid "%n machine(s) active"
 msgid_plural "%n machines active"
-msgstr[0] ""
+msgstr[0] "%n naprava dejavna"
+msgstr[1] "%n napravi dejavni"
+msgstr[2] "%n naprave dejavne"
+msgstr[3] "%n naprav dejavnih"
 
 msgid " (+%n more)"
 msgid_plural " (+%n more)"
-msgstr[0] ""
+msgstr[0] " (+%n več)"
+msgstr[1] " (+%n več)"
+msgstr[2] " (+%n več)"
+msgstr[3] " (+%n več)"
 
 msgid "%n machine(s) are currently active. Are you sure you want to exit the VM manager anyway?"
 msgid_plural "%n machines are currently active. Are you sure you want to exit the VM manager anyway?"
@@ -2217,10 +2224,10 @@ msgid "Select an icon"
 msgstr "Izberi ikono"
 
 msgid "Use a custom icon:"
-msgstr ""
+msgstr "Uporabi poljubno ikono:"
 
 msgid "Could not open the icon file."
-msgstr ""
+msgstr "Datoteke z ikono ni bilo mogoče odpreti."
 
 msgid "C&lone…"
 msgstr "K&loniraj…"
@@ -2331,28 +2338,28 @@ msgid "&ACPI shutdown"
 msgstr "Zaustavitev &ACPI"
 
 msgid "Power off"
-msgstr ""
+msgstr "Izklop"
 
 msgid "Power &off"
-msgstr ""
+msgstr "&Izklop"
 
 msgid "Suspen&d"
-msgstr ""
+msgstr "Zaustavi &v stanje mirovanja"
 
 msgid "Suspend"
-msgstr ""
+msgstr "Stanje mirovanja"
 
 msgid "Powering off the emulated machine may cause data loss. Are you sure you want to continue?"
-msgstr ""
+msgstr "Izklop emuliranega sistema lahko povzroči izgubo podatkov. Ali res želite nadaljevati?"
 
 msgid "Hard disk (%1)"
 msgstr "Trdi disk (%1)"
 
 msgid "Board LED"
-msgstr ""
+msgstr "LED plošče"
 
 msgid "Board LED %1"
-msgstr ""
+msgstr "LED plošče %1"
 
 msgid "Custom…"
 msgstr "Po meri…"
@@ -2422,11 +2429,11 @@ msgstr "Naprava je prevelika za uporabo kot trdi disk."
 msgid "Block device detected"
 msgstr "Najdena blokovna naprava"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Najdena blokovna naprava: %1\n"
 "Velikost: %2 MB\n"
-"Geometrija: %3 cilindrov, %4 glav, %5 sektorjev"
+"Geometrija (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Ni bilo mogoče zapisati slike diska."
@@ -2447,7 +2454,7 @@ msgid "HDX image"
 msgstr "Slika HDX"
 
 msgid "Dynamic VHD images"
-msgstr ""
+msgstr "Dinamične slike VHD"
 
 msgid "Fixed-size VHD"
 msgstr "VHD fiksne velikosti"
@@ -2459,13 +2466,13 @@ msgid "Differencing VHD"
 msgstr "Diferencialni VHD"
 
 msgid "QCOW2 image"
-msgstr ""
+msgstr "Slika QCOW2"
 
 msgid "QCOW2 images"
-msgstr ""
+msgstr "Slike QCOW2"
 
 msgid "Differencing QCOW2 image"
-msgstr ""
+msgstr "Diferencialna slika QCOW2"
 
 msgid "(N/A)"
 msgstr "(Ni na voljo)"
@@ -2489,16 +2496,16 @@ msgid "Differencing VHD (.vhd)"
 msgstr "Diferencialni VHD (.vhd)"
 
 msgid "QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "Slika QCOW2 (.qcow2)"
 
 msgid "Differencing QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "Diferencialna slika QCOW2 (.qcow2)"
 
 msgid "Safe writes (QCOW2): order every write on the host disk; slower"
-msgstr ""
+msgstr "Varno pisanje (QCOW2): vsak zapis na disk gostitelja je urejen po vrstnem redu; počasneje"
 
 msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
-msgstr ""
+msgstr "Ohrani skladnost slike, če gostitelj odpove ali izgubi napajanje, in poskrbi, da izpraznitve predpomnilnika gosta počakajo, da so podatki na disku gostitelja."
 
 msgid "Large blocks (2 MB)"
 msgstr "Veliki bloki (2 MB)"
@@ -2633,7 +2640,7 @@ msgid "Auto-pause on focus loss"
 msgstr "Samodejni premor ob izgubi fokusa"
 
 msgid "Auto-pause on dialog boxes"
-msgstr ""
+msgstr "Samodejni premor ob pogovornih oknih"
 
 msgid "WinBox is no longer supported"
 msgstr "WinBox ni več podprt"
@@ -2654,22 +2661,22 @@ msgid "Joystick configuration"
 msgstr "Konfiguracija igralne palice"
 
 msgid "GamePad model"
-msgstr ""
+msgstr "Model igralne ploščice GamePad"
 
 msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
-msgstr ""
+msgstr "Reži 3 in 4 sta verižno povezani za režama 1 in 2. GamePad-I ne more gostiti verižno povezanega krmilnika."
 
 msgid "GamePad configuration"
-msgstr ""
+msgstr "Konfiguracija igralne ploščice GamePad"
 
 msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
-msgstr ""
+msgstr "GamePad-I v reži %1 ne more gostiti verižno povezanega krmilnika. Krmilnik v reži %2 ne bo na voljo."
 
 msgid "Device"
 msgstr "Naprava"
 
 msgid "Triggers (combined)"
-msgstr ""
+msgstr "Sprožilca (združena)"
 
 msgid "%1 (X axis)"
 msgstr "%1 (os X)"
@@ -2678,25 +2685,25 @@ msgid "%1 (Y axis)"
 msgstr "%1 (os Y)"
 
 msgid "No devices."
-msgstr ""
+msgstr "Ni naprav."
 
 msgid "Expansion bus devices"
-msgstr ""
+msgstr "Naprave na razširitvenem vodilu"
 
 msgid "&Expansion bus devices…"
-msgstr ""
+msgstr "&Naprave na razširitvenem vodilu…"
 
 msgid "Download file"
-msgstr ""
+msgstr "Prenesi datoteko"
 
 msgid "Main window monitor"
-msgstr ""
+msgstr "Monitor glavnega okna"
 
 msgid "Show non-&primary monitors"
 msgstr "Prikaži neprimarne monitorje"
 
 msgid "Non-primary monitors"
-msgstr ""
+msgstr "Neprimarni monitorji"
 
 msgid "Open screenshots &folder…"
 msgstr "Odprite mapo s posnetki zaslona…"
@@ -2999,10 +3006,10 @@ msgid "Host CD/DVD Drive (%1)"
 msgstr "Gostiteljski pogon CD/DVD (%1)"
 
 msgid "The drive is in use by another application. Close it and select the drive again."
-msgstr ""
+msgstr "Pogon uporablja druga aplikacija. Zaprite jo in znova izberite pogon."
 
 msgid "The drive cannot be opened. See the log for more information."
-msgstr ""
+msgstr "Pogona ni mogoče odpreti. Več informacij je v dnevniku."
 
 msgid "Unknown Bus"
 msgstr "Neznano vodilo"
@@ -3134,7 +3141,7 @@ msgid "PS/55 Keyboard"
 msgstr "Tipkovnica PS/55"
 
 msgid "USB Keyboard"
-msgstr ""
+msgstr "Tipkovnica USB"
 
 msgid "Keys"
 msgstr "Tipke"
@@ -3167,13 +3174,13 @@ msgid "PS/2 QuickPort Mouse"
 msgstr "Miška PS/2 QuickPort"
 
 msgid "USB Mouse"
-msgstr ""
+msgstr "Miška USB"
 
 msgid "3M MicroTouch (Serial)"
 msgstr "3M MicroTouch (serijska)"
 
 msgid "USB Tablet"
-msgstr ""
+msgstr "Tablica USB"
 
 msgid "Default Baud rate"
 msgstr "Privzeta baudna hitrost"
@@ -3200,13 +3207,13 @@ msgid "System MIDI"
 msgstr "Sistemski MIDI"
 
 msgid "USB Speaker"
-msgstr ""
+msgstr "Zvočnik USB"
 
 msgid "MIDI Input Device"
 msgstr "Vhodna naprava MIDI"
 
 msgid "Emulate MIDI cable delay"
-msgstr ""
+msgstr "Emuliraj zakasnitev kabla MIDI"
 
 msgid "BIOS file"
 msgstr "Datoteka BIOS-a"
@@ -3353,7 +3360,7 @@ msgid "Output Gain"
 msgstr "Ojačanje izhoda"
 
 msgid "ROM folder"
-msgstr ""
+msgstr "Mapa ROM"
 
 msgid "Chorus"
 msgstr "Zbor"
@@ -3461,7 +3468,7 @@ msgid "Host ID"
 msgstr "ID gostitelja"
 
 msgid "Host"
-msgstr ""
+msgstr "Gostitelj"
 
 msgid "FDC Address"
 msgstr "Naslov FDC"
@@ -3497,25 +3504,25 @@ msgid "SB Address"
 msgstr "Naslov SB"
 
 msgid "SB Address (SW1-3)"
-msgstr ""
+msgstr "Naslov SB (SW1-3)"
 
 msgid "SB IRQ (SW4-5)"
-msgstr ""
+msgstr "SB IRQ (SW4-5)"
 
 msgid "Initial DMA"
-msgstr ""
+msgstr "Začetni DMA"
 
 msgid "Enable OPN (SW6, JP4/JP5)"
-msgstr ""
+msgstr "Omogoči OPN (SW6, JP4/JP5)"
 
 msgid "OPN Address (SW7)"
-msgstr ""
+msgstr "Naslov OPN (SW7)"
 
 msgid "OPN IRQ (SW8-9)"
-msgstr ""
+msgstr "OPN IRQ (SW8-9)"
 
 msgid "Enable ASP (JP2/JP3)"
-msgstr ""
+msgstr "Omogoči ASP (JP2/JP3)"
 
 msgid "Adlib Address"
 msgstr "Naslov Adlib"
@@ -3527,7 +3534,7 @@ msgid "RTC IRQ"
 msgstr "IRQ ure v realnem času"
 
 msgid "GLaTICK BIOS extension"
-msgstr ""
+msgstr "Razširitev BIOS GLaTICK"
 
 msgid "RTC Port Address"
 msgstr "Naslov ure v realnem času"
@@ -3560,7 +3567,7 @@ msgid "Control PC speaker"
 msgstr "Nadzoruj zvočnik računalnika"
 
 msgid "Control MIDI volume"
-msgstr ""
+msgstr "Nadzoruj glasnost MIDI"
 
 msgid "Memory size"
 msgstr "Velikost pomnilnika"
@@ -3572,10 +3579,10 @@ msgid "Codec"
 msgstr "Kodek"
 
 msgid "Enable legacy audio at power-on"
-msgstr ""
+msgstr "Omogoči starejši zvok ob vklopu"
 
 msgid "Connect SB-Link cable with supported boards"
-msgstr ""
+msgstr "Poveži kabel SB-Link s podprtimi ploščami"
 
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Omogoči ukaz 0x04 \"Zapusti 86Box\""
@@ -3596,7 +3603,7 @@ msgid "Snow emulation"
 msgstr "Emulacija snega"
 
 msgid "Display Enhancement Board (GO329)"
-msgstr ""
+msgstr "Plošča za izboljšavo zaslona (GO329)"
 
 msgid "Monitor type"
 msgstr "Vrsta monitorja"
@@ -3653,7 +3660,7 @@ msgid "Start Address"
 msgstr "Začetni naslov"
 
 msgid "Allow RAM up to the system ROM"
-msgstr ""
+msgstr "Dovoli RAM do sistemskega ROM-a"
 
 msgid "Contiguous Size"
 msgstr "Pripadajoča velikost"
@@ -3686,115 +3693,115 @@ msgid "EMS 2 Memory Size"
 msgstr "Velikost pomnilnika EMS 2"
 
 msgid "Range 1 start address (KB)"
-msgstr ""
+msgstr "Začetni naslov območja 1 (KB)"
 
 msgid "Range 1 size (KB, 0 = none)"
-msgstr ""
+msgstr "Velikost območja 1 (KB, 0 = brez)"
 
 msgid "Range 2 start address (KB)"
-msgstr ""
+msgstr "Začetni naslov območja 2 (KB)"
 
 msgid "Range 2 size (KB, 0 = none)"
-msgstr ""
+msgstr "Velikost območja 2 (KB, 0 = brez)"
 
 msgid "EMS Fast Mode (16-bit EMS)"
-msgstr ""
+msgstr "Hitri način EMS (16-bitni EMS)"
 
 msgid "Off (8-bit)"
-msgstr ""
+msgstr "Izklopljeno (8-bitno)"
 
 msgid "On (16-bit)"
-msgstr ""
+msgstr "Vklopljeno (16-bitno)"
 
 msgid "Dual Page Mode"
-msgstr ""
+msgstr "Dvostranski način"
 
 msgid "Conventional Memory Starting Address"
-msgstr ""
+msgstr "Začetni naslov konvencionalnega pomnilnika"
 
 msgid "Memory used for Base 640K"
-msgstr ""
+msgstr "Pomnilnik za osnovnih 640K"
 
 msgid "Up to 256K"
-msgstr ""
+msgstr "Do 256K"
 
 msgid "Up to 512K"
-msgstr ""
+msgstr "Do 512K"
 
 msgid "Up to 768K"
-msgstr ""
+msgstr "Do 768K"
 
 msgid "Conventional Memory"
-msgstr ""
+msgstr "Konvencionalni pomnilnik"
 
 msgid "260H (default)"
-msgstr ""
+msgstr "260H (privzeto)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
-msgstr ""
+msgstr "Napolni osnovni pomnilnik od (KB, 0 = brez polnjenja)"
 
 msgid "Fill base memory from (KB)"
-msgstr ""
+msgstr "Napolni osnovni pomnilnik od (KB)"
 
 msgid "Conventional memory start KB (640 = none)"
-msgstr ""
+msgstr "Začetek konvencionalnega pomnilnika v KB (640 = brez)"
 
 msgid "Conventional fill"
-msgstr ""
+msgstr "Konvencionalno polnjenje"
 
 msgid "Extended memory start (KB)"
-msgstr ""
+msgstr "Začetek razširjenega pomnilnika (KB)"
 
 msgid "Extended memory size (KB)"
-msgstr ""
+msgstr "Velikost razširjenega pomnilnika (KB)"
 
 msgid "EMS transfer width"
-msgstr ""
+msgstr "Širina prenosa EMS"
 
 msgid "Board control address"
-msgstr ""
+msgstr "Nadzorni naslov plošče"
 
 msgid "I/O address (switches)"
-msgstr ""
+msgstr "Naslov I/O (stikala)"
 
 msgid "I/O address (new EEPROM)"
-msgstr ""
+msgstr "Naslov I/O (nov EEPROM)"
 
 msgid "268H (factory)"
-msgstr ""
+msgstr "268H (tovarniško)"
 
 msgid "Bus (PC selection plug)"
-msgstr ""
+msgstr "Vodilo (izbirni vtič PC)"
 
 msgid "8-bit (plug fitted)"
-msgstr ""
+msgstr "8-bitno (vtič vstavljen)"
 
 msgid "16-bit (no plug)"
-msgstr ""
+msgstr "16-bitno (brez vtiča)"
 
 msgid "Conventional fill (new EEPROM)"
-msgstr ""
+msgstr "Konvencionalno polnjenje (nov EEPROM)"
 
 msgid "Extended memory start KB (new EEPROM, 0 = none)"
-msgstr ""
+msgstr "Začetek razširjenega pomnilnika v KB (nov EEPROM, 0 = brez)"
 
 msgid "Extended memory size KB (new EEPROM)"
-msgstr ""
+msgstr "Velikost razširjenega pomnilnika v KB (nov EEPROM)"
 
 msgid "ASIC revision"
-msgstr ""
+msgstr "Revizija ASIC"
 
 msgid "Rev 1 (512K extended granularity)"
-msgstr ""
+msgstr "Rev 1 (granularnost razširjenega 512K)"
 
 msgid "Rev 2 (128K extended granularity)"
-msgstr ""
+msgstr "Rev 2 (granularnost razširjenega 128K)"
 
 msgid "6MB Piggyback Option"
-msgstr ""
+msgstr "Možnost 6MB Piggyback"
 
 msgid "Board number (jumper E9-E12)"
-msgstr ""
+msgstr "Številka plošče (mostiček E9-E12)"
 
 msgid "Address for > 2 MB"
 msgstr "Naslov za > 2 MB"
@@ -4207,9 +4214,8 @@ msgstr "I&zvrzi %1"
 msgid "&Unmute"
 msgstr "&Vklopi zvok"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "Softfloat FPU"
+msgstr "Natančna 80-bitna aritmetika FPU (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[Generični] Pomnilniški disk (največja hitrost)"
@@ -4290,7 +4296,7 @@ msgid "Ask for confirmation before quitting"
 msgstr "Vprašaj za potrditev pred izhodom"
 
 msgid "Precache CHD files into memory"
-msgstr ""
+msgstr "Vnaprej naloži datoteke CHD v pomnilnik"
 
 msgid "Options"
 msgstr "Možnosti"
@@ -4302,34 +4308,34 @@ msgid "Model:"
 msgstr "Model:"
 
 msgid "Brand:"
-msgstr ""
+msgstr "Znamka:"
 
 msgid "Revision:"
-msgstr ""
+msgstr "Revizija:"
 
 msgid "[Generic HDD] Device Configuration"
-msgstr ""
+msgstr "[Generic HDD] Konfiguracija naprave"
 
 msgid "Failed to initialize Vulkan renderer."
 msgstr "Inicializacija upodobljevalnika Vulkan ni uspela."
 
 msgid "Failed to create Vulkan 1.3 instance."
-msgstr ""
+msgstr "Ustvarjanje primerka Vulkan 1.3 ni uspelo."
 
 msgid "No usable Vulkan physical devices found."
-msgstr ""
+msgstr "Ni najdenih uporabnih fizičnih naprav Vulkan."
 
 msgid "No Vulkan-capable physical devices found."
-msgstr ""
+msgstr "Ni najdenih fizičnih naprav z podporo za Vulkan."
 
 msgid "librashader not found. Shaders will not be available."
-msgstr ""
+msgstr "librashader ni najden. Senčilniki ne bodo na voljo."
 
 msgid "Vulkan device lost."
-msgstr ""
+msgstr "Naprava Vulkan izgubljena."
 
 msgid "Vulkan surface lost."
-msgstr ""
+msgstr "Površina Vulkan izgubljena."
 
 msgid "GLSL Error"
 msgstr "Napaka GLSL"
@@ -4353,7 +4359,7 @@ msgid "Shader Configuration"
 msgstr "Nastavitve senčilnikov"
 
 msgid "GPU:"
-msgstr ""
+msgstr "GPE:"
 
 msgid "Add"
 msgstr "Dodaj"
@@ -4377,7 +4383,7 @@ msgid "Key bindings"
 msgstr "Kombinacije tipk"
 
 msgid "VM Manager"
-msgstr ""
+msgstr "Upravitelj VM"
 
 msgid "Action"
 msgstr "Dejanje"
@@ -4425,10 +4431,10 @@ msgid "Toggle mute"
 msgstr "Preklopti tišino"
 
 msgid "Toggle on-screen display"
-msgstr ""
+msgstr "Preklopi prikaz na zaslonu"
 
 msgid "Toggle &on-screen display"
-msgstr ""
+msgstr "Preklopi prikaz &na zaslonu"
 
 msgid "Text files"
 msgstr "Datoteke z besedilom"
@@ -4588,7 +4594,7 @@ msgid "Monitor EDID"
 msgstr "EDID monitorja"
 
 msgid "VGA Interrupt"
-msgstr ""
+msgstr "Prekinitev VGA"
 
 msgid "Export…"
 msgstr "Izvoz…"
@@ -4597,7 +4603,7 @@ msgid "Export EDID"
 msgstr "Izvoz EDID"
 
 msgid "EDID file \"%s\" is invalid."
-msgstr ""
+msgstr "Datoteka EDID \"%s\" ni veljavna."
 
 msgid "EDID file \"%s\" is too large."
 msgstr "Datoteka EDID \"%s\" je prevelika."
@@ -4618,13 +4624,13 @@ msgid "Dark"
 msgstr "Temno"
 
 msgid "Style:"
-msgstr ""
+msgstr "Slog:"
 
 msgid "Windows Native"
-msgstr ""
+msgstr "Windows Native"
 
 msgid "Windows Classic"
-msgstr ""
+msgstr "Windows Classic"
 
 msgid "Force interpretation"
 msgstr "Vsili interpretacijo"
@@ -4645,10 +4651,10 @@ msgid "Fast forward"
 msgstr "Hitro previj"
 
 msgid "&Non-maskable interrupt"
-msgstr ""
+msgstr "&Nemaskirna prekinitev"
 
 msgid "Non-maskable interrupt"
-msgstr ""
+msgstr "Nemaskirna prekinitev"
 
 msgid "To change the system directory, stop all running machines."
 msgstr "Da bi spremenili sistemski imenik, ustavite vse naprave, ki se izvajajo."
@@ -4666,13 +4672,13 @@ msgid "System Default"
 msgstr "Sistemsko privzeto"
 
 msgid "Resampler:"
-msgstr ""
+msgstr "Vzorčevalnik:"
 
 msgid "fastest, lowest quality"
-msgstr ""
+msgstr "najhitrejši, najnižja kakovost"
 
 msgid "slowest, best quality"
-msgstr ""
+msgstr "najpočasnejši, najboljša kakovost"
 
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Ni bilo mogoče odpreti slike ali mape \"%s\"."
@@ -4692,7 +4698,7 @@ msgstr ""
 "podporo slik formatov MDS v2 in MDX programa Daemon Tools."
 
 msgid "Unable to load image \"%s\": %1 is missing, which is required for Aaru format image support."
-msgstr ""
+msgstr "Slike \"%s\" ni mogoče naložiti: manjka %1, ki je potreben za podporo slikam v formatu Aaru."
 
 msgid "The DVD image \"%s\" has been inserted into a drive that does not support DVD media and will be ignored."
 msgstr ""
@@ -4748,13 +4754,13 @@ msgid "B4 (sideways)"
 msgstr "B4 (bočna)"
 
 msgid "A4 (sideways)"
-msgstr ""
+msgstr "A4 (bočna)"
 
 msgid "Continuous, 10 x 11 inches"
-msgstr ""
+msgstr "Neprekinjena, 10 x 11 palcev"
 
 msgid "Continuous, 15 x 11 inches"
-msgstr ""
+msgstr "Neprekinjena, 15 x 11 palcev"
 
 msgid "Quality"
 msgstr "Kakovost"
@@ -4765,17 +4771,20 @@ msgstr "Osnutek"
 msgid "(Near) Letter"
 msgstr "(Skoraj) Letter"
 
+msgid "Draft font"
+msgstr "Pisava osnutka"
+
 msgid "Auto LF"
 msgstr "Samodejni preskok vrstice"
 
 msgid "Mincho font"
-msgstr ""
+msgstr "Pisava Mincho"
 
 msgid "Gothic font"
-msgstr ""
+msgstr "Pisava Gothic"
 
 msgid "ESC/P (Japanese)"
-msgstr ""
+msgstr "ESC/P (japonski)"
 
 msgid "Tandy PSSJ Clone"
 msgstr "Klon PSSJ Tandy"
@@ -4853,2228 +4862,2258 @@ msgid "938 (Traditional Chinese)"
 msgstr "938 (tradicionalna kitajščina)"
 
 msgid "Enable audio input (mic/line-in)"
-msgstr ""
+msgstr "Omogoči zvočni vhod (mikrofon/line-in)"
 
 msgid "Audio input device:"
-msgstr ""
+msgstr "Vhodna zvočna naprava:"
 
 msgid "Audio input sample rate:"
-msgstr ""
+msgstr "Vzorčna frekvenca zvočnega vhoda:"
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
-msgstr ""
+msgstr "Frekvenca, s katero se odpre zajemna vhodna naprava gostitelja.\n\n44100 je enakomerno deljivo s frekvencami SB16/AWE32 44,1/22/11 kHz."
 
 msgid "CGA lightpen"
-msgstr ""
+msgstr "Svetlobno pisalo CGA"
 
 msgid "Luminance threshold (%)"
-msgstr ""
+msgstr "Prag svetilnosti (%)"
 
 msgid "VFIO: Could not open /dev/vfio/vfio: %s. Make sure the vfio-pci module is loaded."
-msgstr ""
+msgstr "VFIO: Ni bilo mogoče odpreti /dev/vfio/vfio: %s. Prepričajte se, da je modul vfio-pci naložen."
 
 msgid "VFIO %s: Invalid device location."
-msgstr ""
+msgstr "VFIO %s: Neveljavna lokacija naprave."
 
 msgid "VFIO %s: Device not found."
-msgstr ""
+msgstr "VFIO %s: Naprava ni najdena."
 
 msgid "VFIO %s: Device has no IOMMU group. Make sure VT-d or IOMMU is enabled on your system."
-msgstr ""
+msgstr "VFIO %s: Naprava nima skupine IOMMU. Prepričajte se, da sta VT-d ali IOMMU omogočena v vašem sistemu."
 
 msgid "VFIO %s: Device is not bound to vfio-pci."
-msgstr ""
+msgstr "VFIO %s: Naprava ni vezana na vfio-pci."
 
 msgid "VFIO %s: Could not open IOMMU group %d: %s"
-msgstr ""
+msgstr "VFIO %s: Ni bilo mogoče odpreti skupine IOMMU %d: %s"
 
 msgid "VFIO %s: IOMMU group %d is not viable. All devices in the group must be bound to vfio-pci."
-msgstr ""
+msgstr "VFIO %s: Skupina IOMMU %d ni uporabna. Vse naprave v skupini morajo biti vezane na vfio-pci."
 
 msgid "VFIO: Could not map guest memory for DMA: %s. The locked memory limit (ulimit -l) may be too low."
-msgstr ""
+msgstr "VFIO: Ni bilo mogoče preslikati pomnilnika gosta za DMA: %s. Omejitev zaklenjenega pomnilnika (ulimit -l) je morda prenizka."
 
 msgid "VFIO %s: Could not read ROM file \"%s\"; using the device's own ROM."
-msgstr ""
+msgstr "VFIO %s: Ni bilo mogoče prebrati datoteke ROM \"%s\"; uporabljen bo lasten ROM naprave."
 
 msgid "VFIO %s: Could not read ROM file \"%s\"; the ROM is disabled."
-msgstr ""
+msgstr "VFIO %s: Ni bilo mogoče prebrati datoteke ROM \"%s\"; ROM je onemogočen."
 
 msgid "VFIO %s: The ROM looks invalid. A custom ROM can be loaded through the VFIO settings."
-msgstr ""
+msgstr "VFIO %s: ROM je videti neveljaven. Poljubni ROM lahko naložite v nastavitvah VFIO."
 
 msgid "VFIO: These devices must be bound to vfio-pci, which requires administrator rights:\n\n%s\nBind them now?"
-msgstr ""
+msgstr "VFIO: Te naprave morajo biti vezane na vfio-pci, kar zahteva skrbniške pravice:\n\n%s\nJih zdaj povežem?"
 
 msgid "VFIO: Administrator rights are required to give 86Box access to the passed-through devices. Continue?"
-msgstr ""
+msgstr "VFIO: Za dodelitev dostopa 86Box do posredovanih naprav so potrebne skrbniške pravice. Nadaljujem?"
 
 msgid "These devices were not selected, but share an IOMMU group with a selected device, so they will be bound as well:"
-msgstr ""
+msgstr "Te naprave niso bile izbrane, vendar si delijo skupino IOMMU z izbrano napravo, zato bodo prav tako vezane:"
 
 msgid "VFIO %s: IOMMU group %d also contains %s, which the host needs. The group will not be bound to vfio-pci."
-msgstr ""
+msgstr "VFIO %s: Skupina IOMMU %d vsebuje tudi %s, ki ga gostitelj potrebuje. Skupina ne bo vezana na vfio-pci."
 
 msgid "VFIO: Could not prepare the devices for passthrough:\n%s"
-msgstr ""
+msgstr "VFIO: Naprav ni bilo mogoče pripraviti za posredovanje:\n%s"
 
 msgid "VFIO: Administrator rights could not be requested. To prepare the devices for passthrough, run this command, then hard reset:\n\n%s"
-msgstr ""
+msgstr "VFIO: Skrbniških pravic ni bilo mogoče zahtevati. Za pripravo naprav za posredovanje zaženite ta ukaz in nato izvedite trdo ponastavitev:\n\n%s"
 
 msgid "Prepare PCI devices for VFIO passthrough"
-msgstr ""
+msgstr "Pripravi naprave PCI za posredovanje VFIO"
 
 msgid "Authentication is required to prepare PCI devices for passthrough to 86Box."
-msgstr ""
+msgstr "Za pripravo naprav PCI za posredovanje v 86Box je potrebna overitev."
 
 msgid "Disabled"
-msgstr ""
+msgstr "Onemogočeno"
 
 msgid "Unlimited capacity"
-msgstr ""
+msgstr "Neomejena zmogljivost"
 
 msgid "CD speed:"
-msgstr ""
+msgstr "Hitrost CD:"
 
 msgid "DVD speed:"
-msgstr ""
+msgstr "Hitrost DVD:"
 
 msgid "HD/BD speed:"
-msgstr ""
+msgstr "Hitrost HD/BD:"
 
 msgid "Software-initiated poweroff device (IBM 5140)"
-msgstr ""
+msgstr "Naprava za programski izklop (IBM 5140)"
 
 msgid "Memory &viewer"
-msgstr ""
+msgstr "&Pregledovalnik pomnilnika"
 
 msgid "The emulator is busy; the memory view was not updated."
-msgstr ""
+msgstr "Emulator je zaseden; pogled pomnilnika ni bil posodobljen."
 
 msgid "The match is not on mapped memory; the selection and the view did not move."
-msgstr ""
+msgstr "Zadetek ni v preslikanem pomnilniku; izbor in pogled se nista premaknila."
 
 msgid "Only RAM and video memory can be written."
-msgstr ""
+msgstr "Pisati je mogoče samo v RAM in video pomnilnik."
 
 msgid "not written (not writable RAM or video memory, or the emulator is busy)."
-msgstr ""
+msgstr "ni zapisano (ni zapisljiv RAM ali video pomnilnik, ali je emulator zaseden)."
 
 msgid "The emulator is busy; try again."
-msgstr ""
+msgstr "Emulator je zaseden; poskusite znova."
 
 msgid "Copied %1 bytes from %2 to the clipboard"
-msgstr ""
+msgstr "Kopiranih %1 bajtov z naslova %2 v odložišče"
 
 msgid " (%1 could not be read)"
-msgstr ""
+msgstr " (%1 ni bilo mogoče prebrati)"
 
 msgid " of a %1 byte selection"
-msgstr ""
+msgstr " od izbora velikosti %1 bajtov"
 
 msgid "There is no mapped memory to search."
-msgstr ""
+msgstr "Ni preslikanega pomnilnika za iskanje."
 
 msgid "There is no mapped memory in the requested range."
-msgstr ""
+msgstr "V zahtevanem območju ni preslikanega pomnilnika."
 
 msgid "The search is limited to %1 bytes."
-msgstr ""
+msgstr "Iskanje je omejeno na %1 bajtov."
 
 msgid "Searching memory…"
-msgstr ""
+msgstr "Iskanje po pomnilniku…"
 
 msgid "The search was cancelled. The selection did not move."
-msgstr ""
+msgstr "Iskanje je bilo preklicano. Izbor se ni premaknil."
 
 msgid "Found at %1."
-msgstr ""
+msgstr "Najdeno na %1."
 
 msgid "Not found. The selection did not move."
-msgstr ""
+msgstr "Ni najdeno. Izbor se ni premaknil."
 
 msgid "Fill selection"
-msgstr ""
+msgstr "Zapolni izbor"
 
 msgid "Fill %1 bytes from %2 with (hex):"
-msgstr ""
+msgstr "Zapolni %1 bajtov od %2 z (hex):"
 
 msgid "Enter a hex byte from 00 to FF."
-msgstr ""
+msgstr "Vnesite šestnajstiški bajt od 00 do FF."
 
 msgid "Filled %1 of %2 bytes with %3 (%4 were not writable RAM or video memory)."
-msgstr ""
+msgstr "Zapolnjenih %1 od %2 bajtov z %3 (%4 ni bilo zapisljivega RAM-a ali video pomnilnika)."
 
 msgid " Selected: %1 bytes (%2 were skipped)."
-msgstr ""
+msgstr " Izbrano: %1 bajtov (%2 preskočenih)."
 
 msgid "Edit byte"
-msgstr ""
+msgstr "Uredi bajt"
 
 msgid "Copy selection (hex)"
-msgstr ""
+msgstr "Kopiraj izbor (hex)"
 
 msgid "Copy selection (ASCII)"
-msgstr ""
+msgstr "Kopiraj izbor (ASCII)"
 
 msgid "Fill selection…"
-msgstr ""
+msgstr "Zapolni izbor…"
 
 msgid "Copy address"
-msgstr ""
+msgstr "Kopiraj naslov"
 
 msgid "Disassemble here"
-msgstr ""
+msgstr "Disassembliraj tukaj"
 
 msgid "Dump memory from here…"
-msgstr ""
+msgstr "Izvozi pomnilnik od tukaj…"
 
 msgid "Memory viewer"
-msgstr ""
+msgstr "Pregledovalnik pomnilnika"
 
 msgid "Pause / Resume"
-msgstr ""
+msgstr "Premor / Nadaljuj"
 
 msgid "Step"
-msgstr ""
+msgstr "Korak"
 
 msgid "Run the given number of instructions (F11)"
-msgstr ""
+msgstr "Izvedi podano število ukazov (F11)"
 
 msgid "Instructions per step"
-msgstr ""
+msgstr "Ukazov na korak"
 
 msgid "Physical"
-msgstr ""
+msgstr "Fizični"
 
 msgid "Address, register or seg:off"
-msgstr ""
+msgstr "Naslov, register ali seg:off"
 
 msgid "Go"
-msgstr ""
+msgstr "Pojdi"
 
 msgid "Live update"
-msgstr ""
+msgstr "Sprotno posodabljanje"
 
 msgid "Dump…"
-msgstr ""
+msgstr "Izvozi…"
 
 msgid "Commands"
-msgstr ""
+msgstr "Ukazi"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr ""
+msgid "Show or hide debugger commands (%1)"
+msgstr "Pokaži ali skrij ukaze razhroščevalnika (%1)"
 
 msgid "Hex bytes"
-msgstr ""
+msgstr "Šestnajstiški bajti"
 
 msgid "ASCII text"
-msgstr ""
+msgstr "Besedilo ASCII"
 
 msgid "Value, byte"
-msgstr ""
+msgstr "Vrednost, bajt"
 
 msgid "Value, word"
-msgstr ""
+msgstr "Vrednost, beseda"
 
 msgid "Value, dword"
-msgstr ""
+msgstr "Vrednost, dvojna beseda"
 
 msgid "What to look for: raw hex bytes, text, or a hex value stored little-endian, as in the hex view."
-msgstr ""
+msgstr "Kaj iskati: surove šestnajstiške bajte, besedilo ali šestnajstiško vrednost, shranjeno v little-endian, kot v šestnajstiškem pogledu."
 
 msgid "Memory search"
-msgstr ""
+msgstr "Iskanje po pomnilniku"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
-msgstr ""
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
+msgstr "%1 izbere to polje; Enter ali F3 poišče naslednji zadetek, %2 prejšnjega."
 
 msgid "Find previous"
-msgstr ""
+msgstr "Najdi prejšnji"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr ""
+msgid "Search upwards from the selection (%1)"
+msgstr "Išči navzgor od izbora (%1)"
 
 msgid "Find next"
-msgstr ""
+msgstr "Najdi naslednji"
 
 msgid "Search downwards from the selection (F3)"
-msgstr ""
+msgstr "Išči navzdol od izbora (F3)"
 
 msgid "Range…"
-msgstr ""
+msgstr "Območje…"
 
 msgid "Search within an address range instead of all memory"
-msgstr ""
+msgstr "Išči znotraj naslovnega območja namesto po vsem pomnilniku"
 
 msgid "From"
-msgstr ""
+msgstr "Od"
 
 msgid "Where the search starts (hex, register or seg:off; empty means the first mapped byte; . means the selection start)."
-msgstr ""
+msgstr "Kje se iskanje začne (hex, register ali seg:off; prazno pomeni prvi preslikani bajt; . pomeni začetek izbora)."
 
 msgid "To (inclusive)"
-msgstr ""
+msgstr "Do (vključno)"
 
 msgid "Where the search ends, that address included (hex, register or seg:off; empty means the last mapped byte; . means the selection end)."
-msgstr ""
+msgstr "Kje se iskanje konča, vključno s tem naslovom (hex, register ali seg:off; prazno pomeni zadnji preslikani bajt; . pomeni konec izbora)."
 
 msgid "Range from"
-msgstr ""
+msgstr "Območje od"
 
 msgid "to"
-msgstr ""
+msgstr "do"
 
 msgid "RAM"
-msgstr ""
+msgstr "RAM"
 
 msgid "Mapped, not RAM"
-msgstr ""
+msgstr "Preslikano, ni RAM"
 
 msgid "Unmapped"
-msgstr ""
+msgstr "Nepreslikano"
 
 msgid "Inaccessible"
-msgstr ""
+msgstr "Nedostopno"
 
 msgid "Inaccessible: only device handlers answer there (reading would have side effects), or the linear page is not present."
-msgstr ""
+msgstr "Nedostopno: tam odgovarjajo samo obdelovalniki naprav (branje bi imelo stranske učinke) ali pa linearna stran ni prisotna."
 
 msgid "Linear address, register or seg:off"
-msgstr ""
+msgstr "Linearni naslov, register ali seg:off"
 
 msgid "Follow CS:IP"
-msgstr ""
+msgstr "Sledi CS:IP"
 
 msgid "Bytes"
-msgstr ""
+msgstr "Bajti"
 
 msgid "Instruction"
-msgstr ""
+msgstr "Ukaz"
 
 msgid "Note"
-msgstr ""
+msgstr "Opomba"
 
 msgid "Double-click a line to set or clear a breakpoint there"
-msgstr ""
+msgstr "Dvokliknite vrstico za nastavitev ali odstranitev prekinitvene točke"
 
 msgid "Disassembly"
-msgstr ""
+msgstr "Disassembler"
 
 msgid "Disassembly (not available in this build)"
-msgstr ""
+msgstr "Disassembler (ni na voljo v tej različici)"
 
 msgid "Viewer message"
-msgstr ""
+msgstr "Sporočilo pregledovalnika"
 
 msgid "Selected range"
-msgstr ""
+msgstr "Izbrano območje"
 
 msgid "Debugger commands"
-msgstr ""
+msgstr "Ukazi razhroščevalnika"
 
 msgid "Debugger command output"
-msgstr ""
+msgstr "Izpis ukaza razhroščevalnika"
 
 msgid "Debugger command"
-msgstr ""
+msgstr "Ukaz razhroščevalnika"
 
 msgid "help — commands; Up/Down — history; . — selected address"
-msgstr ""
+msgstr "help — ukazi; Gor/Dol — zgodovina; . — izbrani naslov"
 
 msgid "Commands share the memory viewer's address space and selection. Type help for commands."
-msgstr ""
+msgstr "Ukazi si delijo naslovni prostor in izbor pregledovalnika pomnilnika. Vnesite help za ukaze."
 
 msgid "Let the processor run (F5)"
-msgstr ""
+msgstr "Pusti procesorju teči (F5)"
 
 msgid "Stop the processor at the next instruction (F5)"
-msgstr ""
+msgstr "Ustavi procesor pri naslednjem ukazu (F5)"
 
 msgid "Too many breakpoints."
-msgstr ""
+msgstr "Preveč prekinitvenih točk."
 
 msgid "Stopped: %1"
-msgstr ""
+msgstr "Ustavljeno: %1"
 
 msgid "The emulator is busy; the view was not updated."
-msgstr ""
+msgstr "Emulator je zaseden; pogled ni bil posodobljen."
 
 msgid "Stopped at a breakpoint."
-msgstr ""
+msgstr "Ustavljeno na prekinitveni točki."
 
 msgid "Stopped after stepping."
-msgstr ""
+msgstr "Ustavljeno po koraku."
 
 msgid "Stopped."
-msgstr ""
+msgstr "Ustavljeno."
 
 msgid "Stepping…"
-msgstr ""
+msgstr "Korakanje…"
 
 msgid "Running."
-msgstr ""
+msgstr "Teče."
 
 msgid "The emulator is paused; resume it to run or step."
-msgstr ""
+msgstr "Emulator je v premoru; nadaljujte ga za izvajanje ali korakanje."
 
 msgid "The dynamic recompiler is off while this window is open."
-msgstr ""
+msgstr "Dinamični prevajalnik je izklopljen, dokler je to okno odprto."
 
 msgid "Enter an address."
-msgstr ""
+msgstr "Vnesite naslov."
 
 msgid "The selector cannot be looked up."
-msgstr ""
+msgstr "Selektorja ni mogoče poiskati."
 
 msgid "Unknown segment \"%1\"."
-msgstr ""
+msgstr "Neznan segment \"%1\"."
 
 msgid "Unknown offset \"%1\"."
-msgstr ""
+msgstr "Neznan odmik \"%1\"."
 
 msgid "The linear address is not mapped to physical memory."
-msgstr ""
+msgstr "Linearni naslov ni preslikan v fizični pomnilnik."
 
 msgid "\"%1\" is not an address or a register."
-msgstr ""
+msgstr "\"%1\" ni naslov ali register."
 
 msgid "Usage: %1"
-msgstr ""
+msgstr "Uporaba: %1"
 
 msgid "The selection is physical; use a linear address or switch to linear space."
-msgstr ""
+msgstr "Izbor je fizičen; uporabite linearni naslov ali preklopite na linearni prostor."
 
 msgid "r name [hex-value]: read or edit a register supported by the current processor.\nEAX ECX EDX EBX ESP EBP ESI EDI; AX CX DX BX SP BP SI DI; AL CL DL BL AH CH DH BH\nIP EIP FLAGS EFLAGS; CS SS DS ES FS GS; MSW CR0 CR2 CR3 CR4; DR0..DR7\nGDTR.base GDTR.limit IDTR.base IDTR.limit LDTR TR\nCS/SS/DS/ES/FS/GS/LDTR/TR: .base .limit .access .flags (hidden descriptor cache)\nSelectors load descriptors without executing guest instructions; cache fields are literal edits.\nWrites require pause at a complete instruction boundary. NEC 8080-mode register edits are unavailable."
-msgstr ""
+msgstr "r ime [hex-vrednost]: preberi ali uredi register, ki ga podpira trenutni procesor.\nEAX ECX EDX EBX ESP EBP ESI EDI; AX CX DX BX SP BP SI DI; AL CL DL BL AH CH DH BH\nIP EIP FLAGS EFLAGS; CS SS DS ES FS GS; MSW CR0 CR2 CR3 CR4; DR0..DR7\nGDTR.base GDTR.limit IDTR.base IDTR.limit LDTR TR\nCS/SS/DS/ES/FS/GS/LDTR/TR: .base .limit .access .flags (skriti predpomnilnik deskriptorjev)\nSelektorji naložijo deskriptorje brez izvajanja ukazov gosta; polja predpomnilnika so dobesedna urejanja.\nPisanje zahteva premor na meji celotnega ukaza. Urejanje registrov v načinu NEC 8080 ni na voljo."
 
 msgid "Numbers are hexadecimal; step counts are decimal. Addresses accept registers and seg:off.\n. means the hex selection; omitted memory addresses use it.\nhelp | clear | refresh | regs\nrun | pause | step [count]\nspace physical|linear | goto address | db [address [length]] (max 1000 hex bytes)\nwrite address byte [byte ...] | dump (opens selection export)\ndbio [address [length]] | writeio address byte [byte ...] (device side effects; requires pause)\nu address (linear disassembly) | follow on|off\nbp address | bc address|all | bl (linear breakpoints)\nr [register [value]] (read/set; values are hex); help registers lists names\npeek port [b|w|d] | poke port value [b|w|d]\nRegister/memory writes and I/O require pause. I/O invokes device handlers, including read side effects."
-msgstr ""
+msgstr "Števila so šestnajstiška; števila korakov so desetiška. Naslovi sprejemajo registre in seg:off.\n. pomeni šestnajstiški izbor; izpuščeni pomnilniški naslovi ga uporabijo.\nhelp | clear | refresh | regs\nrun | pause | step [count]\nspace physical|linear | goto address | db [address [length]] (največ 1000 hex bajtov)\nwrite address byte [byte ...] | dump (odpre izvoz izbora)\ndbio [address [length]] | writeio address byte [byte ...] (stranski učinki naprave; zahteva premor)\nu address (linearni disassembler) | follow on|off\nbp address | bc address|all | bl (linearne prekinitvene točke)\nr [register [value]] (branje/nastavitev; vrednosti so hex); help registers navede imena\npeek port [b|w|d] | poke port value [b|w|d]\nPisanje v registre/pomnilnik in I/O zahtevajo premor. I/O kliče obdelovalnike naprav, vključno s stranskimi učinki branja."
 
 msgid "Register unavailable, value invalid, or processor not paused at a complete instruction boundary."
-msgstr ""
+msgstr "Register ni na voljo, vrednost je neveljavna ali procesor ni v premoru na meji celotnega ukaza."
 
 msgid "Pause the processor before side-effecting memory access."
-msgstr ""
+msgstr "Pred dostopom do pomnilnika s stranskimi učinki postavite procesor v premor."
 
 msgid "Write exceeds 4096 bytes or wraps the address space."
-msgstr ""
+msgstr "Pisanje presega 4096 bajtov ali prekorači naslovni prostor."
 
 msgid "Pause the processor before writing memory."
-msgstr ""
+msgstr "Pred pisanjem v pomnilnik postavite procesor v premor."
 
 msgid "Issued %1 of %2 byte writes; devices may ignore writes. Untranslated addresses are skipped."
-msgstr ""
+msgstr "Izvedenih %1 od %2 bajtnih zapisov; naprave lahko zapise prezrejo. Neprevedeni naslovi so preskočeni."
 
 msgid "Wrote %1 of %2 bytes; read-only or inaccessible bytes are skipped."
-msgstr ""
+msgstr "Zapisanih %1 od %2 bajtov; bajti samo za branje ali nedostopni bajti so preskočeni."
 
 msgid "Disassembly is not available in this build."
-msgstr ""
+msgstr "Disassembler ni na voljo v tej različici."
 
 msgid "Breakpoint %1 at %2."
-msgstr ""
+msgstr "Prekinitvena točka %1 na %2."
 
 msgid "set"
-msgstr ""
+msgstr "nastavljena"
 
 msgid "cleared"
-msgstr ""
+msgstr "odstranjena"
 
 msgid "%n breakpoint(s), linear addresses:"
 msgid_plural "%n breakpoints, linear addresses:"
-msgstr[0] ""
-msgstr[1] ""
-msgstr[2] ""
-msgstr[3] ""
+msgstr[0] "%n prekinitvena točka, linearni naslovi:"
+msgstr[1] "%n prekinitveni točki, linearni naslovi:"
+msgstr[2] "%n prekinitvene točke, linearni naslovi:"
+msgstr[3] "%n prekinitvenih točk, linearni naslovi:"
 
 msgid "Pause the processor before accessing I/O ports."
-msgstr ""
+msgstr "Pred dostopom do vrat I/O postavite procesor v premor."
 
 msgid "Unknown command or invalid arguments. Type help for syntax."
-msgstr ""
+msgstr "Neznan ukaz ali neveljavni argumenti. Vnesite help za sintakso."
 
 msgid "Dump memory"
-msgstr ""
+msgstr "Izvozi pomnilnik"
 
 msgid "Start (hex, register or seg:off):"
-msgstr ""
+msgstr "Začetek (hex, register ali seg:off):"
 
 msgid "Address space:"
-msgstr ""
+msgstr "Naslovni prostor:"
 
 msgid "Fill byte for memory that cannot be read:"
-msgstr ""
+msgstr "Polnilni bajt za pomnilnik, ki ga ni mogoče prebrati:"
 
 msgid "File:"
-msgstr ""
+msgstr "Datoteka:"
 
 msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessible bytes are not read; the fill byte is written in their place."
-msgstr ""
+msgstr "Bere se samo RAM in drug neposredno preslikan pomnilnik. Nepreslikani in nedostopni bajti se ne berejo; namesto njih se zapiše polnilni bajt."
 
 msgid "Binary files"
-msgstr ""
+msgstr "Binarne datoteke"
 
 msgid "The fill byte must be a hex number from 00 to FF."
-msgstr ""
+msgstr "Polnilni bajt mora biti šestnajstiško število od 00 do FF."
 
 msgid "Could not open %1 for writing."
-msgstr ""
+msgstr "Datoteke %1 ni bilo mogoče odpreti za pisanje."
 
 msgid "Dumping memory…"
-msgstr ""
+msgstr "Izvoz pomnilnika…"
 
 msgid "Could not write to %1."
-msgstr ""
+msgstr "Pisanje v %1 ni uspelo."
 
 msgid "Dumped %1 bytes from %2 to %3 (%4 bytes could not be read and were filled)."
-msgstr ""
+msgstr "Izvoženih %1 bajtov od %2 v %3 (%4 bajtov ni bilo mogoče prebrati in so bili zapolnjeni)."
 
 msgid "Enter hex bytes in pairs, e.g. \"8B 44 24 08\"."
-msgstr ""
+msgstr "Vnesite šestnajstiške bajte v parih, npr. \"8B 44 24 08\"."
 
 msgid "\"%1\" is not made of hex bytes."
-msgstr ""
+msgstr "\"%1\" ne sestoji iz šestnajstiških bajtov."
 
 msgid "Enter a hex value from 0 to %1."
-msgstr ""
+msgstr "Vnesite šestnajstiško vrednost od 0 do %1."
 
 msgid "The value is too large for %1 bytes."
-msgstr ""
+msgstr "Vrednost je prevelika za %1 bajtov."
 
 msgid "Enter something to search for."
-msgstr ""
+msgstr "Vnesite, kaj iskati."
 
 msgid "The range ends before it starts."
-msgstr ""
+msgstr "Območje se konča, preden se začne."
 
 msgid "Serial Plug and Play"
-msgstr ""
+msgstr "Serijski Plug and Play"
 
 msgid "Standard 9600 bps modem (PNPC100)"
-msgstr ""
+msgstr "Standardni modem 9600 bps (PNPC100)"
 
 msgid "Standard 14400 bps modem (PNPC101)"
-msgstr ""
+msgstr "Standardni modem 14400 bps (PNPC101)"
 
 msgid "Standard 28800 bps modem (PNPC102)"
-msgstr ""
+msgstr "Standardni modem 28800 bps (PNPC102)"
 
 msgid "Standard modem (PNPC103)"
-msgstr ""
+msgstr "Standardni modem (PNPC103)"
 
 msgid "Enhanced 9600 bps modem (PNPC104)"
-msgstr ""
+msgstr "Izboljšani modem 9600 bps (PNPC104)"
 
 msgid "Enhanced 14400 bps modem (PNPC105)"
-msgstr ""
+msgstr "Izboljšani modem 14400 bps (PNPC105)"
 
 msgid "Enhanced 28800 bps modem (PNPC106)"
-msgstr ""
+msgstr "Izboljšani modem 28800 bps (PNPC106)"
 
 msgid "Enhanced modem (PNPC107)"
-msgstr ""
+msgstr "Izboljšani modem (PNPC107)"
 
 msgid "Telephone Tone Region"
-msgstr ""
+msgstr "Regija telefonskih tonov"
 
 msgid "Automatic (system language)"
-msgstr ""
+msgstr "Samodejno (jezik sistema)"
 
 msgid "Automatic (emulator language)"
-msgstr ""
+msgstr "Samodejno (jezik emulatorja)"
 
 msgid "North America"
-msgstr ""
+msgstr "Severna Amerika"
 
 msgid "United Kingdom"
-msgstr ""
+msgstr "Združeno kraljestvo"
 
 msgid "Continental Europe"
-msgstr ""
+msgstr "Celinska Evropa"
 
 msgid "Italy"
-msgstr ""
+msgstr "Italija"
 
 msgid "Greece / former Yugoslavia"
-msgstr ""
+msgstr "Grčija / nekdanja Jugoslavija"
 
 msgid "Czech Republic / Slovakia"
-msgstr ""
+msgstr "Češka / Slovaška"
 
 msgid "Nordic / Latin America"
-msgstr ""
+msgstr "Nordijske države / Latinska Amerika"
 
 msgid "France / francophone Africa"
-msgstr ""
+msgstr "Francija / frankofonska Afrika"
 
 msgid "Russia / CIS"
-msgstr ""
+msgstr "Rusija / SND"
 
 msgid "China"
-msgstr ""
+msgstr "Kitajska"
 
 msgid "Hong Kong"
-msgstr ""
+msgstr "Hongkong"
 
 msgid "Korea"
-msgstr ""
+msgstr "Koreja"
 
 msgid "Australia / Southeast Asia"
-msgstr ""
+msgstr "Avstralija / jugovzhodna Azija"
 
 msgid "New Zealand / Pacific"
-msgstr ""
+msgstr "Nova Zelandija / Pacifik"
 
 msgid "Southern Africa / India"
-msgstr ""
+msgstr "Južna Afrika / Indija"
 
 msgid "Japan"
-msgstr ""
+msgstr "Japonska"
 
 msgid "Handshake Modem Standard"
-msgstr ""
+msgstr "Standard modema za rokovanje"
 
 msgid "Modem Standard"
-msgstr ""
+msgstr "Standard modema"
 
 msgid "V.8bis negotiation"
-msgstr ""
+msgstr "Pogajanje V.8bis"
 
 msgid "Automatic (from DTE speed)"
-msgstr ""
+msgstr "Samodejno (iz hitrosti DTE)"
 
 msgid "Connection Type"
-msgstr ""
+msgstr "Vrsta povezave"
 
 msgid "Username"
-msgstr ""
+msgstr "Uporabniško ime"
 
 msgid "Password"
-msgstr ""
+msgstr "Geslo"
+
+msgid "PPP and SLIP"
+msgstr "PPP in SLIP"
 
 msgid "PPP Compression and Encryption"
-msgstr ""
+msgstr "Stiskanje in šifriranje PPP"
 
 msgid "Automatic"
-msgstr ""
+msgstr "Samodejno"
 
 msgid "Require MPPE"
-msgstr ""
+msgstr "Zahtevaj MPPE"
 
 msgid "PPP Multilink Group (same on each link)"
-msgstr ""
+msgstr "Skupina PPP Multilink (enaka na vsaki povezavi)"
 
 msgid "PPP Primary DNS Server"
-msgstr ""
+msgstr "Primarni strežnik DNS PPP"
 
 msgid "PPP Secondary DNS Server"
-msgstr ""
+msgstr "Sekundarni strežnik DNS PPP"
 
 msgid "CCP Directional Negotiation"
-msgstr ""
+msgstr "Smerno pogajanje CCP"
 
 msgid "Bidirectional"
-msgstr ""
+msgstr "Dvosmerno"
 
 msgid "Transmit-Only"
-msgstr ""
+msgstr "Samo oddajanje"
 
 msgid "Receive-Only"
-msgstr ""
+msgstr "Samo sprejemanje"
 
 msgid "Asymmetric Preferred"
-msgstr ""
+msgstr "Prednostno asimetrično"
 
 msgid "PPP Callback (Microsoft CBCP)"
-msgstr ""
+msgstr "Povratni klic PPP (Microsoft CBCP)"
 
 msgid "Offered (caller may decline)"
-msgstr ""
+msgstr "Ponujeno (klicatelj lahko zavrne)"
 
 msgid "Required (caller must accept)"
-msgstr ""
+msgstr "Zahtevano (klicatelj mora sprejeti)"
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
-msgstr ""
+msgstr "Interval Keepalive PPP (sekunde, 0 = izklopljeno)"
+
+msgid "Calls"
+msgstr "Klici"
 
 msgid "Report received DTMF to the host (<DLE>digit)"
-msgstr ""
+msgstr "Sporoči prejeti DTMF gostitelju (<DLE>številka)"
 
 msgid "Off (only with +VDR=1)"
-msgstr ""
+msgstr "Izklopljeno (samo s +VDR=1)"
 
 msgid "Caller ID between emulator instances (enable on both)"
-msgstr ""
+msgstr "ID klicatelja med primerki emulatorja (omogočite na obeh)"
 
 msgid "Caller ID sent when dialing (number,name)"
-msgstr ""
+msgstr "ID klicatelja, poslan ob klicanju (številka,ime)"
 
 msgid "Network to guest queue limit (back-pressure)"
-msgstr ""
+msgstr "Omejitev čakalne vrste od omrežja do gosta (povratni pritisk)"
 
 msgid "Unlimited (legacy)"
-msgstr ""
+msgstr "Neomejeno (starejše)"
 
 msgid "250 ms of line time"
-msgstr ""
+msgstr "250 ms časa linije"
 
 msgid "500 ms of line time"
-msgstr ""
+msgstr "500 ms časa linije"
 
 msgid "1 s of line time"
-msgstr ""
+msgstr "1 s časa linije"
 
 msgid "2 s of line time"
-msgstr ""
+msgstr "2 s časa linije"
 
 msgid "TCP send timeout"
-msgstr ""
+msgstr "Časovna omejitev pošiljanja TCP"
 
 msgid "Card:"
-msgstr ""
+msgstr "Kartica:"
 
 msgid "Hub 1:"
-msgstr ""
+msgstr "Zvezdišče 1:"
 
 msgid "Hub 2:"
-msgstr ""
+msgstr "Zvezdišče 2:"
 
 msgid "Mass storage:"
-msgstr ""
+msgstr "Masovni pomnilnik:"
 
 msgid "Its drives are hard disks, CD-ROM drives and other removable devices set up on their own pages, on bus SCSI, in the channels named \"USB Mass Storage\". Each drive is one logical unit, in channel order."
-msgstr ""
+msgstr "Njegovi pogoni so trdi diski, pogoni CD-ROM in druge odstranljive naprave, nastavljene na lastnih straneh, na vodilu SCSI, v kanalih z imenom \"USB Mass Storage\". Vsak pogon je ena logična enota, po vrstnem redu kanalov."
 
 msgid "Hard disks…"
-msgstr ""
+msgstr "Trdi diski…"
 
 msgid "CD-ROM drives…"
-msgstr ""
+msgstr "Pogoni CD-ROM…"
 
 msgid "Other removable devices…"
-msgstr ""
+msgstr "Druge odstranljive naprave…"
 
 msgid "4-port USB 1.1 hub"
-msgstr ""
+msgstr "4-vratno zvezdišče USB 1.1"
 
 msgid "USB Mass Storage"
-msgstr ""
+msgstr "USB Mass Storage"
 
 msgid "USB Hub"
-msgstr ""
+msgstr "Zvezdišče USB"
 
 msgid "Mount folder as a temporary floppy"
-msgstr ""
+msgstr "Priklopi mapo kot začasno disketo"
 
 msgid "The selected drive does not support folder mounting."
-msgstr ""
+msgstr "Izbrani pogon ne podpira priklopa map."
 
 msgid "The contents exceed the capacity of the configured floppy drive."
-msgstr ""
+msgstr "Vsebina presega zmogljivost konfiguriranega disketnega pogona."
 
 msgid "Mount folder as a temporary removable disk"
-msgstr ""
+msgstr "Priklopi mapo kot začasen odstranljiv disk"
 
 msgid "Unable to mount folder or archive"
-msgstr ""
+msgstr "Mape ali arhiva ni mogoče priklopiti"
 
 msgid "The contents don't fit on any medium the drive takes, or a file is 4 GB or larger."
-msgstr ""
+msgstr "Vsebina ne gre na noben medij, ki ga pogon sprejme, ali pa je datoteka velika 4 GB ali več."
 
 msgid "There are too many files in the top folder for the root directory of the medium."
-msgstr ""
+msgstr "V vrhnji mapi je preveč datotek za korenski imenik medija."
 
 msgid "The temporary image could not be written."
-msgstr ""
+msgstr "Začasne slike ni bilo mogoče zapisati."
 
 msgid "There is not enough memory to build the image."
-msgstr ""
+msgstr "Ni dovolj pomnilnika za izgradnjo slike."
 
 msgid "The folder or archive could not be read."
-msgstr ""
+msgstr "Mape ali arhiva ni bilo mogoče prebrati."
 
 msgid "Archives"
-msgstr ""
+msgstr "Arhivi"
 
 msgid "Playlists"
-msgstr ""
+msgstr "Seznami predvajanja"
 
 msgid "The playlist could not be read, or it lists no images."
-msgstr ""
+msgstr "Seznama predvajanja ni bilo mogoče prebrati ali ne navaja nobenih slik."
 
 msgid "New USB flash drive"
-msgstr ""
+msgstr "Nov USB ključek"
 
 msgid "&New USB flash drive…"
-msgstr ""
+msgstr "&Nov USB ključek…"
 
 msgid "unplugged"
-msgstr ""
+msgstr "izključeno"
 
 msgid "&Unplug"
-msgstr ""
+msgstr "&Izključi"
 
 msgid "&Unplug %1"
-msgstr ""
+msgstr "&Izključi %1"
 
 msgid "Plug in %1 (%2)"
-msgstr ""
+msgstr "Vključi %1 (%2)"
 
 msgid "&Move %1 to"
-msgstr ""
+msgstr "&Premakni %1 na"
 
 msgid "Size:"
-msgstr ""
+msgstr "Velikost:"
 
 msgid "Custom size:"
-msgstr ""
+msgstr "Poljubna velikost:"
 
 msgid "None (blank)"
-msgstr ""
+msgstr "Brez (prazno)"
 
 msgid "Format:"
-msgstr ""
+msgstr "Format:"
 
 msgid "Could not create %1."
-msgstr ""
+msgstr "Ustvarjanje %1 ni uspelo."
 
 msgid "%1 already exists. Replace it?"
-msgstr ""
+msgstr "%1 že obstaja. Ga zamenjam?"
 
 msgid "USB port %1 (%2)"
-msgstr ""
+msgstr "Vrata USB %1 (%2)"
 
 msgid "USB port"
-msgstr ""
+msgstr "Vrata USB"
 
 msgid "%1 (write-protected)"
-msgstr ""
+msgstr "%1 (zaščiteno pred pisanjem)"
 
 msgid "USB flash drive"
-msgstr ""
+msgstr "USB ključek"
 
 msgid "%1 is not a disk image."
-msgstr ""
+msgstr "%1 ni slika diska."
 
 msgid "Flash drive images"
-msgstr ""
+msgstr "Slike ključkov"
 
 msgid "PCI card"
-msgstr ""
+msgstr "Kartica PCI"
 
 msgid "hub"
-msgstr ""
+msgstr "zvezdišče"
 
 msgid "board"
-msgstr ""
+msgstr "plošča"
 
 msgid "now in port %1"
-msgstr ""
+msgstr "zdaj v vratih %1"
 
 msgid "Accurate"
-msgstr ""
+msgstr "Natančno"
 
 msgid "Accuracy"
-msgstr ""
+msgstr "Natančnost"
 
 msgid "These settings are only needed by software that depends on very specific hardware behavior. They can greatly reduce performance."
-msgstr ""
+msgstr "Te nastavitve so potrebne samo za programsko opremo, ki je odvisna od zelo specifičnega obnašanja strojne opreme. Lahko močno zmanjšajo zmogljivost."
 
 msgid "Track FPU instruction and data pointers"
-msgstr ""
+msgstr "Sledi kazalcem ukazov in podatkov FPU"
 
 msgid "Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the cycle-exact XTCE ones. Faster and less accurate."
-msgstr ""
+msgstr "Izvaja 8088, 8086, V20 in V30 na starejših jedrih 86Box namesto ciklično natančnih XTCE. Hitreje in manj natančno."
 
 msgid "Use the legacy 8088/8086/V20/V30 cores"
-msgstr ""
+msgstr "Uporabi starejša jedra 8088/8086/V20/V30"
 
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
-msgstr ""
+msgstr "Kako deluje emulirani programabilni intervalni časovnik (PIT).\nNekatera programska oprema bere njegove števce za natančno merjenje časa.\n\nSamodejno: Izbere priporočen način za izbrani sistem.\nNatančno: Števce povečuje ob vsakem utripu kot pravi čip, vendar je počasneje.\nHitro: Števce posodablja le po potrebi, kar lahko pokvari programsko opremo, občutljivo na čas."
 
 msgid "Translates guest code into host code in blocks instead of interpreting it one instruction at a time. Much faster, and required by the fastest processors."
-msgstr ""
+msgstr "Prevaja kodo gosta v kodo gostitelja po blokih namesto interpretiranja ukaz za ukazom. Precej hitreje in potrebno za najhitrejše procesorje."
 
 msgid "Runs these processors on the faster interpreter used for the 486 instead of their own, more accurate one. Has no effect while the dynamic recompiler is on."
-msgstr ""
+msgstr "Izvaja te procesorje na hitrejšem interpreterju, ki se uporablja za 486, namesto na njihovem lastnem, natančnejšem. Nima učinka, dokler je dinamični prevajalnik vklopljen."
 
 msgid "Emulates the FPU's 80-bit arithmetic, rounding and exceptions exactly, instead of the faster but less precise 64-bit approximation."
-msgstr ""
+msgstr "Natančno emulira 80-bitno aritmetiko, zaokroževanje in izjeme FPU namesto hitrejšega, a manj natančnega 64-bitnega približka."
 
 msgid "Keeps the FPU's last instruction and operand pointers, as saved by FNSTENV and FNSAVE, up to date in recompiled code. Some FPU exception handlers and diagnostics need them."
-msgstr ""
+msgstr "V prevedeni kodi ohranja posodobljena kazalca zadnjega ukaza in operanda FPU, kot ju shranita FNSTENV in FNSAVE. Nekateri obdelovalniki izjem FPU in diagnostika ju potrebujejo."
 
 msgid "Makes breakpoints set in the debug registers (DR0 to DR7) trigger on 486 and later processors. Only needed by debuggers and software that relies on them."
-msgstr ""
+msgstr "Omogoči, da se prekinitvene točke, nastavljene v razhroščevalnih registrih (DR0 do DR7), sprožijo na procesorjih 486 in novejših. Potrebno samo za razhroščevalnike in programsko opremo, ki je odvisna od njih."
 
 msgid "Invalid disk image header or unsupported sector size."
-msgstr ""
+msgstr "Neveljavna glava slike diska ali nepodprta velikost sektorja."
 
 msgid "&Use Host Floppy Drive"
-msgstr ""
+msgstr "&Uporabi disketni pogon gostitelja"
 
 msgid "Drive not empty"
-msgstr ""
+msgstr "Pogon ni prazen"
 
 msgid "The drive must be empty to add a blank disc."
-msgstr ""
+msgstr "Za dodajanje praznega diska mora biti pogon prazen."
 
 msgid "Length (hex bytes, up to 4 GiB):"
-msgstr ""
+msgstr "Dolžina (hex bajti, do 4 GiB):"
 
 msgid "The length must be a hex number from 1 to 100000000."
-msgstr ""
+msgstr "Dolžina mora biti šestnajstiško število od 1 do 100000000."
 
 msgid "Tape type:"
-msgstr ""
+msgstr "Vrsta traku:"
 
 msgid "FFmpeg executable:"
-msgstr ""
+msgstr "Izvršljiva datoteka FFmpeg:"
 
 msgid "Leave blank to find FFmpeg on the system PATH."
-msgstr ""
+msgstr "Pustite prazno, da se FFmpeg poišče v sistemski poti PATH."
 
 msgid "Executables"
-msgstr ""
+msgstr "Izvršljive datoteke"
 
 msgid "Host bridge"
-msgstr ""
+msgstr "Gostiteljski most"
 
 msgid "Second host bridge"
-msgstr ""
+msgstr "Drugi gostiteljski most"
 
 msgid "AGP bridge"
-msgstr ""
+msgstr "Most AGP"
 
 msgid "ISA/LPC bridge"
-msgstr ""
+msgstr "Most ISA/LPC"
 
 msgid "Power management"
-msgstr ""
+msgstr "Upravljanje porabe"
 
 msgid "USB controller"
-msgstr ""
+msgstr "Krmilnik USB"
 
 msgid "HID version"
-msgstr ""
+msgstr "Različica HID"
 
 msgid "Keyboard type"
-msgstr ""
+msgstr "Vrsta tipkovnice"
 
 msgid "AGP card"
-msgstr ""
+msgstr "Kartica AGP"
 
 msgid "Add-in card"
-msgstr ""
+msgstr "Razširitvena kartica"
 
 msgid "Video card"
-msgstr ""
+msgstr "Video kartica"
 
 msgid "Hangul card"
-msgstr ""
+msgstr "Kartica Hangul"
 
 msgid "IDE card"
-msgstr ""
+msgstr "Kartica IDE"
 
 msgid "SCSI card"
-msgstr ""
+msgstr "Kartica SCSI"
 
 msgid "Sound card"
-msgstr ""
+msgstr "Zvočna kartica"
 
 msgid "Modem"
-msgstr ""
+msgstr "Modem"
 
 msgid "Network card"
-msgstr ""
+msgstr "Omrežna kartica"
 
 msgid "Serial card"
-msgstr ""
+msgstr "Serijska kartica"
 
 msgid "USB card"
-msgstr ""
+msgstr "Kartica USB"
 
 msgid "PCI bridge"
-msgstr ""
+msgstr "Most PCI"
 
 msgid "Unknown"
-msgstr ""
+msgstr "Neznano"
 
 msgid "Select an image file."
-msgstr ""
+msgstr "Izberite slikovno datoteko."
 
 msgid "Image file was not found."
-msgstr ""
+msgstr "Slikovna datoteka ni bila najdena."
 
 msgid "Cannot decode image: %1"
-msgstr ""
+msgstr "Slike ni mogoče dekodirati: %1"
 
 msgid "FFmpeg executable was not found. Set its path in Preferences under Emulator."
-msgstr ""
+msgstr "Izvršljiva datoteka FFmpeg ni bila najdena. Nastavite njeno pot v Možnostih pod Emulator."
 
 msgid "Enter a valid stream URL."
-msgstr ""
+msgstr "Vnesite veljaven URL pretoka."
 
 msgid "Video file was not found."
-msgstr ""
+msgstr "Videodatoteka ni bila najdena."
 
 msgid "Unsupported video input mode."
-msgstr ""
+msgstr "Nepodprt način video vhoda."
 
 msgid "Port Forwarding…"
-msgstr ""
+msgstr "Posredovanje vrat…"
 
 msgid "SLiRP Port Forwarding (Adapter %1)"
-msgstr ""
+msgstr "Posredovanje vrat SLiRP (vmesnik %1)"
 
 msgid "Protocol"
-msgstr ""
+msgstr "Protokol"
 
 msgid "External port"
-msgstr ""
+msgstr "Zunanja vrata"
 
 msgid "Internal port"
-msgstr ""
+msgstr "Notranja vrata"
 
 msgid "Master"
-msgstr ""
+msgstr "Master"
 
 msgid "&Continue"
-msgstr ""
+msgstr "&Nadaljuj"
 
 msgid "Slang shaders"
-msgstr ""
+msgstr "Senčilniki Slang"
 
 msgid "Slang Error"
-msgstr ""
+msgstr "Napaka Slang"
 
 msgid "Vérité Debug"
-msgstr ""
+msgstr "Vérité Debug"
 
 msgid "Dynarec Settings…"
-msgstr ""
+msgstr "Nastavitve Dynarec…"
 
 msgid "Vérité Dynarec Settings"
-msgstr ""
+msgstr "Nastavitve Vérité Dynarec"
 
 msgid "Force interpreter"
-msgstr ""
+msgstr "Vsili interpreter"
 
 msgid "Direct block chaining"
-msgstr ""
+msgstr "Neposredno veriženje blokov"
 
 msgid "Compile self-loops"
-msgstr ""
+msgstr "Prevedi samozanke"
 
 msgid "Optimize intermediate code"
-msgstr ""
+msgstr "Optimiziraj vmesno kodo"
 
 msgid "Maximum instructions per block"
-msgstr ""
+msgstr "Največ ukazov na blok"
 
 msgid "Allow one depth step in multipass blending"
-msgstr ""
+msgstr "Dovoli en korak globine pri večprehodnem mešanju"
 
 msgid "Clock Overrides…"
-msgstr ""
+msgstr "Preglasitve ure…"
 
 msgid "Vérité Clock Overrides"
-msgstr ""
+msgstr "Preglasitve ure Vérité"
 
 msgid "Guest PLL"
-msgstr ""
+msgstr "PLL gosta"
 
 msgid "RISC clock (SClk)"
-msgstr ""
+msgstr "Ura RISC (SClk)"
 
 msgid "Memory clock (MClk)"
-msgstr ""
+msgstr "Ura pomnilnika (MClk)"
 
 msgid "Native pixel clock (PClk)"
-msgstr ""
+msgstr "Izvorna ura pik (PClk)"
 
 msgid "Log Dynarec Statistics"
-msgstr ""
+msgstr "Beleži statistiko Dynarec"
 
 msgid "Disable APIC"
-msgstr ""
+msgstr "Onemogoči APIC"
 
 msgid "Base memory"
-msgstr ""
+msgstr "Osnovni pomnilnik"
 
 msgid "Clock 1"
-msgstr ""
+msgstr "Ura 1"
 
 msgid "Clock 2"
-msgstr ""
+msgstr "Ura 2"
 
 msgid "Chain address"
-msgstr ""
+msgstr "Naslov verige"
 
 msgid "Unit 0"
-msgstr ""
+msgstr "Enota 0"
 
 msgid "Unit 1"
-msgstr ""
+msgstr "Enota 1"
 
 msgid "Unit 2"
-msgstr ""
+msgstr "Enota 2"
 
 msgid "Unit 3"
-msgstr ""
+msgstr "Enota 3"
 
 msgid "Power-off delay (ms)"
-msgstr ""
+msgstr "Zakasnitev izklopa (ms)"
 
 msgid "Raise system suspend NMI when enabled"
-msgstr ""
+msgstr "Sproži NMI sistemskega mirovanja, ko je omogočeno"
 
 msgid "Plug and Play"
-msgstr ""
+msgstr "Plug and Play"
 
 msgid "ISA Plug and Play"
-msgstr ""
+msgstr "ISA Plug and Play"
 
 msgid "Default/legacy address"
-msgstr ""
+msgstr "Privzeti/starejši naslov"
 
 msgid "Default/legacy IRQ"
-msgstr ""
+msgstr "Privzeti/starejši IRQ"
 
 msgid "IRQ (jumper)"
-msgstr ""
+msgstr "IRQ (mostiček)"
 
 msgid "Address (jumper)"
-msgstr ""
+msgstr "Naslov (mostiček)"
 
 msgid "DMA (jumper)"
-msgstr ""
+msgstr "DMA (mostiček)"
 
 msgid "Chipset register address (JP3)"
-msgstr ""
+msgstr "Naslov registra nabora čipov (JP3)"
 
 msgid "IDE channel (JP4)"
-msgstr ""
+msgstr "Kanal IDE (JP4)"
 
 msgid "Primary"
-msgstr ""
+msgstr "Primarni"
 
 msgid "Secondary"
-msgstr ""
+msgstr "Sekundarni"
 
 msgid "Channel IRQ (JP15)"
-msgstr ""
+msgstr "IRQ kanala (JP15)"
 
 msgid "Enable secondary controller"
-msgstr ""
+msgstr "Omogoči sekundarni krmilnik"
 
 msgid "Secondary controller IRQ"
-msgstr ""
+msgstr "IRQ sekundarnega krmilnika"
 
 msgid "Secondary controller DMA"
-msgstr ""
+msgstr "DMA sekundarnega krmilnika"
 
 msgid "Floppy controller enabled (jumper)"
-msgstr ""
+msgstr "Disketni krmilnik omogočen (mostiček)"
 
 msgid "DMA 2 (Fixed IRQ 6)"
-msgstr ""
+msgstr "DMA 2 (fiksni IRQ 6)"
 
 msgid "1.2MB Spindle Speed"
-msgstr ""
+msgstr "Hitrost vretena 1,2MB"
 
 msgid "Single Speed"
-msgstr ""
+msgstr "Ena hitrost"
 
 msgid "Dual Speed"
-msgstr ""
+msgstr "Dve hitrosti"
 
 msgid "Drive Position 0 Type"
-msgstr ""
+msgstr "Vrsta pogona na položaju 0"
 
 msgid "No Drive / Other (720KB, 8 inch)"
-msgstr ""
+msgstr "Brez pogona / drugo (720KB, 8 palcev)"
 
 msgid "360KB or 1.2MB"
-msgstr ""
+msgstr "360KB ali 1,2MB"
 
 msgid "Drive Position 1 Type"
-msgstr ""
+msgstr "Vrsta pogona na položaju 1"
 
 msgid "Drive Position 2 Type"
-msgstr ""
+msgstr "Vrsta pogona na položaju 2"
 
 msgid "Drive Position 3 Type"
-msgstr ""
+msgstr "Vrsta pogona na položaju 3"
 
 msgid "Zero wait state"
-msgstr ""
+msgstr "Brez čakalnih stanj"
 
 msgid "Write to the file immediately"
-msgstr ""
+msgstr "Takoj zapiši v datoteko"
 
 msgid "Connection handshake sounds"
-msgstr ""
+msgstr "Zvoki rokovanja povezave"
 
 msgid "Simple"
-msgstr ""
+msgstr "Preprosto"
 
 msgid "Full (answer tone, negotiation and training)"
-msgstr ""
+msgstr "Polno (ton odgovora, pogajanje in učenje)"
 
 msgid "Fax and voice AT class support"
-msgstr ""
+msgstr "Podpora razredom AT za faks in glas"
 
 msgid "Class 0"
-msgstr ""
+msgstr "Razred 0"
 
 msgid "Class 1"
-msgstr ""
+msgstr "Razred 1"
 
 msgid "Class 0 + Class 1"
-msgstr ""
+msgstr "Razred 0 + razred 1"
 
 msgid "Class 8 (voice)"
-msgstr ""
+msgstr "Razred 8 (glas)"
 
 msgid "Class 0 + Class 8"
-msgstr ""
+msgstr "Razred 0 + razred 8"
 
 msgid "Class 0 + Class 1 + Class 8"
-msgstr ""
+msgstr "Razred 0 + razred 1 + razred 8"
 
 msgid "PPP authentication"
-msgstr ""
+msgstr "Overitev PPP"
 
 msgid "MPPE key strength policy"
-msgstr ""
+msgstr "Pravilnik moči ključa MPPE"
 
 msgid "Required (strongest offered)"
-msgstr ""
+msgstr "Zahtevano (najmočnejše ponujeno)"
 
 msgid "40+56-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+56-bitno (zahtevaj 40-bitno)"
 
 msgid "40+128-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+128-bitno (zahtevaj 40-bitno)"
 
 msgid "56+128-Bit (require 56-Bit)"
-msgstr ""
+msgstr "56+128-bitno (zahtevaj 56-bitno)"
 
 msgid "40+56+128-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+56+128-bitno (zahtevaj 40-bitno)"
 
 msgid "PPP payload compression"
-msgstr ""
+msgstr "Stiskanje podatkov PPP"
 
 msgid "Prefer Stac LZS Extended to MPPC"
-msgstr ""
+msgstr "Raje Stac LZS Extended kot MPPC"
 
 msgid "Prefer MPPC to Stac LZS Extended"
-msgstr ""
+msgstr "Raje MPPC kot Stac LZS Extended"
 
 msgid "Prefer Predictor Type 1 to Stac LZS Extended / MPPC"
-msgstr ""
+msgstr "Raje Predictor Type 1 kot Stac LZS Extended / MPPC"
 
 msgid "CCP negotiation mode"
-msgstr ""
+msgstr "Način pogajanja CCP"
 
 msgid "Disabled (skip CCP phase entirely)"
-msgstr ""
+msgstr "Onemogočeno (v celoti preskoči fazo CCP)"
 
 msgid "Passive (respond to peer requests only)"
-msgstr ""
+msgstr "Pasivno (odgovarjaj samo na zahteve nasprotne strani)"
 
 msgid "IPCP header compression"
-msgstr ""
+msgstr "Stiskanje glav IPCP"
 
 msgid "Allow VJ TCP/IP header compression (slot IDs compression allowed)"
-msgstr ""
+msgstr "Dovoli stiskanje glav VJ TCP/IP (stiskanje ID rež dovoljeno)"
 
 msgid "Require VJ TCP/IP header compression (compress slot IDs disabled)"
-msgstr ""
+msgstr "Zahtevaj stiskanje glav VJ TCP/IP (stiskanje ID rež onemogočeno)"
 
 msgid "MPPE key state mode"
-msgstr ""
+msgstr "Način stanja ključa MPPE"
 
 msgid "Offer stateless"
-msgstr ""
+msgstr "Ponudi brez stanja"
 
 msgid "Offer stateful"
-msgstr ""
+msgstr "Ponudi s stanjem"
 
 msgid "Require stateless"
-msgstr ""
+msgstr "Zahtevaj brez stanja"
 
 msgid "Require stateful"
-msgstr ""
+msgstr "Zahtevaj s stanjem"
 
 msgid "Auto-negotiate (stateless preferred, stateful fallback)"
-msgstr ""
+msgstr "Samodejno pogajanje (prednostno brez stanja, nadomestno s stanjem)"
 
 msgid "Auto-negotiate (stateful preferred, stateless fallback)"
-msgstr ""
+msgstr "Samodejno pogajanje (prednostno s stanjem, nadomestno brez stanja)"
 
 msgid "MPPE specification format"
-msgstr ""
+msgstr "Format specifikacije MPPE"
 
 msgid "Standard MS-MPPE (RFC 3078 / Type 18)"
-msgstr ""
+msgstr "Standardni MS-MPPE (RFC 3078 / Type 18)"
 
 msgid "Legacy draft MPPE (40/128-bit only, tolerate obsolete D bit)"
-msgstr ""
+msgstr "Starejši osnutek MPPE (samo 40/128-bitno, dopusti zastareli bit D)"
 
 msgid "LCP address/control field compression (ACFC)"
-msgstr ""
+msgstr "Stiskanje naslovnega/nadzornega polja LCP (ACFC)"
 
 msgid "Disabled (always send 2-byte header 0xFF03)"
-msgstr ""
+msgstr "Onemogočeno (vedno pošlji 2-bajtno glavo 0xFF03)"
 
 msgid "Offer ACFC"
-msgstr ""
+msgstr "Ponudi ACFC"
 
 msgid "Require ACFC"
-msgstr ""
+msgstr "Zahtevaj ACFC"
 
 msgid "LCP protocol field compression (PFC)"
-msgstr ""
+msgstr "Stiskanje polja protokola LCP (PFC)"
 
 msgid "Disabled (always send 2-byte protocol ID)"
-msgstr ""
+msgstr "Onemogočeno (vedno pošlji 2-bajtni ID protokola)"
 
 msgid "Offer PFC (compress 0x0021 to 0x21)"
-msgstr ""
+msgstr "Ponudi PFC (stisni 0x0021 v 0x21)"
 
 msgid "Require PFC"
-msgstr ""
+msgstr "Zahtevaj PFC"
 
 msgid "IPCP DNS/WINS information delivery"
-msgstr ""
+msgstr "Posredovanje informacij DNS/WINS prek IPCP"
 
 msgid "Don't supply name servers"
-msgstr ""
+msgstr "Ne posreduj imenskih strežnikov"
 
 msgid "Offer primary/secondary DNS & WINS"
-msgstr ""
+msgstr "Ponudi primarni/sekundarni DNS in WINS"
 
 msgid "Require client to accept primary/secondary DNS & WINS"
-msgstr ""
+msgstr "Zahtevaj, da odjemalec sprejme primarni/sekundarni DNS in WINS"
 
 msgid "PPP Numbered-Mode (RFC 1663 reliable link)"
-msgstr ""
+msgstr "Oštevilčeni način PPP (zanesljiva povezava RFC 1663)"
 
 msgid "Automatic (when the peer asks)"
-msgstr ""
+msgstr "Samodejno (ko nasprotna stran vpraša)"
 
 msgid "Enabled (request and accept)"
-msgstr ""
+msgstr "Omogočeno (zahtevaj in sprejmi)"
 
 msgid "PPP Numbered-Mode window"
-msgstr ""
+msgstr "Okno oštevilčenega načina PPP"
 
 msgid "1 frame (modulo 8)"
-msgstr ""
+msgstr "1 okvir (modulo 8)"
 
 msgid "3 frames (modulo 8)"
-msgstr ""
+msgstr "3 okvirji (modulo 8)"
 
 msgid "7 frames (modulo 8)"
-msgstr ""
+msgstr "7 okvirjev (modulo 8)"
 
 msgid "PPP Self-Describing-Pad (RFC 1570)"
-msgstr ""
+msgstr "PPP Self-Describing-Pad (RFC 1570)"
 
 msgid "Pad when the peer asks"
-msgstr ""
+msgstr "Zapolni, ko nasprotna stran vpraša"
 
 msgid "Request and pad when asked"
-msgstr ""
+msgstr "Zahtevaj in zapolni, ko se vpraša"
 
 msgid "PPP Callback delay"
-msgstr ""
+msgstr "Zakasnitev povratnega klica PPP"
 
 msgid "2 seconds"
-msgstr ""
+msgstr "2 sekundi"
 
 msgid "5 seconds"
-msgstr ""
+msgstr "5 sekund"
 
 msgid "PPP Link Quality Monitoring (RFC 1989)"
-msgstr ""
+msgstr "Nadzor kakovosti povezave PPP (RFC 1989)"
 
 msgid "Report when the peer asks"
-msgstr ""
+msgstr "Poročaj, ko nasprotna stran vpraša"
 
 msgid "Request and report"
-msgstr ""
+msgstr "Zahtevaj in poročaj"
 
 msgid "PPP FCS-Alternatives (32-bit FCS)"
-msgstr ""
+msgstr "PPP FCS-Alternatives (32-bitni FCS)"
 
 msgid "Disabled (16-bit FCS)"
-msgstr ""
+msgstr "Onemogočeno (16-bitni FCS)"
 
 msgid "Accept when the peer asks"
-msgstr ""
+msgstr "Sprejmi, ko nasprotna stran vpraša"
 
 msgid "Offer 32-bit FCS"
-msgstr ""
+msgstr "Ponudi 32-bitni FCS"
 
 msgid "PPP Compound-Frames (RFC 1570, receive)"
-msgstr ""
+msgstr "PPP Compound-Frames (RFC 1570, sprejem)"
 
 msgid "Accept (also enables Self-Describing-Pad)"
-msgstr ""
+msgstr "Sprejmi (omogoči tudi Self-Describing-Pad)"
 
 msgid "Raw SPP with handshaking"
-msgstr ""
+msgstr "Surovi SPP z rokovanjem"
 
 msgid "Command set (DS1-1,2)"
-msgstr ""
+msgstr "Nabor ukazov (DS1-1,2)"
 
 msgid "Data format (DS1-3)"
-msgstr ""
+msgstr "Format podatkov (DS1-3)"
 
 msgid "Command set default"
-msgstr ""
+msgstr "Privzeti nabor ukazov"
 
 msgid "Binary"
-msgstr ""
+msgstr "Binarno"
 
 msgid "Operation mode (DS1-4,5)"
-msgstr ""
+msgstr "Način delovanja (DS1-4,5)"
 
 msgid "Point"
-msgstr ""
+msgstr "Točka"
 
 msgid "Suppressed"
-msgstr ""
+msgstr "Zadušeno"
 
 msgid "Switch stream"
-msgstr ""
+msgstr "Preklopni tok"
 
 msgid "Stream"
-msgstr ""
+msgstr "Tok"
 
 msgid "Remote request"
-msgstr ""
+msgstr "Oddaljena zahteva"
 
 msgid "Origin type (DS1-6)"
-msgstr ""
+msgstr "Vrsta izhodišča (DS1-6)"
 
 msgid "Absolute"
-msgstr ""
+msgstr "Absolutno"
 
 msgid "Relative"
-msgstr ""
+msgstr "Relativno"
 
 msgid "Unit of measure (DS1-7)"
-msgstr ""
+msgstr "Merska enota (DS1-7)"
 
 msgid "Inches"
-msgstr ""
+msgstr "Palci"
 
 msgid "Millimeters"
-msgstr ""
+msgstr "Milimetri"
 
 msgid "Always transmit (DS1-8)"
-msgstr ""
+msgstr "Vedno oddajaj (DS1-8)"
 
 msgid "Baud rate (DS2-1..3)"
-msgstr ""
+msgstr "Hitrost baud (DS2-1..3)"
 
 msgid "Parity (DS2-4,5)"
-msgstr ""
+msgstr "Parnost (DS2-4,5)"
 
 msgid "Odd"
-msgstr ""
+msgstr "Liha"
 
 msgid "Even"
-msgstr ""
+msgstr "Soda"
 
 msgid "Stop bits (DS2-6)"
-msgstr ""
+msgstr "Stop biti (DS2-6)"
 
 msgid "DSR monitor (DS2-7)"
-msgstr ""
+msgstr "Nadzor DSR (DS2-7)"
 
 msgid "Data length (DS2-8)"
-msgstr ""
+msgstr "Dolžina podatkov (DS2-8)"
 
 msgid "7 bits"
-msgstr ""
+msgstr "7 bitov"
 
 msgid "8 bits"
-msgstr ""
+msgstr "8 bitov"
 
 msgid "Transfer rate (DS3-1..3)"
-msgstr ""
+msgstr "Hitrost prenosa (DS3-1..3)"
 
 msgid "Maximum"
-msgstr ""
+msgstr "Največ"
 
 msgid "Origin location (DS3-4)"
-msgstr ""
+msgstr "Lokacija izhodišča (DS3-4)"
 
 msgid "Upper left"
-msgstr ""
+msgstr "Zgoraj levo"
 
 msgid "Lower left"
-msgstr ""
+msgstr "Spodaj levo"
 
 msgid "Data terminator (DS3-6,7)"
-msgstr ""
+msgstr "Zaključek podatkov (DS3-6,7)"
 
 msgid "Resolution (Bit Pad Two / MM)"
-msgstr ""
+msgstr "Ločljivost (Bit Pad Two / MM)"
 
 msgid "Cursor output code (Bit Pad Two)"
-msgstr ""
+msgstr "Izhodna koda kazalca (Bit Pad Two)"
 
 msgid "Output A"
-msgstr ""
+msgstr "Izhod A"
 
 msgid "Output B"
-msgstr ""
+msgstr "Izhod B"
 
 msgid "JP1: Manufacturing mode"
-msgstr ""
+msgstr "JP1: Proizvodni način"
 
 msgid "JP2: Redirect console to COM2"
-msgstr ""
+msgstr "JP2: Preusmeri konzolo na COM2"
 
 msgid "JP3: Enable flash write"
-msgstr ""
+msgstr "JP3: Omogoči pisanje v flash"
 
 msgid "JP4: Reduced clock rate"
-msgstr ""
+msgstr "JP4: Znižana frekvenca ure"
 
 msgid "JP5: User jumper"
-msgstr ""
+msgstr "JP5: Uporabniški mostiček"
 
 msgid "Initialize EISA configuration store"
-msgstr ""
+msgstr "Inicializiraj shrambo konfiguracije EISA"
 
 msgid "External cache"
-msgstr ""
+msgstr "Zunanji predpomnilnik"
 
 msgid "Boot logo"
-msgstr ""
+msgstr "Zagonski logotip"
 
 msgid "Logo 2"
-msgstr ""
+msgstr "Logotip 2"
 
 msgid "Logo 3"
-msgstr ""
+msgstr "Logotip 3"
 
 msgid "Memory card inserted"
-msgstr ""
+msgstr "Pomnilniška kartica vstavljena"
 
 msgid "Backlit LCD"
-msgstr ""
+msgstr "LCD z osvetlitvijo ozadja"
 
 msgid "Improved-contrast LCD"
-msgstr ""
+msgstr "LCD z izboljšanim kontrastom"
 
 msgid "IBM 5144 monochrome CRT"
-msgstr ""
+msgstr "Enobarvni CRT IBM 5144"
 
 msgid "IBM 5145 color CRT"
-msgstr ""
+msgstr "Barvni CRT IBM 5145"
 
 msgid "TV connector 8285989 (composite)"
-msgstr ""
+msgstr "TV priključek 8285989 (kompozitni)"
 
 msgid "Composite model"
-msgstr ""
+msgstr "Kompozitni model"
 
 msgid "Old CGA"
-msgstr ""
+msgstr "Stari CGA"
 
 msgid "New CGA"
-msgstr ""
+msgstr "Novi CGA"
 
 msgid "Serial/parallel adapter"
-msgstr ""
+msgstr "Serijski/paralelni vmesnik"
 
 msgid "Clock option"
-msgstr ""
+msgstr "Možnost ure"
 
 msgid "Japanese (Font 16)"
-msgstr ""
+msgstr "Japonsko (pisava 16)"
 
 msgid "Japanese (Font 24)"
-msgstr ""
+msgstr "Japonsko (pisava 24)"
 
 msgid "Japanese (5250 Emulation)"
-msgstr ""
+msgstr "Japonsko (emulacija 5250)"
 
 msgid "Simplified Chinese (Font 24)"
-msgstr ""
+msgstr "Poenostavljena kitajščina (pisava 24)"
 
 msgid "A (Font 16)"
-msgstr ""
+msgstr "A (pisava 16)"
 
 msgid "B (Font 24)"
-msgstr ""
+msgstr "B (pisava 24)"
 
 msgid "EISA slot"
-msgstr ""
+msgstr "Reža EISA"
 
 msgid "EISA configuration ID type"
-msgstr ""
+msgstr "Vrsta ID konfiguracije EISA"
 
 msgid "Slot 1"
-msgstr ""
+msgstr "Reža 1"
 
 msgid "Slot 2"
-msgstr ""
+msgstr "Reža 2"
 
 msgid "Slot 3"
-msgstr ""
+msgstr "Reža 3"
 
 msgid "Slot 4"
-msgstr ""
+msgstr "Reža 4"
 
 msgid "Boot ROM"
-msgstr ""
+msgstr "Zagonski ROM"
 
 msgid "Memory Address"
-msgstr ""
+msgstr "Pomnilniški naslov"
 
 msgid "Remote boot (SW6)"
-msgstr ""
+msgstr "Oddaljeni zagon (SW6)"
 
 msgid "Remote boot timeout (SW7)"
-msgstr ""
+msgstr "Časovna omejitev oddaljenega zagona (SW7)"
 
 msgid "30 seconds"
-msgstr ""
+msgstr "30 sekund"
 
 msgid "150 seconds"
-msgstr ""
+msgstr "150 sekund"
 
 msgid "Boot ROM image"
-msgstr ""
+msgstr "Slika zagonskega ROM-a"
 
 msgid "Duplex (EEPROM)"
-msgstr ""
+msgstr "Dupleks (EEPROM)"
 
 msgid "Half duplex"
-msgstr ""
+msgstr "Poldupleks"
 
 msgid "Full duplex (10BASE-T)"
-msgstr ""
+msgstr "Polni dupleks (10BASE-T)"
 
 msgid "Full duplex (10BASE-T and AUI)"
-msgstr ""
+msgstr "Polni dupleks (10BASE-T in AUI)"
 
 msgid "Enable SCSI BIOS"
-msgstr ""
+msgstr "Omogoči SCSI BIOS"
 
 msgid "Daughter card address"
-msgstr ""
+msgstr "Naslov hčerinske kartice"
 
 msgid "Daughter card IRQ"
-msgstr ""
+msgstr "IRQ hčerinske kartice"
 
 msgid "Daughter card DMA"
-msgstr ""
+msgstr "DMA hčerinske kartice"
 
 msgid "Enable IDE (secondary channel)"
-msgstr ""
+msgstr "Omogoči IDE (sekundarni kanal)"
 
 msgid "Enable MPU-401"
-msgstr ""
+msgstr "Omogoči MPU-401"
 
 msgid "Chip revision"
-msgstr ""
+msgstr "Revizija čipa"
 
 msgid "Pass MIDI to external output"
-msgstr ""
+msgstr "Posreduj MIDI na zunanji izhod"
 
 msgid "Enable SCSI"
-msgstr ""
+msgstr "Omogoči SCSI"
 
 msgid "Wave port"
-msgstr ""
+msgstr "Vrata Wave"
 
 msgid "Mix rear channels into the stereo output"
-msgstr ""
+msgstr "Zmešaj zadnja kanala v stereo izhod"
 
 msgid "Game port"
-msgstr ""
+msgstr "Igralna vrata"
 
 msgid "Write diagnostic log"
-msgstr ""
+msgstr "Zapiši diagnostični dnevnik"
 
 msgid "Write register trace (Warning: Very large!)"
-msgstr ""
+msgstr "Zapiši sled registrov (Opozorilo: zelo velika!)"
 
 msgid "16-bit recording daughter card"
-msgstr ""
+msgstr "16-bitna hčerinska kartica za snemanje"
 
 msgid "IBM 5272 color"
-msgstr ""
+msgstr "Barvni IBM 5272"
 
 msgid "IBM 5151 monochrome"
-msgstr ""
+msgstr "Enobarvni IBM 5151"
 
 msgid "Monochrome display type"
-msgstr ""
+msgstr "Vrsta enobarvnega zaslona"
 
 msgid "White"
-msgstr ""
+msgstr "Bela"
 
 msgid "All Points Addressable board"
-msgstr ""
+msgstr "Plošča All Points Addressable"
 
 msgid "Bus width"
-msgstr ""
+msgstr "Širina vodila"
 
 msgid "Assigned by the BIOS"
-msgstr ""
+msgstr "Dodeli BIOS"
 
 msgid "Coprocessor bus I/O width (JU1)"
-msgstr ""
+msgstr "Širina I/O vodila koprocesorja (JU1)"
 
 msgid "8-bit (top pins closed - required for XT-class 8-bit slots)"
-msgstr ""
+msgstr "8-bitno (zgornji pini zaprti - potrebno za 8-bitne reže razreda XT)"
 
 msgid "GPU raster backend (uses 1 render thread)"
-msgstr ""
+msgstr "Rasterizacijsko zaledje GPE (uporablja 1 nit upodabljanja)"
 
 msgid "Off (CPU renderer)"
-msgstr ""
+msgstr "Izklopljeno (upodabljalnik CPU)"
 
 msgid "Video capture"
-msgstr ""
+msgstr "Zajem videa"
 
 msgid "Video capture:"
-msgstr ""
+msgstr "Zajem videa:"
 
 msgid "Direct V-Port input"
-msgstr ""
+msgstr "Neposredni vhod V-Port"
 
 msgid "Memory option"
-msgstr ""
+msgstr "Možnost pomnilnika"
 
 msgid "None (GB1024)"
-msgstr ""
+msgstr "Brez (GB1024)"
 
 msgid "Onboard LCD bus"
-msgstr ""
+msgstr "Vgrajeno vodilo LCD"
 
 msgid "Wiring"
-msgstr ""
+msgstr "Ožičenje"
 
 msgid "4-bit"
-msgstr ""
+msgstr "4-bitno"
 
 msgid "Columns"
-msgstr ""
+msgstr "Stolpci"
 
 msgid "Rows"
-msgstr ""
+msgstr "Vrstice"
 
 msgid "Blue"
-msgstr ""
+msgstr "Modra"
 
 msgid "Dot spacing"
-msgstr ""
+msgstr "Razmik med pikami"
 
 msgid "Panel"
-msgstr ""
+msgstr "Plošča"
 
 msgid "Dark background, bright text"
-msgstr ""
+msgstr "Temno ozadje, svetlo besedilo"
 
 msgid "Bright background, dark text"
-msgstr ""
+msgstr "Svetlo ozadje, temno besedilo"
 
 msgid "Power Graphic window"
-msgstr ""
+msgstr "Okno Power Graphic"
 
 msgid "PCB revision"
-msgstr ""
+msgstr "Revizija PCB"
 
 msgid "Product ID low bits strap"
-msgstr ""
+msgstr "Strap nižjih bitov ID izdelka"
 
 msgid "Diagnostic log"
-msgstr ""
+msgstr "Diagnostični dnevnik"
 
 msgid "Summary"
-msgstr ""
+msgstr "Povzetek"
 
 msgid "Registers"
-msgstr ""
+msgstr "Registri"
 
 msgid "Everything (slow)"
-msgstr ""
+msgstr "Vse (počasno)"
 
 msgid "Video BIOS"
-msgstr ""
+msgstr "Video BIOS"
 
 msgid "Board"
-msgstr ""
+msgstr "Plošča"
 
 msgid "Chip"
-msgstr ""
+msgstr "Čip"
 
 msgid "PCX2 REVISION register"
-msgstr ""
+msgstr "Register REVISION PCX2"
 
 msgid "PCI revision ID"
-msgstr ""
+msgstr "ID revizije PCI"
 
 msgid "Subsystem vendor ID"
-msgstr ""
+msgstr "ID proizvajalca podsistema"
 
 msgid "Subsystem ID"
-msgstr ""
+msgstr "ID podsistema"
 
 msgid "Interrupt acknowledge"
-msgstr ""
+msgstr "Potrditev prekinitve"
 
 msgid "Reading INTSTATUS clears it (measured)"
-msgstr ""
+msgstr "Branje INTSTATUS ga počisti (izmerjeno)"
 
 msgid "Writing 1 to INTSTATUS"
-msgstr ""
+msgstr "Pisanje 1 v INTSTATUS"
 
 msgid "SOFTRESET clears it"
-msgstr ""
+msgstr "SOFTRESET ga počisti"
 
 msgid "Render time (microseconds)"
-msgstr ""
+msgstr "Čas upodabljanja (mikrosekunde)"
 
 msgid "Debug: draw a marker tile at the frame origin"
-msgstr ""
+msgstr "Razhroščevanje: nariši označevalno ploščico v izhodišču okvirja"
 
 msgid "Logging"
-msgstr ""
+msgstr "Beleženje"
 
 msgid "Summary and speed every 100 frames"
-msgstr ""
+msgstr "Povzetek in hitrost vsakih 100 okvirjev"
 
 msgid "Every render and interrupt"
-msgstr ""
+msgstr "Vsako upodabljanje in prekinitev"
 
 msgid "Every register access"
-msgstr ""
+msgstr "Vsak dostop do registra"
 
 msgid "Dump N frames to powervr_dumps"
-msgstr ""
+msgstr "Izvozi N okvirjev v powervr_dumps"
 
 msgid "Start dumping at frame"
-msgstr ""
+msgstr "Začni izvoz pri okvirju"
 
 msgid "S3 Scenic/MX2 MPEG decoder"
-msgstr ""
+msgstr "Dekodirnik MPEG S3 Scenic/MX2"
 
 msgid "Scenic/MX2 video digitizer"
-msgstr ""
+msgstr "Video digitalizator Scenic/MX2"
 
 msgid "Direct LPB input"
-msgstr ""
+msgstr "Neposredni vhod LPB"
 
 msgid "Video input digitizer"
-msgstr ""
+msgstr "Digitalizator video vhoda"
 
 msgid "Graphics Card"
-msgstr ""
+msgstr "Grafična kartica"
 
 msgid "Graphics Adapter"
-msgstr ""
+msgstr "Grafični vmesnik"
 
 msgid "Color Graphics Option"
-msgstr ""
+msgstr "Možnost barvne grafike"
 
 msgid "Video input decoder"
-msgstr ""
+msgstr "Dekodirnik video vhoda"
 
 msgid "Model shared VRAM timing"
-msgstr ""
+msgstr "Modeliraj časovne parametre deljenega VRAM"
 
 msgid "Model native RISC cache timing"
-msgstr ""
+msgstr "Modeliraj časovne parametre izvornega predpomnilnika RISC"
 
 msgid "Keep DMA enabled across card soft reset"
-msgstr ""
+msgstr "Ohrani DMA omogočen med programsko ponastavitvijo kartice"
 
 msgid "Allow packed RGB palette reads"
-msgstr ""
+msgstr "Dovoli branje zapakirane palete RGB"
 
 msgid "Enable VPX 3225D video pixel decoder"
-msgstr ""
+msgstr "Omogoči video dekodirnik pik VPX 3225D"
 
 msgid "16-bit (bottom pins closed - AT-class 16-bit slots only)"
-msgstr ""
+msgstr "16-bitno (spodnji pini zaprti - samo 16-bitne reže razreda AT)"
 
 msgid "A00 (Japanese)"
-msgstr ""
+msgstr "A00 (japonsko)"
 
 msgid "A02 (European)"
-msgstr ""
+msgstr "A02 (evropsko)"
 
 msgid "FM radio"
-msgstr ""
+msgstr "FM radio"
 
 msgid "Odd raster brightness (200-line mode)"
+msgstr "Svetlost lihih rastrskih vrstic (200-vrstični način)"
+
+msgid "Use GDC microcode"
 msgstr ""
 
 msgid "Linear interpolation (200-line graphics)"
-msgstr ""
+msgstr "Linearna interpolacija (200-vrstična grafika)"
 
 msgid "0% (black)"
-msgstr ""
+msgstr "0 % (črna)"
 
 msgid "Hardware Monitor"
-msgstr ""
+msgstr "Strojni nadzornik"
 
 msgid "Generic"
-msgstr ""
+msgstr "Generično"
 
 msgid "RS-MIDI Sound Module"
-msgstr ""
+msgstr "Zvočni modul RS-MIDI"
 
 msgid "Computer interface"
-msgstr ""
+msgstr "Računalniški vmesnik"
 
 msgid "Any bit rate"
-msgstr ""
+msgstr "Poljubna bitna hitrost"
 
 msgid "PC-1 (31250 bps, NEC PC-9800)"
-msgstr ""
+msgstr "PC-1 (31250 bps, NEC PC-9800)"
 
 msgid "PC-2 (38400 bps, IBM PC/AT)"
-msgstr ""
+msgstr "PC-2 (38400 bps, IBM PC/AT)"
 
 msgid "NEC PC-9861K RS-232C Expansion Board"
-msgstr ""
+msgstr "Razširitvena plošča NEC PC-9861K RS-232C"
 
 msgid "Channel 2 (COM2) interrupt"
-msgstr ""
+msgstr "Prekinitev kanala 2 (COM2)"
 
 msgid "Channel 2 (COM2) bit rate (bps)"
-msgstr ""
+msgstr "Bitna hitrost kanala 2 (COM2) (bps)"
 
 msgid "Channel 3 (COM3) interrupt"
-msgstr ""
+msgstr "Prekinitev kanala 3 (COM3)"
 
 msgid "Channel 3 (COM3) bit rate (bps)"
-msgstr ""
+msgstr "Bitna hitrost kanala 3 (COM3) (bps)"
 
 msgid "PC-98 Window Accelerator Board"
-msgstr ""
+msgstr "Plošča Window Accelerator PC-98"
 
 msgid "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
-msgstr ""
+msgstr "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
 
 msgid "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
-msgstr ""
+msgstr "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
 
 msgid "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
-msgstr ""
+msgstr "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
-msgstr ""
+msgstr "Naslov okna VRAM B3 (SW1-1, SW1-2)"
 
 msgid "TFTP folder:"
-msgstr ""
+msgstr "Mapa TFTP:"
 
 msgid "Boot file:"
-msgstr ""
+msgstr "Zagonska datoteka:"
 
 msgid "Select TFTP folder"
-msgstr ""
+msgstr "Izberi mapo TFTP"
 
 msgid "Select boot file"
-msgstr ""
+msgstr "Izberi zagonsko datoteko"
 
 msgid "Display output"
-msgstr ""
+msgstr "Izhod zaslona"
 
 msgid "VGA passthrough"
-msgstr ""
+msgstr "Posredovanje VGA"
 
 msgid "Separate monitor"
-msgstr ""
+msgstr "Ločen monitor"
 
 msgid "Send &underscore"
-msgstr ""
+msgstr "Pošlji &podčrtaj"
 
 msgid "Type an underscore (Shift+RO)"
-msgstr ""
+msgstr "Vnesi podčrtaj (Shift+RO)"
 
 msgid "%1x"
-msgstr ""
+msgstr "%1x"
 
 msgid "&Properties"
-msgstr ""
+msgstr "&Lastnosti"
 
 msgid "Data file: %1"
-msgstr ""
+msgstr "Podatkovna datoteka: %1"
 
 msgid "Parent: %1"
-msgstr ""
+msgstr "Nadrejena: %1"
 
 msgid "Host disk"
-msgstr ""
+msgstr "Disk gostitelja"
 
 msgid "%1 RPM"
-msgstr ""
+msgstr "%1 RPM"
 
 msgid "File path: %1"
-msgstr ""
+msgstr "Pot datoteke: %1"
 
 msgid "Model: %1"
-msgstr ""
+msgstr "Model: %1"
 
 msgid "Speed: %1"
-msgstr ""
+msgstr "Hitrost: %1"
 
 msgid "Image format: %1"
-msgstr ""
+msgstr "Format slike: %1"
 
 msgid "Media"
-msgstr ""
+msgstr "Mediji"
 
 msgid "unlimited read"
-msgstr ""
+msgstr "neomejeno branje"
 
 msgid "read"
-msgstr ""
+msgstr "branje"
 
 msgid "%1x read"
-msgstr ""
+msgstr "%1x branje"
 
 msgid "%1x write"
-msgstr ""
+msgstr "%1x pisanje"
 
 msgid "write"
-msgstr ""
+msgstr "pisanje"
 
 msgid "read/write"
-msgstr ""
+msgstr "branje/pisanje"
 
 msgid "unlimited read/write"
-msgstr ""
+msgstr "neomejeno branje/pisanje"
 
 msgid "%1x read/write"
-msgstr ""
+msgstr "%1x branje/pisanje"
 
 msgid "CD-ROM drive properties"
-msgstr ""
+msgstr "Lastnosti pogona CD-ROM"
 
 msgid "Floppy drive properties"
-msgstr ""
+msgstr "Lastnosti disketnega pogona"
 
 msgid "Hard disk properties"
-msgstr ""
+msgstr "Lastnosti trdega diska"
 
 msgid "MD DATA drive properties"
-msgstr ""
+msgstr "Lastnosti pogona MD DATA"
 
 msgid "Magneto-optical drive properties"
-msgstr ""
+msgstr "Lastnosti magnetno-optičnega pogona"
 
 msgid "Removable disk drive properties"
-msgstr ""
+msgstr "Lastnosti odstranljivega diskovnega pogona"
 
 msgid "Tape drive properties"
-msgstr ""
+msgstr "Lastnosti tračne enote"
 
 msgid "FDC %1"
-msgstr ""
+msgstr "FDC %1"
 
 msgid "Add a new CD-ROM drive"
-msgstr ""
+msgstr "Dodaj nov pogon CD-ROM"
 
 msgid "Add a new MD DATA drive"
-msgstr ""
+msgstr "Dodaj nov pogon MD DATA"
 
 msgid "Add a new floppy drive"
-msgstr ""
+msgstr "Dodaj nov disketni pogon"
 
 msgid "Add a new magneto-optical drive"
-msgstr ""
+msgstr "Dodaj nov magnetno-optični pogon"
 
 msgid "Add a new removable disk drive"
-msgstr ""
+msgstr "Dodaj nov odstranljiv diskovni pogon"
 
 msgid "Add a new tape drive"
-msgstr ""
+msgstr "Dodaj novo tračno enoto"
 
 msgid "No drives"
-msgstr ""
+msgstr "Ni pogonov"
 
 msgid "No free channels"
-msgstr ""
+msgstr "Ni prostih kanalov"
 
 msgid "Mitsumi interface (hosted)"
-msgstr ""
+msgstr "Vmesnik Mitsumi (gostovan)"
 
 msgid "Mitsumi interface (Tandy VIS)"
-msgstr ""
+msgstr "Vmesnik Mitsumi (Tandy VIS)"
 
 msgid "SONY CDU31A interface"
-msgstr ""
+msgstr "Vmesnik SONY CDU31A"
 
 msgid "SONY/Creative interface"
-msgstr ""
+msgstr "Vmesnik SONY/Creative"
 
 msgid "TEAC CD-55A interface (8-bit)"
-msgstr ""
+msgstr "Vmesnik TEAC CD-55A (8-bitni)"
 
 msgid "TEAC CD-55A interface (16-bit)"
-msgstr ""
+msgstr "Vmesnik TEAC CD-55A (16-bitni)"
 
 msgid "Packet RAM"
-msgstr ""
+msgstr "RAM za pakete"
 
 msgid "When \"None\" is selected, the network card will not be used."
-msgstr ""
+msgstr "Ko je izbrano \"Brez\", omrežna kartica ne bo uporabljena."
 
 msgid "ECC"
-msgstr ""
+msgstr "ECC"
 
 msgid "Correctable error rate:"
-msgstr ""
+msgstr "Stopnja popravljivih napak:"
 
 msgid " per hour"
-msgstr ""
+msgstr " na uro"
 
 msgid "Reported by the chipset; memory contents are not changed."
-msgstr ""
+msgstr "Sporoča nabor čipov; vsebina pomnilnika se ne spremeni."
 
 msgid "Software &keyboard"
-msgstr ""
+msgstr "Programska &tipkovnica"
 
 msgid "Software Keyboard"
-msgstr ""
+msgstr "Programska tipkovnica"
 
 msgid "Layout:"
-msgstr ""
+msgstr "Razporeditev:"
 
 msgid "Auto (match machine)"
-msgstr ""
+msgstr "Samodejno (po sistemu)"
 
 msgid "Release All"
-msgstr ""
+msgstr "Sprosti vse"
 
 msgid "Hold \"%1\" down"
-msgstr ""
+msgstr "Drži \"%1\" pritisnjeno"
 
 msgid "&Layout"
-msgstr ""
+msgstr "&Razporeditev"
 
 msgid "&Release all held keys"
-msgstr ""
+msgstr "&Sprosti vse držane tipke"
 
 msgid "PC-9801 (Classic / Katakana)"
-msgstr ""
+msgstr "PC-9801 (klasična / Katakana)"
 
 msgid "PC-9801-119 (Extended / Hiragana)"
-msgstr ""
+msgstr "PC-9801-119 (razširjena / Hiragana)"
 
 msgid "Plug and Play (SW1)"
-msgstr ""
+msgstr "Plug and Play (SW1)"
 
 msgid "Machine group (SW2/SW3/SW11)"
-msgstr ""
+msgstr "Skupina sistemov (SW2/SW3/SW11)"
 
 msgid "Group 1 (built-in FM and WSS)"
-msgstr ""
+msgstr "Skupina 1 (vgrajena FM in WSS)"
 
 msgid "Group 3 (built-in WSS)"
-msgstr ""
+msgstr "Skupina 3 (vgrajeni WSS)"
 
 msgid "Groups 2/4/5 (use all board functions)"
-msgstr ""
+msgstr "Skupine 2/4/5 (uporabi vse funkcije plošče)"
 
 msgid "PnP DMA channels (SW7)"
-msgstr ""
+msgstr "Kanala DMA PnP (SW7)"
 
 msgid "One channel"
-msgstr ""
+msgstr "En kanal"
 
 msgid "Two channels"
-msgstr ""
+msgstr "Dva kanala"
 
 msgid "FM interrupt (SW5/SW6)"
-msgstr ""
+msgstr "Prekinitev FM (SW5/SW6)"
 
 msgid "PCM interrupt (SW8/SW9)"
-msgstr ""
+msgstr "Prekinitev PCM (SW8/SW9)"
 
 msgid "Enable MIDI interrupt (SW10 off)"
-msgstr ""
+msgstr "Omogoči prekinitev MIDI (SW10 izklopljen)"
 
 msgid "Joystick port at 1480h"
-msgstr ""
+msgstr "Vrata igralne palice na 1480h"
 
 msgid "Sound BIOS at CC000H (SW4 off)"
-msgstr ""
+msgstr "Zvočni BIOS na CC000H (SW4 izklopljen)"
 
 msgid "PnP assigned"
-msgstr ""
+msgstr "Dodeljeno s PnP"
 
 msgid "Not applicable (PnP off)"
-msgstr ""
+msgstr "Ni relevantno (PnP izklopljen)"
 
 msgid "Not applicable (machine group)"
-msgstr ""
+msgstr "Ni relevantno (skupina sistemov)"
 
 msgid "Sparse"
-msgstr ""
+msgstr "Redko"
 
 msgid "Preallocated"
-msgstr ""
+msgstr "Vnaprej dodeljeno"
 
 msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
-msgstr ""
+msgstr "Ustvari sliko takoj; prostor na disku zaseda šele, ko se zapisujejo podatki. Potrebuje datotečni sistem, ki podpira redke datoteke."
 
 msgid "Reserve all of the disk space now without writing it. Where the file system cannot, the image is written with zeros."
-msgstr ""
+msgstr "Takoj rezervira ves prostor na disku brez pisanja. Kjer datotečni sistem tega ne zmore, se slika zapiše z ničlami."
 
 msgid "Write the whole image with zeros."
-msgstr ""
+msgstr "Zapiši celotno sliko z ničlami."
 
 msgid "Parent image not found"
-msgstr ""
+msgstr "Nadrejena slika ni najdena"
 
 msgid "Select the parent image"
-msgstr ""
+msgstr "Izberite nadrejeno sliko"
 
 msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
-msgstr ""
+msgstr "Nadrejena slika te slike QCOW2 ni bila najdena:\n%1\n\nŽelite jo poiskati?"
 
 msgid "Could not change the parent image."
-msgstr ""
+msgstr "Nadrejene slike ni bilo mogoče spremeniti."
 
 msgid "QCOW2, VHD and raw images"
-msgstr ""
+msgstr "Slike QCOW2, VHD in surove slike"
 
 msgid "Unsupported parent image"
-msgstr ""
+msgstr "Nepodprta nadrejena slika"
 
 msgid "A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."
-msgstr ""
+msgstr "Diferencialna slika QCOW2 potrebuje nadrejeno sliko QCOW2, VHD ali surovo sliko."
 
 msgid "Failed to read the parent image."
-msgstr ""
+msgstr "Branje nadrejene slike ni uspelo."
 
 msgid "The parent image of this disk image cannot be read."
-msgstr ""
+msgstr "Nadrejene slike te slike diska ni mogoče prebrati."
 
 msgid "SB IRQ"
-msgstr ""
+msgstr "SB IRQ"
 
 msgid "SCSI address"
-msgstr ""
+msgstr "Naslov SCSI"
 
 msgid "SCSI IRQ"
+msgstr "SCSI IRQ"
+
+msgid "Drive type"
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
 msgstr ""

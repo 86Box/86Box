@@ -137,7 +137,7 @@ volatile int   fdcinited            = 0;
 static uint8_t current_drive        = 0;
 int            fdc_current[FDC_MAX] = { FDC_INTERNAL, 0 };
 
-static int     next_bus             = 0;
+static fdc_t  *bus_owner[FDD_NUM / 4];
 
 #ifdef ENABLE_FDC_LOG
 int fdc_do_log = ENABLE_FDC_LOG;
@@ -866,7 +866,8 @@ fdc_rate(fdc_t *fdc, int drive)
     fdc_log("FDD %c: [%i] Setting rate: %i, %i, %i (%i, %i, %i)\n", 0x41 + drive,
             fdc->enh_mode, fdc->drvrate[drive], fdc->rate, fdc_get_densel(fdc, drive),
             fdc->rwc[drive], fdc->densel_force, fdc->densel_polarity);
-    fdd_set_densel(fdc->bus, fdc_get_densel(fdc, drive));
+    if (fdc->no_drives == NULL)
+        fdd_set_densel(fdc->bus, fdc_get_densel(fdc, drive));
     fdc_log("FDD %c: [%i] Densel: %i\n", 0x41 + drive, fdc->enh_mode,
             fdc_get_densel(fdc, drive));
 }
@@ -1202,7 +1203,20 @@ fdc_soft_reset(fdc_t *fdc)
             timer_disable(&fdc->timer);
             fdc->interrupt = 0;
         } else {
-            timer_set_delay_u64(&fdc->timer, 8 * TIMER_USEC);
+            /* The interrupt after a reset is raised by the first loop of the
+               drive polling, not by the reset itself: the 82077AA datasheet
+               (8.2) has software disable polling "within 250 us of the
+               trailing edge of reset (@ 1 Mbps)" to get no interrupt, and the
+               loop is slower at lower data rates. Linux 2.2 releases the
+               BIOS's reset when it opens the controller and starts its own
+               reset pulse some 40 us later; a reset interrupt arriving in
+               between was taken for the completion of that second reset, so
+               the second reset's own interrupt then found no handler waiting,
+               the driver counted it as unexpected and gave up on the
+               controller ("reset set in interrupt", "no floppy controllers
+               found"). */
+            const int kbps = (fdc->bit_rate > 0) ? fdc->bit_rate : 250;
+            timer_set_delay_u64(&fdc->timer, (250000 / kbps) * TIMER_USEC);
             fdc->interrupt = -1;
         }
 
@@ -1456,8 +1470,10 @@ fdc_write(uint16_t addr, uint8_t val, void *priv)
                     if (fdc->power_down || ((val & 0x80) && ((fdc->flags & FDC_FLAG_NSC) || !(fdc->dsr & 0x80))))
                         fdc_soft_reset(fdc);
                 }
-                if (fdc->flags & FDC_FLAG_DSR_RATE)
+                if (fdc->flags & FDC_FLAG_DSR_RATE) {
                     fdc->rate = val & 0x03;
+                    fdc_rate(fdc, fdc->drive);
+                }
                 fdc->dsr = val;
                 return;
             case 5: /*Command register*/
@@ -2084,6 +2100,8 @@ fdc_write(uint16_t addr, uint8_t val, void *priv)
                     fdc->noprec = !!(val & 0x04);
                 } else
                     fdc->rate = val & 0x03;
+                /* Steps already follow the new rate, not only the next transfer. */
+                fdc_rate(fdc, fdc->drive);
                 return;
 
             default:
@@ -2312,9 +2330,10 @@ fdc_read(uint16_t addr, void *priv)
                     break;
                 }
                 if (fdc->paramstogo) {
-                    /* The result phase takes INT down. The PIC only sees the
-                       edge, but a host that latches the line sees the level. */
-                    if (fdc->flags & FDC_FLAG_HOSTED)
+                    /* The result phase takes INT down. A host that latches
+                       the line sees the level, and an 8259 drops a request
+                       it has not acknowledged. */
+                    if (fdc->flags & (FDC_FLAG_HOSTED | FDC_FLAG_RESULT_CLEARS_INT))
                         fdc_irq(fdc, 0);
                     fdc->stat &= ~0x80;
                     fdc_log("%i parameters to go\n", fdc->paramstogo);
@@ -3647,7 +3666,8 @@ fdc_close(void *priv)
 
     fdcinited = 0;
 
-    next_bus = 0;
+    if (fdc->no_drives == NULL)
+        bus_owner[fdc->bus / 4] = NULL;
 
     for (int i = 0; i < 4; i++) {
         fdd_drive_t *drv = (fdd_drive_t *) fdc->fdd[i];
@@ -3659,8 +3679,14 @@ fdc_close(void *priv)
         timer_disable(&drv->ready_timer);
         drv->seek_in_progress = 0;
         memset(&drv->pending, 0, sizeof(drv->pending));
-        drives[fdc->bus + i].ctrl      = NULL;
-        drives[fdc->bus + i].ctrl_priv = NULL;
+        drv->ctrl      = NULL;
+        drv->ctrl_priv = NULL;
+    }
+
+    if (fdc->no_drives != NULL) {
+        for (int i = 0; i < 4; i++)
+            timer_disable(&((fdd_drive_t *) fdc->no_drives)[i].poll_time);
+        free(fdc->no_drives);
     }
 
     free(fdc);
@@ -3671,13 +3697,22 @@ fdc_init(const device_t *info)
 {
     fdc_t *fdc = (fdc_t *) calloc(1, sizeof(fdc_t));
 
-    fdc->bus = next_bus * 4;
-    next_bus++;
+    /* The drive table has room for FDD_NUM / 4 controllers; any further one gets
+       four empty drives of its own. */
+    while ((fdc->bus < FDD_NUM) && (bus_owner[fdc->bus / 4] != NULL))
+        fdc->bus += 4;
+
+    if (fdc->bus < FDD_NUM)
+        bus_owner[fdc->bus / 4] = fdc;
+    else
+        fdc->no_drives = fdd_no_drives_init();
 
     for (int i = 0; i < 4; i++) {
-        fdc->fdd[i] = &(drives[fdc->bus + i]);
-        drives[fdc->bus + i].ctrl      = &fdc_ctrl;
-        drives[fdc->bus + i].ctrl_priv = fdc;
+        fdd_drive_t *drv = fdc->no_drives ? &((fdd_drive_t *) fdc->no_drives)[i] : &drives[fdc->bus + i];
+
+        fdc->fdd[i]    = drv;
+        drv->ctrl      = &fdc_ctrl;
+        drv->ctrl_priv = fdc;
     }
 
     fdc->flags = (uint64_t) info->local;

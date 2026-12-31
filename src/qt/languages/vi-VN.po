@@ -1644,6 +1644,9 @@ msgstr ""
 msgid "Welcome to 86Box!"
 msgstr "Chào mừng đến 86Box!"
 
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr ""
+
 msgid "Internal device"
 msgstr "Thiết bị nội bộ"
 
@@ -1899,7 +1902,7 @@ msgstr ""
 msgid "640 KB (2DD)"
 msgstr ""
 
-msgid "Skip BIOS timer checks (CPU upgrades)"
+msgid "CPU mode"
 msgstr ""
 
 msgid "NEC PC-9801-27 SASI interface"
@@ -2443,11 +2446,11 @@ msgstr "Thiết bị block quá lớn không thể dùng như ổ cứng."
 msgid "Block device detected"
 msgstr "Phát hiện thiết bị block"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Thiết bị được phát hiện: %1\n"
 "Kích thước: %2 MB\n"
-"Hình thái: %3 trụ, %4 đầu ghi, %5 sector"
+"Hình thái (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Không thể ghi vào ảnh đĩa."
@@ -4784,6 +4787,9 @@ msgstr "Bản nháp"
 msgid "(Near) Letter"
 msgstr "(Gần) Letter"
 
+msgid "Draft font"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "Tự động xuống dòng"
 
@@ -5096,7 +5102,7 @@ msgstr ""
 msgid "Commands"
 msgstr ""
 
-msgid "Show or hide debugger commands (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
 msgstr ""
 
 msgid "Hex bytes"
@@ -5120,13 +5126,13 @@ msgstr ""
 msgid "Memory search"
 msgstr ""
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
 msgstr ""
 
 msgid "Find previous"
 msgstr ""
 
-msgid "Search upwards from the selection (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
 msgstr ""
 
 msgid "Find next"
@@ -5484,6 +5490,9 @@ msgstr ""
 msgid "Password"
 msgstr ""
 
+msgid "PPP and SLIP"
+msgstr "PPP và SLIP"
+
 msgid "PPP Compression and Encryption"
 msgstr ""
 
@@ -5528,6 +5537,9 @@ msgstr ""
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr ""
+
+msgid "Calls"
+msgstr "Cuộc gọi"
 
 msgid "Report received DTMF to the host (<DLE>digit)"
 msgstr ""
@@ -6756,6 +6768,9 @@ msgstr ""
 msgid "Odd raster brightness (200-line mode)"
 msgstr ""
 
+msgid "Use GDC microcode"
+msgstr ""
+
 msgid "Linear interpolation (200-line graphics)"
 msgstr ""
 
@@ -7108,4 +7123,25 @@ msgid "SCSI address"
 msgstr ""
 
 msgid "SCSI IRQ"
+msgstr ""
+
+msgid "Drive type"
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
 msgstr ""

@@ -59,6 +59,22 @@ enum {
     EEPROM_WRITE
 };
 
+/* The 90-key keyboard of the Tandy 1000, 1000 SX and 1000 HX has no keys of
+   its own for \ | ` ~: they are the second legends of keypad 7, 4, 2 and 8
+   (codes 47h, 4Bh, 50h, 48h), which the BIOS gives in the keypad's cursor
+   state, NumLock and Shift both off or both on (Up, Left, Down and Right are
+   separate keys, at 29h, 2Bh, 4Ah and 4Eh). Its keypad - and + are 53h and
+   55h, which give - and + in the numeric state, Delete and Insert in the
+   other, and it has no keypad * (37h is its PRINT key, which the host's
+   Print Screen sends): * is Shift+8. A host's ` \ and keypad - + would send
+   the codes of the arrow keys, so they and keypad * go through tandy_kbd_send()
+   instead, which sends the keypad key with that legend, with the guest's
+   Shift put into the state the legend needs around the make code. The table
+   marks these host keys with codes the keyboard never sends (6Ch-70h, break
+   ECh-F0h), which tandy_kbd_send() replaces. */
+#define TANDY_LEGEND     0x6c
+#define TANDY_LEGEND_BRK 0xec
+
 static const scancode scancode_tandy[512] = {
     // clang-format off
     { .mk = {            0 }, .brk = {                   0 } }, /* 000 */
@@ -102,9 +118,9 @@ static const scancode scancode_tandy[512] = {
     { .mk = {      0x26, 0 }, .brk = {             0xa6, 0 } }, /* 026 */
     { .mk = {      0x27, 0 }, .brk = {             0xa7, 0 } }, /* 027 */
     { .mk = {      0x28, 0 }, .brk = {             0xa8, 0 } }, /* 028 */
-    { .mk = {      0x29, 0 }, .brk = {             0xa9, 0 } }, /* 029 */
+    { .mk = { TANDY_LEGEND + 0, 0 }, .brk = { TANDY_LEGEND_BRK + 0, 0 } }, /* 029 */
     { .mk = {      0x2a, 0 }, .brk = {             0xaa, 0 } }, /* 02a */
-    { .mk = {      0x2b, 0 }, .brk = {             0xab, 0 } }, /* 02b */
+    { .mk = { TANDY_LEGEND + 1, 0 }, .brk = { TANDY_LEGEND_BRK + 1, 0 } }, /* 02b */
     { .mk = {      0x2c, 0 }, .brk = {             0xac, 0 } }, /* 02c */
     { .mk = {      0x2d, 0 }, .brk = {             0xad, 0 } }, /* 02d */
     { .mk = {      0x2e, 0 }, .brk = {             0xae, 0 } }, /* 02e */
@@ -116,7 +132,7 @@ static const scancode scancode_tandy[512] = {
     { .mk = {      0x34, 0 }, .brk = {             0xb4, 0 } }, /* 034 */
     { .mk = {      0x35, 0 }, .brk = {             0xb5, 0 } }, /* 035 */
     { .mk = {      0x36, 0 }, .brk = {             0xb6, 0 } }, /* 036 */
-    { .mk = {      0x37, 0 }, .brk = {             0xb7, 0 } }, /* 037 */
+    { .mk = { TANDY_LEGEND + 4, 0 }, .brk = { TANDY_LEGEND_BRK + 4, 0 } }, /* 037 */
     { .mk = {      0x38, 0 }, .brk = {             0xb8, 0 } }, /* 038 */
     { .mk = {      0x39, 0 }, .brk = {             0xb9, 0 } }, /* 039 */
     { .mk = {      0x3a, 0 }, .brk = {             0xba, 0 } }, /* 03a */
@@ -135,11 +151,11 @@ static const scancode scancode_tandy[512] = {
     { .mk = {      0x47, 0 }, .brk = {             0xc7, 0 } }, /* 047 */
     { .mk = {      0x48, 0 }, .brk = {             0xc8, 0 } }, /* 048 */
     { .mk = {      0x49, 0 }, .brk = {             0xc9, 0 } }, /* 049 */
-    { .mk = {      0x4a, 0 }, .brk = {             0xca, 0 } }, /* 04a */
+    { .mk = { TANDY_LEGEND + 2, 0 }, .brk = { TANDY_LEGEND_BRK + 2, 0 } }, /* 04a */
     { .mk = {      0x4b, 0 }, .brk = {             0xcb, 0 } }, /* 04b */
     { .mk = {      0x4c, 0 }, .brk = {             0xcc, 0 } }, /* 04c */
     { .mk = {      0x4d, 0 }, .brk = {             0xcd, 0 } }, /* 04d */
-    { .mk = {      0x4e, 0 }, .brk = {             0xce, 0 } }, /* 04e */
+    { .mk = { TANDY_LEGEND + 3, 0 }, .brk = { TANDY_LEGEND_BRK + 3, 0 } }, /* 04e */
     { .mk = {      0x4f, 0 }, .brk = {             0xcf, 0 } }, /* 04f */
     { .mk = {      0x50, 0 }, .brk = {             0xd0, 0 } }, /* 050 */
     { .mk = {      0x51, 0 }, .brk = {             0xd1, 0 } }, /* 051 */
@@ -578,6 +594,98 @@ static const scancode scancode_tandy[512] = {
 
 static int eep_data_out;
 
+static void (*tandy_kbd_send_next)(uint16_t val);
+static uint8_t tandy_legend_code[5];
+
+static void
+tandy_kbd_send(uint16_t val)
+{
+    int     idx;
+    int     lshift;
+    int     rshift;
+    int     shifted;
+    int     numlock;
+    int     want_shift;
+    uint8_t code;
+
+    if (!tandy_kbd_send_next)
+        return;
+
+    if ((val > 0xff) || ((val & 0x7f) < TANDY_LEGEND) || ((val & 0x7f) > (TANDY_LEGEND + 4))) {
+        tandy_kbd_send_next(val);
+        return;
+    }
+
+    idx = (val & 0x7f) - TANDY_LEGEND;
+
+    /* Release the key pressed for this host key, whatever Shift does now. */
+    if (val & 0x80) {
+        if (tandy_legend_code[idx])
+            tandy_kbd_send_next(tandy_legend_code[idx] | 0x80);
+        tandy_legend_code[idx] = 0;
+        return;
+    }
+
+    lshift  = !!(keyboard_get_shift() & STATE_LSHIFT);
+    rshift  = !!(keyboard_get_shift() & STATE_RSHIFT);
+    shifted = lshift || rshift;
+    /* The BIOS's own NumLock state, which decides what the keypad gives. */
+    numlock = !!(mem_readb_phys(0x0417) & 0x20);
+
+    switch (idx) {
+        case 0: /* ` and ~ */
+            code       = shifted ? 0x48 : 0x50;
+            want_shift = numlock;
+            break;
+        case 1: /* \ and | */
+            code       = shifted ? 0x4b : 0x47;
+            want_shift = numlock;
+            break;
+        case 2: /* keypad - */
+            code       = 0x53;
+            want_shift = !numlock;
+            break;
+        case 3: /* keypad + */
+            code       = 0x55;
+            want_shift = !numlock;
+            break;
+        default: /* keypad *, which the keyboard only has as Shift+8 */
+            code       = 0x09;
+            want_shift = 1;
+            break;
+    }
+    tandy_legend_code[idx] = code;
+
+    if (shifted && !want_shift) {
+        if (lshift)
+            tandy_kbd_send_next(0xaa);
+        if (rshift)
+            tandy_kbd_send_next(0xb6);
+        tandy_kbd_send_next(code);
+        if (lshift)
+            tandy_kbd_send_next(0x2a);
+        if (rshift)
+            tandy_kbd_send_next(0x36);
+    } else if (!shifted && want_shift) {
+        tandy_kbd_send_next(0x2a);
+        tandy_kbd_send_next(code);
+        tandy_kbd_send_next(0xaa);
+    } else
+        tandy_kbd_send_next(code);
+}
+
+static void
+tandy_kbd_set_table(void)
+{
+    keyboard_set_table(scancode_tandy);
+    keyboard_set_soft_layout(KBD_SOFT_TANDY);
+    if (keyboard_send && (keyboard_send != tandy_kbd_send)) {
+        tandy_kbd_send_next = keyboard_send;
+        keyboard_send       = tandy_kbd_send;
+    }
+    memset(tandy_legend_code, 0x00, sizeof(tandy_legend_code));
+}
+
 #ifdef ENABLE_TANDY_LOG
 int tandy_do_log = ENABLE_TANDY_LOG;
 
@@ -952,8 +1060,7 @@ machine_tandy1k_init(const machine_t *model, int type)
     switch (type) {
         case TYPE_TANDY:
         case TYPE_TANDY1000SX:
-            keyboard_set_table(scancode_tandy);
-            keyboard_set_soft_layout(KBD_SOFT_TANDY);
+            tandy_kbd_set_table();
             io_sethandler(0x00a0, 1,
                           tandy_read, NULL, NULL, tandy_write, NULL, NULL, dev);
             device_context(&tandy_1000_video_device);
@@ -965,8 +1072,7 @@ machine_tandy1k_init(const machine_t *model, int type)
 
         case TYPE_TANDY1000HX:
             dev->is_hx = 1;
-            keyboard_set_table(scancode_tandy);
-            keyboard_set_soft_layout(KBD_SOFT_TANDY);
+            tandy_kbd_set_table();
             io_sethandler(0x00a0, 1,
                           tandy_read, NULL, NULL, tandy_write, NULL, NULL, dev);
             device_context(&tandy_1000hx_video_device);

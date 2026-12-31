@@ -63,14 +63,15 @@
  *   v18       (z_on) 1.0 in fixed-point depth (2^39) splat 2D
  *   v16, v19..v22  not written
  *   v23/v24   255.0f / 0.5f splats 4S (shared with the scalar loop)
- *   v28       (dither) 255 integer splat 4S (shared with the scalar loop)
- *   v29/v30   (dither) the row's Bayer adds 4S: 565 uses bay>>1 / bay>>2,
- *             1555 RGB uses bay>>1 in v29, and 4444 uses bay in v29;
- *             (px+k)&3 stays fixed as px advances by 4, so adds stay live
+ *   v29/v30   (dither) the row's dither adds 4S (r128_a64_soa_field):
+ *             v29 holds 15 - bay, v30 the same for 565 green and
+ *             16 * (15 - bay) + 7 for 1555 green; (px+k)&3 stays fixed as
+ *             px advances by 4, so the adds stay live
  *   d0/d2     zline accumulator / its step, fixed-point integer bits
  *             (shared with the scalar loop)
  * NEON scratch inside one group iteration:
  *   v3, v7, v14, v15, v25, v26, v27, v31   (8 registers, all used at peak)
+ *   v28 for the dither step alone
  * General scratch: x16, x17, x25, x28. x26 is the group's Z cell base and
  * x27 the group's color cell base, the same roles as the scalar loop's
  * lane-0 addresses.
@@ -308,21 +309,9 @@ r128_a64_movi_8h(r128_a64_emit_t *e, int vd, uint32_t imm8) /* per-16-bit */
 /* ---- emitters for per-pixel LOD ---- */
 
 static void
-r128_a64_fcvtzs_4s(r128_a64_emit_t *e, int vd, int vn) /* (int) cast lanes */
-{
-    r128_a64_e32(e, 0x4EA1B800 | (vn << 5) | vd);
-}
-
-static void
 r128_a64_fcmgt_4s(r128_a64_emit_t *e, int vd, int vn, int vm)
 {
     r128_a64_e32(e, 0x6EA0E400 | (vm << 16) | (vn << 5) | vd);
-}
-
-static void
-r128_a64_fcmgt0_4s(r128_a64_emit_t *e, int vd, int vn)
-{
-    r128_a64_e32(e, 0x4EA0C800 | (vn << 5) | vd);
 }
 
 /* ---- emitters for stencil ---- */
@@ -398,15 +387,15 @@ r128_a64_soa_can(const rage128_draw_state_t *ds)
    the 16 KB block cap, so r128_a64_soa_tex_can weighs the stage pair
    with the functions below. */
 
-/* Emitted size of one stage's SoA pipeline, in bytes above a no-LOD
-   nearest stage: the worst case measured by the sizes mode of
-   tests/video/rage128/jit-harness over all texel families, all 16 wrap-mode
-   pairs and the largest optional stages. A dual block adds the two
-   stage weights to a shared base (prologue, dual head, blend, alpha
-   test, store and scalar tail) that measures at most 7656 bytes, so the
-   stage-pair budget is 16384 - 7656 less a margin. Over the 12x12
-   matrix of stage classes measured, base plus the two weights matched
-   the emitted length to within 4 bytes. */
+/* Estimated size of one stage's SoA pipeline, in bytes above a no-LOD
+   nearest stage, over all texel families, all 16 wrap-mode pairs and
+   the largest optional stages. A dual block adds the two stage weights
+   to a shared base (prologue, dual head, blend, alpha test, store and
+   scalar tail), so the stage-pair budget is the 16 KB block less that
+   base and a margin. The weights only decide which states get a vector
+   loop: one that overflows after all is emitted again without it. The
+   sizes mode of tests/video/rage128/jit-harness prints the emitted
+   length of every class and marks any overflow. */
 static int
 r128_a64_soa_stage_weight(const rage128_draw_state_t *ds, int st)
 {
@@ -458,10 +447,8 @@ r128_a64_soa_stage_weight(const rage128_draw_state_t *ds, int st)
    calls it too. That saves about one pipeline copy per trilinear stage.
    Classes without trilinear emit inline either way and keep their
    inline weights: their magnify rerun uses a different axis and gather
-   setup, so there is nothing to share. The constants are the per-cell
-   maximums from the harness sizes mode swept over the wrap modes. In
-   sub mode the block length was exactly 7656 + w0 + w1 in every cell
-   measured. */
+   setup, so there is nothing to share. The constants come from the
+   harness sizes mode, swept over the wrap modes. */
 static int
 r128_a64_soa_stage_weight_sub(const rage128_draw_state_t *ds, int st)
 {
@@ -490,13 +477,12 @@ r128_a64_soa_stage_weight_sub(const rage128_draw_state_t *ds, int st)
     return w;
 }
 
-/* Stencil weight in the dual budgets. Turning stencil on adds at most
+/* Stencil weight in the dual budgets. Turning stencil on adds about
    500 bytes to the same state (harness sizes mode, alpha test on and
    off, worst stencil ops; the negative deltas seen there come from a
    pair switching from inline to sub mode, not from the stencil code).
-   900 leaves 400 bytes of slack: with it, the full stencil sweep has no
-   overflow and its largest block is 15752 bytes, 632 under the cap,
-   more than the 256-byte margin the budgets keep. */
+   900 leaves 400 bytes of slack, so that the stencil sweep has no
+   overflow. */
 #define R128_A64_SOA_STEN_W 900
 
 /* True when a dual pair is over both weight budgets (inline 8600, sub
@@ -552,22 +538,15 @@ r128_a64_soa_tex_can(const rage128_draw_state_t *ds)
            so it keeps its scalar-loop block instead;
            r128_jit_arm64_generate also re-emits any overflow the
            measurements missed as a scalar-only block. The inline
-           budget 8600 sits between the largest fitting pair sum
-           measured (8052, a 15708-byte block, 676 free) and the
-           smallest overflowing one (9040). A pair over the inline
-           budget is checked again with the sub-mode weights (BL
-           coordinate/gather subroutine, trilinear stages only); a pair
-           over both stays scalar. In sub mode the length is exactly
-           7656 + sum, so the sub budget 8500 keeps every admitted pair
-           at least 256 bytes under the cap (largest admitted sum 8464,
-           16120 bytes, 264 free; smallest refused 8536, 16192 bytes,
-           only 192 free). Aux scissors add to the base like specular
-           and fog, at most 360 bytes over the six shapes measured
-           (same-state deltas); without that weight the tightest
-           sub-mode cells overflow, so aux counts in the sub sum. The
-           inline budget leaves aux out: the largest inline pair (15708)
-           plus 360 still fits, and counting aux there would only move
-           states that fit onto the scalar loop. */
+           budget 8600 sits between the largest pair sum that fits and
+           the smallest that overflows. A pair over the inline budget is
+           checked again with the sub-mode weights (BL coordinate/gather
+           subroutine, trilinear stages only) against 8500; a pair over
+           both stays scalar. Aux scissors add to the base like specular
+           and fog, at most 360 bytes (same-state deltas); without that
+           weight the tightest sub-mode pairs overflow, so aux counts in
+           the sub sum. The inline budget leaves aux out: counting it
+           there would only move states that fit onto the scalar loop. */
         if (r128_a64_soa_pair_weight_gated(ds))
             return 0;
         /* The dual head computes one rhw and ir that both stages share.
@@ -668,14 +647,14 @@ r128_a64_soa_tex_can(const rage128_draw_state_t *ds)
 #define R128_A64_SP_SOA_CA  496 /* pass-A ARGB lanes: q    */
 #define R128_A64_FRAME_ST3  512
 
-/* MIN/MAG texel-filter split. The lod > 0 lane mask is stored as 4H in
+/* MIN/MAG texel-filter split. The minified-lane mask is stored as 4H in
    the unused gap after the dst cell spill (DC). The minify result
    reuses the CA slot, which is free once the mip blend has read it.
    The magnify rerun reloads s and t from TS/TT in mip-mapped states, or
    from the per-lane dimension slots VLW/VLH in base-level states, which
    use the row-hoisted descriptor and leave those slots free. Split
    blocks always take the 512-byte frame so the 480..511 slots exist. */
-#define R128_A64_SP_SOA_MSK 472 /* lod>0 mask 4H: d        */
+#define R128_A64_SP_SOA_MSK 472 /* minify mask 4H: d       */
 
 /* Dual-stage (sec_en) frame extension. Stage 0 leaves its combine
    output at P0 as float channels, because the interpreter passes col[]
@@ -876,7 +855,7 @@ r128_a64_soa_ck_mask(r128_a64_emit_t *e, const rage128_draw_state_t *ds)
  * Row prologue additions: d8-d15 save, lane offsets, invs splat, 2D
  * splats for the Z quantize, and the dither Bayer add vectors. Emitted
  * after the scalar prologue, when all per-triangle registers and
- * d19..d22/v23/v24/v28 are already set. Scratch is w16/w17 as in the
+ * d19..d22/v23/v24 are already set. Scratch is w16/w17 as in the
  * scalar prologue, plus x25 and v3 for the lane offsets.
  * ---------------------------------------------------------------------- */
 /* Row hoist for textured groups whose mip slot is fixed at compile
@@ -928,7 +907,7 @@ static void
 r128_a64_emit_soa_prologue(r128_a64_emit_t *e, const rage128_draw_state_t *ds,
                            int tex)
 {
-    int dith_on = ds->dither && ds->dst_dt != 6;
+    int dith_on = r128_jit_dith_on(ds);
 
     if (tex) {
         /* The texture prologue has already saved d8-d15 at
@@ -971,7 +950,7 @@ r128_a64_emit_soa_prologue(r128_a64_emit_t *e, const rage128_draw_state_t *ds,
     }
 
     if (dith_on) {
-        /* Row bayer adds per lane: lane k threshold is byte (px0+k)&3 of
+        /* Row dither adds per lane: lane k's 15 - bay is byte (px0+k)&3 of
            the packed row word (w6); px += 4 keeps the phase invariant. */
         for (int k = 0; k < 4; k++) {
             r128_a64_add_w_imm(e, 16, 12, k);
@@ -981,14 +960,13 @@ r128_a64_emit_soa_prologue(r128_a64_emit_t *e, const rage128_draw_state_t *ds,
             r128_a64_and_w_bitmask(e, 17, 17, 0xff);
             r128_a64_ins_s_w(e, 29, k, 17);
         }
-        /* Quantization discards two green bits in 565 and three RGB
-           bits in 1555, so the Bayer adds use the corresponding shifts.
-           Four-bit 4444 channels consume the unshifted thresholds. */
-        if (ds->dst_dt == 4) {
-            r128_a64_ushr_4s(e, 30, 29, 2);
-            r128_a64_ushr_4s(e, 29, 29, 1);
-        } else if (ds->dst_dt == 3)
-            r128_a64_ushr_4s(e, 29, 29, 1);
+        if (ds->dst_dt == 4)
+            r128_a64_orr_16b(e, 30, 29, 29);
+        else {
+            r128_a64_shl_4s(e, 30, 29, 4);
+            r128_a64_movi_4s_imm8(e, 3, 7);
+            r128_a64_add_4s(e, 30, 30, 3);
+        }
     }
 }
 
@@ -1036,13 +1014,12 @@ r128_a64_soa_group_addr(r128_a64_emit_t *e, int ptr_x, int base_w, int lim_w,
 }
 
 /* One SoA color channel: col = w0*vXa[ch] + w1*vXb[ch] + w2*vXc[ch]
-   (left-associated like the C), scaled/quantized, and left in vd as
-   uint32 lanes. Dither adds the format's Bayer vector and saturates at
-   255 to match the modeled byte quantization. w0/w1/w2 live in
-   vw0/vw1/vw2; vt is a scratch distinct from all of them. */
+   (left-associated like the C), scaled/quantized to a byte, and left in
+   vd as uint32 lanes. w0/w1/w2 live in vw0/vw1/vw2; vt is a scratch
+   distinct from all of them. */
 static void
 r128_a64_soa_channel(r128_a64_emit_t *e, int vd, int vt, int vw0, int vw1,
-                     int vw2, int ch, int dith_on, int bayv)
+                     int vw2, int ch)
 {
     r128_a64_fmul_4s_elem(e, vd, vw0, 4, ch);
     r128_a64_fmul_4s_elem(e, vt, vw1, 5, ch);
@@ -1052,9 +1029,37 @@ r128_a64_soa_channel(r128_a64_emit_t *e, int vd, int vt, int vw0, int vw1,
     r128_a64_fmul_4s(e, vd, vd, 23);
     r128_a64_fadd_4s(e, vd, vd, 24);
     r128_a64_fcvtzu_4s(e, vd, vd);
-    if (dith_on) {
+}
+
+/* Byte lanes in vd to the n-bit destination field, cut or dithered as
+   r3d_dither does. For every byte v its scaled sum equals
+     s = (v << (n - 4)) + (v >> (12 - n)) - (v >> 4)
+   for red and blue (n = 5) and for 565 green (n = 6), and the field is
+   (s + 15 - bay) >> 4. With x = v << (n - 4) the two terms are x >> 8 and
+   x >> n, and adding the first to x does not change the second. 1555
+   green has the rounding term (v >> 6) * 8 + 7 instead:
+   (31v + (v >> 6) * 8 + 7 + 16 * (15 - bay)) >> 8. bayv is the row's add
+   vector (v29, or v30 for green); v28 is scratch. */
+static void
+r128_a64_soa_field(r128_a64_emit_t *e, int vd, int n, int dith_on, int bayv)
+{
+    if (!dith_on) {
+        r128_a64_ushr_4s(e, vd, vd, 8 - n);
+    } else if (n == 5 && bayv == 30) {
+        r128_a64_shl_4s(e, 28, vd, 5);
+        r128_a64_sub_4s(e, 28, 28, vd);
+        r128_a64_ushr_4s(e, vd, vd, 6);
+        r128_a64_shl_4s(e, vd, vd, 3);
+        r128_a64_add_4s(e, vd, vd, 28);
         r128_a64_add_4s(e, vd, vd, bayv);
-        r128_a64_umin_4s(e, vd, vd, 28);
+        r128_a64_ushr_4s(e, vd, vd, 8);
+    } else {
+        r128_a64_shl_4s(e, vd, vd, n - 4);
+        r128_a64_usra_4s(e, vd, vd, 8);
+        r128_a64_ushr_4s(e, 28, vd, n);
+        r128_a64_sub_4s(e, vd, vd, 28);
+        r128_a64_add_4s(e, vd, vd, bayv);
+        r128_a64_ushr_4s(e, vd, vd, 4);
     }
 }
 
@@ -1141,15 +1146,15 @@ r128_a64_soa_wrap_v(r128_a64_emit_t *e, uint32_t mode, int vc, int vn,
     }
 }
 
-/* Per-pixel LOD on 4 lanes (the need_lod block of rage128_texstage_run).
-   Each lane runs the scalar float sequence operation for operation,
-   including the bit manipulation in r3d_log2f_fast, which is plain
-   integer lane math. st selects the texel dimensions and the gradient
-   set: on stage 1 with ds->sec_sel set (R128_SEC_SELECT_SEC_ST), the
-   second coordinate set's gradients. rhw_off is where wp is stored
-   (U0 single-stage, RHW dual). In: sp in v3, tp in v26 (both
-   preserved), x25 = texctx. Out: lod lanes in v14. Scratch
-   v7/v15/v25/v27, w17. */
+/* Per-pixel LOD on 4 lanes (the need_lod block of rage128_texstage_run):
+   the largest derivative of s or t in texels, then the integer sum of
+   r3d_lod. The magnitudes are compared as bits shifted left by one, which
+   drops the sign. st selects the texel dimensions and the gradient set: on
+   stage 1 with ds->sec_sel set (R128_SEC_SELECT_SEC_ST), the second
+   coordinate set's gradients. rhw_off is where wp is stored (U0
+   single-stage, RHW dual). In: sp in v3, tp in v26 (both preserved),
+   x25 = texctx. Out: the level in sixteenths, negative when magnified, in
+   v14. Scratch v7/v15/v25/v27, w17. */
 static void
 r128_a64_emit_soa_lod(r128_a64_emit_t *e, const rage128_draw_state_t *ds,
                       int st, int rhw_off)
@@ -1163,206 +1168,118 @@ r128_a64_emit_soa_lod(r128_a64_emit_t *e, const rage128_draw_state_t *ds,
     int   gw_y = (int) offsetof(r3d_texctx_t, dWdy);
     float texw = st ? ds->texw1 : ds->texw0;
     float texh = st ? ds->texh1 : ds->texh0;
+    int   axis;
 
-    if (ds->do_persp) {
-        /* iw2 = (wp != 0) ? 1 / (wp * wp) : 0 -> v15; wp -> v25 */
-        r128_a64_ldr_q(e, 25, 31, rhw_off);
-        r128_a64_fmul_4s(e, 15, 25, 25);
-        r128_a64_mov_w_fbits(e, 17, 1.0f);
-        r128_a64_dup_4s_w(e, 7, 17);
-        r128_a64_fdiv_4s(e, 15, 7, 15);
-        r128_a64_fcmeq0_4s(e, 14, 25);
-        r128_a64_movi_4s_zero(e, 7);
-        r128_a64_bsl_16b(e, 14, 7, 15);
-        r128_a64_orr_16b(e, 15, 14, 14); /* iw2                  */
-        /* dsx = (dSdx*wp - sp*dWdx) * iw2 -> v27 */
-        r128_a64_ldr_s(e, 27, 25, gs_x);
+    if (ds->do_persp)
+        r128_a64_ldr_q(e, 25, 31, rhw_off); /* wp                   */
+    for (axis = 0; axis < 2; axis++) {
+        r128_a64_ldr_s(e, 27, 25, axis ? gs_y : gs_x);
         r128_a64_dup_4s_lane0(e, 27, 27);
-        r128_a64_fmul_4s(e, 27, 27, 25);
-        r128_a64_ldr_s(e, 14, 25, gw_x);
-        r128_a64_dup_4s_lane0(e, 14, 14);
-        r128_a64_fmul_4s(e, 14, 3, 14);
-        r128_a64_fsub_4s(e, 27, 27, 14);
-        r128_a64_fmul_4s(e, 27, 27, 15);
-        /* dtx -> v14 */
-        r128_a64_ldr_s(e, 14, 25, gt_x);
-        r128_a64_dup_4s_lane0(e, 14, 14);
-        r128_a64_fmul_4s(e, 14, 14, 25);
-        r128_a64_ldr_s(e, 7, 25, gw_x);
+        if (ds->do_persp) {
+            /* dS * wp - sp * dW -> v27; the T one likewise -> v7 */
+            r128_a64_fmul_4s(e, 27, 27, 25);
+            r128_a64_ldr_s(e, 14, 25, axis ? gw_y : gw_x);
+            r128_a64_dup_4s_lane0(e, 14, 14);
+            r128_a64_fmul_4s(e, 7, 3, 14);
+            r128_a64_fsub_4s(e, 27, 27, 7);
+            r128_a64_fmul_4s(e, 14, 26, 14);
+        }
+        r128_a64_ldr_s(e, 7, 25, axis ? gt_y : gt_x);
         r128_a64_dup_4s_lane0(e, 7, 7);
-        r128_a64_fmul_4s(e, 7, 26, 7);
-        r128_a64_fsub_4s(e, 14, 14, 7);
-        r128_a64_fmul_4s(e, 14, 14, 15);
-    } else {
-        r128_a64_ldr_s(e, 27, 25, gs_x);
-        r128_a64_dup_4s_lane0(e, 27, 27); /* dsx                  */
-        r128_a64_ldr_s(e, 14, 25, gt_x);
-        r128_a64_dup_4s_lane0(e, 14, 14); /* dtx                  */
+        if (ds->do_persp) {
+            r128_a64_fmul_4s(e, 7, 7, 25);
+            r128_a64_fsub_4s(e, 7, 7, 14);
+        }
+        r128_a64_mov_w_fbits(e, 17, texw);
+        r128_a64_dup_4s_w(e, 14, 17);
+        r128_a64_fmul_4s(e, 27, 27, 14);
+        r128_a64_mov_w_fbits(e, 17, texh);
+        r128_a64_dup_4s_w(e, 14, 17);
+        r128_a64_fmul_4s(e, 7, 7, 14);
+        r128_a64_shl_4s(e, 27, 27, 1);
+        r128_a64_shl_4s(e, 7, 7, 1);
+        r128_a64_umax_4s(e, axis ? 27 : 15, 27, 7);
     }
-    /* ax2 = (dsx*texw)^2 + (dtx*texh)^2 -> v27 */
-    r128_a64_mov_w_fbits(e, 17, texw);
-    r128_a64_dup_4s_w(e, 7, 17);
-    r128_a64_fmul_4s(e, 27, 27, 7);
-    r128_a64_mov_w_fbits(e, 17, texh);
-    r128_a64_dup_4s_w(e, 7, 17);
-    r128_a64_fmul_4s(e, 14, 14, 7);
-    r128_a64_fmul_4s(e, 27, 27, 27);
-    r128_a64_fmul_4s(e, 14, 14, 14);
-    r128_a64_fadd_4s(e, 27, 27, 14);
+    r128_a64_umax_4s(e, 15, 15, 27);
+    r128_a64_ushr_4s(e, 15, 15, 4); /* n >> 3               */
     if (ds->do_persp) {
-        /* dsy -> v14 */
-        r128_a64_ldr_s(e, 14, 25, gs_y);
-        r128_a64_dup_4s_lane0(e, 14, 14);
-        r128_a64_fmul_4s(e, 14, 14, 25);
-        r128_a64_ldr_s(e, 7, 25, gw_y);
-        r128_a64_dup_4s_lane0(e, 7, 7);
-        r128_a64_fmul_4s(e, 7, 3, 7);
-        r128_a64_fsub_4s(e, 14, 14, 7);
-        r128_a64_fmul_4s(e, 14, 14, 15);
-        /* dty -> v7 (wp and iw2 die here) */
-        r128_a64_ldr_s(e, 7, 25, gt_y);
-        r128_a64_dup_4s_lane0(e, 7, 7);
-        r128_a64_fmul_4s(e, 7, 7, 25);
-        r128_a64_ldr_s(e, 25, 25, gw_y);
-        r128_a64_dup_4s_lane0(e, 25, 25);
-        r128_a64_fmul_4s(e, 25, 26, 25);
-        r128_a64_fsub_4s(e, 7, 7, 25);
-        r128_a64_fmul_4s(e, 7, 7, 15);
-    } else {
-        r128_a64_ldr_s(e, 14, 25, gs_y);
-        r128_a64_dup_4s_lane0(e, 14, 14); /* dsy                  */
-        r128_a64_ldr_s(e, 7, 25, gt_y);
-        r128_a64_dup_4s_lane0(e, 7, 7); /* dty                  */
+        r128_a64_shl_4s(e, 25, 25, 1);
+        r128_a64_movi_4s_zero(e, 27);
+        r128_a64_cmeq_4s(e, 27, 25, 27); /* 1/W is zero          */
+        r128_a64_ushr_4s(e, 25, 25, 4);
+        r128_a64_shl_4s(e, 25, 25, 1);
+        r128_a64_sub_4s(e, 15, 15, 25); /* - 2 * (q >> 3)       */
     }
-    /* ay2 -> v14 */
-    r128_a64_mov_w_fbits(e, 17, texw);
-    r128_a64_dup_4s_w(e, 25, 17);
-    r128_a64_fmul_4s(e, 14, 14, 25);
-    r128_a64_mov_w_fbits(e, 17, texh);
-    r128_a64_dup_4s_w(e, 25, 17);
-    r128_a64_fmul_4s(e, 7, 7, 25);
-    r128_a64_fmul_4s(e, 14, 14, 14);
-    r128_a64_fmul_4s(e, 7, 7, 7);
-    r128_a64_fadd_4s(e, 14, 14, 7);
-    /* rho2 = ax2 > ay2 ? ax2 : ay2 -> v15 */
-    r128_a64_fcmgt_4s(e, 15, 27, 14);
-    r128_a64_bsl_16b(e, 15, 27, 14);
-    /* log2fast on every lane (bit ops are total; rho2 <= 0 lanes are
-       discarded by the select below, like the scalar b.le skip) */
-    r128_a64_ushr_4s(e, 7, 15, 23);
-    r128_a64_movi_4s_imm8(e, 27, 255);
-    r128_a64_and_16b(e, 7, 7, 27);
-    r128_a64_scvtf_4s(e, 7, 7);
-    r128_a64_mov_w_fbits(e, 17, 127.0f);
-    r128_a64_dup_4s_w(e, 27, 17);
-    r128_a64_fsub_4s(e, 7, 7, 27); /* e                    */
-    r128_a64_mov_w_imm32(e, 17, 0x007fffffu);
-    r128_a64_dup_4s_w(e, 25, 17);
-    r128_a64_and_16b(e, 25, 15, 25);
-    r128_a64_mov_w_fbits(e, 17, 1.0f); /* 0x3f800000           */
-    r128_a64_dup_4s_w(e, 27, 17);
-    r128_a64_orr_16b(e, 25, 25, 27); /* m                    */
-    r128_a64_mov_w_fbits(e, 17, 0.153918478f);
-    r128_a64_dup_4s_w(e, 27, 17);
-    r128_a64_fmul_4s(e, 27, 25, 27); /* m*c3                 */
-    r128_a64_mov_w_fbits(e, 17, -1.029521946f);
+    r128_a64_mov_w_imm32(e, 17, (uint32_t) r128_jit_lod_const(ds, ds->do_persp));
     r128_a64_dup_4s_w(e, 14, 17);
-    r128_a64_fadd_4s(e, 27, 14, 27);
-    r128_a64_fmul_4s(e, 27, 25, 27);
-    r128_a64_mov_w_fbits(e, 17, 3.010783972f);
-    r128_a64_dup_4s_w(e, 14, 17);
-    r128_a64_fadd_4s(e, 27, 14, 27);
-    r128_a64_fmul_4s(e, 27, 25, 27);
-    r128_a64_mov_w_fbits(e, 17, -2.133847707f);
-    r128_a64_dup_4s_w(e, 14, 17);
-    r128_a64_fadd_4s(e, 27, 14, 27);
-    r128_a64_fadd_4s(e, 7, 7, 27); /* log2                 */
-    r128_a64_mov_w_fbits(e, 17, 0.5f);
-    r128_a64_dup_4s_w(e, 27, 17);
-    r128_a64_fmul_4s(e, 7, 27, 7);
-    r128_a64_mov_w_fbits(e, 17, ds->lod_bias);
-    r128_a64_dup_4s_w(e, 27, 17);
-    r128_a64_fadd_4s(e, 7, 7, 27);
-    r128_a64_mov_w_fbits(e, 17, -1000.0f);
-    r128_a64_dup_4s_w(e, 27, 17);
-    r128_a64_fcmgt0_4s(e, 14, 15);
-    r128_a64_bsl_16b(e, 14, 7, 27); /* lod                  */
+    r128_a64_add_4s(e, 14, 15, 14);
+    r128_a64_sshr_4s(e, 14, 14, 16);
+    if (ds->do_persp)
+        r128_a64_orr_16b(e, 14, 14, 27); /* -1: magnify          */
+}
+
+/* v14 = the level clamped to [0, top * 16]. A magnified lane becomes
+   level 0, the largest map, in both slot emitters below. */
+static void
+r128_a64_soa_lvl(r128_a64_emit_t *e, int top)
+{
+    r128_a64_movz_w(e, 17, (uint32_t) top * 16, 0);
+    r128_a64_dup_4s_w(e, 25, 17);
+    r128_a64_smin_4s(e, 14, 14, 25);
+    r128_a64_movi_4s_zero(e, 25);
+    r128_a64_smax_4s(e, 14, 14, 25);
 }
 
 /* Per-lane mip slot select (mip-nearest, minb 2/3), the nearest-mip
-   branch of r3d_tex_sample lane by lane: lod <= 0 samples the base slot
-   (top); lod > 0 samples top - (int)(lvl + 0.5) with lvl = min(lod, top),
-   which is always in [0, top]. In: lod in v14, x25 = texctx. Out: slot
-   indices packed 4H at SL. Scratch v7/v15/v25, w17. */
+   branch of r3d_tex_sample lane by lane: slot top - ((lvl + 15) >> 4).
+   In: the level in v14 (overwritten). Out: slot indices packed 4H at SL.
+   Scratch v25, w17. */
 static void
 r128_a64_emit_soa_slots(r128_a64_emit_t *e, const rage128_draw_state_t *ds,
                         int st)
 {
     const r3d_stage_hdr_t *h = &ds->sh[st];
 
-    r128_a64_mov_w_fbits(e, 17, (float) h->top);
-    r128_a64_dup_4s_w(e, 25, 17);
-    r128_a64_fcmgt_4s(e, 15, 14, 25);
-    r128_a64_bsl_16b(e, 15, 25, 14); /* lvl = min(lod, top)  */
-    r128_a64_mov_w_fbits(e, 17, 0.5f);
-    r128_a64_dup_4s_w(e, 25, 17);
-    r128_a64_fadd_4s(e, 15, 15, 25);
-    r128_a64_fcvtzs_4s(e, 15, 15); /* (int)(lvl + 0.5)     */
-    r128_a64_movz_w(e, 17, (uint32_t) h->top, 0);
-    r128_a64_dup_4s_w(e, 25, 17);
-    r128_a64_sub_4s(e, 15, 25, 15); /* top - l              */
-    r128_a64_fcmgt0_4s(e, 7, 14);   /* minify lanes         */
-    r128_a64_bsl_16b(e, 7, 15, 25); /* else the base slot   */
-    r128_a64_xtn_4h(e, 7, 7);
-    r128_a64_str_d(e, 7, 31, R128_A64_SP_SOA_SL);
+    r128_a64_soa_lvl(e, h->top);
+    r128_a64_movi_4s_imm8(e, 25, 15);
+    r128_a64_add_4s(e, 14, 14, 25);
+    r128_a64_ushr_4s(e, 14, 14, 4);
+    r128_a64_movi_4s_imm8(e, 25, (uint32_t) h->top);
+    r128_a64_sub_4s(e, 14, 25, 14);
+    r128_a64_xtn_4h(e, 14, 14);
+    r128_a64_str_d(e, 14, 31, R128_A64_SP_SOA_SL);
 }
 
-/* Trilinear per-lane slot pair and 8.8 blend weight (minb 4/5), the
-   mip_linear branch of r3d_tex_sample: lvl = min(lod, top);
-   l0 = floor(lvl); f = lvl - l0; slotA = top - l0;
-   slotB = max(slotA - 1, 0); w = (u32)(f * 256 + 0.5). Magnify lanes
-   (lod <= 0) set slotA = slotB = top. The packed lerp of two equal
-   inputs returns that input exactly ((v*256 + 0x80) >> 8 == v), so the
-   weight in those lanes does not matter. In: lod in v14, x25 = texctx.
+/* Trilinear per-lane slot pair and blend weight (minb 4/5), the
+   mip_linear branch of r3d_tex_sample: slotA = top - (lvl >> 4),
+   slotB = max(slotA - 1, 0), and the low four bits of the level as a
+   weight out of 256. Magnify lanes have level 0, so slotA is the top slot
+   and the weight 0, for which the packed lerp returns slotA's texel
+   exactly ((v*256 + 0x80) >> 8 == v). In: the level in v14 (overwritten).
    Out: 4H slot vectors at SL (A) and SLB (B), weight 4H at WM. Scratch
-   v7/v14/v15/v25/v27, w17. */
+   v15/v25, w17. */
 static void
 r128_a64_emit_soa_slots_tri(r128_a64_emit_t *e, const rage128_draw_state_t *ds,
                             int st)
 {
     const r3d_stage_hdr_t *h = &ds->sh[st];
 
-    r128_a64_mov_w_fbits(e, 17, (float) h->top);
-    r128_a64_dup_4s_w(e, 25, 17);
-    r128_a64_fcmgt_4s(e, 15, 14, 25);
-    r128_a64_bsl_16b(e, 15, 25, 14); /* lvl = min(lod, top)  */
-    r128_a64_fcvtms_4s(e, 7, 15);    /* l0 = (int)floorf     */
-    r128_a64_scvtf_4s(e, 27, 7);
-    r128_a64_fsub_4s(e, 15, 15, 27); /* f = lvl - (float)l0  */
-    r128_a64_mov_w_fbits(e, 17, 256.0f);
-    r128_a64_dup_4s_w(e, 27, 17);
-    r128_a64_fmul_4s(e, 15, 15, 27);
-    r128_a64_mov_w_fbits(e, 17, 0.5f);
-    r128_a64_dup_4s_w(e, 27, 17);
-    r128_a64_fadd_4s(e, 15, 15, 27);
-    r128_a64_fcvtzu_4s(e, 15, 15); /* (u32)(f*256 + 0.5)   */
+    r128_a64_soa_lvl(e, h->top);
+    r128_a64_shl_4s(e, 15, 14, 28);
+    r128_a64_ushr_4s(e, 15, 15, 24); /* (lvl & 15) << 4      */
     r128_a64_xtn_4h(e, 15, 15);
     r128_a64_str_d(e, 15, 31, R128_A64_SP_SOA_WM);
-    r128_a64_movz_w(e, 17, (uint32_t) h->top, 0);
-    r128_a64_dup_4s_w(e, 25, 17);
-    r128_a64_sub_4s(e, 27, 25, 7);   /* slotA = top - l0     */
-    r128_a64_fcmgt0_4s(e, 15, 14);   /* minify lanes         */
-    r128_a64_orr_16b(e, 14, 15, 15); /* mask copy (lod dead) */
-    r128_a64_bsl_16b(e, 14, 27, 25); /* A: else base slot    */
+    r128_a64_ushr_4s(e, 14, 14, 4);
+    r128_a64_movi_4s_imm8(e, 25, (uint32_t) h->top);
+    r128_a64_sub_4s(e, 14, 25, 14); /* slotA                */
+    r128_a64_xtn_4h(e, 15, 14);
+    r128_a64_str_d(e, 15, 31, R128_A64_SP_SOA_SL);
+    r128_a64_movi_4s_imm8(e, 25, 1);
+    r128_a64_sub_4s(e, 14, 14, 25);
+    r128_a64_movi_4s_zero(e, 25);
+    r128_a64_smax_4s(e, 14, 14, 25); /* slotB                */
     r128_a64_xtn_4h(e, 14, 14);
-    r128_a64_str_d(e, 14, 31, R128_A64_SP_SOA_SL);
-    r128_a64_movi_4s_imm8(e, 7, 1);
-    r128_a64_sub_4s(e, 27, 27, 7); /* slotA - 1            */
-    r128_a64_movi_4s_zero(e, 7);
-    r128_a64_smax_4s(e, 27, 27, 7);  /* clamp at 0           */
-    r128_a64_bsl_16b(e, 15, 27, 25); /* B: else base slot    */
-    r128_a64_xtn_4h(e, 15, 15);
-    r128_a64_str_d(e, 15, 31, R128_A64_SP_SOA_SLB);
+    r128_a64_str_d(e, 14, 31, R128_A64_SP_SOA_SLB);
 }
 
 /* Per-lane level dimensions from the slot vector at frame offset slo:
@@ -1460,9 +1377,9 @@ r128_a64_soa_lerp(r128_a64_emit_t *e, int vx, int vy, int w_off,
 }
 
 /* One quantized output channel from a combined float vector: *255 +
-   0.5, unsigned convert, optional 565 dither, field shifts, then OR into
-   the pack accumulator (or start it). The quantize and dither steps are
-   the same as in the untextured r128_a64_soa_channel. */
+   0.5, unsigned convert, cut or 565 dither to an 8 - pre_shr bit field
+   (r128_a64_soa_field; pre_shr 0 keeps the byte), field shift, then OR
+   into the pack accumulator (or start it). */
 static void
 r128_a64_soa_quant_pack(r128_a64_emit_t *e, int vd, int acc, int first,
                         int pre_shr, int shl, int dith_on, int bayv)
@@ -1470,12 +1387,8 @@ r128_a64_soa_quant_pack(r128_a64_emit_t *e, int vd, int acc, int first,
     r128_a64_fmul_4s(e, vd, vd, 23);
     r128_a64_fadd_4s(e, vd, vd, 24);
     r128_a64_fcvtzu_4s(e, vd, vd);
-    if (dith_on) {
-        r128_a64_add_4s(e, vd, vd, bayv);
-        r128_a64_umin_4s(e, vd, vd, 28);
-    }
     if (pre_shr)
-        r128_a64_ushr_4s(e, vd, vd, pre_shr);
+        r128_a64_soa_field(e, vd, 8 - pre_shr, dith_on, bayv);
     if (shl)
         r128_a64_shl_4s(e, vd, vd, shl);
     if (first)
@@ -1502,6 +1415,11 @@ r128_a64_soa_tex_axis(r128_a64_emit_t *e, const r3d_stage_hdr_t *h,
     int      wo   = axis ? R128_A64_SP_SOA_WV : R128_A64_SP_SOA_WU;
     uint32_t mode = axis ? h->clamp_t : h->clamp_s;
 
+    if (!linear) {
+        const r3d_stage_hdr_t hn = r128_jit_near_hdr(h);
+
+        mode = axis ? hn.clamp_t : hn.clamp_s;
+    }
     if (perlane) {
         /* per-lane (float)dim from the gathered level dims */
         r128_a64_ldr_q(e, 15, 31, vlo);
@@ -1527,6 +1445,20 @@ r128_a64_soa_tex_axis(r128_a64_emit_t *e, const r3d_stage_hdr_t *h,
             r128_a64_soa_wrap(e, mode, vc, dlo, 15, 25);
         r128_a64_str_q(e, vc, 31, c0o);
     } else {
+        if ((mode & 3) == 3) {
+            /* r3d_texcoord_hold: 0 <= fx <= (float) dim. FMAX and FMIN
+               keep a NaN. */
+            r128_a64_movi_4s_zero(e, 7);
+            r128_a64_fmax_4s(e, vc, vc, 7);
+            if (perlane) {
+                r128_a64_ldr_q(e, 15, 31, vlo);
+                r128_a64_ucvtf_4s(e, 15, 15);
+            } else {
+                r128_a64_ldr_s(e, 15, 31, flo);
+                r128_a64_dup_4s_lane0(e, 15, 15);
+            }
+            r128_a64_fmin_4s(e, vc, vc, 15);
+        }
         /* fu = fx - 0.5; c0 = floor(fu); w = (u32)((fu-c0)*256+.5) */
         r128_a64_mov_w_fbits(e, 17, 0.5f);
         r128_a64_dup_4s_w(e, 15, 17);
@@ -1574,8 +1506,11 @@ static void
 r128_a64_soa_tex_gather(r128_a64_emit_t *e, const r3d_stage_hdr_t *h,
                         int perlane, int slo, int linear, int st)
 {
-    int k;
+    const r3d_stage_hdr_t hn = r128_jit_near_hdr(h);
+    int                   k;
 
+    if (!linear)
+        h = &hn;
     if (perlane) {
         /* Lane by lane: one descriptor setup per lane (its four
            corners share the level), corners inserted into
@@ -1839,8 +1774,10 @@ r128_a64_soa_ts_coords(const r128_a64_soa_ts_t *t)
         r128_a64_emit_soa_lod(e, ds, st,
                               dual ? R128_A64_SP_SOA_RHW : R128_A64_SP_SOA_U0);
         if (split) {
-            /* minify mask (lod > 0) for the filter select, packed 4H */
-            r128_a64_fcmgt0_4s(e, 15, 14);
+            /* minify mask (level 0 or more) for the filter select,
+               packed 4H */
+            r128_a64_movi_4s_zero(e, 15);
+            r128_a64_cmge_4s(e, 15, 14, 15);
             r128_a64_xtn_4h(e, 15, 15);
             r128_a64_str_d(e, 15, 31, R128_A64_SP_SOA_MSK);
         }
@@ -1885,7 +1822,7 @@ r128_a64_soa_ts_coords(const r128_a64_soa_ts_t *t)
    r3d_tex_level's separate unbiased floor fetch at the primary level,
    not the bilinear c00, which is biased by -0.5. The primary level is
    the per-lane SL slot when mip-mapped (the slot emitters set magnify
-   lanes to top, as the scalar lod <= 0 branch does), else the fixed top
+   lanes to top, as the scalar magnify branch does), else the fixed top
    descriptor. So a separate nearest coordinate/gather pass runs ahead
    of the filtered pipeline; s/t wait in the WU/WV slots, which the
    filtered axis pass writes afterwards. On nearest classes without
@@ -1981,7 +1918,7 @@ r128_a64_soa_ts_gather(const r128_a64_soa_ts_t *t)
     } /* pass */
 
     if (tri) {
-        /* r3d_lerp_argb(ca, cb, f): ca = pass A (x operand), cb = v3 */
+        /* ca = pass A (x operand), cb = v3 */
         r128_a64_ldr_q(e, 14, 31, R128_A64_SP_SOA_CA);
         r128_a64_ldr_d(e, 25, 31, R128_A64_SP_SOA_WM);
         r128_a64_uxtl_4s(e, 25, 25);
@@ -1990,7 +1927,7 @@ r128_a64_soa_ts_gather(const r128_a64_soa_ts_t *t)
     }
 }
 
-/* Magnify rerun (the scalar lod <= 0 branch): store the MIN-filter
+/* Magnify rerun (the scalar magnify branch): store the MIN-filter
    lanes, sample the base level again with the MAG filter, then select
    per lane on the LOD sign. Minify lanes keep the pipeline result and
    drop their rerun result; magnify lanes do the opposite. */
@@ -2034,7 +1971,7 @@ r128_a64_soa_ts_split(const r128_a64_soa_ts_t *t)
     for (axis = 0; axis < 2; axis++)
         r128_a64_soa_tex_axis(e, h, axis, 0, h->mag == 1);
     r128_a64_soa_tex_gather(e, h, 0, 0, h->mag == 1, st);
-    /* select: minify (lod > 0) lanes take the stored result, the
+    /* select: minify lanes take the stored result, the
        others the rerun; an integer BSL, exact */
     r128_a64_ldr_q(e, 14, 31, R128_A64_SP_SOA_CA);
     r128_a64_ldr_d(e, 15, 31, R128_A64_SP_SOA_MSK);
@@ -2429,9 +2366,8 @@ r128_a64_emit_soa_texstage_one(r128_a64_emit_t *e, const rage128_draw_state_t *d
            only (the interpreter passes a NULL nearest pointer for
            stage 1). On nearest classes without trilinear or split the
            gathered c00 lanes in v3 are tnear: the same unbiased floor
-           and wrap fetch at the same level, border included. The other
-           classes ran their separate nearest pass before the
-           pipeline. */
+           and wrap fetch at the same level. The other classes ran their
+           separate nearest pass before the pipeline. */
         r128_a64_soa_ck_mask(e, ds);
     }
     r128_a64_soa_ts_unpack(&t);
@@ -2653,7 +2589,7 @@ r128_a64_soa_specfog(r128_a64_emit_t *e, const rage128_draw_state_t *ds)
    narrowed to 4H), for spec/fog groups without blend: the same
    per-channel r128_a64_soa_quant_pack as the texture stage's pack, fed
    from the slots. Scratch v3 (accumulator) and v14, w17; the dither
-   constants v28/v29/v30 stay live. */
+   adds v29/v30 stay live. */
 static void
 r128_a64_soa_pack_slots(r128_a64_emit_t *e, const rage128_draw_state_t *ds)
 {
@@ -2794,7 +2730,7 @@ r128_a64_soa_blend_factor(r128_a64_emit_t *e, const rage128_draw_state_t *ds,
    quantized and packed into v25 (565 narrowed to 4H) for the store
    stage. Registers: v26 raw dst, v3 pack accumulator, v7 src/result,
    v14 dst channel, v27/v31 factors, v15/v25 scratch; the dither
-   constants v28/v29/v30 are not touched; w17 general scratch (x16
+   adds v29/v30 are not touched; w17 general scratch (x16
    holds the store mask). */
 static void
 r128_a64_emit_soa_blend(r128_a64_emit_t *e, const rage128_draw_state_t *ds)
@@ -2862,6 +2798,8 @@ r128_a64_emit_soa_blend(r128_a64_emit_t *e, const rage128_draw_state_t *ds)
             r128_a64_movi_4s_imm8(e, 15, (uint32_t) f565[ch][1]);
             r128_a64_and_16b(e, 14, 14, 15);
             r128_a64_shl_4s(e, 14, 14, f565[ch][2]);
+            /* the top bits repeated into the zero low bits */
+            r128_a64_usra_4s(e, 14, 14, 8 - f565[ch][2]);
         }
         r128_a64_ucvtf_4s(e, 14, 14);
         r128_a64_fdiv_4s(e, 14, 14, 23);
@@ -3178,7 +3116,7 @@ r128_a64_soa_lp_setup(r128_a64_soa_lp_t *l, r128_a64_emit_t *e,
        the write mask built after it. */
     l->defer   = ck_on || (ds->tex_en && (at_on || sten));
     l->cover   = ds->tex_en ? r128_a64_soa_cover_off(ds) : 0;
-    l->dith_on = ds->dither && ds->dst_dt != 6;
+    l->dith_on = r128_jit_dith_on(ds);
     l->zquant  = z_on && (ds->z_wr || ds->zfn != 7);
     l->b_adv1  = -1;
     l->b_adv2  = -1;
@@ -3637,45 +3575,43 @@ r128_a64_soa_lp_color_pack(r128_a64_soa_lp_t *l)
     int                         dith_on = l->dith_on;
 
     if (ds->dst_dt == 6) {
-        r128_a64_soa_channel(e, 26, 31, 25, 27, 14, 3, 0, 0); /* a */
+        r128_a64_soa_channel(e, 26, 31, 25, 27, 14, 3); /* a */
         r128_a64_shl_4s(e, 26, 26, 24);
-        r128_a64_soa_channel(e, 15, 31, 25, 27, 14, 0, 0, 0); /* r */
+        r128_a64_soa_channel(e, 15, 31, 25, 27, 14, 0); /* r */
         r128_a64_shl_4s(e, 15, 15, 16);
         r128_a64_orr_16b(e, 26, 26, 15);
-        r128_a64_soa_channel(e, 15, 31, 25, 27, 14, 1, 0, 0); /* g */
+        r128_a64_soa_channel(e, 15, 31, 25, 27, 14, 1); /* g */
         r128_a64_shl_4s(e, 15, 15, 8);
         r128_a64_orr_16b(e, 26, 26, 15);
-        r128_a64_soa_channel(e, 15, 31, 25, 27, 14, 2, 0, 0); /* b */
+        r128_a64_soa_channel(e, 15, 31, 25, 27, 14, 2); /* b */
         r128_a64_orr_16b(e, 25, 26, 15);
     } else if (ds->dst_dt == 3 || ds->dst_dt == 15) {
         /* Plain shading quantizes to bytes before the field shifts.
-           The 1555 alpha threshold uses bit seven without dithering;
-           4444 adds the full Bayer threshold to every channel. The
-           narrowed lanes use the common 16-bit masked store paths. */
+           Alpha is not dithered, 4444 not at all. The narrowed lanes
+           use the common 16-bit masked store paths. */
         int bits = ds->dst_dt == 3 ? 5 : 4;
 
-        r128_a64_soa_channel(e, 26, 31, 25, 27, 14, 3,
-                             dith_on && ds->dst_dt == 15, 29);
+        r128_a64_soa_channel(e, 26, 31, 25, 27, 14, 3);
         r128_a64_ushr_4s(e, 26, 26, ds->dst_dt == 3 ? 7 : 4);
         r128_a64_shl_4s(e, 26, 26, bits * 3);
         for (int ch = 0; ch < 3; ch++) {
-            r128_a64_soa_channel(e, 15, 31, 25, 27, 14, ch, dith_on, 29);
-            r128_a64_ushr_4s(e, 15, 15, 8 - bits);
+            r128_a64_soa_channel(e, 15, 31, 25, 27, 14, ch);
+            r128_a64_soa_field(e, 15, bits, dith_on, ch == 1 ? 30 : 29);
             if (ch != 2)
                 r128_a64_shl_4s(e, 15, 15, (2 - ch) * bits);
             r128_a64_orr_16b(e, 26, 26, 15);
         }
         r128_a64_xtn_4h(e, 25, 26);
     } else {
-        r128_a64_soa_channel(e, 26, 31, 25, 27, 14, 0, dith_on, 29); /* r */
-        r128_a64_ushr_4s(e, 26, 26, 3);
+        r128_a64_soa_channel(e, 26, 31, 25, 27, 14, 0); /* r */
+        r128_a64_soa_field(e, 26, 5, dith_on, 29);
         r128_a64_shl_4s(e, 26, 26, 11);
-        r128_a64_soa_channel(e, 15, 31, 25, 27, 14, 1, dith_on, 30); /* g */
-        r128_a64_ushr_4s(e, 15, 15, 2);
+        r128_a64_soa_channel(e, 15, 31, 25, 27, 14, 1); /* g */
+        r128_a64_soa_field(e, 15, 6, dith_on, 30);
         r128_a64_shl_4s(e, 15, 15, 5);
         r128_a64_orr_16b(e, 26, 26, 15);
-        r128_a64_soa_channel(e, 15, 31, 25, 27, 14, 2, dith_on, 29); /* b */
-        r128_a64_ushr_4s(e, 15, 15, 3);
+        r128_a64_soa_channel(e, 15, 31, 25, 27, 14, 2); /* b */
+        r128_a64_soa_field(e, 15, 5, dith_on, 29);
         r128_a64_orr_16b(e, 25, 26, 15);
         r128_a64_xtn_4h(e, 25, 25);
     }

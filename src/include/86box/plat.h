@@ -105,6 +105,13 @@ enum {
     /* A configured USB device that could not be attached at boot. */
     STRING_USB_NO_PORT,
     STRING_USB_NO_CONTROLLER,
+    /* Mindset hard disk module attachment messages. */
+    STRING_MINDSET_HDC_SECTOR_SIZE,
+    STRING_MINDSET_HDC_TYPE_INVALID,
+    STRING_MINDSET_HDC_GEOM_MISMATCH,
+    STRING_MINDSET_HDC_GEOM_SETTING,
+    STRING_MINDSET_HDC_GEOM_UNSUP,
+    STRING_MINDSET_HDC_GEOM_TYPE,
 };
 
 struct plat_device_vol_locked_t

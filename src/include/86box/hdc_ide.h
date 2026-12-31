@@ -318,6 +318,7 @@ typedef struct ide_conflict_t {
    return is the number of boards to show. */
 extern int  ide_plan(ide_owner_t owners[IDE_BUS_MAX], int mach, const int hdc[], const int snd[],
                      ide_conflict_t conflicts[IDE_CONFLICTS_MAX], int *conflict_count);
+extern int  ide_channel_usable(const ide_owner_t owners[IDE_BUS_MAX], int count, int channel);
 extern int  ide_plan_card_boards(const device_t *dev, int inst, int boards[2]);
 extern void ide_plan_check(void);
 

@@ -99,29 +99,56 @@ dma_channel_write(int ch, uint16_t value)
     dma_memory[dma_position++] = (uint8_t) value;
     return dma_position == dma_limit ? DMA_OVER : 0;
 }
+/* Timers only expire in run_timers(), which adds up the time they were set for. */
+static pc_timer_t *board_timer;
+static double      elapsed_us;
+
 void
 timer_add(pc_timer_t *timer, void (*callback)(void *priv), void *priv, int start_timer)
 {
-    (void) timer;
-    (void) callback;
-    (void) priv;
-    (void) start_timer;
+    timer->callback = callback;
+    timer->priv     = priv;
+    timer->flags    = start_timer ? TIMER_ENABLED : 0;
 }
 void
 timer_on_auto(pc_timer_t *timer, double period)
 {
-    (void) timer;
-    (void) period;
+    CHECK(period > 0.0);
+    timer->period = period;
+    timer->flags |= TIMER_ENABLED;
+    board_timer = timer;
 }
 void
 timer_stop(pc_timer_t *timer)
 {
-    (void) timer;
+    timer->flags &= ~TIMER_ENABLED;
 }
 void
 timer_disable(pc_timer_t *timer)
 {
-    (void) timer;
+    timer->flags &= ~TIMER_ENABLED;
+}
+static void
+run_timers(void)
+{
+    elapsed_us = 0.0;
+    for (unsigned n = 0; (n < 100) && board_timer && timer_is_enabled(board_timer); n++) {
+        elapsed_us += board_timer->period;
+        board_timer->flags &= ~TIMER_ENABLED;
+        board_timer->callback(board_timer->priv);
+    }
+}
+double
+pc98_dma_byte_us(int channel)
+{
+    (void) channel;
+    return 1.6;
+}
+double
+scsi_bus_get_speed(uint8_t bus)
+{
+    (void) bus;
+    return 5000000.0;
 }
 int
 device_get_config_int(const char *name)
@@ -424,6 +451,7 @@ test_bios_transfer(void *dev, int use_dma, int control_before_select)
     CHECK(io_read(0xcc0, dev) == 0 && irq_mask == 0);
     set_count(dev, sizeof(inquiry));
     write_reg(dev, 0x18, 0x20);
+    run_timers();
     io_write(0xcc0, 0x19, dev);
     for (unsigned n = 0; n < sizeof(inquiry); n++) {
         CHECK(io_read(0xcc0, dev) == 0x21); /* exact 55L polling condition */
@@ -441,6 +469,7 @@ test_bios_transfer(void *dev, int use_dma, int control_before_select)
     }
     const unsigned before_completion = irq_assertions;
     write_reg(dev, 0x18, 0x20);
+    run_timers();
     if (use_dma) {
         CHECK(dma_position == sizeof(target_buffer));
         CHECK(!memcmp(dma_memory, target_buffer, sizeof(target_buffer)));
@@ -473,11 +502,12 @@ test_bios_transfer(void *dev, int use_dma, int control_before_select)
     CHECK(read_reg(dev, 0x13) == 0 && read_reg(dev, 0x14) == 0);
 }
 static void
-test_level2_select_transfer_dma(void *dev)
+test_level2_select_transfer_dma(void *dev, unsigned expected_irq)
 {
     const uint8_t inquiry[] = { 0x12, 0, 0, 0, sizeof(target_buffer), 0 };
     target_commands = target_completions = dma_position = 0;
     dma_accept                                          = 1;
+    target_common.callback                              = 500.0 + (36.0 * 0.2); /* the bus time included, like a hard disk's */
     memset(dma_memory, 0, sizeof(dma_memory));
     write_reg(dev, 0x30, 0x04);
     write_reg(dev, 0x01, 0x88);
@@ -488,15 +518,46 @@ test_level2_select_transfer_dma(void *dev)
     set_count(dev, sizeof(target_buffer));
     io_write(0xcc4, 0x01, dev);
     write_reg(dev, 0x18, 0x09); /* WD_CMD_SELECT_TRANSFER */
+
+    /* Reading the ports must not make the data arrive early. */
+    for (unsigned n = 0; n < 100; n++) {
+        (void) io_read(0xcc0, dev);
+        (void) io_read(0xcc2, dev);
+    }
+    write_reg(dev, 0x01, 0x88);
+    CHECK(dma_position == 0);
+    CHECK(irq_mask == 0);
+
+    /* The target's 500 us, then 36 bytes at the DMA channel's 1.6 us. */
+    run_timers();
+    CHECK(elapsed_us >= 500.0 + (36.0 * 1.6) - 0.01);
+    CHECK(elapsed_us <= 500.0 + (36.0 * 1.6) + 10.0);
+    target_common.callback = 0.0;
     CHECK(dma_position == sizeof(target_buffer));
     CHECK(!memcmp(dma_memory, target_buffer, sizeof(target_buffer)));
-    CHECK(irq_mask == (1u << 5));
+    CHECK(irq_mask == (1u << expected_irq));
     CHECK(io_read(0xcc0, dev) == 0x80);
     CHECK(read_reg(dev, 0x17) == 0x16);
     CHECK(read_reg(dev, 0x0f) == 0);
     CHECK(io_read(0xcc0, dev) == 0 && irq_mask == 0);
     io_write(0xcc4, 0x02, dev);
 }
+/* A short reply must not arrive while the host is still setting up the board. */
+static void
+test_pace_start(void)
+{
+    wd33c93_t wd = { 0 };
+
+    wd33c93_pace_init(&wd, 0.1, 50.0, 10.0);
+    wd.xfer_count = 8;
+    CHECK(wd33c93_pace_start(&wd) == 10.0);
+    wd.pace_started   = 0;
+    wd.xfer_count     = 10;
+    wd.scsibus.period = 502.0; /* 2 us of it is the bus time of 10 bytes */
+    CHECK(wd33c93_pace_start(&wd) == 501.0);
+    CHECK(wd.scsibus.period == 0.0);
+}
+
 static void
 test_level2_split_read_dma(void *dev)
 {
@@ -519,6 +580,7 @@ test_level2_split_read_dma(void *dev)
     set_count(dev, 60);
     io_write(0xcc4, 0x01, dev);
     write_reg(dev, 0x18, 0x09); /* WD_CMD_SELECT_TRANSFER */
+    run_timers();
     CHECK(target_commands == 1);
     CHECK(target_completions == 0);
     CHECK(dma_position == 60);
@@ -534,6 +596,7 @@ test_level2_split_read_dma(void *dev)
     set_count(dev, 40);
     io_write(0xcc4, 0x01, dev);
     write_reg(dev, 0x18, 0x09);
+    run_timers();
     CHECK(target_commands == 1); /* Must NOT re-send CDB */
     CHECK(target_completions == 1);
     CHECK(dma_position == 100);
@@ -568,6 +631,7 @@ test_disconnect_partial_write(void *dev)
     set_count(dev, 64);
     io_write(0xcc4, 0x01, dev);
     write_reg(dev, 0x18, 0x09);
+    run_timers();
     CHECK(target_commands == 1);
     CHECK(dma_position == 64);
     CHECK(target_completions == 0);
@@ -606,6 +670,7 @@ test_level2_split_write_dma(void *dev, int write_phase_45)
     set_count(dev, 64);
     io_write(0xcc4, 0x01, dev);
     write_reg(dev, 0x18, 0x09);
+    run_timers();
     CHECK(target_commands == 1);
     CHECK(target_completions == 0);
     CHECK(dma_position == 64);
@@ -620,6 +685,7 @@ test_level2_split_write_dma(void *dev, int write_phase_45)
     set_count(dev, 36);
     io_write(0xcc4, 0x01, dev);
     write_reg(dev, 0x18, 0x09);
+    run_timers();
     CHECK(target_commands == 1);
     CHECK(target_completions == 1);
     CHECK(dma_position == 100);
@@ -652,6 +718,7 @@ test_short_target_write_and_fifo_clean(void *dev)
     set_count(dev, 36);
     io_write(0xcc4, 0x01, dev);
     write_reg(dev, 0x18, 0x09);
+    run_timers();
     CHECK(target_completions == 1);
     CHECK(dma_position == 20); /* No 12-byte FIFO over-prefetch */
     CHECK(!memcmp(disk_write_buf, dma_source, 20));
@@ -672,6 +739,7 @@ test_short_target_write_and_fifo_clean(void *dev)
     set_count(dev, 20);
     io_write(0xcc4, 0x01, dev);
     write_reg(dev, 0x18, 0x09);
+    run_timers();
     CHECK(dma_position == 20);
     CHECK(!memcmp(disk_write_buf, dma_source, 20));
     CHECK(read_reg(dev, 0x17) == 0x16);
@@ -699,6 +767,7 @@ test_zero_count_and_transfer_pad_and_verify(void *dev)
     set_count(dev, 0);
     io_write(0xcc4, 0x01, dev);
     write_reg(dev, 0x18, 0x09);
+    run_timers();
     CHECK(dma_position == 0);
     CHECK(read_reg(dev, 0x17) == 0x49);
     CHECK(read_reg(dev, 0x10) == 0x46);
@@ -722,6 +791,7 @@ test_zero_count_and_transfer_pad_and_verify(void *dev)
     CHECK(read_reg(dev, 0x17) == 0x8a);
     set_count(dev, sizeof(write10));
     write_reg(dev, 0x18, 0x20);
+    run_timers();
     io_write(0xcc0, 0x19, dev);
     for (unsigned n = 0; n < sizeof(write10); n++) {
         CHECK(io_read(0xcc0, dev) == 0x21);
@@ -751,6 +821,7 @@ test_zero_count_and_transfer_pad_and_verify(void *dev)
     set_count(dev, 4);
     io_write(0xcc4, 0x01, dev);
     write_reg(dev, 0x18, 0x09);
+    run_timers();
     CHECK(((pc98_55_t *) dev)->wd.state == WD_STATE_TRANSFER);
     CHECK(disk_write_buf[0] == 0xff);
     io_write(0xcc4, 0x02, dev);
@@ -886,16 +957,16 @@ test_da37(void)
 
     CHECK((0xe9 & da_f0_read(0xf0, dev)) == 0xa9);
     CHECK(rom_mapping->base == 0xdc000 && rom_mapping->size == 0x1000);
-    CHECK(read_reg(dev, 0x33) == 0x0f);
+    CHECK(read_reg(dev, 0x33) == 0x1f); /* INT3 (IRQ 9), host ID 7 */
     dma_limit = sizeof(target_buffer);
     da_f6_write(0xf6, 0x44, dev);
     da_f6_write(0xf6, 0x02, dev); /* A20 must not change the routing. */
     CHECK(io_read(0xcc4, dev) == 0);
     expected_dma = 1;
-    test_level2_select_transfer_dma(dev);
+    test_level2_select_transfer_dma(dev, 9);
     da_f6_write(0xf6, 0x04, dev);
     expected_dma = 0;
-    test_level2_select_transfer_dma(dev);
+    test_level2_select_transfer_dma(dev, 9);
     close_adapter(dev);
     CHECK(!da_f0_read && !da_f6_write);
 }
@@ -919,6 +990,7 @@ main(void)
     void *dev = scsi_pc9801_55_device.init(&scsi_pc9801_55_device);
     CHECK(dev != NULL);
     if (dev) {
+        test_pace_start();
         test_bank_and_reset(dev);
         test_vendor_check_register(dev);
         test_bios_transfer(dev, 0, 0);
@@ -927,7 +999,7 @@ main(void)
         scsi_pc9801_55_device.reset(dev);
         test_bios_transfer(dev, 1, 1);
         scsi_pc9801_55_device.reset(dev);
-        test_level2_select_transfer_dma(dev);
+        test_level2_select_transfer_dma(dev, 5);
         scsi_pc9801_55_device.reset(dev);
         test_level2_split_read_dma(dev);
         scsi_pc9801_55_device.reset(dev);

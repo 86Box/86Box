@@ -344,6 +344,7 @@ extern const device_t opti55x_noide_device;
 
 /* Philips */
 extern const device_t philips_device;
+extern const device_t philips_p3120_device;
 
 /* Sanyo */
 extern const device_t sanyo_device;

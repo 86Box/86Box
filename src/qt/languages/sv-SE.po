@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-01 11:20+0000\n"
+"PO-Revision-Date: 2026-12-27 10:02+0000\n"
 "Last-Translator: toshineon <pettersson.mk11@gmail.com>\n"
 "Language-Team: Swedish <https://weblate.86box.net/projects/86box/86box/sv/>\n"
 "Language: sv-SE\n"
@@ -8,7 +8,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: sv_SE\n"
 "X-Source-Language: en_US\n"
 
@@ -25,10 +25,12 @@ msgid "&Hard reset"
 msgstr "&Hård omstart"
 
 msgid "Hard reset into &Setup (hold HELP)"
-msgstr ""
+msgstr "Hård omstart till &inställningar (håll ner HELP)"
 
 msgid "Hard reset holding the HELP key, to enter the setup menu"
 msgstr ""
+"Hård omstart medans HELP-tangenten hålls ner, för att öppna menyn för "
+"inställningar"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -190,130 +192,140 @@ msgid "Disable pixel and line doubling"
 msgstr "Avaktivera pixel- och linjefördubbling"
 
 msgid "Video capture card:"
-msgstr ""
+msgstr "Videoupptagningskort:"
 
 msgid "Video input"
-msgstr ""
+msgstr "Videoingång"
 
 msgid "Source:"
-msgstr ""
+msgstr "Källa:"
 
 msgid "Field standard:"
-msgstr ""
+msgstr "Standard för delbild:"
 
 msgid "RF channel:"
-msgstr ""
+msgstr "RF-kanal:"
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
+"Kanalen som TV-mottagare tar emot video-indata på, så som en RF-modulator av "
+"standardens region hade matat ut den när inga TV-stationer är inställda."
 
 msgid "Aspect ratio:"
-msgstr ""
+msgstr "Bildformat:"
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
 msgstr ""
+"Hur bilder från bildfiler, videofiler och strömmar passar in i bildrutan i "
+"4:3."
 
 msgid "Letterbox"
-msgstr ""
+msgstr "Letterbox"
 
 msgid "Stretch to 4:3"
-msgstr ""
+msgstr "Sträck till 4:3"
 
 msgid "Stretch to 16:9 with letterbox"
-msgstr ""
+msgstr "Sträck till 16:9 med letterbox"
 
 msgid "Image file:"
-msgstr ""
+msgstr "Bildfil:"
 
 msgid "Video file:"
-msgstr ""
+msgstr "Videofil:"
 
 msgid "Stream URL:"
-msgstr ""
+msgstr "URL till ström:"
 
 msgid "TV stations:"
-msgstr ""
+msgstr "TV-kanaler:"
 
 msgid "TV Stations…"
-msgstr ""
+msgstr "TV-kanaler…"
 
 msgid "Test pattern"
-msgstr ""
+msgstr "Testbild"
 
 msgid "Image"
-msgstr ""
+msgstr "Bild"
 
 msgid "Local video"
-msgstr ""
+msgstr "Lokal video"
 
 msgid "Raw YUYV file"
-msgstr ""
+msgstr "Rå YUYV-fil"
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Japan (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
-msgstr ""
+msgstr "%1 (%L2 delbilder/s)"
 
 msgid "Images"
-msgstr ""
+msgstr "Bilder"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
 msgstr ""
+"Virtuella TV-kanaler mottagna av emulerade TV-mottagare,\n"
+"så som de som finns på 3dfx Voodoo3 3500 TV och Bt848-kort."
 
 msgid "Raw YUYV video"
-msgstr ""
+msgstr "Rå YUYV-video"
 
 msgid "Video files"
-msgstr ""
+msgstr "Videofiler"
 
 msgid "Channel %1"
-msgstr ""
+msgstr "Kanal %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "Kabel %1"
 
 msgid "TV Stations"
-msgstr ""
+msgstr "TV-kanaler"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
 msgstr ""
+"Kanaler sänder till de emulerade TV-mottagarna på denna maskin, på kanalerna "
+"av den videostandard inställd i inställningarna för videoindata. Videofiler "
+"och nätverksströmmar avkodas med FFmpeg. Utan kanaler så sänds videoindatan "
+"på sin RF-kanal."
 
 msgid "%1 (not in this standard)"
-msgstr ""
+msgstr "%1 (ej i denna standard)"
 
 msgid "Video file"
-msgstr ""
+msgstr "Videofil"
 
 msgid "Image file"
-msgstr ""
+msgstr "Bildfil"
 
 msgid "Color bars, or #RRGGBB for a plain color"
-msgstr ""
+msgstr "Färgband, eller #RRGGBB för en enkel färg"
 
 msgid "The video input set in the display settings"
-msgstr ""
+msgstr "Videoindatan inställd i bildinställningar"
 
 msgid "Select image"
-msgstr ""
+msgstr "Välj bild"
 
 msgid "Select video file"
-msgstr ""
+msgstr "Välj videofil"
 
 msgid "Two stations are on %1. Give each station its own channel."
-msgstr ""
+msgstr "Två kanaler finns på %1. Ge varje TV-kanal sin egen kanal."
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
-msgstr ""
+msgstr "%1 och %2 finns på samma frekvens. Ge varje kanal sin egen frekvens."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
-msgstr ""
+msgstr "Kanalen på %1 har inget att sända. Välj dens fil, ström eller bild."
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
-msgstr ""
+msgstr "Testbilden på %1 tar en färg som #RRGGBB, eller inget till färgband."
 
 msgid "The station on %1: %2"
-msgstr ""
+msgstr "Kanalen på %1: %2"
 
 msgid "&Media"
 msgstr "&Media"
@@ -445,16 +457,16 @@ msgid "E&xport to 86F…"
 msgstr "E&xportera till 86F…"
 
 msgid "Nex&t disk"
-msgstr ""
+msgstr "Näst&a disk"
 
 msgid "Nex&t disc"
-msgstr ""
+msgstr "Näst&a disk"
 
 msgid "Pre&vious disk"
-msgstr ""
+msgstr "Före&gående disk"
 
 msgid "Pre&vious disc"
-msgstr ""
+msgstr "Före&gående disk"
 
 msgid "&Mute"
 msgstr "&Tysta"
@@ -466,10 +478,10 @@ msgid "Mount &folder…"
 msgstr "Montera &mapp…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "Montera mapp (&High Sierra)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "Montera mapp (&Endast UDF)…"
 
 msgid "Preferences"
 msgstr "Preferenser"
@@ -556,13 +568,13 @@ msgid "Frequency:"
 msgstr "Frekvens:"
 
 msgid "Underclocked"
-msgstr ""
+msgstr "Underklockad"
 
 msgid "Overclocked"
-msgstr ""
+msgstr "Överklockad"
 
 msgid "Engineering Sample"
-msgstr ""
+msgstr "Tekniskt provexemplar"
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -683,13 +695,16 @@ msgid "Keyboard:"
 msgstr "Tangentbord:"
 
 msgid "Key repeat:"
-msgstr ""
+msgstr "Repetera tangent:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
 msgstr ""
+"Hurvida nedhållna tangenter repeterar så som det emulerade tangentbordet "
+"repeterar dem, på emulerad tid, eller så som värdens tangentrepetering "
+"skickar dem."
 
 msgid "Emulated keyboard"
-msgstr ""
+msgstr "Emulerat tangentbord"
 
 msgid "Keyboard"
 msgstr "Tangentbord"
@@ -761,7 +776,7 @@ msgid "FM synth driver:"
 msgstr "Drivrutin för FM-synt:"
 
 msgid "C/MS synth driver:"
-msgstr ""
+msgstr "Drivrutin för C/MS synth:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (mer exakt)"
@@ -770,19 +785,22 @@ msgid "YMFM (faster)"
 msgstr "YMFM (snabbare)"
 
 msgid "SAASound (more accurate)"
-msgstr ""
+msgstr "SAASound (mer exakt)"
 
 msgid "Legacy"
-msgstr ""
+msgstr "Äldre"
 
 msgid "FM Radio Stations"
-msgstr ""
+msgstr "FM-radiokanal"
 
 msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
 msgstr ""
+"Kanaler sända till de emulerade FM-mottagarna på denna maskin. Ljudfiler och "
+"nätverksströmmar avkodas med FFmpeg (inställd i inställningarna för "
+"videoindata)."
 
 msgid "Frequency (MHz)"
-msgstr ""
+msgstr "Frekvens (MHz)"
 
 msgid "Program"
 msgstr ""
@@ -1616,6 +1634,9 @@ msgstr "MD DATA %1 (%2): %3"
 msgid "Welcome to 86Box!"
 msgstr "Välkommen till 86Box!"
 
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr ""
+
 msgid "Internal device"
 msgstr "Intern enhet"
 
@@ -1881,8 +1902,8 @@ msgstr "1 MB (2HD)"
 msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
-msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr "Hoppa över timerkontroller för BIOS (processoruppgraderingar)"
+msgid "CPU mode"
+msgstr ""
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr ""
@@ -2440,11 +2461,11 @@ msgstr "Blockenhet är för stor för att användas som hårddisk."
 msgid "Block device detected"
 msgstr "Blockenhet upptäckt"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Upptäckt blockenhet: %1\n"
 "Storlek: %2 MB\n"
-"Geometri: %3 cylindrar, %4 huvuden, %5 sektorer"
+"Geometri (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Skrivning av diskavbildning misslyckades."
@@ -4783,6 +4804,9 @@ msgstr "Utkast"
 msgid "(Near) Letter"
 msgstr "(Nära) Letter"
 
+msgid "Draft font"
+msgstr ""
+
 msgid "Auto LF"
 msgstr "Automatisk radmatning"
 
@@ -4954,7 +4978,7 @@ msgstr ""
 
 msgid "VFIO %s: IOMMU group %d also contains %s, which the host needs. The group will not be bound to vfio-pci."
 msgstr ""
-"VFIO %s: IOMMU-grupp &d innehåller också %s, vilket värden behöver. Gruppen "
+"VFIO %s: IOMMU-grupp %d innehåller också %s, vilket värden behöver. Gruppen "
 "kommer inte att bindas till vfio-pci."
 
 msgid "VFIO: Could not prepare the devices for passthrough:\n%s"
@@ -5116,8 +5140,8 @@ msgstr "Dumpa…"
 msgid "Commands"
 msgstr "Kommandon"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "Visa eller dölj felsökningskommandon (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "Visa eller dölj felsökningskommandon (%1)"
 
 msgid "Hex bytes"
 msgstr "Hex-byte"
@@ -5142,16 +5166,16 @@ msgstr ""
 msgid "Memory search"
 msgstr "Minnessökning"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
 msgstr ""
-"Ctrl+F sätter denna ruta i fokus, Enter eller F3 hittar nästa matchning, "
-"Shift+F3 den föregående."
+"%1 sätter denna ruta i fokus, Enter eller F3 hittar nästa matchning, "
+"%2 den föregående."
 
 msgid "Find previous"
 msgstr "Hitta föregående"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "Leta uppåt från utvalet (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "Leta uppåt från utvalet (%1)"
 
 msgid "Find next"
 msgstr "Hitta nästa"
@@ -5531,6 +5555,9 @@ msgstr ""
 msgid "Password"
 msgstr ""
 
+msgid "PPP and SLIP"
+msgstr "PPP och SLIP"
+
 msgid "PPP Compression and Encryption"
 msgstr ""
 
@@ -5575,6 +5602,9 @@ msgstr ""
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr ""
+
+msgid "Calls"
+msgstr "Samtal"
 
 msgid "Report received DTMF to the host (<DLE>digit)"
 msgstr ""
@@ -6803,6 +6833,9 @@ msgstr ""
 msgid "Odd raster brightness (200-line mode)"
 msgstr ""
 
+msgid "Use GDC microcode"
+msgstr ""
+
 msgid "Linear interpolation (200-line graphics)"
 msgstr ""
 
@@ -7155,4 +7188,25 @@ msgid "SCSI address"
 msgstr ""
 
 msgid "SCSI IRQ"
+msgstr ""
+
+msgid "Drive type"
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
 msgstr ""

@@ -171,7 +171,13 @@ kbc_at_dev_poll(void *priv)
                 kbc_at_dev_poll_main_queue(dev);
             break;
         case DEV_STATE_EXECUTE_BAT:
-            dev->state = DEV_STATE_MAIN_OUT;
+            /* The self-test takes its time; a command from the host ends it. */
+            if (dev->bat_left && !dev->port->wantcmd) {
+                dev->bat_left--;
+                break;
+            }
+            dev->bat_left = 0;
+            dev->state    = DEV_STATE_MAIN_OUT;
             dev->execute_bat(dev);
             break;
         case DEV_STATE_MAIN_WANT_EXECUTE_BAT:
@@ -200,6 +206,7 @@ kbc_at_dev_reset(atkbc_dev_t *dev, int do_fa)
     kbc_at_dev_queue_reset(dev, 1);
 
     dev->last_scan_code = 0x00;
+    dev->bat_left       = do_fa ? dev->bat_polls : 0;
 
     *dev->scan = 1;
 
@@ -208,6 +215,14 @@ kbc_at_dev_reset(atkbc_dev_t *dev, int do_fa)
         dev->state = DEV_STATE_MAIN_WANT_EXECUTE_BAT;
     } else
         dev->state = DEV_STATE_EXECUTE_BAT;
+}
+
+/* Whether the device is still busy with a reset: it reports nothing until its
+   self-test is over. */
+int
+kbc_at_dev_in_reset(const atkbc_dev_t *dev)
+{
+    return (dev->state == DEV_STATE_EXECUTE_BAT) || (dev->state == DEV_STATE_MAIN_WANT_EXECUTE_BAT);
 }
 
 void

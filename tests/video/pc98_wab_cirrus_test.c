@@ -132,8 +132,23 @@ int  video_set_override(int selected) { output_selected = selected; return 0; }
 void svga_set_override(svga_t *svga, int val) { (void) svga, (void) val; }
 void video_force_resize_set_monitor(uint8_t res, monitor_t *monitor) { (void) res, (void) monitor; }
 
-/* ---- Configuration: only onboard GD5430 asks for memory size ---- */
-static int test_memory_mb;
+/* ---- Configuration ---- */
+static int         test_memory_mb;
+static const char *test_model;
+
+const char *
+device_get_config_string(const char *name)
+{
+    return !strcmp(name, "model") ? test_model : "";
+}
+
+void
+device_set_config_string(const char *name, const char *value)
+{
+    if (!strcmp(name, "model"))
+        test_model = value;
+}
+
 int
 device_get_config_int(const char *name)
 {
@@ -142,6 +157,29 @@ device_get_config_int(const char *name)
 
 #include "../../src/video/vid_cl54xx.c"
 #include "pc98_wab_cirrus_stubs.h"
+
+static void
+test_model_selection(void)
+{
+    CHECK(pc98_wab_get_model("")->device == &pc98_wab_b3_device);
+    CHECK(pc98_wab_get_model("unknown")->device == &pc98_wab_b3_device);
+    CHECK(pc98_wab_get_model("1")->device == &pc98_wab_b_device);
+    CHECK(pc98_wab_get_model("9")->device == &pc98_melco_wsn_v2_device);
+    CHECK(pc98_wab_get_model("10")->device == &pc98_melco_wsn_v4_device);
+    CHECK(pc98_wab_get_model("11")->device == &pc98_iodata_ga1280a_device);
+
+    for (const pc98_wab_model_t *model = pc98_wab_models; model->device; model++)
+        CHECK(pc98_wab_get_model(model->device->internal_name) == model);
+
+    video_bus_reset();
+    test_model = "8";
+    void *wab = pc98_wab_device.init(&pc98_wab_device);
+    CHECK(wab != NULL);
+    CHECK(!strcmp(test_model, "pc98_iodata_ga98nb4"));
+    CHECK(pc98_wab_get_model(test_model)->device == &pc98_iodata_ga98nb4_device);
+    if (wab)
+        pc98_wab_device.close(wab);
+}
 
 static gd54xx_t *
 open_board(const device_t *dev, unsigned vram_mb)
@@ -454,6 +492,7 @@ test_onboard_gd5430_linear_mmio(void)
 int
 main(void)
 {
+    test_model_selection();
     test_io_map();
     test_output_relay();
     test_windows();

@@ -206,6 +206,7 @@ extern int      gfxcard[GFXCARD_MAX];       /* (C) graphics/video card */
 extern int      bugger_enabled;             /* (C) enable ISAbugger */
 extern int      novell_keycard_enabled;     /* (C) enable Novell NetWare 2.x key card emulation. */
 extern int      postcard_enabled;           /* (C) enable POST card */
+extern int      courier_isa_enabled;        /* (C) enable the internal USRobotics Courier */
 extern int      virtio_rng_enabled;         /* (C) enable the VirtIO entropy source */
 extern int      virtio_balloon_enabled;     /* (C) enable the VirtIO memory balloon */
 extern int      unittester_enabled;         /* (C) enable unit tester device */

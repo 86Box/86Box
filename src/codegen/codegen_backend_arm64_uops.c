@@ -1560,8 +1560,11 @@ codegen_LOAD_SEG(codeblock_t *block, uop_t *uop)
 
     /*seg_load_cache is filled only on the processors far_load_order marks
       as following the Intel Architecture manuals, and only in protected
-      mode outside V86, which the routine checks again*/
-    if ((far_load_order == FAR_LOAD_ORDER_IA) && ((block->status & (CPU_STATUS_PMODE | CPU_STATUS_V86)) == CPU_STATUS_PMODE) &&
+      mode outside V86, which the routine checks again. In the other modes
+      the routine loads all but SS itself, on any processor*/
+    const int pmode = (block->status & (CPU_STATUS_PMODE | CPU_STATUS_V86)) == CPU_STATUS_PMODE;
+
+    if ((pmode ? (far_load_order == FAR_LOAD_ORDER_IA) : (uop->p != &cpu_state.seg_ss)) &&
         ((uop->p == &cpu_state.seg_ds) || (uop->p == &cpu_state.seg_es) || (uop->p == &cpu_state.seg_fs) || (uop->p == &cpu_state.seg_gs) ||
          (uop->p == &cpu_state.seg_ss))) {
         int nr = (uop->p == &cpu_state.seg_ds) ? 0 : (uop->p == &cpu_state.seg_es) ? 1 : (uop->p == &cpu_state.seg_fs) ? 2 : (uop->p == &cpu_state.seg_gs) ? 3 : 4;
@@ -2958,31 +2961,14 @@ codegen_PF2ID(codeblock_t *block, uop_t *uop)
     int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
 
     if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a)) {
-        host_arm64_FCVTZS_V2S(block, dest_reg, src_reg_a);
+        /* FCVTZS converts NaNs to zero. Keeping only the top byte of each
+           NaN gives +/-2^127, which saturates by sign as on the Athlon. */
+        host_arm64_FCMEQ_V2S(block, REG_V_TEMP, src_reg_a, src_reg_a);
+        host_arm64_ORR_IMM_V2S(block, REG_V_TEMP, 0xff, 24);
+        host_arm64_AND_REG_V(block, REG_V_TEMP, src_reg_a, REG_V_TEMP);
+        host_arm64_FCVTZS_V2S(block, dest_reg, REG_V_TEMP);
     } else
         fatal("PF2ID %02x\n", uop->dest_reg_a_real);
-
-    return 0;
-}
-static int
-codegen_PF2IW(codeblock_t *block, uop_t *uop)
-{
-    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
-    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
-    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
-    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
-    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
-    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
-
-    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
-        host_arm64_FCVTZS_V2S(block, REG_V_TEMP, src_reg_b);
-        host_arm64_XTN_V4H_4S(block, REG_V_TEMP, REG_V_TEMP);
-        host_arm64_FMOV_W_S(block, REG_TEMP, REG_V_TEMP);
-        host_arm64_FMOV_D_D(block, dest_reg, src_reg_a);
-        host_arm64_FMOV_S_W(block, REG_V_TEMP, REG_TEMP);
-        host_arm64_INS_S(block, dest_reg, REG_V_TEMP, 0, 0);
-    } else
-        fatal("PF2IW %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
 
     return 0;
 }
@@ -3282,28 +3268,6 @@ codegen_PI2FD(codeblock_t *block, uop_t *uop)
         host_arm64_SCVTF_V2S(block, dest_reg, src_reg_a);
     } else
         fatal("PI2FD %02x\n", uop->dest_reg_a_real);
-
-    return 0;
-}
-static int
-codegen_PI2FW(codeblock_t *block, uop_t *uop)
-{
-    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
-    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
-    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
-    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
-
-    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a)) {
-        host_arm64_FMOV_W_S(block, REG_TEMP, src_reg_a);
-        host_arm64_MOV_REG_ASR(block, REG_TEMP2, REG_TEMP, 16);
-        host_arm64_MOV_REG_ROR(block, REG_TEMP, REG_TEMP, 16);
-        host_arm64_MOV_REG_ASR(block, REG_TEMP, REG_TEMP, 16);
-        host_arm64_FMOV_S_W(block, dest_reg, REG_TEMP);
-        host_arm64_FMOV_S_W(block, REG_V_TEMP, REG_TEMP2);
-        host_arm64_INS_S(block, dest_reg, REG_V_TEMP, 1, 0);
-        host_arm64_SCVTF_V2S(block, dest_reg, dest_reg);
-    } else
-        fatal("PI2FW %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
 
     return 0;
 }
@@ -4939,9 +4903,6 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_PF2ID &
         UOP_MASK]
     = codegen_PF2ID,
-    [UOP_PF2IW &
-        UOP_MASK]
-    = codegen_PF2IW,
     [UOP_PFADD &
         UOP_MASK]
     = codegen_PFADD,
@@ -4987,9 +4948,6 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_PI2FD &
         UOP_MASK]
     = codegen_PI2FD,
-    [UOP_PI2FW &
-        UOP_MASK]
-    = codegen_PI2FW,
 
     [UOP_PMADDWD &
         UOP_MASK]

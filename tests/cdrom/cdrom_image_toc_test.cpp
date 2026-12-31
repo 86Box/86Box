@@ -173,14 +173,16 @@ TEST_F(TocTest, AudioFileByteOffsetAndStartAdd)
     EXPECT_EQ(file_sector(0, true), 15u);
 }
 
-TEST_F(TocTest, EarlyNec260ReportsPickupMotionAfterAudioEnds)
+TEST_F(TocTest, Nec260ReportsPickupMotionAfterAudioEnds)
 {
     write_image("audio.bin", 2352, 100);
     ASSERT_TRUE(open("CD_DA\nTRACK AUDIO\nFILE \"audio.bin\" 0 00:01:25\n"));
     const int early = cdrom_get_from_internal_name("nec_260_early");
     const int later = cdrom_get_from_internal_name("nec_260");
+    const int other = cdrom_get_from_internal_name("nec_289");
     ASSERT_GE(early, 0);
     ASSERT_GE(later, 0);
+    ASSERT_GE(other, 0);
     dev.type      = early;
     dev.is_bcd    = 1;
     dev.cd_status = CD_STATUS_STOPPED;
@@ -201,21 +203,23 @@ TEST_F(TocTest, EarlyNec260ReportsPickupMotionAfterAudioEnds)
     EXPECT_FALSE(cdrom_audio_callback(&dev, samples.data(), samples.size()));
     EXPECT_EQ(cdrom_get_current_status(&dev), 0x13);
 
-    // The test clock counts microseconds. Frame 17 wraps to 0 at 240 ms.
-    tsc = 230000;
+    // At the inner edge a turn takes 9.25 frames. The test clock counts microseconds.
+    tsc = 120000;
     EXPECT_EQ(position(), last);
-    tsc = 240000;
+    tsc = 134000;
     const auto held = position();
     EXPECT_EQ(held[2], 1);
     EXPECT_EQ(held[6], 0x02);
-    EXPECT_EQ(held[7], 0x62);
+    EXPECT_EQ(held[7], 0x71);
     EXPECT_EQ(held[10], 0x00);
-    EXPECT_EQ(held[11], 0x62);
-    EXPECT_EQ(position(0)[7], 62);
+    EXPECT_EQ(held[11], 0x71);
+    EXPECT_EQ(position(0)[7], 71);
     EXPECT_EQ(position(), held);
     EXPECT_EQ(dev.seek_pos, 80u);
 
     dev.type = later;
+    EXPECT_EQ(position(), held);
+    dev.type = other;
     EXPECT_EQ(position(), last);
     tsc = 0;
 
@@ -225,6 +229,50 @@ TEST_F(TocTest, EarlyNec260ReportsPickupMotionAfterAudioEnds)
     ASSERT_TRUE(cdrom_audio_callback(&dev, samples.data(), samples.size()));
     EXPECT_FALSE(cdrom_audio_callback(&dev, samples.data(), samples.size()));
     EXPECT_EQ(position(0)[7], 0);
+}
+
+TEST_F(TocTest, Nec260PickupPeriodFollowsAbsolutePosition)
+{
+    write_image("audio.bin", 2352, 100);
+    const int drive = cdrom_get_from_internal_name("nec_260");
+    ASSERT_GE(drive, 0);
+    dev.type = drive;
+    const struct {
+        const char      *pregap;
+        std::vector<int> jumps;
+    } cases[] = {
+        { "00:02:00", { 10, 19, 28, 37 } },
+        { "41:28:52", { 18, 35, 53, 70 } },
+        { "74:00:00", { 22, 44, 66, 87 } },
+        { "80:00:00", { 23, 45, 67, 89 } },
+    };
+
+    for (const auto &c : cases) {
+        SCOPED_TRACE(c.pregap);
+        // Put the same short track at different radii without a large image.
+        ASSERT_TRUE(open(std::string("CD_DA\nTRACK AUDIO\nPREGAP ") + c.pregap + "\nFILE \"audio.bin\" 0\n"));
+        dev.cd_status = CD_STATUS_STOPPED;
+        const int32_t lba = track_pos(1) - kPregap + 50;
+        ASSERT_TRUE(cdrom_audio_play(&dev, lba, 1, 0));
+        uint32_t gen;
+        ASSERT_EQ(cdrom_audio_advance(&dev, &gen), lba);
+        ASSERT_EQ(cdrom_audio_advance(&dev, &gen), -1);
+
+        std::vector<int> jumps;
+        int              previous = 0;
+        for (int frame = 0; frame <= c.jumps.back(); frame++) {
+            tsc = (frame * 1000000 + CD_FPS - 1) / CD_FPS;
+            std::array<uint8_t, 12> q{ 1 };
+            cdrom_get_current_subchannel(&dev, q.data(), 0);
+            if (q[11] < previous)
+                jumps.push_back(frame);
+            previous = q[11];
+            const int32_t absolute = (q[5] << 16) | (q[6] << 8) | q[7];
+            EXPECT_EQ(50 - q[11], lba - absolute);
+        }
+        tsc = 0;
+        EXPECT_EQ(jumps, c.jumps);
+    }
 }
 
 TEST_F(TocTest, AudioPositionFollowsEmulatedTimeWhenTheAudioThreadIsLate)

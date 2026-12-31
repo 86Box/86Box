@@ -329,7 +329,7 @@ extern page_t  *pages;
 /* The entries of readlookup2 (its first half) and writelookup2, without those
    of the first LOOKUP_HI_FIRST pages: for the compiled accesses that make
    their limit test on the slow path only (CPU_STATUS_NOTWIDE0DS). */
-#if defined(USE_DYNAREC) && (defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64))
+#if defined(USE_DYNAREC) && (defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64) || defined(__loongarch_lp64))
 #    define LOOKUP_HI_FIRST 16
 #    define readlookup2_hi  (cpu_cur->_readlookup2_hi)
 #    define writelookup2_hi (cpu_cur->_writelookup2_hi)
@@ -407,7 +407,7 @@ mem_page_lookup(uint32_t page)
 
 /* Called from any thread after a change to something the block link routines
    read about the block they link to (codegen_link.h). */
-#if defined(USE_DYNAREC) && !defined(USE_GDBSTUB) && (defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64))
+#if defined(USE_DYNAREC) && !defined(USE_GDBSTUB) && (defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64) || defined(__loongarch_lp64))
 extern void codegen_link_epoch_move(void);
 extern void codegen_link_epoch_wrap(void);
 
@@ -441,6 +441,7 @@ extern int mem_a20_state;
 extern int mem_a20_alt;
 extern int mem_a20_chipset;
 extern int mem_a20_key;
+extern int mem_a20_inhibit;
 extern void (*mem_a20_trap)(int state, void *priv);
 extern void  *mem_a20_trap_priv;
 extern int    mem_a20_gate;
@@ -469,6 +470,20 @@ extern uint32_t readmemll_no_mmut(uint32_t addr, uint32_t *a64);
 extern void     writememll_no_mmut(uint32_t addr, uint32_t *a64, uint32_t val);
 
 extern void do_mmutranslate(uint32_t addr, uint32_t *a64, int num, int write);
+
+/* The page table entries a page is translated by, for a string instruction
+   that stays in the page (mem_walk_keep()). */
+typedef struct mem_walk_t {
+    const uint32_t *pde_ptr;
+    const uint32_t *pte_ptr;
+    uint32_t        pde;
+    uint32_t        pte;
+    uint32_t        gen; /* mem_mapping_gen */
+} mem_walk_t;
+
+extern int  mem_walk_keep(mem_walk_t *w, uint32_t addr, int write);
+extern int  mem_walk_holds(const mem_walk_t *w);
+extern void mem_walk_again(const mem_walk_t *w, uint32_t addr, uint32_t *a64);
 
 extern uint8_t  readmembl_2386(uint32_t addr);
 extern void     writemembl_2386(uint32_t addr, uint8_t val);
@@ -731,5 +746,32 @@ get_phys_noabrt(uint32_t addr)
     return phys_addr32;
 }
 #endif
+
+/* The VGA window at A0000 while a write there does nothing but store its
+   bytes, mark their 4 KB of video memory as changed and take its cycles:
+   compiled code then does it without C. A byte at offset d goes to
+   vram[d + 3 * (d & spread)]. set() fills it in at the second write in C, and
+   vga_window_drop() ends it before anything that can change a card runs: a
+   port access, a timer, a handler of another mapping. */
+typedef struct vga_window_t {
+    uint8_t             *vram;
+    uint8_t             *changed;
+    uint32_t             len;       /* 0 while writes go through C */
+    uint32_t             seen;      /* writes in C since the last drop */
+    uint32_t             spread;    /* bit 0 set: a word's bytes are 4 apart */
+    uint32_t             frames;    /* for changed[] */
+    int32_t              charge[3]; /* cycles of a byte, a word, a dword */
+    int                  whole;     /* map has all of A0000-AFFFF */
+    const mem_mapping_t *map;       /* the mapping last looked at */
+    void               (*set)(const mem_mapping_t *map); /* svga_window_set() */
+} vga_window_t;
+extern vga_window_t vga_window;
+
+static __inline void
+vga_window_drop(void)
+{
+    vga_window.len  = 0;
+    vga_window.seen = 0;
+}
 
 #endif /*EMU_MEM_H*/

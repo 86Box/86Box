@@ -210,6 +210,55 @@ tv_filter_line(const uint8_t *row, int border, int y_line,
     }
 }
 
+static void
+tv_bw_filter_line(const uint8_t *row, int border, const tv_palette_t *pal,
+                  uint32_t *dest)
+{
+    int s[S_LEN];
+
+    for (int x = 0; x < S_LEN; x++) {
+        int xo  = x - LINE_PAD;
+        int idx = ((xo < 0) || (xo >= WIN_W)) ? border : row[xo];
+
+        s[x] = pal->y[idx];
+    }
+
+    for (int x = 0; x < WIN_W; x++) {
+        int sum_y = 0;
+        int y_q8;
+        int y_8;
+
+        for (int k = 0; k < TAPS; k++) {
+            int xo = x - FILTER_HALF + k;
+
+            sum_y += s[xo + LINE_PAD] * luma_fir[k];
+        }
+        y_q8 = (sum_y + (FILTER_SCALE / 2)) >> FILTER_SHIFT;
+        y_8  = (y_q8 + 128) >> 8;
+
+        if (y_8 < 0)
+            y_8 = 0;
+        else if (y_8 > 255)
+            y_8 = 255;
+
+        dest[x] = ((uint32_t) y_8 << 16) | ((uint32_t) y_8 << 8) | (uint32_t) y_8;
+    }
+}
+
+static uint32_t
+tv_expected_bw(int code)
+{
+    int r = (0x49 * (code & 7)) >> 1;
+    int g = (0x49 * ((code >> 3) & 7)) >> 1;
+    int b = (0x49 * ((code >> 6) & 7)) >> 1;
+    int y = ((306 * r + 601 * g + 117 * b + 2) / 4 + 128) >> 8;
+
+    if (y > 255)
+        y = 255;
+
+    return (uint32_t) ((y << 16) | (y << 8) | y);
+}
+
 static int
 check(int cond, const char *msg)
 {
@@ -382,6 +431,46 @@ main(void)
                            abs_diff(channel(out[327], 0), channel(red_ref, 0)) <= 2,
                        "interior matches picture palette");
     }
+
+    /* Black-and-white television carries luma only: flat fields become a
+       single grey level and coloured stripes lose all chroma. */
+    for (size_t i = 0; i < sizeof(flat) / sizeof(flat[0]); i++) {
+        tv_palette_fill(&pal, flat[i].code);
+        memset(row, 0, sizeof(row));
+        tv_bw_filter_line(row, 0, &pal, out);
+        {
+            uint32_t ref = tv_expected_bw(flat[i].code);
+            fails += check(out[327] == ref, "black-and-white flat field uses luma only");
+            fails += check(channel(out[327], 16) == channel(out[327], 8) &&
+                               channel(out[327], 16) == channel(out[327], 0),
+                           "black-and-white output is grey");
+        }
+    }
+
+    tv_palette_fill(&pal, 0x000);
+    tv_palette_set(&pal, 1, 0x007);
+    for (int x = 0; x < WIN_W; x++)
+        row[x] = ((x / 4) & 1) ? 0 : 1;
+    tv_bw_filter_line(row, 0, &pal, out);
+    {
+        int changed = 0;
+        for (int x = 1; x < WIN_W; x++) {
+            fails += check(channel(out[x], 16) == channel(out[x], 8) &&
+                               channel(out[x], 16) == channel(out[x], 0),
+                           "black-and-white stripes have no chroma");
+            if (out[x] != out[x - 1])
+                changed++;
+        }
+        fails += check(changed > 100, "black-and-white stripes keep luma detail");
+    }
+
+    tv_palette_fill(&pal, 0x000);
+    tv_palette_set(&pal, 7, 0x1ff);
+    memset(row, 0, sizeof(row));
+    tv_bw_filter_line(row, 7, &pal, out);
+    fails += check(out[327] == 0x000000, "black-and-white interior stays black");
+    fails += check(out[0] != 0x000000 && out[WIN_W - 1] != 0x000000,
+                   "black-and-white border context stays grey");
 
     printf("mindset TV filter model: %s (%d failures)\n",
            fails ? "FAIL" : "PASS", fails);

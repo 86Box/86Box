@@ -1737,8 +1737,11 @@ codegen_LOAD_SEG(codeblock_t *block, uop_t *uop)
 #    endif
     /*seg_load_cache is filled only on the processors far_load_order marks
       as following the Intel Architecture manuals, and only in protected
-      mode outside V86, which the routine checks again*/
-    if ((far_load_order == FAR_LOAD_ORDER_IA) && ((block->status & (CPU_STATUS_PMODE | CPU_STATUS_V86)) == CPU_STATUS_PMODE) &&
+      mode outside V86, which the routine checks again. In the other modes
+      the routine loads all but SS itself, on any processor*/
+    const int pmode = (block->status & (CPU_STATUS_PMODE | CPU_STATUS_V86)) == CPU_STATUS_PMODE;
+
+    if ((pmode ? (far_load_order == FAR_LOAD_ORDER_IA) : (uop->p != &cpu_state.seg_ss)) &&
         ((uop->p == &cpu_state.seg_ds) || (uop->p == &cpu_state.seg_es) || (uop->p == &cpu_state.seg_fs) || (uop->p == &cpu_state.seg_gs) ||
          (uop->p == &cpu_state.seg_ss))) {
         int nr = (uop->p == &cpu_state.seg_ds) ? 0 : (uop->p == &cpu_state.seg_es) ? 1 : (uop->p == &cpu_state.seg_fs) ? 2 : (uop->p == &cpu_state.seg_gs) ? 3 : 4;
@@ -3007,9 +3010,16 @@ codegen_PF2ID(codeblock_t *block, uop_t *uop)
     int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
 
     if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a)) {
+        host_x86_MOVQ_XREG_XREG(block, REG_XMM_TEMP, src_reg_a);
         host_x86_LDMXCSR(block, &cpu_state.trunc_fp_control);
         host_x86_CVTPS2DQ_XREG_XREG(block, dest_reg, src_reg_a);
         host_x86_LDMXCSR(block, &cpu_state.old_fp_control);
+        /* AMD 21928 PF2ID, Table 5: positive overflow (>= 2^31) saturates to
+           0x7FFFFFFF. CVTPS2DQ yields 0x80000000 (sign=1) from a non-negative
+           source (sign=0); flip all bits in those lanes (0x80000000 -> 0x7FFFFFFF). */
+        host_x86_PANDN_XREG_XREG(block, REG_XMM_TEMP, dest_reg);
+        host_x86_PSRAD_XREG_IMM(block, REG_XMM_TEMP, 31);
+        host_x86_PXOR_XREG_XREG(block, dest_reg, REG_XMM_TEMP);
     }
 #    ifdef RECOMPILER_DEBUG
     else
@@ -4835,15 +4845,17 @@ const uOpFn uop_handlers[UOP_MAX] = {
     = codegen_NOP
 };
 
+/*MOVZX, as a load into part of a register makes Zen 5 restart its pipeline when
+  a neighbouring byte, such as the tag of another x87 register, was just stored*/
 void
 codegen_direct_read_8(codeblock_t *block, int host_reg, void *p)
 {
-    host_x86_MOV8_REG_ABS(block, host_reg, p);
+    host_x86_MOVZX_REG_ABS_32_8(block, host_reg, p);
 }
 void
 codegen_direct_read_16(codeblock_t *block, int host_reg, void *p)
 {
-    host_x86_MOV16_REG_ABS(block, host_reg, p);
+    host_x86_MOVZX_REG_ABS_32_16(block, host_reg, p);
 }
 void
 codegen_direct_read_32(codeblock_t *block, int host_reg, void *p)
@@ -4873,7 +4885,7 @@ codegen_direct_read_st_8(codeblock_t *block, int host_reg, void *base, int reg_i
     host_x86_MOV32_REG_BASE_OFFSET(block, REG_ECX, REG_RSP, IREG_TOP_diff_stack_offset);
     host_x86_ADD32_REG_IMM(block, REG_ECX, reg_idx);
     host_x86_AND32_REG_IMM(block, REG_ECX, 7);
-    host_x86_MOV8_REG_ABS_REG_REG_SHIFT(block, host_reg, offset, REG_RBP, REG_ECX, 0);
+    host_x86_MOVZX_REG_ABS_REG_REG_SHIFT_32_8(block, host_reg, offset, REG_RBP, REG_ECX, 0);
 }
 void
 codegen_direct_read_st_64(codeblock_t *block, int host_reg, void *base, int reg_idx)

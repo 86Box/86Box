@@ -87,11 +87,13 @@ static const chip_t chips[] = {
 };
 
 #define NUM_CHIPS (sizeof(chips) / sizeof(chips[0]))
-#define MAX_TESTS 64
+#define MAX_TESTS 80
 
 double    cpuclock = 50000000.0;
+uint64_t  tsc;
 uint32_t *video_15to32, *video_16to32;
 int       xga_active;
+static uint8_t i2c_scl = 1, i2c_sda = 1, i2c_slave_sda = 1;
 
 static s3_t      s3;
 static uint8_t   vram[VRAM_SIZE + 4096]; /* As svga_init() allocates. */
@@ -138,9 +140,9 @@ uint8_t tvp3026_ramdac_in(uint16_t addr, int rs2, int rs3, void *priv, svga_t *s
 void tvp3026_recalctimings(void *priv, svga_t *svga) { abort(); }
 bool nmc93cxx_eeprom_read(nmc93cxx_eeprom_t *dev) { abort(); }
 void nmc93cxx_eeprom_write(nmc93cxx_eeprom_t *dev, bool eecs, bool eesk, bool eedi) { abort(); }
-void i2c_gpio_set(void *dev_handle, uint8_t scl, uint8_t sda) { abort(); }
-uint8_t i2c_gpio_get_sda(void *dev_handle) { abort(); }
-uint8_t i2c_gpio_get_scl(void *dev_handle) { abort(); }
+void i2c_gpio_set(void *dev_handle, uint8_t scl, uint8_t sda) { i2c_scl = scl; i2c_sda = sda; }
+uint8_t i2c_gpio_get_sda(void *dev_handle) { return i2c_sda && i2c_slave_sda; }
+uint8_t i2c_gpio_get_scl(void *dev_handle) { return i2c_scl; }
 uint8_t svga_in(uint16_t addr, void *priv) { abort(); }
 uint8_t svga_read_linear(uint32_t addr, void *priv) { const svga_t *svga = priv; return svga->vram[addr & svga->vram_mask]; }
 uint16_t svga_readw_linear(uint32_t addr, void *priv) { return svga_read_linear(addr, priv) | (svga_read_linear(addr + 1, priv) << 8); }
@@ -949,6 +951,183 @@ test_cr7_dis_vde(void)
     }
     crtc_w(0x11, 0x00);
     crtc_w(0x33, 0x00);
+}
+
+/* The strapping registers CR36, CR37 and CR68 take writes only with CR39 = A5h, and CR36 bits 1-0 are read only:
+   Vision864 and Trio32/64 pp. 15-7 to 15-9, Trio64V+ pp. 17-8 to 17-10 and 19-13. The Trio64V+ also has CR6F
+   (p. 19-16). */
+static void
+test_strapping_locks(void)
+{
+    static const uint8_t regs[] = { 0x36, 0x37, 0x68, 0x6f };
+    svga_t              *svga   = &s3.svga;
+
+    for (int i = 0; i < 4; i++) {
+        const uint8_t ro = (regs[i] == 0x36) ? 0x03 : 0x00;
+
+        if ((regs[i] == 0x6f) && (s3.chip < S3_TRIO64V))
+            continue;
+        svga->crtc[regs[i]] = 0x12;
+        crtc_w(0x39, 0xa0);
+        crtc_w(regs[i], 0x65);
+        check(svga->crtc[regs[i]] == 0x12, "CR%02X written with CR39 = A0h", regs[i]);
+        crtc_w(0x39, 0xa5);
+        crtc_w(regs[i], 0x65);
+        check(svga->crtc[regs[i]] == ((0x65 & ~ro) | (0x12 & ro)), "CR%02X is %02X after a write with CR39 = A5h",
+              regs[i], svga->crtc[regs[i]]);
+    }
+}
+
+/* CR5C is a plain register on the Trios (Trio64V+ p. 19-8). On the Vision864 and Vision964 bits 3-0 show the clock
+   select (p. 17-8). */
+static void
+test_cr5c_readback(void)
+{
+    svga_t *svga = &s3.svga;
+
+    svga->miscout    = 0x05;
+    svga->crtc[0x42] = 0x0a;
+    crtc_w(0x5c, 0x56);
+    s3_out(0x3d4, 0x5c, &s3);
+    check(s3_in(0x3d5, &s3) == ((s3.chip >= S3_TRIO32) ? 0x56 : 0x51), "CR5C reads %02X", s3_in(0x3d5, &s3));
+    svga->miscout = 0x0d;
+    check(s3_in(0x3d5, &s3) == ((s3.chip >= S3_TRIO32) ? 0x56 : 0x5a), "CR5C reads %02X with CR42 = 0Ah selected",
+          s3_in(0x3d5, &s3));
+}
+
+/* Bits 2 and 3 of the serial port show the pins, also while bit 4 = 0 keeps bits 0 and 1 off them (MMFF20 in the
+   Trio64V+ book). */
+static void
+test_serial_port(void)
+{
+    static const struct {
+        uint8_t write;
+        uint8_t slave_sda;
+        uint8_t read;
+        uint8_t lines; /* SCL in bit 0 and SDA in bit 1 */
+    } steps[] = {
+        { 0x00, 1, 0x0c, 0x03 }, /* Power-on: free lines are high */
+        { 0x03, 1, 0x0f, 0x03 },
+        { 0x10, 1, 0x10, 0x00 }, /* Enabled, both low */
+        { 0x11, 1, 0x15, 0x01 },
+        { 0x13, 1, 0x1f, 0x03 },
+        { 0x13, 0, 0x17, 0x03 }, /* A device pulls SDA low */
+        { 0x10, 1, 0x10, 0x00 },
+        { 0x00, 1, 0x0c, 0x03 }, /* Disabled: both lines go high again */
+        { 0x00, 0, 0x04, 0x03 }
+    };
+
+    i2c_scl = i2c_sda = 1;
+    for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+        s3_accel_write(0x1ff20, steps[i].write, &s3);
+        i2c_slave_sda = steps[i].slave_sda;
+        check(s3_accel_read(0x1ff20, &s3) == steps[i].read, "step %i: MMFF20 = %02X reads %02X, not %02X", (int) i,
+              steps[i].write, s3_accel_read(0x1ff20, &s3), steps[i].read);
+        check((i2c_scl | (i2c_sda << 1)) == steps[i].lines, "step %i: MMFF20 = %02X: SCL = %i, SDA = %i", (int) i,
+              steps[i].write, i2c_scl, i2c_sda);
+    }
+}
+
+static void
+seq_w(uint8_t reg, uint8_t val)
+{
+    s3.svga.seqaddr = reg;
+    s3_out(0x3c5, val, &s3);
+}
+
+static uint8_t
+seq_r(uint8_t reg)
+{
+    s3.svga.seqaddr = reg;
+    return s3_in(0x3c5, &s3);
+}
+
+static void
+misc_w(uint8_t val)
+{
+    s3_out(0x3c2, val, &s3);
+    s3.svga.miscout = val; /* As svga_out() does */
+}
+
+static void
+check_dclk(int khz, const char *what)
+{
+    const int dclk = (int) ((s3.svga.getclock((s3.svga.miscout >> 2) & 3, s3.svga.clock_gen) / 1000.0) + 0.5);
+
+    check(dclk == khz, "%s: DCLK is %i kHz, not %i", what, dclk, khz);
+}
+
+/* Let the clock test counter run on DCLK or MCLK for 100 us (section 9.4). */
+static void
+check_count(int mclk, int want, const char *what)
+{
+    const uint8_t sel = mclk ? 0x08 : 0x00;
+    int           count;
+
+    seq_w(0x14, 0x10 | sel);
+    seq_w(0x14, 0x04 | sel);
+    tsc += (uint64_t) (cpuclock / 10000.0);
+    seq_w(0x14, sel);
+    tsc += (uint64_t) (cpuclock / 10000.0); /* Stopped */
+    count = (seq_r(0x16) << 8) | seq_r(0x17);
+    check(abs(count - want) <= 3, "%s: %s counts to %i, not %i", what, mclk ? "MCLK" : "DCLK", count, want);
+}
+
+/* The PLLs run on what was loaded into them, not on what SR10-SR13 hold: Trio32/64 and Trio64V+ section 9.2 and
+   the descriptions of SR10-SR15. */
+static void
+test_clock_load(void)
+{
+    s3.svga.getclock  = s3_trio64_getclock;
+    s3.svga.clock_gen = &s3;
+    s3_clkgen_init(&s3.clkgen, s3.svga.seqregs);
+
+    /* SR12 and SR13 = 40.27 MHz */
+    check_dclk(25175, "power-on");
+    misc_w(0x0f);
+    seq_w(0x12, 0x42);
+    seq_w(0x13, 0x2b);
+    check_dclk(25175, "SR15 = 00h");
+    seq_w(0x15, 0x02);
+    check_dclk(40270, "SR15 = 02h");
+    seq_w(0x13, 0x28);
+    check_dclk(37585, "SR13 written with SR15 = 02h");
+    seq_w(0x15, 0x00);
+    seq_w(0x13, 0x2b);
+    check_dclk(37585, "SR13 written with SR15 = 00h");
+    seq_w(0x15, 0x20);
+    seq_w(0x15, 0x00);
+    check_dclk(40270, "SR15 bit 5 toggled");
+
+    /* 3C2h bits 3-2 = 00b and 01b put their values in SR12 and SR13. */
+    seq_w(0x15, 0x02);
+    misc_w(0x07);
+    check_dclk(28322, "3C2h = 07h");
+    misc_w(0x0f);
+    check_dclk(28311, "3C2h = 0Fh after 07h");
+    misc_w(0x03);
+    check_dclk(25175, "3C2h = 03h");
+    check((seq_r(0x12) == 0x61) && (seq_r(0x13) == 0x28), "SR12, SR13 = %02X, %02X after 3C2h = 03h", seq_r(0x12), seq_r(0x13));
+    seq_w(0x15, 0x00);
+    misc_w(0x07);
+    check_dclk(25175, "3C2h = 07h with SR15 = 00h");
+    seq_w(0x12, 0x42);
+    seq_w(0x13, 0x2b);
+    seq_w(0x15, 0x20);
+    seq_w(0x15, 0x00);
+    check_dclk(28322, "SR15 bit 5 toggled with 3C2h = 07h");
+    misc_w(0x0f);
+    check_dclk(40270, "3C2h = 0Fh after that");
+
+    check_count(0, 4027, "loaded");
+    check_count(1, 4500, "power-on");
+    seq_w(0x10, 0x22);
+    seq_w(0x11, 0x20);
+    check_count(1, 4500, "SR10 and SR11 written");
+    seq_w(0x15, 0x01);
+    seq_w(0x15, 0x00);
+    check_count(1, 6085, "SR15 bit 0 toggled");
+    check_count(0, 4027, "SR15 bit 0 toggled");
 }
 
 /* CR33 bit 6 (LOCK PLTW) locks the palette registers AR00-AR0F:
@@ -4169,6 +4348,10 @@ main(int argc, char **argv)
     run("decode_reset", test_decode_reset, C_DECODE);
     run("timing_locks", test_timing_locks, C_CR33_CR35_LOCKS);
     run("cr7_dis_vde", test_cr7_dis_vde, C_CR33_CR35_LOCKS);
+    run("strapping_locks", test_strapping_locks, C_BUS32);
+    run("cr5c_readback", test_cr5c_readback, C_964 | C_864 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
+    run("serial_port", test_serial_port, C_TRIO64V | C_TRIO64V2);
+    run("clock_load", test_clock_load, C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);
     run("palette_lock", test_palette_lock, C_CR33_CR35_LOCKS);
     run("cur_xy", test_cur_xy, C_ALL);
     run("bank_priority", test_bank_priority, C_964 | C_968 | C_864 | C_868 | C_TRIO32 | C_TRIO64 | C_TRIO64V | C_TRIO64V2);

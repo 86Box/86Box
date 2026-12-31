@@ -529,6 +529,7 @@ test_spark(void)
         if (abs(buffer[n]) > peak)
             peak = abs(buffer[n]);
     CHECK(peak > 100);
+    CHECK(buffer[800] > 100); /* E0h is above the centre: not inverted. */
     CHECK(inb(0xa460) == 0xff);
     pc98_sparkboard_device.reset(dev);
     memset(buffer, 0, sizeof(buffer));
@@ -1024,6 +1025,137 @@ test_86_opna_mask(void)
 }
 
 static void
+test_86_ssg_levels(void)
+{
+    /* Each volume against volume 15, as recorded from a real board. */
+    static const double level[16] = {
+        0.0, 0.00704, 0.01340, 0.01881, 0.02720, 0.03793, 0.05553, 0.07303,
+        0.10508, 0.14077, 0.20230, 0.27040, 0.38637, 0.51701, 0.74645, 1.00000
+    };
+    const uint16_t base = 0x188;
+    int32_t        full = 0;
+
+    config_base = 0;
+    config_irq  = 0;
+    void *dev   = pc98_86_device.init(&pc98_86_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+    reg(base, 0, 0x00, 0x40);
+    reg(base, 0, 0x01, 0x00);
+    reg(base, 0, 0x07, 0x3f); /* No tone or noise: a steady level. */
+    /* Reach full volume by the envelope as well: it holds at level 31. */
+    reg(base, 0, 0x0b, 0x01);
+    reg(base, 0, 0x0c, 0x00);
+    reg(base, 0, 0x0d, 0x0d);
+    for (int volume = 16; volume >= 0; volume--) {
+        int32_t buffer[SOUNDBUFLEN * 2];
+
+        reg(base, 0, 0x08, (uint8_t) volume);
+        for (unsigned pass = 0; pass < 2; pass++) { /* The first settles the step. */
+            memset(buffer, 0, sizeof(buffer));
+            sound_pos_global = SOUNDBUFLEN;
+            first_mix(buffer, SOUNDBUFLEN, mix_priv);
+            sound_pos_global = 0;
+        }
+        const int32_t peak = stereo_peak(buffer, 0, SOUNDBUFLEN, 0);
+        CHECK(peak == stereo_peak(buffer, 0, SOUNDBUFLEN, 1));
+        if (volume == 16) {
+            full = peak;
+        } else {
+            const double want = full * level[volume];
+            CHECK(peak >= want - 1.5 && peak <= want + 1.5);
+        }
+    }
+    CHECK(full >= 2006 && full <= 2012); /* 16382 * 2/3 * the SSG gain / 8 */
+    pc98_86_device.close(dev);
+    config_irq = 3;
+}
+
+/* Point the ADPCM unit at a start address, up to the top of memory. */
+static void
+opna_adpcm_setup(uint16_t base, uint8_t control, uint16_t start)
+{
+    reg(base, 1, 0x00, 0x01);
+    reg(base, 1, 0x10, 0x80);
+    reg(base, 1, 0x00, 0x20);
+    reg(base, 1, 0x01, control);
+    reg(base, 1, 0x02, start & 0xff);
+    reg(base, 1, 0x03, start >> 8);
+    reg(base, 1, 0x04, 0xff);
+    reg(base, 1, 0x05, 0xff);
+    reg(base, 1, 0x0c, 0xff);
+    reg(base, 1, 0x0d, 0xff);
+}
+
+static void
+test_86_adpcm_without_ram(void)
+{
+    /* Start in 32-byte units, and the byte 8-bit mode reads there. */
+    static const struct {
+        uint16_t start;
+        uint8_t  want;
+    } page[] = {
+        { 0x0000, 0x01 }, { 0x0010, 0x01 }, { 0x0020, 0x03 }, { 0x0080, 0x09 },
+        { 0x0550, 0x55 }, { 0x0aa0, 0xab }, { 0x0ff0, 0xff }, { 0x1000, 0x01 },
+        { 0x1230, 0x23 }, { 0x1ff0, 0xff }
+    };
+    const uint16_t base = 0x188;
+
+    config_base = 0;
+    config_irq  = 0;
+    void *dev   = pc98_86_device.init(&pc98_86_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+    outb(0xa460, 0x01);
+    for (unsigned n = 0; n < sizeof(page) / sizeof(page[0]); n++) {
+        opna_adpcm_setup(base, 0x02, page[n].start);
+        (void) read_reg(base, 1, 0x08); /* Two dummy reads. */
+        (void) read_reg(base, 1, 0x08);
+        for (unsigned i = 0; i < 512; i++)
+            CHECK(read_reg(base, 1, 0x08) == page[n].want);
+        /* 1-bit DRAM and ROM modes read FFh. */
+        for (unsigned control = 0; control < 4; control++) {
+            if (control == 2)
+                continue;
+            opna_adpcm_setup(base, control, page[n].start);
+            (void) read_reg(base, 1, 0x08);
+            (void) read_reg(base, 1, 0x08);
+            CHECK(read_reg(base, 1, 0x08) == 0xff);
+        }
+    }
+
+    /* Data written does not come back, so software finds no RAM. */
+    opna_adpcm_setup(base, 0x02, 0);
+    reg(base, 1, 0x00, 0x60);
+    for (unsigned i = 0; i < 32; i++)
+        reg(base, 1, 0x08, 0x5a);
+    opna_adpcm_setup(base, 0x02, 0);
+    (void) read_reg(base, 1, 0x08);
+    (void) read_reg(base, 1, 0x08);
+    CHECK(read_reg(base, 1, 0x08) == 0x01);
+
+    /* Playback sees the same bytes: 01h climbs, where FFh falls. */
+    for (unsigned control = 0; control <= 2; control += 2) {
+        int32_t buffer[SOUNDBUFLEN * 2] = { 0 };
+
+        opna_adpcm_setup(base, 0xc0 | control, 0);
+        reg(base, 1, 0x09, 0x00);
+        reg(base, 1, 0x0a, 0x80);
+        reg(base, 1, 0x0b, 0xff);
+        reg(base, 1, 0x00, 0xa0);
+        sound_pos_global = SOUNDBUFLEN;
+        first_mix(buffer, SOUNDBUFLEN, mix_priv);
+        sound_pos_global = 0;
+        const int32_t last = buffer[SOUNDBUFLEN * 2 - 2];
+        CHECK(control ? (last > 100) : (last < -100));
+    }
+    pc98_86_device.close(dev);
+    config_irq = 3;
+}
+
+static void
 test_86_opna_with_internal_pcm(void)
 {
     /* The Xe10 firmware writes 73h to A460h with the built-in sound on, and
@@ -1159,61 +1291,61 @@ test_opna_direct_dac(void)
     reg(base, 1, 0x0e, 0x40);
     reg(base, 1, 0x01, 0xc4); /* DA/AD=1, SAMPLE=0 */
     render_audio(buffer, 512);
-    CHECK(range_in(buffer, 16, 512, 0, 0, 0));
-    CHECK(range_in(buffer, 16, 512, 1, 0, 0));
+    CHECK(range_in(buffer, 64, 512, 0, 0, 0));
+    CHECK(range_in(buffer, 64, 512, 1, 0, 0));
 
     reg(base, 1, 0x01, 0xc8); /* SAMPLE=1, DA/AD=0 (A/D mode) */
     render_audio(buffer, 512);
-    CHECK(range_in(buffer, 16, 512, 0, 0, 0));
-    CHECK(range_in(buffer, 16, 512, 1, 0, 0));
+    CHECK(range_in(buffer, 64, 512, 0, 0, 0));
+    CHECK(range_in(buffer, 64, 512, 1, 0, 0));
     CHECK(read_reg(base, 1, 0x0f) == 0x00);
 
     /* Direct DAC active: signed 8-bit two's complement scaling & sign. */
     reg(base, 1, 0x01, 0xcc); /* SAMPLE=1, DA/AD=1, L+R */
     reg(base, 1, 0x0e, 0x40); /* +64 -> ~+16384 */
     render_audio(buffer, 512);
-    CHECK(range_in(buffer, 16, 512, 0, 16384 - 512, 16384 + 512));
-    CHECK(range_in(buffer, 16, 512, 1, 16384 - 512, 16384 + 512));
+    CHECK(range_in(buffer, 64, 512, 0, 16384 - 512, 16384 + 512));
+    CHECK(range_in(buffer, 64, 512, 1, 16384 - 512, 16384 + 512));
 
     reg(base, 1, 0x0e, 0xc0); /* -64 -> ~-16384 */
     render_audio(buffer, 512);
-    CHECK(range_in(buffer, 16, 512, 0, -16384 - 512, -16384 + 512));
-    CHECK(range_in(buffer, 16, 512, 1, -16384 - 512, -16384 + 512));
+    CHECK(range_in(buffer, 64, 512, 0, -16384 - 512, -16384 + 512));
+    CHECK(range_in(buffer, 64, 512, 1, -16384 - 512, -16384 + 512));
 
     reg(base, 1, 0x0e, 0x00); /* 0 -> 0 */
     render_audio(buffer, 512);
-    CHECK(range_in(buffer, 16, 512, 0, 0, 0));
-    CHECK(range_in(buffer, 16, 512, 1, 0, 0));
+    CHECK(range_in(buffer, 64, 512, 0, 0, 0));
+    CHECK(range_in(buffer, 64, 512, 1, 0, 0));
 
     /* Left-only and right-only panning. */
     reg(base, 1, 0x0e, 0x40);
     reg(base, 1, 0x01, 0x8c); /* Left only */
     render_audio(buffer, 512);
-    CHECK(range_in(buffer, 16, 512, 0, 16384 - 512, 16384 + 512));
-    CHECK(range_in(buffer, 16, 512, 1, 0, 0));
+    CHECK(range_in(buffer, 64, 512, 0, 16384 - 512, 16384 + 512));
+    CHECK(range_in(buffer, 64, 512, 1, 0, 0));
 
     reg(base, 1, 0x01, 0x4c); /* Right only */
     render_audio(buffer, 512);
-    CHECK(range_in(buffer, 16, 512, 0, 0, 0));
-    CHECK(range_in(buffer, 16, 512, 1, 16384 - 512, 16384 + 512));
+    CHECK(range_in(buffer, 64, 512, 0, 0, 0));
+    CHECK(range_in(buffer, 64, 512, 1, 16384 - 512, 16384 + 512));
 
     /* SPOFF=1 ($100=0x08), RESET=1 ($100=0x01) and $10F writes must not
      * mute or alter Direct DAC output. */
     reg(base, 1, 0x01, 0xcc);
     reg(base, 1, 0x00, 0x08);
     render_audio(buffer, 512);
-    CHECK(range_in(buffer, 16, 512, 0, 16384 - 512, 16384 + 512));
-    CHECK(range_in(buffer, 16, 512, 1, 16384 - 512, 16384 + 512));
+    CHECK(range_in(buffer, 64, 512, 0, 16384 - 512, 16384 + 512));
+    CHECK(range_in(buffer, 64, 512, 1, 16384 - 512, 16384 + 512));
 
     reg(base, 1, 0x00, 0x01);
     render_audio(buffer, 512);
-    CHECK(range_in(buffer, 16, 512, 0, 16384 - 512, 16384 + 512));
-    CHECK(range_in(buffer, 16, 512, 1, 16384 - 512, 16384 + 512));
+    CHECK(range_in(buffer, 64, 512, 0, 16384 - 512, 16384 + 512));
+    CHECK(range_in(buffer, 64, 512, 1, 16384 - 512, 16384 + 512));
 
     reg(base, 1, 0x0f, 0xa5);
     render_audio(buffer, 512);
-    CHECK(range_in(buffer, 16, 512, 0, 16384 - 512, 16384 + 512));
-    CHECK(range_in(buffer, 16, 512, 1, 16384 - 512, 16384 + 512));
+    CHECK(range_in(buffer, 64, 512, 0, 16384 - 512, 16384 + 512));
+    CHECK(range_in(buffer, 64, 512, 1, 16384 - 512, 16384 + 512));
 
     reg(base, 1, 0x00, 0x00);
     reg(base, 1, 0x01, 0xc0);
@@ -1221,19 +1353,19 @@ test_opna_direct_dac(void)
     /* YM3016 output mux replacement + SSG independence. */
     reg(base, 0, 0x28, 0xf4); /* Re-key FM ch 4. */
     render_audio(buffer, 512);
-    CHECK(stereo_peak(buffer, 16, 512, 0) > 100);
-    CHECK(stereo_peak(buffer, 16, 512, 1) > 100);
+    CHECK(stereo_peak(buffer, 64, 512, 0) > 100);
+    CHECK(stereo_peak(buffer, 64, 512, 1) > 100);
 
     reg(base, 1, 0x0e, 0x00);
     reg(base, 1, 0x01, 0xcc); /* Direct DAC replaces FM with 0. */
     render_audio(buffer, 512);
-    CHECK(stereo_peak(buffer, 16, 512, 0) == 0);
-    CHECK(stereo_peak(buffer, 16, 512, 1) == 0);
+    CHECK(stereo_peak(buffer, 64, 512, 0) == 0);
+    CHECK(stereo_peak(buffer, 64, 512, 1) == 0);
 
     reg(base, 1, 0x01, 0xc8); /* A/D mode also mutes FM. */
     render_audio(buffer, 512);
-    CHECK(stereo_peak(buffer, 16, 512, 0) == 0);
-    CHECK(stereo_peak(buffer, 16, 512, 1) == 0);
+    CHECK(stereo_peak(buffer, 64, 512, 0) == 0);
+    CHECK(stereo_peak(buffer, 64, 512, 1) == 0);
     CHECK(read_reg(base, 1, 0x0f) == 0x00);
 
     /* SSG tone remains audible while Direct DAC replaces FM. */
@@ -1243,15 +1375,15 @@ test_opna_direct_dac(void)
     reg(base, 0, 0x07, 0x3e);
     reg(base, 0, 0x08, 0x0f);
     render_audio(buffer, 512);
-    CHECK(stereo_peak(buffer, 16, 512, 0) > 50);
-    CHECK(stereo_peak(buffer, 16, 512, 1) > 50);
+    CHECK(stereo_peak(buffer, 64, 512, 0) > 50);
+    CHECK(stereo_peak(buffer, 64, 512, 1) > 50);
 
     /* Clear Direct DAC and mute SSG: FM immediately resumes. */
     reg(base, 0, 0x08, 0x00);
     reg(base, 1, 0x01, 0xc0);
     render_audio(buffer, 512);
-    CHECK(stereo_peak(buffer, 16, 512, 0) > 100);
-    CHECK(stereo_peak(buffer, 16, 512, 1) > 100);
+    CHECK(stereo_peak(buffer, 64, 512, 0) > 100);
+    CHECK(stereo_peak(buffer, 64, 512, 1) > 100);
 
     pc98_speakboard_device.close(dev);
     CHECK(active_count == 0);
@@ -1820,6 +1952,54 @@ test_opna_eos_on_stop(void)
     CHECK(active_count == 0);
 }
 
+/* Squared amplitude of one frequency in the left channel; twocos is
+ * 2 * cos(2 * pi * f / 48000). The buffer must hold whole cycles of it. */
+static double
+tone_power(const int32_t *buffer, double twocos)
+{
+    double s1 = 0.0;
+    double s2 = 0.0;
+
+    for (unsigned i = 0; i < SOUNDBUFLEN; i++) {
+        const double s0 = buffer[i * 2] + twocos * s1 - s2;
+        s2              = s1;
+        s1              = s0;
+    }
+    return (s1 * s1 + s2 * s2 - twocos * s1 * s2) * 4.0 / ((double) SOUNDBUFLEN * SOUNDBUFLEN);
+}
+
+static void
+test_86_ssg_aliasing(void)
+{
+    /* A 15.6 kHz square wave has its third harmonic at 46.8 kHz, which must
+     * not come out as a 1.2 kHz tone. */
+    const uint16_t base = 0x188;
+    int32_t        buffer[SOUNDBUFLEN * 2];
+
+    config_base = 0;
+    config_irq  = 0;
+    void *dev   = pc98_86_device.init(&pc98_86_device);
+    CHECK(dev != NULL);
+    if (!dev)
+        return;
+    reg(base, 0, 0x00, 0x08);
+    reg(base, 0, 0x01, 0x00);
+    reg(base, 0, 0x07, 0x3e);
+    reg(base, 0, 0x08, 0x0f);
+    for (unsigned pass = 0; pass < 2; pass++) { /* The first settles the step. */
+        memset(buffer, 0, sizeof(buffer));
+        sound_pos_global = SOUNDBUFLEN;
+        first_mix(buffer, SOUNDBUFLEN, mix_priv);
+        sound_pos_global = 0;
+    }
+    const double tone  = tone_power(buffer, -0.90798099947909); /* 15600 Hz */
+    const double alias = tone_power(buffer, 1.97537668119028);  /* 1200 Hz */
+    CHECK(tone > 250000.0);
+    CHECK(alias < tone / 1000000.0); /* 60 dB down; picking samples gives about 10. */
+    pc98_86_device.close(dev);
+    config_irq = 3;
+}
+
 int
 main(void)
 {
@@ -1836,6 +2016,8 @@ main(void)
     test_86_internal();
     test_pcm_internal_86_id();
     test_86_opna_mask();
+    test_86_ssg_levels();
+    test_86_adpcm_without_ram();
     test_86_opna_with_internal_pcm();
     test_wsn_internal_pcm_id();
     test_86_joystick(0, 0x188);
@@ -1849,6 +2031,7 @@ main(void)
     test_opna_zero_flag_quiet();
     test_opna_sar_threshold();
     test_opna_eos_on_stop();
+    test_86_ssg_aliasing();
     printf("PC-98 sound: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }

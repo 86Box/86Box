@@ -15,11 +15,19 @@
  *          reads and writes, and their own mixing, so they get a small
  *          bridge of their own here rather than more special cases there.
  */
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <stdexcept>
 #include <type_traits>
 
+#include "resid-fp/resample/TwoPassSincResampler.h"
+#include "resid-fp/resample/ZeroOrderResampler.h"
+/* siddefs-fp.h and 86box.h each define these. */
+#undef LIKELY
+#undef UNLIKELY
 #include "ymfm/ymfm.h"
 #include "ymfm/ymfm_opn.h"
 
@@ -33,12 +41,63 @@ extern "C" {
 #include <86box/plat_unused.h>
 }
 
-/* Fraction bits of the chip-to-host rate ratio. At 10, truncating e.g.
- * 48000 / 998400 played the OPNA 0.47% (8 cents) sharp; at 24 the error is
- * under 1 ppm, and the counters stay well inside their types. */
-#define RSM_FRAC 24
-
 namespace {
+
+/*
+ * Chip rate to host rate, through reSID-fp's sinc resampler: ymfm generates the
+ * OPN chips at up to a quarter of their clock, about 1 MHz like a SID, and
+ * whatever is above half the host rate has to be filtered out first or it folds
+ * into the audible range. It only goes down in rate, which holds for every chip
+ * here at the 48 kHz sound.c mixes at.
+ */
+class opn_resampler {
+public:
+    void
+    configure(uint32_t chip_rate, uint32_t host_rate)
+    {
+        if ((chip_rate == m_chip_rate) && (host_rate == m_host_rate))
+            return;
+        m_chip_rate = chip_rate;
+        m_host_rate = host_rate;
+        chip_rate   = std::max(chip_rate, host_rate);
+        for (auto &ch : m_ch) {
+            try {
+                /* Near the host rate (YM3438) the first of two passes would be
+                 * 1:1, and its unity coefficient overflows to -1. */
+                if (chip_rate < host_rate * 2u)
+                    ch.reset(new reSIDfp::SincResampler(chip_rate, host_rate, 20000.0));
+                else
+                    ch.reset(reSIDfp::TwoPassSincResampler::create(chip_rate, host_rate));
+            } catch (const std::invalid_argument &) {
+                /* A ratio its sample history cannot hold. */
+                ch.reset(new reSIDfp::ZeroOrderResampler(chip_rate, host_rate));
+            }
+        }
+    }
+
+    void
+    clear()
+    {
+        for (auto &ch : m_ch)
+            ch->reset();
+    }
+
+    /* Takes one sample at the chip rate; true when a host sample is ready. */
+    bool
+    input(const int32_t *in)
+    {
+        const bool ready = m_ch[0]->input(in[0]);
+        m_ch[1]->input(in[1]); /* Same rates, so ready at the same time. */
+        return ready;
+    }
+
+    int32_t output(int ch) const { return m_ch[ch]->output(); }
+
+private:
+    uint32_t                            m_chip_rate = 0;
+    uint32_t                            m_host_rate = 0;
+    std::unique_ptr<reSIDfp::Resampler> m_ch[2];
+};
 
 class pc98_opn_base {
 public:
@@ -56,6 +115,7 @@ public:
     virtual void set_output_enabled(bool enabled)                = 0;
     virtual void set_output_gain(int32_t gain)                   = 0;
     virtual void set_ssg_gain(int32_t gain)                      = 0;
+    virtual void set_ssg_levels(const int16_t *levels)           = 0;
     virtual bool set_adpcm_ram(bool enabled)                     = 0;
 
     uint8_t port_a = 0xffu;
@@ -72,9 +132,8 @@ public:
         , m_priv(priv)
     {
         m_clock_us = 1000000.0 / (double) m_clock;
-        update_rateratio();
+        update_resampler();
         std::memset(m_samples, 0, sizeof(m_samples));
-        std::memset(m_oldsamples, 0, sizeof(m_oldsamples));
         std::memset(m_buffer, 0, sizeof(m_buffer));
 
         timer_add(&m_timers[0], pc98_opn_chip::timer_callback<0>, this, 0);
@@ -117,16 +176,16 @@ public:
             timer_disable(&timer);
         timer_disable(&m_busy_timer);
         m_buffer_pos = 0;
-        m_samplecnt  = 0;
+        m_resampler.clear();
         std::memset(m_samples, 0, sizeof(m_samples));
-        std::memset(m_oldsamples, 0, sizeof(m_oldsamples));
         std::memset(m_buffer, 0, sizeof(m_buffer));
-        update_rateratio();
+        update_resampler();
         m_extended       = false;
         m_output_enabled = true;
         m_address_port   = 0;
         m_address_data   = 0;
         m_irq_enable     = 0x1f;
+        m_adpcm_control  = 0;
         m_chip.reset();
         if constexpr (ChipType::OUTPUTS == 2) {
             /* ymfm's YM2612/YM3438 reset only resets the FM engine. The
@@ -169,6 +228,10 @@ public:
                 m_irq_enable = data;
                 data         = (data & 0x7fu) | (m_extended ? 0x80u : 0u);
             }
+        }
+        if constexpr (std::is_same_v<ChipType, ymfm::ym2608>) {
+            if ((addr == 3u) && (m_address_port == 2u) && (m_address_data == 0x01u))
+                m_adpcm_control = data;
         }
         m_chip.write(addr, data);
     }
@@ -223,6 +286,15 @@ public:
         m_ssg_gain = gain;
     }
 
+    void
+    set_ssg_levels(const int16_t *levels) override
+    {
+        if constexpr (std::is_same_v<ChipType, ymfm::ym2608>) {
+            update_to(now());
+            m_chip.ssg_amplitudes(levels);
+        }
+    }
+
     bool
     set_adpcm_ram(bool enabled) override
     {
@@ -251,7 +323,7 @@ public:
     void
     generate(int32_t *buf, uint32_t frames) override
     {
-        update_rateratio();
+        update_resampler();
         /*
          * sound_poll() calls handlers at the end of the output buffer.  YM
          * writes have already advanced the chip to sound_pos_global, so
@@ -282,18 +354,12 @@ public:
     }
 
     void
-    update_rateratio()
+    update_resampler()
     {
         const uint32_t output_rate = (sound_sample_rate > 0)
             ? (uint32_t) sound_sample_rate
             : SOUND_FREQ;
-        const uint32_t chip_rate   = m_chip.sample_rate(m_clock);
-
-        m_rateratio = (chip_rate != 0)
-            ? (uint32_t) (((uint64_t) output_rate << RSM_FRAC) / chip_rate)
-            : (1u << RSM_FRAC);
-        if (!m_rateratio)
-            m_rateratio = 1;
+        m_resampler.configure(m_chip.sample_rate(m_clock), output_rate);
     }
 
     void
@@ -319,20 +385,14 @@ public:
     generate_samples(int32_t *buf, uint32_t frames)
     {
         for (uint32_t i = 0; i < frames; i++) {
-            while (m_samplecnt >= m_rateratio) {
-                m_oldsamples[0] = m_samples[0];
-                m_oldsamples[1] = m_samples[1];
+            do
                 step();
-                m_samplecnt -= m_rateratio;
-            }
-
-            const int32_t l = (int32_t) ((m_oldsamples[0] * (int64_t) (m_rateratio - m_samplecnt) + m_samples[0] * (int64_t) m_samplecnt) / m_rateratio);
-            const int32_t r = (int32_t) ((m_oldsamples[1] * (int64_t) (m_rateratio - m_samplecnt) + m_samples[1] * (int64_t) m_samplecnt) / m_rateratio);
+            while (!m_resampler.input(m_samples));
+            const int32_t l = m_resampler.output(0);
+            const int32_t r = m_resampler.output(1);
 
             buf[i * 2]     = m_output_enabled ? (int32_t) (((int64_t) l * m_output_gain) / PC98_OPN_GAIN_UNITY) : 0;
             buf[i * 2 + 1] = m_output_enabled ? (int32_t) (((int64_t) r * m_output_gain) / PC98_OPN_GAIN_UNITY) : 0;
-
-            m_samplecnt += 1 << RSM_FRAC;
         }
     }
 
@@ -402,7 +462,19 @@ public:
                 return 0u;
 
             case ymfm::ACCESS_ADPCM_B:
-                return m_ram ? m_ram[address & (PC98_OPNA_RAM_SIZE - 1u)] : 0xffu;
+                if (m_ram)
+                    return m_ram[address & (PC98_OPNA_RAM_SIZE - 1u)];
+                /*
+                 * With no RAM, 8-bit DRAM mode (control 2 bits 1:0 = 10b)
+                 * reads back the address: the data pins keep the column
+                 * (address >> 9) the chip has just driven on them. Bit 0 has
+                 * a pin of its own, DT0, which floats high. A real -86's
+                 * playback matches this. Its CPU reads also turn some 0s
+                 * into 1s, which is not modelled.
+                 */
+                if ((m_adpcm_control & 0x03u) == 0x02u)
+                    return (uint8_t) (((address >> 9) & 0xfeu) | 0x01u);
+                return 0xffu;
 
             default:
                 return 0u;
@@ -493,10 +565,8 @@ private:
     uint32_t m_clock;
     double   m_clock_us      = 0.0;
     bool     m_busy          = false;
-    uint32_t m_rateratio     = 1u << RSM_FRAC;
-    uint32_t m_samplecnt     = 0u;
+    opn_resampler m_resampler;
     int32_t  m_samples[2]    = { 0, 0 };
-    int32_t  m_oldsamples[2] = { 0, 0 };
     int32_t  m_buffer[SOUNDBUFLEN * 2] { };
     uint32_t m_buffer_pos = 0;
     const int *m_clock_ptr = nullptr;
@@ -515,6 +585,7 @@ private:
     uint32_t       m_address_port   = 0u;
     uint8_t        m_address_data   = 0u;
     uint8_t        m_irq_enable     = 0x1fu;
+    uint8_t        m_adpcm_control  = 0u;
     uint8_t        m_board_irq      = 3u;
 
     static constexpr uint32_t TIMER_COUNT =
@@ -632,6 +703,13 @@ pc98_opn_set_ssg_gain(pc98_opn_t *chip, int32_t gain)
 {
     if (chip && chip->chip)
         chip->chip->set_ssg_gain(gain);
+}
+
+void
+pc98_opn_set_ssg_levels(pc98_opn_t *chip, const int16_t *levels)
+{
+    if (chip && chip->chip)
+        chip->chip->set_ssg_levels(levels);
 }
 
 int

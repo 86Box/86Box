@@ -256,14 +256,15 @@ as 64 dwords. The sampler expects green at `(4, 4)`, red at `(24, 4)`,
 and background at `(40, 4)`, and exits 0 with `PASS` when all three match.
 
 `gen_ckfn.py` uploads the same two-color texture into local VRAM and
-sweeps the legacy `CLR_CMP_FCN_3D` field across six triangle bands. Its
+sweeps the `CLR_CMP_FCN_3D` field across seven triangle bands. Its
 arguments are decimal function codes or `function:mask`, with a hex mask;
-the defaults are `0`, `3`, `1`, `2`, `1:0`, and `3:0`. Supply the same band
+the defaults are `0`, `3`, `1`, `2`, `1:0`, `3:0`, and `2:0`. Supply the same band
 arguments after the VRAM path when running `sample_ckfn.py`. The sampler
 prints two sample dwords and green, red, background, and other pixel
 counts per band; it does not assert a pass/fail verdict. With the default
-bands, triangles appear in bands 0, 1, 3, and 5. Function 1 rejects every
-texel, leaving bands 2 and 4 as background.
+bands, triangles appear in bands 0, 1, 3, and 6. Function 1 rejects every
+texel, and so does function 3 with mask 0, leaving bands 2, 4, and 5 as
+background.
 
 The synthetic streams have no ring fetches or indirect buffers. The
 local-VRAM sweep serves no bus reads, while the host-texture stream

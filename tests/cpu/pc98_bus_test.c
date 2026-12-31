@@ -5,6 +5,7 @@
 CPU_DEFINE_TEST_STUB();
 uint64_t        tsc;
 int             machine;
+vga_window_t    vga_window;
 const machine_t machines[] = {
     { .internal_name = "pc9801vx",  .bus_flags = MACHINE_PC98 },
     { .internal_name = "pc9801bx4", .bus_flags = MACHINE_PC98 },

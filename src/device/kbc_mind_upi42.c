@@ -53,11 +53,12 @@
 #define KBC_MINDSET_REG_MONTH   0x07
 #define KBC_MINDSET_REG_YEAR    0x08 /* from 1900 */
 #define KBC_MINDSET_REG_KEY     0x0c /* the last byte from the keyboard */
-#define KBC_MINDSET_REG_CONFIG  0x1d
 
 #define KBC_MINDSET_STATUS_OFF  0x08 /* power off at the end of the minute */
-#define KBC_MINDSET_CONFIG_TV   0x10 /* television, not RGB monitor */
-#define KBC_MINDSET_CONFIG_SET  0x20 /* the user has been through the screen */
+
+#define KBC_MINDSET_P2_LED_YELLOW (1 << 0)
+#define KBC_MINDSET_P2_LED_GREEN  (1 << 1)
+#define KBC_MINDSET_P2_LED_RED    (1 << 2)
 
 /* Where the firmware's main loop starts once it has cleared its RAM. */
 #define KBC_MINDSET_MAIN_LOOP   0x100
@@ -86,9 +87,10 @@ struct kbc_mindset {
     uint8_t    rom[KBC_MINDSET_ROM_SIZE];
     uint64_t   tsc;  /* emulated time the firmware has been run to */
     uint64_t   acc;  /* fractional machine cycles it is owed */
+    uint8_t    idx;  /* register index latched from the index port */
     int        irq;  /* the firmware's INT pin, the other driver of INT3 */
     int        p27;  /* P2.7: the firmware drives INT3 low to signal */
-    uint8_t    idx;  /* register index latched from the index port */
+    int        beep; /* P2.5: active-low beeper drive */
 
     pc_timer_t timer;     /* the on-demand advancement slice timer */
     pc_timer_t rtc_timer; /* the one-second tick */
@@ -184,21 +186,38 @@ kbc_mindset_irq_out(void *priv, int level)
     kbc_mindset_update_int3(dev);
 }
 
-/* The firmware's P2 carries the three front LEDs in bits 0-2 and the module
-   sockets' mode in bit 6: low puts every socket's window into its ID mode,
-   high gives them back to the modules. Bit 7 is the INT3 line, driven low
-   while the firmware has something for the host. The BIOS sets and clears
-   bit 6 around its scan for installed modules. */
+/* The firmware's P2 carries the three front LEDs in bits 0-2, the black-and-white
+   television control in bit 4, the active-low beeper drive in bit 5, and the module
+   sockets' mode in bit 6: low puts every socket's window into its ID mode, high
+   gives them back to the modules. Bit 7 is the INT3 line, driven low while the
+   firmware has something for the host. The BIOS sets and clears bit 6 around
+   its scan for installed modules. */
 static void
 kbc_mindset_port_out(void *priv, int port, uint8_t val)
 {
     kbc_mindset_t *dev = priv;
+    int            beep;
 
     if ((dev == NULL) || (port != 2))
         return;
 
     if ((dev->hooks != NULL) && (dev->hooks->module_window_id != NULL))
         dev->hooks->module_window_id(!(val & 0x40));
+
+    if ((dev->hooks != NULL) && (dev->hooks->front_leds != NULL))
+        dev->hooks->front_leds(!(val & KBC_MINDSET_P2_LED_RED),
+                               !(val & KBC_MINDSET_P2_LED_YELLOW),
+                               !(val & KBC_MINDSET_P2_LED_GREEN));
+
+    if ((dev->hooks != NULL) && (dev->hooks->display_bw != NULL))
+        dev->hooks->display_bw(!!(val & 0x10));
+
+    beep = !(val & 0x20);
+    if (dev->beep != beep) {
+        dev->beep = beep;
+        if ((dev->hooks != NULL) && (dev->hooks->beeper != NULL))
+            dev->hooks->beeper(beep);
+    }
 
     if (dev->p27 != !(val & 0x80)) {
         dev->p27 = !(val & 0x80);
@@ -365,18 +384,6 @@ mind_sys_data_write(UNUSED(uint16_t port), uint8_t val, void *priv)
         dev->nvr.regs[dev->idx & (KBC_MINDSET_REGS - 1)] = val;
         nvr_dosave = 1;
     }
-
-    /* Register 9Dh is the stored configuration; bit 4 names the display
-       device the BIOS is working for (1 = television, 0 = RGB monitor).
-       The BIOS saves the byte and reloads the palette in that device's
-       format whenever the configuration changes it, so the display
-       processor has to decode the palette the same way. This is only an
-       encoding choice, not an output switch: the board drives the TV/RF,
-       composite and RGB connectors at once, and the supervisor processor
-       has no hand in the video path at all. */
-    if ((dev->idx == 0x9d) && (dev->hooks != NULL) &&
-        (dev->hooks->display_device != NULL))
-        dev->hooks->display_device((val & KBC_MINDSET_CONFIG_TV) != 0);
 }
 
 static uint16_t
@@ -420,7 +427,7 @@ kbc_mindset_sync_clock(uint8_t *regs)
     }
     nvr_time_get(&tm);
 
-    /* The internal clock's weekday is only an approximation. */
+    /* The controller's own date is taken over without its weekday. */
     year       = tm.tm_year + 1900 - (tm.tm_mon < 2);
     tm.tm_wday = (year + (year / 4) - (year / 100) + (year / 400) + offset[tm.tm_mon] + tm.tm_mday) % 7;
 
@@ -473,15 +480,6 @@ kbc_mindset_sys_set_hooks(kbc_mindset_t *dev, const kbc_mindset_hooks_t *hooks)
 
     dev->hooks = hooks;
     kbc_mindset_restore(dev);
-
-    /* Without a stored configuration the BIOS's own defaults name the
-       television, so the palette arrives in the TV format until the BIOS saves
-       one and reloads the palette. */
-    if ((hooks != NULL) && (hooks->display_device != NULL)) {
-        const uint8_t config = dev->nvr.regs[KBC_MINDSET_REG_CONFIG];
-
-        hooks->display_device(!(config & KBC_MINDSET_CONFIG_SET) || (config & KBC_MINDSET_CONFIG_TV));
-    }
 }
 
 static void *

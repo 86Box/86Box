@@ -681,16 +681,24 @@ cmd646_init(const device_t *info)
         device_add(&ide_pci_ter_qua_2ch_device);
     }
 
+    /* Another card may have the channels already: a second one of this kind, or
+       any other for the tertiary and quaternary. Then this one stays out. */
+    dev->single_channel = !!(info->local & 0x20000);
+
+    dev->bm[0] = device_add_inst(&sff8038i_device, first + 1);
+    if ((dev->bm[0] != NULL) && !dev->single_channel)
+        dev->bm[1] = device_add_inst(&sff8038i_device, first + 2);
+
+    if ((dev->bm[0] == NULL) || (!dev->single_channel && (dev->bm[1] == NULL))) {
+        warning("%s: no IDE board is free for its channels\n", info->name);
+        free(dev);
+        return NULL;
+    }
+
     if (info->local & CMD64X_ONBOARD)
         pci_add_card(PCI_ADD_IDE, cmd646_pci_read, cmd646_pci_write, dev, &dev->pci_slot);
     else
         pci_add_card(PCI_ADD_NORMAL, cmd646_pci_read, cmd646_pci_write, dev, &dev->pci_slot);
-
-    dev->single_channel = !!(info->local & 0x20000);
-
-    dev->bm[0] = device_add_inst(&sff8038i_device, first + 1);
-    if (!dev->single_channel)
-        dev->bm[1] = device_add_inst(&sff8038i_device, first + 2);
 
     ide_set_bus_master(first, cmd646_bus_master_dma_0, cmd646_set_irq_0, dev);
     if (!dev->single_channel)

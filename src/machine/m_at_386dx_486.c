@@ -60,8 +60,9 @@ static const device_config_t exp4349_config[] = {
         .spinner        = { 0 },
         .selection      = { { 0 } },
         .bios           = {
+            /* TODO: add their 2.1 revision BIOS as it has been recently dumped and added into its The Retro Web entry */
             {
-                .name          = "PhoenixBIOS 4.03",
+                .name          = "PhoenixBIOS 4.03 - Revision 09/14/94", // Probably 1.2?
                 .internal_name = "exp4349",
                 .bios_type     = BIOS_NORMAL,
                 .files_no      = 1,
@@ -70,7 +71,7 @@ static const device_config_t exp4349_config[] = {
                 .files         = { "roms/machines/exp4349/biosdump.bin", "" }
             },
             {
-                .name          = "PhoenixBIOS 4.04",
+                .name          = "PhoenixBIOS 4.04 - Revision 2.3 (05/29/95)",
                 .internal_name = "exp4349_404",
                 .bios_type     = BIOS_NORMAL,
                 .files_no      = 1,

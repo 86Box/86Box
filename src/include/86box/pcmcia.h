@@ -147,7 +147,13 @@ extern int         pcmcia_card_is_network(int card);
 extern int         pcmcia_card_is_scsi(int card);
 extern int         pcmcia_card_is_cardbus(int card);   /* a 32-bit card */
 extern int         pcmcia_card_is_usb(int card);       /* a USB host controller card */
-/* A USB card is saved for a socket, with the controller fitted. */
+/* The sockets machine m has with controller ctl fitted, and whether card type
+   `card` can go in socket s of them.  Both answer from the settings, not from
+   the controllers that are running: for the Settings dialog, and before a
+   hard reset has made them. */
+extern int         pcmcia_config_sockets(int m, int ctl);
+extern int         pcmcia_config_card_fits(int card, int s, int m, int ctl);
+/* A USB card is saved for a socket that can take it. */
 extern int         pcmcia_usb_card_set(void);
 /* Whether the machine gets a USB bus from the slots, as device_is_valid()
    judges it: by the Settings dialog's choice while it is open
@@ -304,6 +310,8 @@ extern int pccard_cis_3c589d(uint8_t *buf);
 extern int pccard_cis_apa1460(uint8_t *buf);
 /* The Hayes Accura 56K PC Card's, with where its configuration registers are. */
 extern int pccard_cis_accura56k(uint8_t *buf, uint32_t *cfg_base);
+/* The Megahertz XJ/CC5560's (card 0), the XJ/CC1560's (1) or that of the IBM 56K (2). */
+extern int pccard_cis_megahertz(uint8_t *buf, int card, uint32_t *cfg_base);
 /* A multi-function card's: into buf (512 bytes), with where each function's
    configuration registers are. */
 extern int pccard_cis_3c562d(uint8_t *buf, const uint8_t mac[6], uint32_t *lan_cfg, uint32_t *modem_cfg);

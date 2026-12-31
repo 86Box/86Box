@@ -470,6 +470,9 @@ typedef struct x54x_t {
     double media_period;
     double ha_bps; /* bytes per second */
 
+    double bios_period; /* how long the current BIOS command takes, in us */
+    int    bios_emboi;  /* an EMBOI sent during a BIOS command is waiting for its parameter */
+
     /* 8 bytes */
     char *bios_path;  /* path to BIOS image file */
     char *mcode_path; /* path to microcode image file, needed by the AHA-1542CP */
@@ -514,6 +517,7 @@ typedef struct x54x_t {
 
     pc_timer_t timer;
     pc_timer_t ResetCB;
+    pc_timer_t bios_timer;
 
     Req_t Req;
 

@@ -1712,7 +1712,10 @@ nic_init(const device_t *info)
 static void
 nic_close(void *priv)
 {
-    free(priv);
+    TULIPState *s = (TULIPState *) priv;
+
+    netcard_close(s->nic);
+    free(s);
 }
 
 // clang-format off

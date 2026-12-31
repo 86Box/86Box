@@ -646,6 +646,10 @@ td0_initialize(void *priv)
     fseek(dev->fp, 0, SEEK_SET);
     (void) !fread(header, 1, 12, dev->fp);
     head_count = header[9];
+    if ((head_count < 1) || (head_count > 2)) {
+        td0_log("TD0: Invalid number of sides: %i\n", head_count);
+        return 0;
+    }
 
     if (header[0] == 't') {
         if (((header[4] / 10) % 10) == 2) {
@@ -939,7 +943,10 @@ td0_initialize(void *priv)
                 return 0;
             }
         }
-        dev->calculated_gap3_lengths[track][head] = (size_diff - minimum_gap4) / track_spt_adjusted;
+        if (track_spt_adjusted > 0)
+            dev->calculated_gap3_lengths[track][head] = (size_diff - minimum_gap4) / track_spt_adjusted;
+        else
+            dev->calculated_gap3_lengths[track][head] = 0;
 
         if ((uint32_t) offset >= imagebuf_size) {
             td0_log("TD0: Truncated next track header\n");

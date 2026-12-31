@@ -15,6 +15,7 @@
 #include <86box/version.h>
 #include <86box/video.h>
 
+#include "sdl_cmd.h"
 #include "sdl_monitor.h"
 
 #if ENABLE_READLINE
@@ -33,7 +34,7 @@ static dllimp_t libedit_imports[] = {
 };
 #endif
 
-extern int exit_event, fullscreen_pending;
+extern int exit_event;
 
 void
 monitor_init(void)
@@ -199,61 +200,26 @@ monitor_execute_line(char *line)
                 "version - print version and license information.\n"
                 "exit - exit " EMU_NAME ".\n");
         } else if (strncasecmp(xargv[0], "exit", 4) == 0) {
-            exit_event = 1;
+            sdl_cmd_exit();
         } else if (strncasecmp(xargv[0], "version", 7) == 0) {
-#ifndef EMU_GIT_HASH
-#    define EMU_GIT_HASH "0000000"
-#endif
+            char about[1024];
 
-#if defined(__aarch64__) || defined(_M_ARM64)
-#    define ARCH_STR "arm64"
-#elif defined(__x86_64) || defined(__x86_64__) || defined(__amd64) || defined(_M_X64)
-#    define ARCH_STR "x86_64"
-#else
-#    define ARCH_STR "unknown arch"
-#endif
-
-#ifdef USE_DYNAREC
-#    define DYNAREC_STR "dynarec"
-#else
-#    define DYNAREC_STR "no dynarec"
-#endif
-
-            printf(
-                "%s v%s [%s] [%s, %s]\n\n"
-                "An emulator of old computers\n"
-                "Authors: Miran Grča (OBattler), RichardG867, Jasmine Iwanek, TC1995, coldbrewed, Teemu Korhonen (Manaatti), "
-                "Joakim L. Gilje, Adrien Moulin (elyosh), Daniel Balsom (gloriouscow), Cacodemon345, Fred N. van Kempen (waltje), "
-                "Tiseno100, reenigne, and others.\n"
-                "With previous core contributions from Sarah Walker, leilei, JohnElliott, greatpsycho, and others.\n\n"
-                "Released under the GNU General Public License version 2 or later. See LICENSE for more information.\n",
-                EMU_NAME, EMU_VERSION_FULL, EMU_GIT_HASH, ARCH_STR, DYNAREC_STR);
+            sdl_cmd_about_text(about, sizeof(about));
+            printf("%s\n", about);
         } else if (strncasecmp(xargv[0], "fullscreen", 10) == 0) {
-            video_fullscreen   = video_fullscreen ? 0 : 1;
-            fullscreen_pending = 1;
+            sdl_cmd_toggle_fullscreen();
         } else if (strncasecmp(xargv[0], "screenshot", 10) == 0) {
-            startblit();
-            ++video_primary_monitor->mon_screenshots_raw;
-            endblit();
-            device_force_redraw();
+            sdl_cmd_take_raw_screenshot();
         } else if (strncasecmp(xargv[0], "pause", 5) == 0) {
-            run_status_t st;
-            runctl_status(&st);
-            if (!runctl_can_toggle_pause(&st))
+            if (!sdl_cmd_toggle_pause())
                 printf("Pause is controlled by automation or the debugger.\n");
-            else {
-                runctl_toggle_pause();
+            else
                 printf("%s", dopause ? "Paused.\n" : "Unpaused.\n");
-            }
         } else if (strncasecmp(xargv[0], "fastfwd", 7) == 0) {
-            run_status_t st;
-            runctl_status(&st);
-            if (!runctl_can_toggle_fast_forward(&st))
+            if (!sdl_cmd_toggle_fast_forward())
                 printf("Fast forward is controlled by automation.\n");
-            else {
-                runctl_toggle_fast_forward();
+            else
                 printf("%s", (runctl_mode() == RUN_MODE_FAST) ? "Fast forward on.\n" : "Fast forward off.\n");
-            }
         } else if (strncasecmp(xargv[0], "hardreset", 9) == 0) {
             pc_reset_hard();
         } else if (strncasecmp(xargv[0], "cdload", 6) == 0 && cmdargc >= 3) {

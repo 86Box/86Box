@@ -105,7 +105,7 @@ opF6_a16(uint32_t fetchdat)
             break;
         case 0x20: /*MUL AL,b*/
             AX = AL * dst;
-            flags_rebuild();
+            flags_rebuild_zpna();
             if (AH)
                 cpu_state.flags |= (C_FLAG | V_FLAG);
             else
@@ -116,7 +116,7 @@ opF6_a16(uint32_t fetchdat)
         case 0x28: /*IMUL AL,b*/
             tempws = (int) ((int8_t) AL) * (int) ((int8_t) dst);
             AX     = tempws & 0xffff;
-            flags_rebuild();
+            flags_rebuild_zpna();
             if (((int16_t) AX >> 7) != 0 && ((int16_t) AX >> 7) != -1)
                 cpu_state.flags |= (C_FLAG | V_FLAG);
             else
@@ -132,7 +132,7 @@ opF6_a16(uint32_t fetchdat)
                 AH = src16 % dst;
                 AL = (src16 / dst) & 0xff;
                 if (!cpu_iscyrix && !is6117) {
-                    flags_rebuild();
+                    flags_extract();
                     cpu_state.flags |= 0x8D5; /*Not a Cyrix*/
                     cpu_state.flags &= ~1;
                 }
@@ -152,7 +152,7 @@ opF6_a16(uint32_t fetchdat)
                 AH = (tempws % (int) ((int8_t) dst)) & 0xff;
                 AL = tempws2 & 0xff;
                 if (!cpu_iscyrix && !is6117) {
-                    flags_rebuild();
+                    flags_extract();
                     cpu_state.flags |= 0x8D5; /*Not a Cyrix*/
                     cpu_state.flags &= ~1;
                 }
@@ -223,7 +223,7 @@ opF6_a32(uint32_t fetchdat)
             break;
         case 0x20: /*MUL AL,b*/
             AX = AL * dst;
-            flags_rebuild();
+            flags_rebuild_zpna();
             if (AH)
                 cpu_state.flags |= (C_FLAG | V_FLAG);
             else
@@ -234,7 +234,7 @@ opF6_a32(uint32_t fetchdat)
         case 0x28: /*IMUL AL,b*/
             tempws = (int) ((int8_t) AL) * (int) ((int8_t) dst);
             AX     = tempws & 0xffff;
-            flags_rebuild();
+            flags_rebuild_zpna();
             if (((int16_t) AX >> 7) != 0 && ((int16_t) AX >> 7) != -1)
                 cpu_state.flags |= (C_FLAG | V_FLAG);
             else
@@ -250,7 +250,7 @@ opF6_a32(uint32_t fetchdat)
                 AH = src16 % dst;
                 AL = (src16 / dst) & 0xff;
                 if (!cpu_iscyrix && !is6117) {
-                    flags_rebuild();
+                    flags_extract();
                     cpu_state.flags |= 0x8D5; /*Not a Cyrix*/
                     cpu_state.flags &= ~1;
                 }
@@ -270,7 +270,7 @@ opF6_a32(uint32_t fetchdat)
                 AH = (tempws % (int) ((int8_t) dst)) & 0xff;
                 AL = tempws2 & 0xff;
                 if (!cpu_iscyrix && !is6117) {
-                    flags_rebuild();
+                    flags_extract();
                     cpu_state.flags |= 0x8D5; /*Not a Cyrix*/
                     cpu_state.flags &= ~1;
                 }
@@ -339,7 +339,7 @@ opF7_w_a16(uint32_t fetchdat)
             PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
             break;
         case 0x20: /*MUL AX,w*/
-            templ = AX * dst;
+            templ = (uint32_t) AX * dst;
             AX    = templ & 0xFFFF;
             DX    = templ >> 16;
             flags_rebuild();
@@ -453,7 +453,7 @@ opF7_w_a32(uint32_t fetchdat)
             PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
             break;
         case 0x20: /*MUL AX,w*/
-            templ = AX * dst;
+            templ = (uint32_t) AX * dst;
             AX    = templ & 0xFFFF;
             DX    = templ >> 16;
             flags_rebuild();
@@ -748,7 +748,9 @@ opLOCK(uint32_t fetchdat)
         return 0;
     cpu_state.pc++;
 
-    legal = is_lock_legal(fetchdat);
+    /* Prefixes after this one test the byte that follows them, too */
+    in_lock = 1;
+    legal   = is_lock_legal(fetchdat);
 
     ILLEGAL_ON(legal == 0);
 
@@ -1020,7 +1022,7 @@ static void
 loadall_load_segment(uint32_t addr, x86seg *s)
 {
     uint32_t segdat2 = readmemw(0, addr) |
-                       (readmemw(0, addr + 2) << 16);
+                       ((uint32_t) readmemw(0, addr + 2) << 16);
     s->base          = segdat2 & 0x00ffffff;
     s->access        = segdat2 >> 24;
     s->ar_high       = 0x00;

@@ -96,17 +96,33 @@ static const int32_t pc98_86_atten_gain[16] = {
 };
 
 /*
- * The board's analog summing, against the FM: a TL-0 sine against SSG
- * channel A at level 15 is -8.79 dB (RMS against RMS), and the PCM's
- * full-scale sine at step 0 is +15.31 dB (amplitudes). In 86Box's default
- * YM2608 mix these are -12.53 and +18.09 dB, so the SSG is raised by
- * 3.74 dB and the PCM lowered by 2.78 dB. The rhythm (-5.76 against
- * -5.88 dB) and ADPCM-B (+5.92 against +5.76 dB) are summed inside the
- * chip and already agree. (MiSTer_PC9821 docs/probes, SNDTEST-balance,
- * PCMVOL3 and ADPCMB2.)
+ * The board's analog summing, against the FM. The fundamental of SSG channel
+ * A at volume 15 is -10.08 dB against a TL-0 sine, on Spaztron64's 1995
+ * PC-9801-86 (Valley Bell's OPN-Measurement v2). The PCM's full-scale sine
+ * at step 0 is +15.31 dB (amplitudes). In 86Box's default YM2608 mix these
+ * are -13.44 and +18.09 dB, so the SSG is raised by 3.36 dB and the PCM
+ * lowered by 2.78 dB. The rhythm (-5.76 against -5.88 dB) and ADPCM-B
+ * (+5.92 against +5.76 dB) are summed inside the chip and already agree.
+ * (MiSTer_PC9821 docs/probes, SNDTEST-balance, PCMVOL3 and ADPCMB2.)
  */
-#define PC98_86_SSG_GAIN 50402
+#define PC98_86_SSG_GAIN 48257
 #define PC98_86_PCM_GAIN 23798
+
+/*
+ * The SSG's amplitude at each envelope level; volume v plays at level 2v + 1.
+ * Volumes 15 to 1 are the mean of two recordings of the same board, in dB:
+ *   0.00 -2.54 -5.73 -8.26 -11.36 -13.88 -17.03 -19.57
+ *   -22.73 -25.11 -28.42 -31.31 -34.51 -37.46 -43.05
+ * The recordings do not play the levels between, so those are placed between
+ * their neighbours as MiSTer_PC9821's envelope probes have them (docs/probes,
+ * XAUTO*-AUDENV-ssgsteps). Level 1 is silent there.
+ */
+static const int16_t pc98_86_ssg_levels[32] = {
+        0,     0,    71,   115,   165,   220,   265,   308,
+      369,   446,   533,   622,   755,   909,  1053,  1196,
+     1423,  1721,  2011,  2306,  2758,  3314,  3878,  4432,
+     5256,  6326,  7396,  8467, 10132, 12223, 14305, 16382
+};
 
 /* A466h selects, bits 7-5. */
 #define PC98_86_SEL_OPNA 0u
@@ -886,6 +902,7 @@ pc98_86_init(const device_t *info)
     sound_source_set_label(dev->src_fm, "FM");
     pc98_opn_set_clock(dev->opn, sound_source_get_pos_ptr(dev->src_fm));
     pc98_opn_set_ssg_gain(dev->opn, PC98_86_SSG_GAIN);
+    pc98_opn_set_ssg_levels(dev->opn, pc98_86_ssg_levels);
     dev->src_pcm = sound_source_add_stream(I_NORMAL, pc98_86_get_pcm_buffer, dev);
     sound_source_set_label(dev->src_pcm, "PCM");
     dev->clock_pcm = sound_source_get_pos_ptr(dev->src_pcm);

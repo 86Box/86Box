@@ -6,7 +6,7 @@
             cpu_state.flags &= ~Z_FLAG;            \
             for (c = start; c != end; c += dir) {  \
                 CLOCK_CYCLES(time);                \
-                if (temp & (1 << c)) {             \
+                if (temp & (1u << c)) {             \
                     dest = c;                      \
                     break;                         \
                 }                                  \
@@ -23,7 +23,7 @@
             for (c = start; c != end; c += dir) {  \
                 CLOCK_CYCLES(time);                \
                 instr_cycles += time;              \
-                if (temp & (1 << c)) {             \
+                if (temp & (1u << c)) {             \
                     dest = c;                      \
                     break;                         \
                 }                                  \

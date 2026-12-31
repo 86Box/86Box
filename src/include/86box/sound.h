@@ -457,6 +457,7 @@ extern const device_t ibm_speech_device;
 
 /* IBM Music Feature Card */
 extern const device_t imfc_device;
+extern const device_t imfc_hle_device;
 
 /* IBM PS/1 Audio Card */
 extern const device_t ps1snd_device;
@@ -486,6 +487,7 @@ extern const device_t opti_82c931_device;
 /* PC Speaker */
 extern const device_t speaker_device;
 extern const device_t speaker_pc98_device;
+extern const device_t speaker_mindset_device;
 
 /* PC-98 C-BUS sound boards. */
 extern const device_t sb_16_ct2720_device;

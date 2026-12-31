@@ -67,10 +67,10 @@
  *   w17 (zi) and x26 (Z cell) are      v9  0x00800080 in each lane
  *       not touched                        (lerp rounding term)
  *   s16..s18 weights, read only        v10 {texw0, texh0, texw1, texh1}
- *   s14 ir (1/rhw), s15 rhw            v11 {4096.0f, 2^-12, lod_bias,
- *   v25 running color {r,g,b,a}             -1000.0f}
- *   v23 255.0f in each lane (parent)   v12 log2 polynomial {c0..c3}
- *   v3, v7, v26, v27, v29..v31 scratch v13 {256.0f, 0.5f, 1.0f, 127.0f}
+ *   s14 ir (1/rhw), s15 rhw            v11 {4096.0f, 2^-12, 0, 0}
+ *   v25 running color {r,g,b,a}        v12 not used
+ *   v23 255.0f in each lane (parent)   v13 {256.0f, 0.5f, 1.0f, 0}
+ *   v3, v7, v26, v27, v29..v31 scratch
  * ---------------------------------------------------------------------- */
 
 /* Frame slots of the inline stage, offsets from SP. They reuse the area
@@ -79,7 +79,7 @@
    and MASK hold the sampled level's descriptor values, UU/VV the
    wrapped texel coordinates of the bilinear footprint, WU/WV the 8.8
    lerp weights, S/T the stage's texture coordinates, F the mip-blend
-   fraction, CA the first level's texel and SLOTB the second level's
+   weight out of 256, CA the first level's texel and SLOTB the second level's
    slot while a two-level blend runs. */
 /* clang-format off */
 #define R128_A64_TS_UU0   96
@@ -139,12 +139,6 @@ static void
 r128_a64_fcvtms_w_s(r128_a64_emit_t *e, int wd, int sn) /* (int) floorf: round toward minus infinity */
 {
     r128_a64_e32(e, 0x1E300000 | (sn << 5) | wd);
-}
-
-static void
-r128_a64_fcvtzs_w_s(r128_a64_emit_t *e, int wd, int sn) /* (int) cast: round toward zero */
-{
-    r128_a64_e32(e, 0x1E380000 | (sn << 5) | wd);
 }
 
 static void
@@ -245,11 +239,39 @@ r128_a64_sub_4s(r128_a64_emit_t *e, int vd, int vn, int vm) /* integer */
 }
 
 /* Vector shifts by an immediate on 32-bit lanes. The shift sits in
-   immh:immb (bits 22:16): USHR encodes 64 - sh, SHL encodes 32 + sh. */
+   immh:immb (bits 22:16): USHR and SSHR encode 64 - sh, SHL encodes 32 + sh. */
 static void
 r128_a64_ushr_4s(r128_a64_emit_t *e, int vd, int vn, int sh)
 {
     r128_a64_e32(e, 0x6F000400 | ((uint32_t) (64 - sh) << 16) | (vn << 5) | vd);
+}
+
+/* BFI: bits width-1..0 of wn into wd at lsb, the rest of wd kept. */
+static void
+r128_a64_bfi_w(r128_a64_emit_t *e, int rd, int rn, int lsb, int width)
+{
+    r128_a64_e32(e, 0x33000000 | ((uint32_t) ((32 - lsb) & 31) << 16) | ((uint32_t) (width - 1) << 10) | (rn << 5) | rd);
+}
+
+/* SBFIZ: bits width-1..0 of wn placed at lsb, sign-extended above and
+   zero below. */
+static void
+r128_a64_sbfiz_w(r128_a64_emit_t *e, int rd, int rn, int lsb, int width)
+{
+    r128_a64_e32(e, 0x13000000 | ((uint32_t) ((32 - lsb) & 31) << 16) | ((uint32_t) (width - 1) << 10) | (rn << 5) | rd);
+}
+
+/* USRA: vd += vn >> sh, lane by lane. */
+static void
+r128_a64_usra_4s(r128_a64_emit_t *e, int vd, int vn, int sh)
+{
+    r128_a64_e32(e, 0x6F001400 | ((uint32_t) (64 - sh) << 16) | (vn << 5) | vd);
+}
+
+static void
+r128_a64_sshr_4s(r128_a64_emit_t *e, int vd, int vn, int sh)
+{
+    r128_a64_e32(e, 0x4F000400 | ((uint32_t) (64 - sh) << 16) | (vn << 5) | vd);
 }
 
 static void
@@ -863,8 +885,9 @@ r128_a64_texinline_can(const rage128_draw_state_t *ds)
    / PDF 153, Table 6-6): 0 wrap, 1 mirror, 2 clamp, 3 border color.
    In: the coordinate in rc, the level dimension (a power of two) in rn.
    Out: the result in rc; a coordinate outside the level in border mode
-   gives -1, and the texel fetch then substitutes the border color. rs1
-   is scratch. */
+   gives -1, and the texel fetch then substitutes the border color. Only
+   the outer texel of a bilinear footprint gets there
+   (r128_a64_emit_texcoord_hold, r128_jit_near_hdr). rs1 is scratch. */
 static void
 r128_a64_emit_wrap(r128_a64_emit_t *e, uint32_t mode, int rc, int rn, int rs1)
 {
@@ -899,6 +922,19 @@ r128_a64_emit_wrap(r128_a64_emit_t *e, uint32_t mode, int rc, int rn, int rs1)
             r128_a64_csel_w(e, rc, rc, rs1, A64_LT);
             break;
     }
+}
+
+/* r3d_texcoord_hold for clamp mode 3: the texel coordinate in lane 0 of
+   vc held to 0 to the level dimension in wn. FMAX and FMIN return a NaN
+   operand as a NaN, which the C's compares keep too. Clobbers v30 and
+   v31. */
+static void
+r128_a64_emit_texcoord_hold(r128_a64_emit_t *e, int vc, int wn)
+{
+    r128_a64_movi_4s_zero(e, 30);
+    r128_a64_fmax_4s(e, vc, vc, 30);
+    r128_a64_ucvtf_s_w(e, 31, wn);
+    r128_a64_fmin_4s(e, vc, vc, 31);
 }
 
 /* One texel fetch and decode to ARGB8888, r3d_texel for every datatype
@@ -987,16 +1023,22 @@ r128_a64_emit_texel(r128_a64_emit_t *e, const r3d_stage_hdr_t *h,
             r128_a64_orr_w_lsl(e, 27, 27, 30, 16);
             r128_a64_orr_w_bitmask(e, 27, 27, 0xff000000u);
             break;
-        case 7: /* RGB332, opaque. Channels are shifted into place with
-                   the low bits zero; no bit replication, as in the C
-                   (the same holds for 1555, 565 and 4444 below). */
-            r128_a64_ubfx_w(e, 29, 27, 5, 3);
-            r128_a64_lsl_w(e, 29, 29, 21);
+        case 7: /* RGB332, opaque. The top bits of each channel are
+                   repeated below the stored ones, as in the C (the same
+                   holds for 1555, 565 and 4444 below). Red and green go
+                   to three bits, six, then eight in the two low bytes of
+                   w29; blue doubles from two bits to eight in w27. */
+            r128_a64_lsr_w(e, 29, 27, 5);
             r128_a64_ubfx_w(e, 30, 27, 2, 3);
-            r128_a64_orr_w_lsl(e, 29, 29, 30, 13);
-            r128_a64_and_w_bitmask(e, 30, 27, 0x3u);
-            r128_a64_orr_w_lsl(e, 29, 29, 30, 6);
-            r128_a64_orr_w_bitmask(e, 27, 29, 0xff000000u);
+            r128_a64_orr_w_lsl(e, 29, 30, 29, 8);
+            r128_a64_orr_w_lsl(e, 29, 29, 29, 3);
+            r128_a64_lsr_w(e, 30, 29, 4);
+            r128_a64_and_w_bitmask(e, 30, 30, 0x03030303u);
+            r128_a64_orr_w_lsl(e, 29, 30, 29, 2);
+            r128_a64_bfi_w(e, 27, 27, 2, 2);
+            r128_a64_bfi_w(e, 27, 27, 4, 4);
+            r128_a64_orr_w_lsl(e, 27, 27, 29, 8);
+            r128_a64_orr_w_bitmask(e, 27, 27, 0xff000000u);
             break;
         case 8: /* Y8: the byte in red, green and blue, opaque */
             r128_a64_orr_w_lsl(e, 29, 27, 27, 8);
@@ -1007,36 +1049,40 @@ r128_a64_emit_texel(r128_a64_emit_t *e, const r3d_stage_hdr_t *h,
             r128_a64_orr_w_lsl(e, 29, 27, 27, 8);
             r128_a64_orr_w_lsl(e, 27, 29, 29, 16);
             break;
-        case 3: /* ARGB1555: alpha 0xff when bit 15 is set, else 0 */
-            r128_a64_ubfx_w(e, 29, 27, 10, 5);
-            r128_a64_lsl_w(e, 29, 29, 19);
+        case 3: /* ARGB1555: alpha 0xff when bit 15 is set, else 0. The
+                   sign-extending move places red and fills the alpha
+                   byte at once. */
+            r128_a64_sbfiz_w(e, 29, 27, 9, 16);
+            r128_a64_and_w_bitmask(e, 29, 29, 0xfff80000u);
             r128_a64_ubfx_w(e, 30, 27, 5, 5);
             r128_a64_orr_w_lsl(e, 29, 29, 30, 11);
             r128_a64_ubfx_w(e, 30, 27, 0, 5);
             r128_a64_orr_w_lsl(e, 29, 29, 30, 3);
-            r128_a64_movz_w(e, 30, 0xff00, 1);
-            r128_a64_tst_w_imm(e, 27, 0x8000);
-            r128_a64_csel_w(e, 30, 30, 31, A64_NE);
+            r128_a64_lsr_w(e, 30, 29, 5); /* v >> 2 of each */
+            r128_a64_and_w_bitmask(e, 30, 30, 0x07070707u);
             r128_a64_orr_w_lsl(e, 27, 29, 30, 0);
             break;
-        case 4: /* RGB565, opaque */
-            r128_a64_ubfx_w(e, 29, 27, 11, 5);
-            r128_a64_lsl_w(e, 29, 29, 19);
-            r128_a64_ubfx_w(e, 30, 27, 5, 6);
-            r128_a64_orr_w_lsl(e, 29, 29, 30, 10);
-            r128_a64_ubfx_w(e, 30, 27, 0, 5);
-            r128_a64_orr_w_lsl(e, 29, 29, 30, 3);
+        case 4: /* RGB565, opaque. Red and blue are widened together as
+                   v << 3 | v >> 2; green, v << 2 | v >> 4, then
+                   overwrites its whole byte. */
+            r128_a64_and_w_bitmask(e, 29, 27, 0x1f);
+            r128_a64_lsr_w(e, 30, 27, 11);
+            r128_a64_orr_w_lsl(e, 29, 29, 30, 16);
+            r128_a64_lsr_w(e, 30, 29, 2);
+            r128_a64_orr_w_lsl(e, 29, 30, 29, 3);
+            r128_a64_lsr_w(e, 30, 27, 5);
+            r128_a64_bfi_w(e, 29, 30, 10, 6);
+            r128_a64_lsr_w(e, 30, 27, 9);
+            r128_a64_bfi_w(e, 29, 30, 8, 2);
             r128_a64_orr_w_bitmask(e, 27, 29, 0xff000000u);
             break;
-        default: /* 15: ARGB4444 */
-            r128_a64_ubfx_w(e, 29, 27, 12, 4);
-            r128_a64_lsl_w(e, 29, 29, 28);
-            r128_a64_ubfx_w(e, 30, 27, 8, 4);
-            r128_a64_orr_w_lsl(e, 29, 29, 30, 20);
-            r128_a64_ubfx_w(e, 30, 27, 4, 4);
-            r128_a64_orr_w_lsl(e, 29, 29, 30, 12);
-            r128_a64_ubfx_w(e, 30, 27, 0, 4);
-            r128_a64_orr_w_lsl(e, 27, 29, 30, 4);
+        default: /* 15: ARGB4444. The nibbles are spread to one a byte,
+                    then doubled. */
+            r128_a64_orr_w_lsl(e, 27, 27, 27, 8);
+            r128_a64_and_w_bitmask(e, 27, 27, 0x00ff00ffu);
+            r128_a64_orr_w_lsl(e, 27, 27, 27, 4);
+            r128_a64_and_w_bitmask(e, 27, 27, 0x0f0f0f0fu);
+            r128_a64_orr_w_lsl(e, 27, 27, 27, 4);
             break;
     }
 border:
@@ -1063,10 +1109,6 @@ border:
         if (h->border >> 16)
             r128_a64_movk_w(e, 30, h->border >> 16, 1);
         r128_a64_csel_w(e, 27, 30, 27, A64_LT);
-        if (h->dt == 1 || h->dt == 2 || h->aone)
-            /* the chroma-key value is the border color too, as the
-               interpreter's nearest texel is */
-            r128_a64_csel_w(e, 25, 30, 25, A64_LT);
     }
 }
 
@@ -1118,14 +1160,14 @@ r128_a64_emit_store_tnear(r128_a64_emit_t *e, const r3d_stage_hdr_t *h)
 /* Sample one mip level, r3d_tex_level. In: the slot index in w27, s in
    s26 and t in s27 (both consumed), x16 = texctx. Out: w27 = the
    filtered texel. With want_near the nearest texel's chroma-key value
-   also goes to R128_A64_TS_TNEAR, the border color on a border-mode
-   miss as in the interpreter. Clobbers every scratch register of the
+   also goes to R128_A64_TS_TNEAR. Clobbers every scratch register of the
    stage. */
 static void
 r128_a64_emit_tex_level(r128_a64_emit_t *e, const rage128_draw_state_t *ds,
                         int st, int linear, int want_near, int tex_sub)
 {
     const r3d_stage_hdr_t *h      = &ds->sh[st];
+    const r3d_stage_hdr_t  hn     = r128_jit_near_hdr(h);
     int                    sd_off = (int) (st ? offsetof(r3d_texctx_t, sd1)
                                               : offsetof(r3d_texctx_t, sd0));
     int                    sl_off = sd_off + (int) offsetof(r3d_stage_desc_t, slot);
@@ -1172,13 +1214,13 @@ r128_a64_emit_tex_level(r128_a64_emit_t *e, const rage128_draw_state_t *ds,
     if (!linear) {
         /* nearest: u = wrap((int) floorf(fx)), v likewise */
         r128_a64_fcvtms_w_s(e, 29, 26);
-        r128_a64_emit_wrap(e, h->clamp_s, 29, 25, 30);
+        r128_a64_emit_wrap(e, hn.clamp_s, 29, 25, 30);
         r128_a64_str_w(e, 29, 31, R128_A64_TS_UU0);
         r128_a64_fcvtms_w_s(e, 29, 27);
         r128_a64_ldr_w(e, 30, 31, R128_A64_TS_LH);
-        r128_a64_emit_wrap(e, h->clamp_t, 29, 30, 27);
+        r128_a64_emit_wrap(e, hn.clamp_t, 29, 30, 27);
         r128_a64_str_w(e, 29, 31, R128_A64_TS_VV0);
-        r128_a64_emit_texel(e, h, R128_A64_TS_UU0, R128_A64_TS_VV0, tex_sub);
+        r128_a64_emit_texel(e, &hn, R128_A64_TS_UU0, R128_A64_TS_VV0, tex_sub);
         if (want_near)
             r128_a64_emit_store_tnear(e, h);
         return;
@@ -1191,13 +1233,13 @@ r128_a64_emit_tex_level(r128_a64_emit_t *e, const rage128_draw_state_t *ds,
            v31. The fetch and the v wrap overwrite w25, so lw is loaded
            again for the bilinear u wraps. */
         r128_a64_fcvtms_w_s(e, 29, 26);
-        r128_a64_emit_wrap(e, h->clamp_s, 29, 25, 30);
+        r128_a64_emit_wrap(e, hn.clamp_s, 29, 25, 30);
         r128_a64_str_w(e, 29, 31, R128_A64_TS_UU0);
         r128_a64_fcvtms_w_s(e, 29, 27);
         r128_a64_ldr_w(e, 30, 31, R128_A64_TS_LH);
-        r128_a64_emit_wrap(e, h->clamp_t, 29, 30, 25);
+        r128_a64_emit_wrap(e, hn.clamp_t, 29, 30, 25);
         r128_a64_str_w(e, 29, 31, R128_A64_TS_VV0);
-        r128_a64_emit_texel(e, h, R128_A64_TS_UU0, R128_A64_TS_VV0, tex_sub);
+        r128_a64_emit_texel(e, &hn, R128_A64_TS_UU0, R128_A64_TS_VV0, tex_sub);
         r128_a64_emit_store_tnear(e, h);
         r128_a64_ldr_w(e, 25, 31, R128_A64_TS_LW); /* lw back for the wraps */
     }
@@ -1205,6 +1247,12 @@ r128_a64_emit_tex_level(r128_a64_emit_t *e, const rage128_draw_state_t *ds,
     /* bilinear: fu = fx - 0.5f; u0 = (int) floorf(fu);
        wu = (uint32_t) ((fu - (float) u0) * 256.0f + 0.5f); u1 = u0 + 1,
        each wrapped; the same for v */
+    if ((h->clamp_s & 3) == 3)
+        r128_a64_emit_texcoord_hold(e, 26, 25);
+    if ((h->clamp_t & 3) == 3) {
+        r128_a64_ldr_w(e, 29, 31, R128_A64_TS_LH);
+        r128_a64_emit_texcoord_hold(e, 27, 29);
+    }
     r128_a64_dup_4s_lane(e, 30, 13, 1); /* 0.5f              */
     r128_a64_fsub_s(e, 26, 26, 30);
     r128_a64_fsub_s(e, 27, 27, 30);
@@ -1281,18 +1329,38 @@ r128_a64_emit_st_reload(r128_a64_emit_t *e)
     r128_a64_ldr_s(e, 27, 31, R128_A64_TS_T);
 }
 
+/* One derivative of the LOD in texels, folded into the running maximum
+   in w27 as its magnitude bits: g is the gradient's texctx offset, gw that
+   of the W gradient, vc the register with sp or tp, lane the lane of v10
+   with the stage's width or height. */
+static void
+r128_a64_lod_term(r128_a64_emit_t *e, int g, int gw, int persp, int vc, int lane,
+                  int first)
+{
+    r128_a64_ldr_s(e, 30, 16, g);
+    if (persp) { /* dS * rhw - sp * dW */
+        r128_a64_fmul_s(e, 30, 30, 15);
+        r128_a64_ldr_s(e, 31, 16, gw);
+        r128_a64_fmul_s(e, 31, vc, 31);
+        r128_a64_fsub_s(e, 30, 30, 31);
+    }
+    r128_a64_dup_4s_lane(e, 26, 10, lane);
+    r128_a64_fmul_s(e, 30, 30, 26);
+    r128_a64_fmov_w_s(e, 30, 30);
+    r128_a64_and_w_bitmask(e, first ? 27 : 30, 30, 0x7fffffffu);
+    if (!first) {
+        r128_a64_cmp_w_reg(e, 27, 30);
+        r128_a64_csel_w(e, 27, 27, 30, A64_GT);
+    }
+}
+
 /* Per-pixel LOD of one stage, the need_lod block of
-   rage128_texstage_run. With perspective each screen derivative of s
-   and t is (dSdx * rhw - sp * dWdx) / rhw^2 (zero when rhw is 0), then
-   scaled by the stage's texture width or height (v10);
-   lod = 0.5 * log2(max(ax2, ay2)) + lod_bias, where ax2 and ay2 are the
-   squared x and y derivative lengths, or -1000 when that maximum is not
-   above 0. log2 is r3d_log2f_fast: the exponent plus a cubic in the
-   mantissa (coefficients in v12). Each C ternary becomes an FCSEL or a
-   branch with the same outcome for NaN. In: sp in s3, tp in s7, the
-   stage's rhw in s15. Out: lod in s3. Stage 1 follows its own
-   perspective enable, and under SEC_SRC_SEL_W the gradients of its own
-   W (dW2dx, dW2dy), as the interpreter's need_lod2 block does. */
+   rage128_texstage_run: the largest derivative of s or t in texels, then
+   the integer sum of r3d_lod. In: sp in s3, tp in s7, the stage's rhw in
+   s15. Out: the level in sixteenths in w27, negative when magnified.
+   Scratch w29, w30, v26, v30, v31. Stage 1 follows its own perspective
+   enable, and under SEC_SRC_SEL_W the gradients of its own W (dW2dx,
+   dW2dy), as the interpreter's need_lod2 block does. */
 static void
 r128_a64_emit_lod(r128_a64_emit_t *e, const rage128_draw_state_t *ds, int st)
 {
@@ -1307,99 +1375,26 @@ r128_a64_emit_lod(r128_a64_emit_t *e, const rage128_draw_state_t *ds, int st)
     int gw_y   = (int) (selw ? offsetof(r3d_texctx_t, dW2dy) : offsetof(r3d_texctx_t, dWdy));
     int w_lane = st ? 2 : 0; /* lanes of v10: texw, texh of the stage */
     int h_lane = st ? 3 : 1;
-    int b_skip;
 
+    r128_a64_lod_term(e, gs_x, gw_x, persp, 3, w_lane, 1);
+    r128_a64_lod_term(e, gs_y, gw_y, persp, 3, w_lane, 0);
+    r128_a64_lod_term(e, gt_x, gw_x, persp, 7, h_lane, 0);
+    r128_a64_lod_term(e, gt_y, gw_y, persp, 7, h_lane, 0);
+    r128_a64_lsr_w(e, 27, 27, 3); /* n >> 3                   */
     if (persp) {
-        /* iw2 = (wp != 0) ? 1 / (wp * wp) : 0, wp = rhw; NE also holds
-           for an unordered compare, as != does in C */
-        r128_a64_fmul_s(e, 29, 15, 15);
-        r128_a64_dup_4s_lane(e, 30, 13, 2); /* 1.0f */
-        r128_a64_fdiv_s(e, 29, 30, 29);
-        r128_a64_fmov_s_w(e, 30, 31); /* 0.0f */
-        r128_a64_fcmp_s0(e, 15);
-        r128_a64_fcsel_s(e, 29, 29, 30, A64_NE);
+        r128_a64_fmov_w_s(e, 29, 15);
+        r128_a64_and_w_bitmask(e, 29, 29, 0x7fffffffu); /* q  */
+        r128_a64_lsr_w(e, 30, 29, 3);
+        r128_a64_lsl_w(e, 30, 30, 1);
+        r128_a64_sub_w_reg(e, 27, 27, 30);
     }
-    /* dsx -> s30, dtx -> s31 (scaled into texel space), ax2 -> s30 */
-    if (persp) {
-        r128_a64_ldr_s(e, 30, 16, gs_x);
-        r128_a64_fmul_s(e, 30, 30, 15);
-        r128_a64_ldr_s(e, 31, 16, gw_x);
-        r128_a64_fmul_s(e, 31, 3, 31);
-        r128_a64_fsub_s(e, 30, 30, 31);
-        r128_a64_fmul_s(e, 30, 30, 29);
-        r128_a64_ldr_s(e, 31, 16, gt_x);
-        r128_a64_fmul_s(e, 31, 31, 15);
-        r128_a64_ldr_s(e, 26, 16, gw_x);
-        r128_a64_fmul_s(e, 26, 7, 26);
-        r128_a64_fsub_s(e, 31, 31, 26);
-        r128_a64_fmul_s(e, 31, 31, 29);
-    } else {
-        r128_a64_ldr_s(e, 30, 16, gs_x);
-        r128_a64_ldr_s(e, 31, 16, gt_x);
+    r128_a64_mov_w_imm32(e, 30, (uint32_t) r128_jit_lod_const(ds, persp));
+    r128_a64_add_w_lsl(e, 27, 27, 30, 0);
+    r128_a64_asr_w(e, 27, 27, 16);
+    if (persp) { /* a zero 1/W magnifies: -1 */
+        r128_a64_cmp_w_imm(e, 29, 0);
+        r128_a64_csinv_w(e, 27, 27, 31, A64_NE);
     }
-    r128_a64_dup_4s_lane(e, 26, 10, w_lane);
-    r128_a64_fmul_s(e, 30, 30, 26);
-    r128_a64_dup_4s_lane(e, 26, 10, h_lane);
-    r128_a64_fmul_s(e, 31, 31, 26);
-    r128_a64_fmul_s(e, 30, 30, 30);
-    r128_a64_fmul_s(e, 31, 31, 31);
-    r128_a64_fadd_s(e, 30, 30, 31);
-    /* dsy -> s31, dty -> s26, ay2 -> s31 */
-    if (persp) {
-        r128_a64_ldr_s(e, 31, 16, gs_y);
-        r128_a64_fmul_s(e, 31, 31, 15);
-        r128_a64_ldr_s(e, 26, 16, gw_y);
-        r128_a64_fmul_s(e, 26, 3, 26);
-        r128_a64_fsub_s(e, 31, 31, 26);
-        r128_a64_fmul_s(e, 31, 31, 29);
-        r128_a64_ldr_s(e, 26, 16, gt_y);
-        r128_a64_fmul_s(e, 26, 26, 15);
-        r128_a64_ldr_s(e, 27, 16, gw_y);
-        r128_a64_fmul_s(e, 27, 7, 27);
-        r128_a64_fsub_s(e, 26, 26, 27);
-        r128_a64_fmul_s(e, 26, 26, 29);
-    } else {
-        r128_a64_ldr_s(e, 31, 16, gs_y);
-        r128_a64_ldr_s(e, 26, 16, gt_y);
-    }
-    r128_a64_dup_4s_lane(e, 27, 10, w_lane);
-    r128_a64_fmul_s(e, 31, 31, 27);
-    r128_a64_dup_4s_lane(e, 27, 10, h_lane);
-    r128_a64_fmul_s(e, 26, 26, 27);
-    r128_a64_fmul_s(e, 31, 31, 31);
-    r128_a64_fmul_s(e, 26, 26, 26);
-    r128_a64_fadd_s(e, 31, 31, 26);
-    /* rho2 = ax2 > ay2 ? ax2 : ay2 */
-    r128_a64_fcmp_s(e, 30, 31);
-    r128_a64_fcsel_s(e, 30, 30, 31, A64_GT);
-    /* lod = rho2 > 0 ? 0.5f * r3d_log2f_fast(rho2) + lod_bias : -1000 */
-    r128_a64_dup_4s_lane(e, 3, 11, 3); /* -1000.0f                 */
-    r128_a64_fcmp_s0(e, 30);
-    b_skip = r128_a64_bcond(e, A64_LE); /* LE holds for NaN too     */
-    r128_a64_fmov_w_s(e, 29, 30);
-    r128_a64_ubfx_w(e, 30, 29, 23, 8);
-    r128_a64_scvtf_s_w(e, 31, 30);
-    r128_a64_dup_4s_lane(e, 26, 13, 3); /* 127.0f                   */
-    r128_a64_fsub_s(e, 31, 31, 26);     /* e                        */
-    r128_a64_and_w_bitmask(e, 29, 29, 0x007fffffu);
-    r128_a64_orr_w_bitmask(e, 29, 29, 0x3f800000u);
-    r128_a64_fmov_s_w(e, 30, 29); /* m                        */
-    r128_a64_dup_4s_lane(e, 26, 12, 3);
-    r128_a64_fmul_s(e, 26, 30, 26); /* m*c3                     */
-    r128_a64_dup_4s_lane(e, 27, 12, 2);
-    r128_a64_fadd_s(e, 26, 27, 26);
-    r128_a64_fmul_s(e, 26, 30, 26);
-    r128_a64_dup_4s_lane(e, 27, 12, 1);
-    r128_a64_fadd_s(e, 26, 27, 26);
-    r128_a64_fmul_s(e, 26, 30, 26);
-    r128_a64_dup_4s_lane(e, 27, 12, 0);
-    r128_a64_fadd_s(e, 26, 27, 26);
-    r128_a64_fadd_s(e, 31, 31, 26);     /* log2                     */
-    r128_a64_dup_4s_lane(e, 26, 13, 1); /* 0.5f                     */
-    r128_a64_fmul_s(e, 31, 26, 31);
-    r128_a64_dup_4s_lane(e, 26, 11, 2); /* lod_bias                 */
-    r128_a64_fadd_s(e, 3, 31, 26);
-    r128_a64_patch19(e, b_skip, r128_a64_here(e));
 }
 
 /* One texture stage: coordinates and LOD, the r3d_tex_sample dispatch,
@@ -1478,7 +1473,7 @@ r128_a64_tex_setup(r128_a64_tex_t *t, r128_a64_emit_t *e,
 /* sp = w0 * a + w1 * b + w2 * c into s3 and tp the same into s7, added
    left to right as in the C (a, b, c are consecutive floats in
    r3d_texctx_t); then s = sp * ir and t = tp * ir to the frame, and the
-   per-pixel LOD into s3 when the stage has one */
+   per-pixel LOD into w27 when the stage has one */
 static void
 r128_a64_tex_coords(const r128_a64_tex_t *t)
 {
@@ -1509,11 +1504,12 @@ r128_a64_tex_coords(const r128_a64_tex_t *t)
     r128_a64_str_s(e, 26, 31, R128_A64_TS_T);
 
     if (t->has_lod)
-        r128_a64_emit_lod(e, t->ds, t->st); /* lod -> s3 */
+        r128_a64_emit_lod(e, t->ds, t->st); /* level -> w27 */
 }
 
 /* r3d_tex_sample with minb, mag, mipdis and top fixed at compile time.
-   Only the LOD comparisons remain as run-time branches. minb is
+   Only the LOD comparisons remain as run-time branches; the level comes
+   in w27, in sixteenths, negative when magnified. minb is
    PRIM_TEX_CNTL_C:PRIM_MIN_BLEND_FCN (SDK: Texture Mapping, p. 6-40 /
    PDF 152, Table 6-4) and mag bit 0 of PRIM_MAG_BLEND_FCN; the rules
    header lists the codes. The base level sits in slot top. */
@@ -1537,12 +1533,11 @@ r128_a64_tex_sample(const r128_a64_tex_t *t)
             r128_a64_movz_w(e, 27, (uint32_t) h->top, 0);
             r128_a64_emit_tex_level(e, ds, st, lin_mag, want_near, tex_sub);
         } else {
-            /* linear = lod > 0 ? (minb & 1) : (mag == 1); GT is false
-               for NaN, as > is in C */
+            /* linear = lod >= 0 ? (minb & 1) : (mag == 1) */
             int b_min, b_end;
 
-            r128_a64_fcmp_s0(e, 3);
-            b_min = r128_a64_bcond(e, A64_GT);
+            r128_a64_cmp_w_imm(e, 27, 0);
+            b_min = r128_a64_bcond(e, A64_GE);
             r128_a64_emit_st_reload(e);
             r128_a64_movz_w(e, 27, (uint32_t) h->top, 0);
             r128_a64_emit_tex_level(e, ds, st, lin_mag, want_near, tex_sub);
@@ -1557,22 +1552,21 @@ r128_a64_tex_sample(const r128_a64_tex_t *t)
         int mip_linear = (h->minb == 4 || h->minb == 5);
         int b_mag, b_end;
 
-        /* lod <= 0: the magnify path. LS is false for NaN, as <= is in
-           C, so a NaN lod minifies in both. */
-        r128_a64_fcmp_s0(e, 3);
-        b_mag = r128_a64_bcond(e, A64_LS);
-        /* lvl = lod > top ? top : lod */
-        r128_a64_mov_w_fbits(e, 29, (float) h->top);
-        r128_a64_fmov_s_w(e, 29, 29);
-        r128_a64_fcmp_s(e, 3, 29);
-        r128_a64_fcsel_s(e, 3, 29, 3, A64_GT);
+        /* a negative level magnifies */
+        r128_a64_cmp_w_imm(e, 27, 0);
+        b_mag = r128_a64_bcond(e, A64_LT);
+        /* lvl = min(lod, top * 16) */
+        r128_a64_movz_w(e, 29, (uint32_t) h->top * 16, 0);
+        r128_a64_cmp_w_reg(e, 27, 29);
+        r128_a64_csel_w(e, 27, 27, 29, A64_LT);
         if (mip_linear) {
-            /* codes 4 and 5: two levels, slotA = top - floor(lvl) and
-               slotB = max(slotA - 1, 0), blended by the fraction f */
-            r128_a64_fcvtms_w_s(e, 27, 3); /* l0           */
-            r128_a64_scvtf_s_w(e, 29, 27);
-            r128_a64_fsub_s(e, 29, 3, 29); /* f            */
-            r128_a64_str_s(e, 29, 31, R128_A64_TS_F);
+            /* codes 4 and 5: two levels, slotA = top - (lvl >> 4) and
+               slotB = max(slotA - 1, 0), blended by the low four bits of
+               the level, here as a weight out of 256 */
+            r128_a64_lsl_w(e, 29, 27, 4);
+            r128_a64_and_w_bitmask(e, 29, 29, 0xf0);
+            r128_a64_str_w(e, 29, 31, R128_A64_TS_F);
+            r128_a64_lsr_w(e, 27, 27, 4);
             r128_a64_movz_w(e, 29, (uint32_t) h->top, 0);
             r128_a64_sub_w_reg(e, 27, 29, 27); /* slotA        */
             r128_a64_sub_w_imm(e, 29, 27, 1);  /* slotB        */
@@ -1589,21 +1583,13 @@ r128_a64_tex_sample(const r128_a64_tex_t *t)
             r128_a64_ldr_w(e, 29, 31, R128_A64_TS_CA);
             r128_a64_ins_s_w(e, 3, 0, 29);
             r128_a64_ins_s_w(e, 7, 0, 27);
-            r128_a64_ldr_s(e, 29, 31, R128_A64_TS_F); /* w = (u32) (f * 256 + 0.5) */
-            r128_a64_dup_4s_lane(e, 30, 13, 0);
-            r128_a64_fmul_s(e, 29, 29, 30);
-            r128_a64_dup_4s_lane(e, 30, 13, 1);
-            r128_a64_fadd_s(e, 29, 29, 30);
-            r128_a64_fcvtzu_w_s(e, 29, 29);
-            r128_a64_str_w(e, 29, 31, R128_A64_TS_WU);
-            r128_a64_emit_lerp_pair(e, 3, 7, R128_A64_TS_WU);
+            r128_a64_emit_lerp_pair(e, 3, 7, R128_A64_TS_F);
             r128_a64_umov_w_s(e, 27, 3, 0);
         } else {
             /* codes 2, 3, 6 and 7: one level,
-               slot = top - (int) (lvl + 0.5f) */
-            r128_a64_dup_4s_lane(e, 29, 13, 1);
-            r128_a64_fadd_s(e, 29, 3, 29);
-            r128_a64_fcvtzs_w_s(e, 27, 29);
+               slot = top - ((lvl + 15) >> 4) */
+            r128_a64_add_w_imm(e, 27, 27, 15);
+            r128_a64_lsr_w(e, 27, 27, 4);
             r128_a64_movz_w(e, 29, (uint32_t) h->top, 0);
             r128_a64_sub_w_reg(e, 27, 29, 27);
             r128_a64_emit_st_reload(e);
@@ -1627,9 +1613,10 @@ r128_a64_tex_sample(const r128_a64_tex_t *t)
    is true: code 3 "Texel = CLR_CMP_CLR_3D", code 2 "Texel !=
    CLR_CMP_CLR_3D" (RRG: MISC_3D_STATE_CNTL_REG, p. 3-260 / PDF 278).
    The draw state turns code 1 ("True") into code 3 with a zero key and
-   mask, so every texel matches. The R128_TEX_CHROMA_KEY_ENABLE key
-   rejects on a match. A reject is a branch on the caller's skip list.
-   Only w29 and w30 are used, so the texel in w27 survives. */
+   mask, so every texel matches. The ckc compare rejects on a match; the
+   draw state leaves it off, since the chip has one key. A reject is a
+   branch on the caller's skip list. Only w29 and w30 are used, so the
+   texel in w27 survives. */
 static void
 r128_a64_tex_ck(const r128_a64_tex_t *t)
 {
@@ -2097,18 +2084,16 @@ r128_a64_emit_texstage_inline(r128_a64_emit_t *e, const rage128_draw_state_t *ds
     }
 }
 
-/* Load the constants v8-v13 of the register map, using w16 as scratch
-   (x16 is loaded again for each pixel). The polynomial must stay equal
-   to the coefficients of r3d_log2f_fast, and 4096.0f and 1/4096 to
-   those of r3d_texcoord_fx. SoA blocks with inline texture run this
+/* Load the constants v8-v11 and v13 of the register map, using w16 as
+   scratch (x16 is loaded again for each pixel). 4096.0f and 1/4096 must
+   stay equal to those of r3d_texcoord_fx. SoA blocks with inline texture run this
    again at the head of the scalar loop, because their vector loop uses
    v8-v13 for other values. */
 static void
 r128_a64_emit_tex_banks(r128_a64_emit_t *e, const rage128_draw_state_t *ds)
 {
-    static const float poly[4]  = { -2.133847707f, 3.010783972f, -1.029521946f, 0.153918478f };
-    const float        misc[4]  = { 4096.0f, 1.0f / 4096.0f, ds->lod_bias, -1000.0f };
-    static const float misc2[4] = { 256.0f, 0.5f, 1.0f, 127.0f };
+    static const float misc[4]  = { 4096.0f, 1.0f / 4096.0f, 0.0f, 0.0f };
+    static const float misc2[4] = { 256.0f, 0.5f, 1.0f, 0.0f };
     const float        texwh[4] = { ds->texw0, ds->texh0, ds->texw1, ds->texh1 };
 
     r128_a64_movz_w(e, 16, 0x00ff, 0);
@@ -2122,8 +2107,6 @@ r128_a64_emit_tex_banks(r128_a64_emit_t *e, const rage128_draw_state_t *ds)
         r128_a64_ins_s_w(e, 10, k, 16);
         r128_a64_mov_w_fbits(e, 16, misc[k]);
         r128_a64_ins_s_w(e, 11, k, 16);
-        r128_a64_mov_w_fbits(e, 16, poly[k]);
-        r128_a64_ins_s_w(e, 12, k, 16);
         r128_a64_mov_w_fbits(e, 16, misc2[k]);
         r128_a64_ins_s_w(e, 13, k, 16);
     }

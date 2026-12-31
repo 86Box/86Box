@@ -975,8 +975,12 @@ lance_close(void *priv)
 {
     lance_t *dev = (lance_t *) priv;
 
-    if (dev != NULL)
-        free(dev);
+    if (dev == NULL)
+        return;
+
+    if (dev->card != NULL)
+        netcard_close(dev->card);
+    free(dev);
 }
 
 /* DEC interface logic (board glue) gates the interrupt line. */
@@ -1136,7 +1140,7 @@ lance_vaxmate_close(void *priv)
     io_removehandler(LANCE_VAXMATE_NICSR, 0x0008,
                      NULL, NULL, NULL,
                      lance_vaxmate_nicsr_write, NULL, NULL, NULL);
-    device_close(&lance_device);
+    /* The LANCE is a device of its own, and is closed as one. */
     lance_vaxmate = NULL;
 }
 

@@ -508,6 +508,8 @@ public:
 
 	// configuration
 	void ssg_override(ssg_override &intf) { m_ssg.override(intf); }
+	// 86Box: see ssg_engine::set_amplitudes
+	void ssg_amplitudes(int16_t const *amplitudes) { m_ssg.set_amplitudes(amplitudes); }
 	void set_fidelity(opn_fidelity fidelity) { m_fidelity = fidelity; update_prescale(m_fm.clock_prescale()); }
 
 	// reset
