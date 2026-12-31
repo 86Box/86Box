@@ -230,6 +230,7 @@ opMOV_CRx_r_a16(uint32_t fetchdat)
                 cpu_cur_status |= CPU_STATUS_PMODE;
             else
                 cpu_cur_status &= ~CPU_STATUS_PMODE;
+            CLOCK_CYCLES_ALWAYS(timing_mov_cr0);
             break;
         case 2:
             cr2 = cpu_state.regs[cpu_rm].l;
@@ -242,6 +243,7 @@ opMOV_CRx_r_a16(uint32_t fetchdat)
             }
             cr3 = cpu_state.regs[cpu_rm].l;
             flushmmucache();
+            CLOCK_CYCLES_ALWAYS((cr0 & 0x80000000) ? timing_mov_cr3_paging : timing_mov_cr3);
             break;
         case 4:
             if (cpu_has_feature(CPU_FEATURE_CR4)) {
@@ -328,6 +330,7 @@ opMOV_CRx_r_a32(uint32_t fetchdat)
                 cpu_cur_status |= CPU_STATUS_PMODE;
             else
                 cpu_cur_status &= ~CPU_STATUS_PMODE;
+            CLOCK_CYCLES_ALWAYS(timing_mov_cr0);
             break;
         case 2:
             cr2 = cpu_state.regs[cpu_rm].l;
@@ -340,6 +343,7 @@ opMOV_CRx_r_a32(uint32_t fetchdat)
             }
             cr3 = cpu_state.regs[cpu_rm].l;
             flushmmucache();
+            CLOCK_CYCLES_ALWAYS((cr0 & 0x80000000) ? timing_mov_cr3_paging : timing_mov_cr3);
             break;
         case 4:
             if (cpu_has_feature(CPU_FEATURE_CR4)) {

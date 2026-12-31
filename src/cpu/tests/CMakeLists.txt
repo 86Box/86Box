@@ -95,6 +95,13 @@ add_executable(fdiv_precision_test fdiv_precision_test.c
 add_test(NAME fdiv-precision COMMAND fdiv_precision_test)
 
 # --------------------------------------------------------------------------
+# What the interpreter's MOV to CR0 and CR3 charge on top of the MOV's own
+# clocks. Pass or fail.
+# --------------------------------------------------------------------------
+add_executable(mov_cr_clocks_test mov_cr_clocks_test.c)
+add_test(NAME mov-cr-clocks COMMAND mov_cr_clocks_test)
+
+# --------------------------------------------------------------------------
 # AMD-K5 scheduler instruments. Each compiles its own copy of the model
 # because it needs the trace or the coverage counters built in, and the
 # emulator's cgt object must not carry either.
