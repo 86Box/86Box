@@ -3133,20 +3133,13 @@ codegen_FLAGS_REBUILD_LBT(codeblock_t *block, uop_t *uop)
             if (carry_only) {
                 host_loong64_ANDI(block, dest_reg, src_reg_a, 1);
             } else {
-                /*x86_flags.h computes CF = res[0] and OF = res[W-1] ^ res[0]
-                  purely from flags_res; rotating right by 1 reconstructs the
-                  pre-rotate-by-1 input for x86rotli.{b,h,w} 1.*/
-                if (op == FLAGS_ROL8) {
-                    host_loong64_ROTR_B_IMM(block, REG_TEMP, src_reg_a, 1);
-                    host_loong64_X86ROTLI_B(block, REG_TEMP, 1);
-                } else if (op == FLAGS_ROL16) {
-                    host_loong64_ROTR_H_IMM(block, REG_TEMP, src_reg_a, 1);
-                    host_loong64_X86ROTLI_H(block, REG_TEMP, 1);
-                } else {
-                    host_loong64_ROTR_W_IMM(block, REG_TEMP, src_reg_a, 1);
-                    host_loong64_X86ROTLI_W(block, REG_TEMP, 1);
-                }
-                host_loong64_X86MFFLAG(block, dest_reg, 0x21);
+                /*x86_flags.h computes CF = res[0] and OF = res[msb] ^ res[0]
+                  purely from flags_res; 4 GPR instructions avoid LBT4.*/
+                int msb = (op == FLAGS_ROL8) ? 7 : ((op == FLAGS_ROL16) ? 15 : 31);
+                host_loong64_SHR_W_IMM(block, REG_TEMP, src_reg_a, msb);
+                host_loong64_XOR_REG(block, REG_TEMP, REG_TEMP, src_reg_a);
+                host_loong64_ANDI(block, dest_reg, src_reg_a, 1);
+                host_loong64_BFI_W(block, dest_reg, REG_TEMP, 11, 1);
             }
             break;
 
@@ -3157,20 +3150,14 @@ codegen_FLAGS_REBUILD_LBT(codeblock_t *block, uop_t *uop)
                 int bit = (op == FLAGS_ROR8) ? 7 : ((op == FLAGS_ROR16) ? 15 : 31);
                 host_loong64_UBFX_D(block, dest_reg, src_reg_a, bit, 1);
             } else {
-                /*x86_flags.h computes CF = res[W-1] and OF = res[W-1] ^ res[W-2]
-                  purely from flags_res; rotating left by 1 (rotr by W-1)
-                  reconstructs the pre-rotate-by-1 input for x86rotri.{b,h,w} 1.*/
-                if (op == FLAGS_ROR8) {
-                    host_loong64_ROTR_B_IMM(block, REG_TEMP, src_reg_a, 7);
-                    host_loong64_X86ROTRI_B(block, REG_TEMP, 1);
-                } else if (op == FLAGS_ROR16) {
-                    host_loong64_ROTR_H_IMM(block, REG_TEMP, src_reg_a, 15);
-                    host_loong64_X86ROTRI_H(block, REG_TEMP, 1);
-                } else {
-                    host_loong64_ROTR_W_IMM(block, REG_TEMP, src_reg_a, 31);
-                    host_loong64_X86ROTRI_W(block, REG_TEMP, 1);
-                }
-                host_loong64_X86MFFLAG(block, dest_reg, 0x21);
+                /*x86_flags.h computes CF = res[msb] and OF = res[msb] ^ res[msb-1]
+                  purely from flags_res; 5 GPR instructions avoid LBT4.*/
+                int msb = (op == FLAGS_ROR8) ? 7 : ((op == FLAGS_ROR16) ? 15 : 31);
+                host_loong64_SHR_W_IMM(block, REG_TEMP, src_reg_a, msb - 1);
+                host_loong64_SHR_W_IMM(block, REG_TEMP2, REG_TEMP, 1);
+                host_loong64_XOR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
+                host_loong64_ANDI(block, dest_reg, REG_TEMP2, 1);
+                host_loong64_BFI_W(block, dest_reg, REG_TEMP, 11, 1);
             }
             break;
 
