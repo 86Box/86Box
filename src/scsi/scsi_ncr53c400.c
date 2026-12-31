@@ -243,11 +243,21 @@ ncr53c400_write(uint32_t addr, uint8_t val, void *priv)
                             ncr->mode        = 0;
                             ncr->tcr         = 0;
                             ncr->icr         = 0;
-                            ncr400->status_ctrl &= ~0x78;
+                            ncr400->status_ctrl &= ~(0x78 | STATUS_BUFFER_NOT_READY);
+                            ncr400->buffer_host_pos    = 128;
                             ncr400->block_count        = 0;
                             ncr400->block_count_loaded = 0;
-                            ncr53c400_irq_enable(ncr, ncr400, 1);
-                            ncr->isr |= STATUS_INT;
+                            ncr400->busy               = 0;
+                            scsi_bus->tx_mode          = PIO_TX_BUS;
+                            if (ncr400->type == ROM_T130B) {
+                                /* Trantor's Windows driver takes the card as present only if
+                                   the status then reads exactly 80h: no interrupt pending. */
+                                ncr53c400_irq_enable(ncr, ncr400, 0);
+                                ncr->isr &= ~STATUS_INT;
+                            } else {
+                                ncr53c400_irq_enable(ncr, ncr400, 1);
+                                ncr->isr |= STATUS_INT;
+                            }
                             ncr53c400_log("NCR53c400 reset.\n");
                             break;
                         }
