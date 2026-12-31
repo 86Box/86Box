@@ -112,8 +112,8 @@ uint64_t opcode_deps[256] = {
 
 /*                                                      RET imm                   RET*/
 /*c0*/  0,                       0,                     SRCDEP_ESP | DSTDEP_ESP,  IMPL_ESP,
-/*      LES                      LDS                    MOV                       MOV*/
-        DSTDEP_REG | MODRM,      DSTDEP_REG | MODRM,    MODRM | HAS_IMM8,         MODRM | HAS_IMM1632,
+/*      LES                            LDS                    MOV                       MOV*/
+        DSTDEP_REG | WIDE_REG | MODRM, DSTDEP_REG | MODRM,    MODRM | HAS_IMM8,         MODRM | HAS_IMM1632,
 /*      ENTER                    LEAVE                  RETF                      RETF*/
         IMPL_ESP,                IMPL_ESP,              IMPL_ESP,                 IMPL_ESP,
 /*      INT3                     INT                    INTO                      IRET*/
@@ -122,7 +122,7 @@ uint64_t opcode_deps[256] = {
 
 /*d0*/  0,                       0,                       0,                      0,
 /*      AAM                      AAD                      SETALC                  XLAT*/
-        SRCDEP_EAX | DSTDEP_EAX, SRCDEP_EAX | DSTDEP_EAX, SRCDEP_EAX,             SRCDEP_EAX | SRCDEP_EBX,
+        SRCDEP_EAX | DSTDEP_EAX, SRCDEP_EAX | DSTDEP_EAX, DSTDEP_EAX,             SRCDEP_EAX | SRCDEP_EBX,
         0,                       0,                       0,                      0,
         0,                       0,                       0,                      0,
 
@@ -219,7 +219,7 @@ uint64_t opcode_deps_mod3[256] = {
 /*      MOV                             MOV                             MOV                                                       MOV*/
         SRCDEP_REG | DSTDEP_RM | MODRM, SRCDEP_REG | DSTDEP_RM | MODRM, SRCDEP_RM | DSTDEP_REG | MODRM,                           SRCDEP_RM | DSTDEP_REG | MODRM,
 /*      MOV from seg                    LEA                             MOV to seg                                                POP*/
-        DSTDEP_RM | MODRM,              DSTDEP_REG | MODRM,             SRCDEP_RM | MODRM,                                        IMPL_ESP | DSTDEP_RM | MODRM,
+        DSTDEP_RM | WIDE_RM | MODRM,    DSTDEP_REG | MODRM,             SRCDEP_RM | WIDE_RM | MODRM,                              IMPL_ESP | DSTDEP_RM | MODRM,
 
 /*      NOP                                                XCHG                                                XCHG                                              XCHG*/
 /*90*/  0,                                                 SRCDEP_EAX | DSTDEP_EAX | SRCDEP_ECX | DSTDEP_ECX, SRCDEP_EAX | DSTDEP_EAX | SRCDEP_EDX | DSTDEP_EDX, SRCDEP_EAX | DSTDEP_EAX | SRCDEP_EBX | DSTDEP_EBX,
@@ -247,8 +247,8 @@ uint64_t opcode_deps_mod3[256] = {
 
 /*                                                      RET imm                         RET*/
 /*c0*/  0,                       0,                     SRCDEP_ESP | DSTDEP_ESP,        IMPL_ESP,
-/*      LES                      LDS                    MOV                             MOV*/
-        DSTDEP_REG | MODRM,      DSTDEP_REG | MODRM,    DSTDEP_RM | MODRM | HAS_IMM8,   DSTDEP_RM | MODRM | HAS_IMM1632,
+/*      LES                            LDS                    MOV                             MOV*/
+        DSTDEP_REG | WIDE_REG | MODRM, DSTDEP_REG | MODRM,    DSTDEP_RM | MODRM | HAS_IMM8,   DSTDEP_RM | MODRM | HAS_IMM1632,
 /*      ENTER                    LEAVE                  RETF                            RETF*/
         IMPL_ESP,                IMPL_ESP,              IMPL_ESP,                       IMPL_ESP,
 /*      INT3                     INT                    INTO                            IRET*/
@@ -257,7 +257,7 @@ uint64_t opcode_deps_mod3[256] = {
 
 /*d0*/  0,                       0,                       0,                      0,
 /*      AAM                      AAD                      SETALC                  XLAT*/
-        SRCDEP_EAX | DSTDEP_EAX, SRCDEP_EAX | DSTDEP_EAX, SRCDEP_EAX,             SRCDEP_EAX | SRCDEP_EBX,
+        SRCDEP_EAX | DSTDEP_EAX, SRCDEP_EAX | DSTDEP_EAX, DSTDEP_EAX,             SRCDEP_EAX | SRCDEP_EBX,
         0,                       0,                       0,                      0,
         0,                       0,                       0,                      0,
 
@@ -646,7 +646,7 @@ uint64_t opcode_deps_f6[8] = {
 /*      TST                                                                                           NOT                                                         NEG*/
         MODRM,                                          0,                                            MODRM,                                                      MODRM,
 /*      MUL                                            IMUL                                           DIV                                                         IDIV*/
-        SRCDEP_EAX | DSTDEP_EAX | DSTDEP_EDX | MODRM,  SRCDEP_EAX | DSTDEP_EAX | DSTDEP_EDX | MODRM,  SRCDEP_EAX | SRCDEP_EDX | DSTDEP_EAX | DSTDEP_EDX | MODRM,  SRCDEP_EAX | SRCDEP_EDX | DSTDEP_EAX | DSTDEP_EDX | MODRM
+        SRCDEP_EAX | DSTDEP_EAX | MODRM,               SRCDEP_EAX | DSTDEP_EAX | MODRM,               SRCDEP_EAX | DSTDEP_EAX | MODRM,                            SRCDEP_EAX | DSTDEP_EAX | MODRM
     // clang-format on
 };
 uint64_t opcode_deps_f6_mod3[8] = {
@@ -654,7 +654,7 @@ uint64_t opcode_deps_f6_mod3[8] = {
 /*      TST                                                                                                                   NOT                                                                     NEG*/
         SRCDEP_RM | MODRM,                                         0,                                                         SRCDEP_RM | DSTDEP_RM | MODRM,                                          SRCDEP_RM | DSTDEP_RM | MODRM,
 /*      MUL                                                        IMUL                                                       DIV                                                                     IDIV*/
-        SRCDEP_EAX | DSTDEP_EAX | DSTDEP_EDX | SRCDEP_RM | MODRM,  SRCDEP_EAX | DSTDEP_EAX | DSTDEP_EDX | SRCDEP_RM | MODRM,  SRCDEP_EAX | SRCDEP_EDX | DSTDEP_EAX | DSTDEP_EDX | SRCDEP_RM | MODRM,  SRCDEP_EAX | SRCDEP_EDX | DSTDEP_EAX | DSTDEP_EDX | MODRM
+        SRCDEP_EAX | DSTDEP_EAX | SRCDEP_RM | MODRM,               SRCDEP_EAX | DSTDEP_EAX | SRCDEP_RM | MODRM,               SRCDEP_EAX | DSTDEP_EAX | SRCDEP_RM | MODRM,                            SRCDEP_EAX | DSTDEP_EAX | SRCDEP_RM | MODRM
     // clang-format on
 };
 uint64_t opcode_deps_f7[8] = {
@@ -670,7 +670,7 @@ uint64_t opcode_deps_f7_mod3[8] = {
 /*      TST                                                                                                                   NOT                                                                     NEG*/
         SRCDEP_RM | MODRM,                                         0,                                                         SRCDEP_RM | DSTDEP_RM | MODRM,                                          SRCDEP_RM | DSTDEP_RM | MODRM,
 /*      MUL                                                        IMUL                                                       DIV                                                                     IDIV*/
-        SRCDEP_EAX | DSTDEP_EAX | DSTDEP_EDX | SRCDEP_RM | MODRM,  SRCDEP_EAX | DSTDEP_EAX | DSTDEP_EDX | SRCDEP_RM | MODRM,  SRCDEP_EAX | SRCDEP_EDX | DSTDEP_EAX | DSTDEP_EDX | SRCDEP_RM | MODRM,  SRCDEP_EAX | SRCDEP_EDX | DSTDEP_EAX | DSTDEP_EDX | MODRM
+        SRCDEP_EAX | DSTDEP_EAX | DSTDEP_EDX | SRCDEP_RM | MODRM,  SRCDEP_EAX | DSTDEP_EAX | DSTDEP_EDX | SRCDEP_RM | MODRM,  SRCDEP_EAX | SRCDEP_EDX | DSTDEP_EAX | DSTDEP_EDX | SRCDEP_RM | MODRM,  SRCDEP_EAX | SRCDEP_EDX | DSTDEP_EAX | DSTDEP_EDX | SRCDEP_RM | MODRM
     // clang-format on
 };
 uint64_t opcode_deps_ff[8] = {
