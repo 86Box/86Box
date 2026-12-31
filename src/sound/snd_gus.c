@@ -3626,8 +3626,12 @@ gus_iw_frame(gus_t *gus)
     gus_rest_add(gus);
     /* In its GF1 mode the InterWave works on the active voices only, like
        the GF1: on a real UltraSound PnP with 14 active voices, voice 20
-       does not move. The enhanced mode has all 32. */
+       does not move. With fewer than 14 written (0Eh = C5h: six) it
+       works on those only, voice 5 and not voice 6, in frames as long as
+       with 14. The enhanced mode has all 32. */
     count = gus->iw_enhanced ? 32 : gus->voices;
+    if (!gus->iw_enhanced && (((gus->gus_avoice & 0x1f) + 1) < count))
+        count = (gus->gus_avoice & 0x1f) + 1;
     for (uint8_t d = 0; d < count; d++) {
         const uint32_t bit      = 1u << d;
         const int32_t  l        = gus->out_l;
@@ -4699,7 +4703,8 @@ gus_reset(void *priv)
         out /= 1.002709201; /* 0.0235 dB Steps */
     }
 
-    gus->voices = 14;
+    gus->voices     = 14;
+    gus->gus_avoice = 0xcd;
 
     gus_update_samp_rate(gus);
 
@@ -4832,7 +4837,8 @@ gus_init(UNUSED(const device_t *info))
         out /= 1.002709201; /* 0.0235 dB Steps */
     }
 
-    gus->voices = 14;
+    gus->voices     = 14;
+    gus->gus_avoice = 0xcd;
 
     gus_update_samp_rate(gus);
 
@@ -5043,7 +5049,8 @@ gus_extreme_init(UNUSED(const device_t *info))
         out /= 1.002709201; /* 0.0235 dB Steps */
     }
 
-    gus->voices = 14;
+    gus->voices     = 14;
+    gus->gus_avoice = 0xcd;
 
     gus_update_samp_rate(gus);
 
@@ -5216,7 +5223,8 @@ gus_pnp_init(const device_t *info)
         iw_input_gain_vols_4bits[c] = attenuation;
     }
 
-    gus->voices = 14;
+    gus->voices     = 14;
+    gus->gus_avoice = 0xcd;
 
     gus_update_samp_rate(gus);
 

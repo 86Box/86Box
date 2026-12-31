@@ -2190,6 +2190,31 @@ interwave_registers(void)
         run_frames(1000);
         CHECK(fabs((((double) (tsc - from) / (double) (TIMER_USEC >> 32)) * 16.9344 / 1000.0) - (double) periods[i]) < 0.01);
     }
+    /* with six voices written the frame is as long as with 14, and the
+       chip works on those six: voice 5 runs, voice 6 stands */
+    reg8(0x0e, 0xc5);
+    for (int v = 5; v <= 6; v++) {
+        voice(v);
+        address(0x02, 0x100, 0);
+        address(0x04, 0x900, 0);
+        address(0x0a, 0x100, 0);
+        reg16(0x01, 0x400);
+        reg8(0x00, 0x00);
+    }
+    run_frames(2);
+    {
+        const uint64_t from = tsc;
+
+        run_frames(1000);
+        CHECK(fabs((((double) (tsc - from) / (double) (TIMER_USEC >> 32)) * 16.9344 / 1000.0) - 384.0) < 0.01);
+    }
+    voice(5);
+    CHECK(position() == ((0x100 + 1002) << 9));
+    reg8(0x00, 0x03);
+    voice(6);
+    CHECK(position() == (0x100 << 9));
+    reg8(0x00, 0x03);
+    voice(9);
     voices(14);
 
     /* the enhanced mode */
