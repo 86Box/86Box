@@ -542,6 +542,10 @@ col_render_line(ec1834_col_t *dev, unsigned y)
     const int              planes = !!(dev->ctrl & CTRL_640480);
     const int              graph  = !!(dev->mode & MODE_GRAPH);
     const int              pair   = (planes || !graph) && (dev->mode & MODE_80COL);
+    /* The GDC puts its line counter on AD13 to AD15 in character mode only. In
+       mixed mode they stay address bits (NEC data sheet), also in an area of
+       characters. A real EC 1834 shows a steady picture in mixed mode. */
+    const int              lines  = (gdc->mode & 0x22) == 0x20;
     upd7220_display_line_t line;
 
     memset(dst, 0, (col_width(dev) + COL_BORDER * 2) * sizeof(uint32_t));
@@ -557,7 +561,7 @@ col_render_line(ec1834_col_t *dev, unsigned y)
         uint32_t lc   = 0;
         unsigned row;
 
-        if (line.character) {
+        if (lines) {
             /* The line counter replaces the upper address bits. */
             addr &= 0x1fff;
             lc  = (uint32_t) line.row_line << 13;
