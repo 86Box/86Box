@@ -6035,6 +6035,36 @@ skip_pixel:
     mystique->blitter_complete_refcount++;
 }
 
+/* The source bit of a blit that expands one plane of colour pixels (bltmod BPLAN): of the pixel at a
+   pixel address, the plane that the funoff field of SHIFT names (bits 21-16, kept with stylelen). */
+static __inline int
+mystique_plane_bit(const mystique_t *mystique, uint32_t src_addr)
+{
+    const svga_t *svga  = &mystique->svga;
+    const int     plane = mystique->dwgreg.stylelen & 0x1f;
+    uint32_t      pixel;
+
+    switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
+        case MACCESS_PWIDTH_8:
+            pixel = svga->vram[src_addr & mystique->vram_mask];
+            break;
+
+        case MACCESS_PWIDTH_16:
+            pixel = ((const uint16_t *) svga->vram)[src_addr & mystique->vram_mask_w];
+            break;
+
+        case MACCESS_PWIDTH_32:
+            pixel = ((const uint32_t *) svga->vram)[src_addr & mystique->vram_mask_l];
+            break;
+
+        default:
+            pixel = *(const uint32_t *) &svga->vram[(src_addr * 3) & mystique->vram_mask];
+            break;
+    }
+
+    return (pixel >> plane) & 1;
+}
+
 static void
 blit_bitblt(mystique_t *mystique)
 {
@@ -6185,10 +6215,10 @@ blit_bitblt(mystique_t *mystique)
                         int16_t              x     = x_start;
 
                         while (1) {
-                            uint32_t byte_addr = src_addr & mystique->vram_mask;
+                            const int plane_bit = mystique_plane_bit(mystique, src_addr);
 
-                            if (x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && ((svga->vram[byte_addr] & 1) || !(mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC)) && trans[x & 3]) {
-                                uint32_t src = (svga->vram[byte_addr] & 1) ? mystique->dwgreg.fcol : mystique->dwgreg.bcol;
+                            if (x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && (plane_bit || !(mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC)) && trans[x & 3]) {
+                                uint32_t src = plane_bit ? mystique->dwgreg.fcol : mystique->dwgreg.bcol;
                                 uint32_t dst;
                                 uint32_t old_dst;
 
