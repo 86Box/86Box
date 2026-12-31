@@ -2916,11 +2916,12 @@ codegen_TEST_SET(codeblock_t *block, uop_t *uop)
                 host_loong64_XOR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
                 host_loong64_SHR_W_IMM(block, REG_TEMP2, REG_TEMP, 1);
                 host_loong64_XOR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
-                host_loong64_ANDI(block, REG_TEMP, REG_TEMP, 1);
-                if ((uop->imm_data & 0xf) == UOP_CC_P)
+                if ((uop->imm_data & 0xf) == UOP_CC_P) {
+                    host_loong64_ANDI(block, REG_TEMP, REG_TEMP, 1);
                     host_loong64_XOR_IMM(block, dest_reg, REG_TEMP, 1);
-                else
-                    host_loong64_MOV_REG(block, dest_reg, REG_TEMP);
+                } else {
+                    host_loong64_ANDI(block, dest_reg, REG_TEMP, 1);
+                }
             }
             break;
         case UOP_CC_LE:

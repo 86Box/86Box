@@ -740,7 +740,7 @@ ropJP_common(UNUSED(codeblock_t *block), ir_data_t *ir, uint32_t dest_addr, UNUS
     int pf_reg;
 
 #ifdef CODEGEN_BACKEND_HAS_LBT_FLAGS
-    if (loong64_has_lbt_x86 && codegen_flags_changed && flags_res_valid()) {
+    if (codegen_flags_changed && flags_res_valid()) {
         codegen_flags_known_use(ir, 0);
         uop_TEST_SET(ir, IREG_temp0, IREG_flags_res_B, UOP_CC_P);
         jump_uop = uop_CMP_IMM_JZ_DEST(ir, IREG_temp0, 0);
@@ -761,7 +761,7 @@ ropJNP_common(UNUSED(codeblock_t *block), ir_data_t *ir, uint32_t dest_addr, UNU
     int pf_reg;
 
 #ifdef CODEGEN_BACKEND_HAS_LBT_FLAGS
-    if (loong64_has_lbt_x86 && codegen_flags_changed && flags_res_valid()) {
+    if (codegen_flags_changed && flags_res_valid()) {
         codegen_flags_known_use(ir, 0);
         uop_TEST_SET(ir, IREG_temp0, IREG_flags_res_B, UOP_CC_P);
         jump_uop = uop_CMP_IMM_JNZ_DEST(ir, IREG_temp0, 0);
@@ -1404,7 +1404,7 @@ setcc_value(ir_data_t *ir, int cc)
 
         case 0xa: /*P*/
 #ifdef CODEGEN_BACKEND_HAS_LBT_FLAGS
-            if (loong64_has_lbt_x86 && codegen_flags_changed && flags_res_valid()) {
+            if (codegen_flags_changed && flags_res_valid()) {
                 uop_TEST_SET(ir, IREG_temp0, IREG_flags_res_B, UOP_CC_P ^ neg);
                 return;
             }

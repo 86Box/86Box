@@ -53,9 +53,10 @@ void *codegen_mem_routine_entry(void *routine, int no_entry);
 /* Cold-region branches (CMP_IMM_JZ_DEST_COLD, TEST_IMM_JZ_DEST_COLD,
    FCMP_JWITHIN_DEST_COLD). */
 #define CODEGEN_BACKEND_HAS_COLD_REGION
-/* On-demand LBT x86 flag materialization (UOP_FLAGS_REBUILD_LBT) and
-   parity TEST_SET conditions (UOP_CC_P / UOP_CC_NP), runtime-gated on
-   loong64_has_lbt_x86. */
+/* On-demand LBT x86 flag materialization (UOP_FLAGS_REBUILD_LBT,
+   runtime-gated on loong64_has_lbt_x86) and inline parity TEST_SET
+   conditions (UOP_CC_P / UOP_CC_NP, using LBT when available or a
+   scalar parity fold otherwise). */
 #define CODEGEN_BACKEND_HAS_LBT_FLAGS
 
 /* Block linking, link sets, entry byte-checks, and short link checks
