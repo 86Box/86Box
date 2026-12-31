@@ -3324,6 +3324,13 @@ gd54xx_recalctimings(svga_t *svga)
     } else {
         if (svga->seqregs[0x07] & CIRRUS_SR7_BPP_SVGA) {
             switch (svga->seqregs[0x07] & (gd54xx_is_5434(svga) ? 0xe : 6)) {
+                case 2:
+                    /* A character is 16 VCLKs. At 8 bpp that is 16 pixels, not 8. */
+                    if (gd54xx_is_5422(svga) && !gd54xx_is_5434(svga) && (svga->bpp == 8)) {
+                        svga->hdisp <<= 1;
+                        svga->dots_per_clock <<= 1;
+                    }
+                    break;
                 case 4:
                     if (svga->crtc[0x27] == CIRRUS_ID_CLGD5480) {
                         if (svga->bpp == 24) {
