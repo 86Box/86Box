@@ -88,6 +88,11 @@ add_executable(pentium_fdiv_test pentium_fdiv_test.c ${TIMING_COMMON_SOURCE}
                ${CMAKE_CURRENT_SOURCE_DIR}/../codegen_timing_pentium.c)
 add_test(NAME pentium-fdiv COMMAND pentium_fdiv_test)
 
+# The same for the processors of the other models.
+add_executable(fdiv_precision_test fdiv_precision_test.c
+               ${TIMING_MODEL_SOURCES} ${K5_MODEL_SOURCE})
+add_test(NAME fdiv-precision COMMAND fdiv_precision_test)
+
 # --------------------------------------------------------------------------
 # AMD-K5 scheduler instruments. Each compiles its own copy of the model
 # because it needs the trace or the coverage counters built in, and the

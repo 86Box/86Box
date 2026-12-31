@@ -363,6 +363,17 @@ static uint32_t opcode_timings_winchip2_de_mod3[8] = {
     // clang-format on
 };
 
+/*FDIV and FIDIV in 24 and 53 bits; the tables above have them in 64. FDIV takes
+  18 and 32 clocks, as measured by InstLatx64, and FIDIV 3 more, as above*/
+static uint32_t opcode_timings_winchip2_fdiv[2][8] = {
+    { [6] = FPU_CYCLES(18,17,2), [7] = FPU_CYCLES(18,17,2) },
+    { [6] = FPU_CYCLES(32,31,2), [7] = FPU_CYCLES(32,31,2) }
+};
+static uint32_t opcode_timings_winchip2_fidiv[2][8] = {
+    { [6] = FPU_CYCLES(21,17,2), [7] = FPU_CYCLES(21,17,2) },
+    { [6] = FPU_CYCLES(35,31,2), [7] = FPU_CYCLES(35,31,2) }
+};
+
 static uint32_t opcode_timings_winchip2_df[8] = {
     // clang-format off
 /*      FILDiw                                  FISTiw                FISTPiw*/
@@ -703,6 +714,14 @@ codegen_timing_winchip2_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNU
                     deps    = mod3 ? opcode_deps_mod3 : opcode_deps;
                     break;
             }
+    }
+
+    /*A divide (/6 and /7 of D8, DA, DC and DE) is faster in 24 bits (00b) and
+      in 53 (10b)*/
+    if ((last_prefix & 0xf9) == 0xd8 && opcode >= 6 && timings[opcode] != INVALID && !(codegen_timing_x87_pc & 0x100)) {
+        const int pc53 = codegen_timing_x87_pc >> 9;
+
+        timings = ((last_prefix & 2) && !mod3) ? opcode_timings_winchip2_fidiv[pc53] : opcode_timings_winchip2_fdiv[pc53];
     }
 
     if (u_pipe_full) {

@@ -317,6 +317,16 @@ static const risc86_instruction_t fdiv_mem_op = {
     .uop[0]      = {.type = UOP_FLOAD,  .throughput = 1,  .latency = 2 },
     .uop[1]      = { .type = UOP_FLOAT, .throughput = 40, .latency = 40}
 };
+/*A divide in 24 and 53 bits; the two above are in 64. Measured on a K6, a K6-2
+  and a K6-III by InstLatx64: the result is there after 20, 34 and 40 clocks*/
+static const risc86_instruction_t fdiv_pc_op[2] = {
+    { .nr_uops = 1, .decode_type = DECODE_SHORT, .uop[0] = { .type = UOP_FLOAT, .throughput = 20, .latency = 20 } },
+    { .nr_uops = 1, .decode_type = DECODE_SHORT, .uop[0] = { .type = UOP_FLOAT, .throughput = 34, .latency = 34 } }
+};
+static const risc86_instruction_t fdiv_pc_mem_op[2] = {
+    { .nr_uops = 2, .decode_type = DECODE_SHORT, .uop[0] = { .type = UOP_FLOAD, .throughput = 1, .latency = 2 }, .uop[1] = { .type = UOP_FLOAT, .throughput = 20, .latency = 20 } },
+    { .nr_uops = 2, .decode_type = DECODE_SHORT, .uop[0] = { .type = UOP_FLOAD, .throughput = 1, .latency = 2 }, .uop[1] = { .type = UOP_FLOAT, .throughput = 34, .latency = 34 } }
+};
 static const risc86_instruction_t fsin_op = {
     .nr_uops     = 1,
     .decode_type = DECODE_SHORT,
@@ -2051,6 +2061,7 @@ void
 codegen_timing_k6_opcode(uint8_t opcode, UNUSED(uint32_t fetchdat), int op_32, uint32_t op_pc)
 {
     const risc86_instruction_t **ins_table;
+    const risc86_instruction_t  *ins;
     const uint64_t              *deps;
     int                          mod3                        = ((fetchdat & 0xc0) == 0xc0);
     int                          old_last_complete_timestamp = last_complete_timestamp;
@@ -2208,8 +2219,18 @@ codegen_timing_k6_opcode(uint8_t opcode, UNUSED(uint32_t fetchdat), int op_32, u
             }
     }
 
-    if (ins_table[opcode])
-        decode_instruction(ins_table[opcode], deps[opcode], fetchdat, op_32, bit8);
+    /*A divide is faster in 24 bits (00b) and in 53 (10b). FPREM and FSCALE (D9)
+      share its entry, but not its precision*/
+    ins = ins_table[opcode];
+    if (last_prefix != 0xd9 && !(codegen_timing_x87_pc & 0x100)) {
+        if (ins == &fdiv_op)
+            ins = &fdiv_pc_op[codegen_timing_x87_pc >> 9];
+        else if (ins == &fdiv_mem_op)
+            ins = &fdiv_pc_mem_op[codegen_timing_x87_pc >> 9];
+    }
+
+    if (ins)
+        decode_instruction(ins, deps[opcode], fetchdat, op_32, bit8);
     else
         decode_instruction(&vector_alu1_op, 0, fetchdat, op_32, bit8);
     codegen_block_cycles += (last_complete_timestamp - old_last_complete_timestamp);
