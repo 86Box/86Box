@@ -111,9 +111,20 @@ set(SB_CSP_FIRMWARE_DIR "" CACHE PATH "Directory containing original CSP packets
 if(EXISTS "${SB_DSP_FIRMWARE_DIR}/v413-8k_e22e9001.bin")
     foreach(packet mulaw_main alaw_main ima_adpcm_init)
         if(SB_CSP_FIRMWARE_DIR AND EXISTS "${SB_CSP_FIRMWARE_DIR}/${packet}.csp")
+            set(packet_path "${SB_CSP_FIRMWARE_DIR}/${packet}.csp")
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${packet_path}")
+            # Stop positions apply only to the packet bytes used for the diagnostic measurements.
+            file(SHA256 "${packet_path}" packet_sha256)
+            set(diagnostic_stop)
+            if((packet STREQUAL "mulaw_main" AND packet_sha256 STREQUAL "43d509a43a1429ca5a7b8245847870e5cc3434ba4bf176674a6501ff991656bf") OR
+               (packet STREQUAL "alaw_main" AND packet_sha256 STREQUAL "80c412c663d0c254e9b2a1866a736fcc12b976e2149b68fe14369ee64457152b"))
+                list(APPEND diagnostic_stop 11 "PC=00b: extended transfer fields")
+            elseif(packet STREQUAL "ima_adpcm_init" AND packet_sha256 STREQUAL "4c6b1125a3211c38bbfcabdf2984449b81be97deed3ad8e903a1d001481672ce")
+                list(APPEND diagnostic_stop 256 "PC=100: enabled peripheral/external interrupt source is not modeled")
+            endif()
             add_test(NAME "ct1748_upload_${packet}" COMMAND ct1748_tests
                 "${SB_DSP_FIRMWARE_DIR}/v413-8k_e22e9001.bin" 4 13
-                "${SB_CSP_FIRMWARE_DIR}/${packet}.csp")
+                "${packet_path}" ${diagnostic_stop})
             set_tests_properties("ct1748_upload_${packet}" PROPERTIES TIMEOUT 15)
         endif()
     endforeach()

@@ -345,7 +345,7 @@ int
 main(int argc, char **argv)
 {
     bus_t b = { 0 };
-    assert(argc == 1 || argc == 4 || argc == 5);
+    assert(argc == 1 || argc == 4 || argc == 5 || argc == 7);
     if (argc == 1) {
         b.csp = ct1748_create();
         assert(b.csp);
@@ -366,7 +366,7 @@ main(int argc, char **argv)
     }
     replay(&b);
     if (b.dsp) {
-        if (argc == 5) {
+        if (argc >= 5) {
             uint8_t code[8192], got[8192];
             FILE   *f = fopen(argv[4], "rb");
             assert(f);
@@ -389,6 +389,18 @@ main(int argc, char **argv)
             assert(receive(&b) == code[length - 1]);
             read_ram(&b, got, length - 4);
             assert(!memcmp(got, code, length - 4));
+            if (argc == 7) {
+                char *end = NULL;
+                const unsigned long expected_pc = strtoul(argv[5], &end, 0);
+                assert(end != argv[5] && *end == '\0' && expected_pc < 512);
+                void *exec = ct1748_exec_create_encoded(got, length - 4, 0, 0, 0);
+                assert(exec);
+                assert(ct1748_exec_run(exec, 10000));
+                assert(ct1748_exec_pc(exec) == expected_pc);
+                assert(!strcmp(ct1748_exec_error(exec), argv[6]));
+                ct1748_exec_destroy(exec);
+                puts("PASS: device RAM readback reaches the expected diagnostic stop");
+            }
             mode(&b, 0xfc);
             mode(&b, 0);
             puts("PASS: original CSP packet transport/checksum/program-ID and code-window readback; execution remains unsupported");
