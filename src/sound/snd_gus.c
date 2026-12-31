@@ -484,7 +484,15 @@ gus_update_samp_rate(gus_t *gus)
 {
     double rate = 44100.0;
 
-    if ((gus->voices >= 14) && !((gus->type == GUS_INTERWAVE) && gus->iw_enhanced))
+    if ((gus->voices >= 14) && (gus->type == GUS_INTERWAVE) && !gus->iw_enhanced) {
+        /* The InterWave's GF1 mode: a frame is 27.5 periods of its 16.9344
+           MHz crystal for every voice, less one, in whole periods. On a
+           real UltraSound PnP: 384.00 periods at 14 voices, 686.06 at 25,
+           714.10 at 26, 879.05 at 32, and so for all 19 counts; a GF1 has
+           16 periods of 9.8784 MHz a voice, which would be 685.71, 713.14
+           and 877.71. */
+        rate = 16934400.0 / floor((27.5 * gus->voices) - 1.0);
+    } else if ((gus->voices >= 14) && (gus->type != GUS_INTERWAVE))
         rate = (double) gusfreqs[gus->voices - 14];
 
     gus->samp_latch = (uint64_t) (TIMER_USEC * (1000000.0 / rate));

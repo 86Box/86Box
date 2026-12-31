@@ -2177,6 +2177,21 @@ interwave_registers(void)
     CHECK(port_in(0x303) == 0x01);
     CHECK(rd16(0x01) == 0x2220);
 
+    /* a frame is 27.5 periods of the 16.9344 MHz crystal for every voice,
+       less one, in whole periods */
+    for (int i = 0; i < 4; i++) {
+        static const int count[4]   = { 14, 25, 26, 32 };
+        static const int periods[4] = { 384, 686, 714, 879 };
+        uint64_t         from;
+
+        voices(count[i]);
+        run_frames(2);
+        from = tsc;
+        run_frames(1000);
+        CHECK(fabs((((double) (tsc - from) / (double) (TIMER_USEC >> 32)) * 16.9344 / 1000.0) - (double) periods[i]) < 0.01);
+    }
+    voices(14);
+
     /* the enhanced mode */
     reg8(0x19, 0x01);
     voice(9);
