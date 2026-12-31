@@ -1521,6 +1521,8 @@ interwave_voices(void)
     card_reset();
     timer_set_callback(&gus->samp_timer, count_frame_interwave);
     gus->type = GUS_INTERWAVE;
+    /* its GF1 mode, which a real one is in after its reset */
+    reg8(0x19, 0x00);
 
     /* A one-shot voice from 10h at a rate of 1.5: 11.5, 13, and the step to
        14.5 would pass the end at 14h, so it stops on 13h. Backwards from 14h
@@ -1621,9 +1623,61 @@ interwave_voices(void)
     run_frames(3);
     CHECK(!(port_in(0x206) & 0x60));
 
+    /* In its GF1 mode the InterWave works on the active voices only: with
+       14 of them voice 20 does not move. Its mode and upper address
+       registers are held at their defaults there. */
+    irq_voice(20, 0x00, 0x100);
+    run_frames(5);
+    CHECK(position() == (0x100 << 9));
+    reg8(0x00, 0x03);
+    voice(0);
+    reg8(0x15, 0x20);
+    reg8(0x10, 0x03);
+    CHECK(rd8(0x15) == 0x02);
+    CHECK(rd8(0x10) == 0x00);
+
+    /* The enhanced mode (19h bit 0) has every voice switched off (15h =
+       02h) until its mode register is written: voice 5 stands, with 15h =
+       00h it runs. */
+    reg8(0x19, 0x01);
+    CHECK(rd8(0x15) == 0x02);
+    irq_voice(5, 0x00, 0x100);
+    run_frames(5);
+    CHECK(position() == (0x100 << 9));
+    reg8(0x00, 0x03);
+    reg8(0x15, 0x00);
+    irq_voice(5, 0x00, 0x100);
+    run_frames(5);
+    CHECK(position() == (0x105 << 9));
+    reg8(0x00, 0x03);
+
+    /* The enhanced mode runs at 44.1 kHz whatever the voice count says:
+       with 32 active voices a voice of 20 samples has its IRQ after 21
+       frames of 22.7 us, not of 51.8 us as in the GF1 mode. */
+    reg8(0x0e, 0xc0 | 31);
+    irq_voice(5, 0x20, 0x100);
+    run_us(430);
+    CHECK(!(port_in(0x206) & 0x60));
+    run_us(120);
+    CHECK((port_in(0x206) & 0x60) == 0x20);
+    reg8(0x00, 0x03);
+    rd8(0x0f);
+    reg8(0x19, 0x00);
+    CHECK(rd8(0x15) == 0x02);
+    irq_voice(5, 0x20, 0x100);
+    run_us(550);
+    CHECK(!(port_in(0x206) & 0x60));
+    run_us(650);
+    CHECK((port_in(0x206) & 0x60) == 0x20);
+    reg8(0x00, 0x03);
+    rd8(0x0f);
+    reg8(0x0e, 0xc0 | 13);
+
     gus->type = GUS_CLASSIC;
     timer_set_callback(&gus->samp_timer, count_frame);
     card_reset();
+    /* the output has not seen the frames above: let it settle */
+    run_frames(200);
 }
 
 /* Bytes put into the card's memory by DMA (register 41h: bit 0 go, bit 2

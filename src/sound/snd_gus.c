@@ -501,6 +501,24 @@ static double iw_input_gain_vols_4bits[16];
 void    gus_write(uint16_t addr, uint8_t val, void *priv);
 uint8_t gus_read(uint16_t addr, void *priv);
 
+/* The InterWave without its enhanced mode (19h bit 0): it is a GF1 with 14
+   to 32 voices, the voices' mode and upper address registers are held at
+   their defaults (02h and 00h) and the addresses have their GF1 width
+   (InterWave programmer's guide, "SMSI", "SUAI"; a real UltraSound PnP
+   reads 02h and 00h there whatever was written). */
+static void
+gus_iw_gf1_mode(gus_t *gus)
+{
+    gus->iw_enhanced = 0;
+    memset(gus->synth_mode, 0x02, sizeof(gus->synth_mode));
+    memset(gus->synth_upper, 0x00, sizeof(gus->synth_upper));
+    for (int d = 0; d < 32; d++) {
+        gus->start[d] &= 0x1fffffff;
+        gus->end[d] &= 0x1fffffff;
+        gus->cur[d] &= 0x1fffffff;
+    }
+}
+
 /* A read of 8Fh: the IRQ the chip held is gone. The chip carries the
    acknowledge out when it next works on that voice (gus_voice_irq()). The
    voice's own pending bits (bit 7 of its control registers) go at once on
@@ -1120,7 +1138,7 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     break;
 
                 case 0x10: /* Synthesizer Upper Address */
-                    if (gus->type == GUS_INTERWAVE) {
+                    if (gus->type == GUS_INTERWAVE && gus->iw_enhanced) {
                         gus->synth_upper[gus->voice] = val;
                         gus->start[gus->voice]  = (gus->start[gus->voice] & 0x7FFFFFFF) | ((uint64_t) (val & 0x03) << 31);
                         gus->end[gus->voice]  = (gus->end[gus->voice] & 0x7FFFFFFF) | ((uint64_t) (val & 0x03) << 31);
@@ -1149,7 +1167,7 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                         gus->effects_accum[gus->voice] = 0;
                     break;
                 case 0x15: /* Synthesizer Mode */
-                    if (gus->type == GUS_INTERWAVE) {
+                    if (gus->type == GUS_INTERWAVE && gus->iw_enhanced) {
                         gus->synth_mode[gus->voice] = val;
                         gus_log(gus->log, "Synth mode set for voice %i, now using %s for samples, enhanced offset %sabled\n", gus->voice, (val & 0x80) ? "ROM" : "DRAM", (val & 0x20) ? "En" : "Dis");
                     }
@@ -1169,15 +1187,18 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                 case 0x19: /* Synthesizer Global Mode */
                     if (gus->type == GUS_INTERWAVE) {
                         gus->synth_global = val;
-                        gus->iw_enhanced = val & 0x01;
+                        gus->iw_enhanced  = val & 0x01;
+                        if (!gus->iw_enhanced)
+                            gus_iw_gf1_mode(gus);
                         if (val & 0x02) {
                             gus_log(gus->log, "Synth mode changed, LFOs Enabled\n");
                             gus->lfo_cur_voice = 0;
                             gus->lfo_cur_mode = 0;
                         }
                         gus_log(gus->log, "Synth mode changed, currently in %s mode\n", gus->iw_enhanced ? "Enhanced" : "Compatibility");
-                        if (gus->iw_enhanced)
-                            gus_update_samp_rate(gus);
+                        /* the enhanced mode runs 32 voices at 44.1 kHz,
+                           the GF1 mode the count of 0Eh at its rate */
+                        gus_update_samp_rate(gus);
                     }
                     break;
                 case 0x1a: /* Synthesizer LFO Base Address */
@@ -1442,7 +1463,8 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                         gus->lmc_dma_conf = 0;
                         gus->lmc_ctrl &= 0xfc; /* Clear Auto-increment and DRAM/ROM select bits */
                         gus->synth_global = 0;
-                        gus->iw_enhanced = 0;
+                        gus_iw_gf1_mode(gus);
+                        gus_update_samp_rate(gus);
                         gus->irqstatus2 = 0;
                         gus->sb_ctrl = 0;
                         gus->ad_data = 0;
@@ -3219,6 +3241,7 @@ gus_poll_wave(void *priv)
     int16_t  v;
     int32_t  vl;
     int      update_irqs = 0;
+    int      count;
     uint32_t todo;
     uint32_t gus_addr_mask = (gus->type == GUS_INTERWAVE && gus->iw_enhanced) ? 0xffffff : 0xfffff;
 
@@ -3379,7 +3402,11 @@ gus_poll_wave(void *priv)
        the voice whose IRQ is held carries out an acknowledge */
     todo = ~gus->still | gus->still_irq | (1u << gus->irq_voice);
     gus_rest_add(gus);
-    for (uint8_t d = 0; d < 32; d++) {
+    /* In its GF1 mode the InterWave works on the active voices only, like
+       the GF1: on a real UltraSound PnP with 14 active voices, voice 20
+       does not move. The enhanced mode has all 32. */
+    count = gus->iw_enhanced ? 32 : gus->voices;
+    for (uint8_t d = 0; d < count; d++) {
         uint8_t mulaw = (gus->type == GUS_INTERWAVE && gus->iw_enhanced && (gus->synth_mode[d] & 0x40)) ? 1 : 0;
 
         const uint32_t bit      = 1u << d;
@@ -3580,7 +3607,7 @@ gus_poll_wave(void *priv)
         if (((gus->ctrl[d] | gus->rctrl[d]) & 0x20) || (d == gus->irq_voice))
             update_irqs |= gus_voice_irq(gus, d, wave_end, ramp_end);
     }
-    gus_frame_keep(gus, UINT32_MAX, 32);
+    gus_frame_keep(gus, (count >= 32) ? UINT32_MAX : ((1u << count) - 1), count);
 
     if (update_irqs)
         gus_update_int_status(gus);
@@ -4523,6 +4550,9 @@ gus_reset(void *priv)
 
     memset(gus->ram, 0x00, (gus->gus_end_ram));
 
+    gus->synth_global = 0;
+    gus_iw_gf1_mode(gus);
+
     for (c = 0; c < 32; c++) {
         gus->ctrl[c]  = 1;
         gus->rctrl[c] = 1;
@@ -5080,6 +5110,7 @@ gus_pnp_init(const device_t *info)
     gus->uart_out = 1;
 
     gus->type = GUS_INTERWAVE;
+    gus_iw_gf1_mode(gus);
 
     gus->jumper = 0x06;
 
