@@ -38,6 +38,22 @@ if(BUILD_TESTING)
         add_test(NAME iretd_real_mode_${variant}_tests COMMAND iretd_real_mode_${variant}_tests)
     endforeach()
 
+    add_executable(enter_test enter_test.c)
+    target_include_directories(enter_test PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_SOURCE_DIR}/src/codegen
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    target_compile_options(enter_test PRIVATE
+        $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-ffunction-sections;-fdata-sections;-Wno-unused-function>
+    )
+    target_link_options(enter_test PRIVATE
+        $<$<PLATFORM_ID:Darwin>:-Wl,-dead_strip>
+        $<$<AND:$<NOT:$<PLATFORM_ID:Darwin>>,$<C_COMPILER_ID:GNU,Clang>>:-Wl,--gc-sections>
+    )
+    add_test(NAME enter_test COMMAND enter_test)
+
     add_executable(codegen_reuse_tests codegen_reuse_test.cpp)
     set(cpu_test_targets codegen_reuse_tests)
     foreach(target ${cpu_test_targets})

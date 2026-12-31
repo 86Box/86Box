@@ -603,8 +603,9 @@ opENTER_l(uint32_t fetchdat)
     PUSH_L(EBP);
     if (cpu_state.abrt)
         return 1;
-    /* The stack size picks SP or ESP, BP or EBP; the operand size the pushes */
-    frame_ptr = stack32 ? ESP : SP;
+    /* The stack size picks SP or ESP, BP or EBP; the operand size the pushes.
+       The frame is all of ESP on a 16-bit stack too */
+    frame_ptr = ESP;
 
     if (count > 0) {
         while (--count) {
