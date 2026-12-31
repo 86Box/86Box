@@ -844,7 +844,13 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
             dc.ui->verticalLayout->removeWidget(dc.ui->generalPage);
         scroll->setWidget(dc.ui->generalPage);
         if (tabs) {
-            tabs->insertTab(0, scroll, tr("General"));
+            /* There is no General page if the first option already starts another. */
+            if (dc.ui->formLayout->rowCount() > 0) {
+                tabs->insertTab(0, scroll, tr("General"));
+            } else {
+                scroll->setParent(&dc);
+                scroll->hide();
+            }
             tabs->setCurrentIndex(0);
         } else {
             dc.ui->verticalLayout->insertWidget(0, scroll);
