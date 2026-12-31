@@ -351,7 +351,6 @@ typedef struct epoch_t {
     int           fontcard_io;
     int           fontcard_charset;
     mem_mapping_t fontcard_map;
-    int           fontcard_map_enabled;
     // uint8_t *changedvram;
     uint32_t vram_display_mask;
 
@@ -2983,6 +2982,13 @@ epoch_reset(void *priv)
         epoch->vgapal[i].b = ps55_palette_color[i & 0x3F][2];
         epoch->pallook[i]  = makecol32((epoch->vgapal[i].r & 0x3f) * 4, (epoch->vgapal[i].g & 0x3f) * 4, (epoch->vgapal[i].b & 0x3f) * 4);
     }
+    
+    epoch_fontcard_set_page(epoch, 0);
+    /* The 3477's font ROM window always appears. */
+    if (!epoch_is_3477) {
+        epoch->fontcard_enabled = 0;
+        mem_mapping_disable(&epoch->fontcard_map);
+    }
 
     if (epoch->uart[0] != NULL)
         serial_remove(epoch->uart[0]);
@@ -3276,11 +3282,6 @@ epoch_fontcard_init(epoch_t *epoch)
                     epoch);
     io_sethandler(0x160, 0x000b, epoch_fontcard_in, NULL, NULL,
                   epoch_fontcard_out, NULL, NULL, epoch);
-    epoch_fontcard_set_page(epoch, 0);
-    
-    /* The 3477's font ROM window always appears. */
-    if (!epoch_is_3477)
-        mem_mapping_disable(&epoch->fontcard_map);
 
     epoch_log("font card: %s, %u pages installed\n", path, epoch->fontcard_pages);
 }
