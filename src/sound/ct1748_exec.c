@@ -945,6 +945,24 @@ exec_state_hash(const uint32_t state[STATE_WORDS])
     return hash;
 }
 
+static int
+exec_interrupts_supported(ct1748_exec_t *cpu)
+{
+    if (cpu->irq_enabled && cpu->irq_mask_known != 255u) {
+        exec_set_error(cpu, cpu->pc, "uninitialized interrupt-enable fields");
+        return 0;
+    }
+    if (cpu->irq_enabled && (cpu->irq_mask & (uint8_t)~(0xc0u | cpu->inactive_sources)) != 0u) {
+        exec_set_error(cpu, cpu->pc, "enabled peripheral/external interrupt source is not modeled");
+        return 0;
+    }
+    if (cpu->irq_enabled && (cpu->mul_control & cpu->mul_control_known & 0x24u) != 0u) {
+        exec_set_error(cpu, cpu->pc, "extended interrupt control fields are outside measured subset");
+        return 0;
+    }
+    return 1;
+}
+
 /* Run loop.  Returns 0 on stability, 1 on failure with cpu->error set. */
 static int
 exec_run_internal(ct1748_exec_t *cpu, unsigned limit)
@@ -992,18 +1010,7 @@ exec_run_internal(ct1748_exec_t *cpu, unsigned limit)
         size_t slot;
         int repeated = 0;
 
-        if (cpu->irq_enabled && cpu->irq_mask_known != 255u) {
-            exec_set_error(cpu, cpu->pc, "uninitialized interrupt-enable fields");
-            status = 1;
-            break;
-        }
-        if (cpu->irq_enabled && (cpu->irq_mask & (uint8_t)~(0xc0u | cpu->inactive_sources)) != 0u) {
-            exec_set_error(cpu, cpu->pc, "enabled peripheral/external interrupt source is not modeled");
-            status = 1;
-            break;
-        }
-        if (cpu->irq_enabled && (cpu->mul_control & cpu->mul_control_known & 0x24u) != 0u) {
-            exec_set_error(cpu, cpu->pc, "extended interrupt control fields are outside measured subset");
+        if (!exec_interrupts_supported(cpu)) {
             status = 1;
             break;
         }
@@ -1127,6 +1134,34 @@ ct1748_exec_run(void *exec, unsigned limit)
     if (cpu->failed)
         return 1;
     return exec_run_internal(cpu, limit);
+}
+
+int
+ct1748_exec_advance(void *exec, unsigned budget, unsigned *executed)
+{
+    ct1748_exec_t *cpu = as_cpu(exec);
+    int advanced;
+
+    if (executed == NULL)
+        return 1;
+    *executed = 0u;
+    if (cpu == NULL || cpu->failed)
+        return 1;
+    while (*executed < budget) {
+        if (!exec_interrupts_supported(cpu))
+            return 1;
+        advanced = exec_step(cpu);
+        if (cpu->failed)
+            return 1;
+        if (!advanced && cpu->has_return_pc) {
+            exec_set_error(cpu, cpu->pc, "stable branch inside an interrupt handler");
+            return 1;
+        }
+        (*executed)++;
+        if (!advanced)
+            break;
+    }
+    return 0;
 }
 
 int

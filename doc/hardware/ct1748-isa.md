@@ -758,6 +758,28 @@ These samples do not identify the destination or behavior of the extended bit.
 The tested programs modified internal data RAM. Its prior contents were not
 saved, and program-RAM restoration does not restore those data words.
 
+## Instruction-budget execution (2027-01-01)
+
+`ct1748_exec_advance(exec, budget, &executed)` advances the measured diagnostic
+machine by at most `budget` instructions. Each successful call retains the
+registers, RAM, FIFO and sampled multiplier history for its next invocation.
+Budget exhaustion returns success with the completed instruction count. A zero
+budget on a healthy instance returns zero completed instructions. A taken-in-place
+foreground branch counts once and ends the call early. A multi-instruction loop
+continues until its budget is consumed. Both pointers are required, and an
+execution failure retains its original diagnostic reason and the count of the
+completed prefix. The existing `ct1748_exec_run` entry continues to use its
+stable-state and instruction-limit contract.
+
+`ct1748_c_advance_py` exercises the 1,535 captured programs using single-instruction,
+two-instruction and mixed instruction budgets. It compares the program counter
+and initialized output latch at each slice boundary, then checks settled host-read
+behavior against the Python reference. Additional cases cover zero budgets,
+invalid pointers, exact code-end boundaries, repeated loops, persistent errors
+and interrupt validation after a pause. This entry establishes instruction-level
+continuation. Hardware clock timing, live-device scheduling and codec audio
+remain open work.
+
 ## Current-source diagnostic-core regression (2026-12-31)
 
 The current source was rebuilt with the Windows CMake/Ninja test project while

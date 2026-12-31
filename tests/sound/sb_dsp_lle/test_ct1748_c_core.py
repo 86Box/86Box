@@ -109,6 +109,12 @@ class ExecutorAPI:
         self.run.argtypes = [ctypes.c_void_p, ctypes.c_uint]
         self.run.restype = ctypes.c_int
 
+        self.advance = library.ct1748_exec_advance
+        self.advance.argtypes = [
+            ctypes.c_void_p, ctypes.c_uint, ctypes.POINTER(ctypes.c_uint),
+        ]
+        self.advance.restype = ctypes.c_int
+
         self.host_exchange = library.ct1748_exec_host_exchange
         self.host_exchange.argtypes = [
             ctypes.c_void_p,

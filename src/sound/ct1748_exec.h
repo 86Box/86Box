@@ -30,6 +30,15 @@ void  ct1748_exec_destroy(void *exec);
  * call (0 fails with an instruction-limit error, as in Python range(limit)). */
 int ct1748_exec_run(void *exec, unsigned limit);
 
+/* Execute at most budget instructions and write the completed count to executed.
+ * Budget exhaustion is successful and preserves the state for the next call.
+ * A taken-in-place foreground branch counts once and ends the call early.
+ * Repeated multi-instruction loops consume the budget. A zero budget is a no-op
+ * on a healthy handle. Both pointers are required; rejected instructions are
+ * excluded from the count. Existing sticky failures remain failures. This is
+ * an instruction budget, with no assigned clock duration or host-event timing. */
+int ct1748_exec_advance(void *exec, unsigned budget, unsigned *executed);
+
 /* Inject one host data/command exchange at a stable boundary.  If the
  * command interrupt is enabled and unmasked, vector 4 is serviced and its
  * handler run is bounded by limit.  Masked writes coalesce into one pending
