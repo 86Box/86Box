@@ -518,6 +518,7 @@ extern void            cdrom_get_name(const int type, char *name);
 extern char           *cdrom_get_internal_name(const int type);
 extern int             cdrom_get_from_internal_name(const char *s);
 /* TODO: Configuration migration, remove when no longer needed. */
+extern int             cdrom_get_from_config(const char *name, int *speed);
 extern int             cdrom_get_from_name(const char *s);
 extern void            cdrom_set_type(const int model, const int type);
 extern int             cdrom_get_type(const int model);

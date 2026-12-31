@@ -2064,6 +2064,23 @@ cdrom_get_from_internal_name(const char *s)
     return c;
 }
 
+/* The VM manager reads the same settings before the machine has been started. */
+int
+cdrom_get_from_config(const char *name, int *speed)
+{
+    /* Both CDR-260 entries described a 2x drive. Older configurations
+     * included the firmware revision in the name or saved 4x for 1.01. */
+    if (!strcmp(name, "nec_260_early") || !strcmp(name, "NEC_CD-ROM_DRIVE260_1.00") ||
+        !strcmp(name, "NEC_CD-ROM_DRIVE260_1.01"))
+        name = "nec_260";
+
+    const int type = cdrom_get_from_internal_name(name);
+    if (type >= 0 && !strcmp(name, "nec_260"))
+        *speed = cdrom_get_speed(type);
+
+    return type;
+}
+
 /* TODO: Configuration migration, remove when no longer needed. */
 int
 cdrom_get_from_name(const char *s)
