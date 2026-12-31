@@ -499,8 +499,11 @@ t130b_out(uint16_t port, uint8_t val, void *priv)
             ncr53c400_write((port & 7) | 0x3980, val, ncr400);
             break;
 
+        /* The card answers on all four: a 32-bit access takes four bytes of the buffer. */
         case 0x04:
         case 0x05:
+        case 0x06:
+        case 0x07:
             ncr53c400_write(0x3900, val, ncr400);
             break;
 
@@ -535,8 +538,11 @@ t130b_in(uint16_t port, void *priv)
             ret = ncr53c400_read((port & 7) | 0x3980, ncr400);
             break;
 
+        /* The card answers on all four: a 32-bit access takes four bytes of the buffer. */
         case 0x04:
         case 0x05:
+        case 0x06:
+        case 0x07:
             ret = ncr53c400_read(0x3900, ncr400);
             break;
 
