@@ -517,7 +517,7 @@ typedef struct mystique_t {
             pitch, plnwt, ybot, ydstorg,
             ytop, texorg, texwidth, texheight,
             texctl, textrans, zorg, ydst_lin,
-            src_addr, z_base, iload_rem_data, highv_data,
+            src_addr, z_base, iload_rem_data, highv_data, spage,
             fogcol, fogxinc : 24, fogyinc : 24, fogstart : 24,
             alphactrl, alphaxinc : 24, alphayinc : 24, alphastart : 24,
             texfilter;
@@ -724,6 +724,14 @@ static __inline int
 mystique_at_ar0(const mystique_t *mystique, uint32_t src_addr)
 {
     return !((src_addr ^ mystique->dwgreg.ar[0]) & 0x0003ffff);
+}
+
+/* The byte of a monochrome source's bit: its address has 27 bits, the 24 of ar3 (which the engine
+   steps along the source) below the three of spage (which it leaves as written). */
+static __inline uint32_t
+mystique_mono_byte(const mystique_t *mystique, uint32_t src_addr)
+{
+    return ((mystique->dwgreg.spage | (src_addr & 0x00ffffff)) >> 3) & mystique->vram_mask;
 }
 
 /* OPTION bit 12 doubles the units of the CRTC's start address and line offset on the chips
@@ -2707,7 +2715,9 @@ mystique_accel_ctrl_write_l(uint32_t addr, uint32_t val, void *priv)
             mystique->dwgreg.ar[2] = mystique_sext(val, 18);
             break;
         case REG_AR3:
+            /* Bits 26-24 are spage: they extend ar3 to a 27-bit address for a monochrome source. */
             mystique->dwgreg.ar[3] = mystique_sext(val, 24);
+            mystique->dwgreg.spage = val & 0x07000000;
             break;
         case REG_AR4:
             mystique->dwgreg.ar[4] = mystique_sext(val, 18);
@@ -6191,7 +6201,7 @@ blit_bitblt(mystique_t *mystique)
 
                         while (1) {
                             if (x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot) {
-                                uint32_t byte_addr  = (src_addr >> 3) & mystique->vram_mask;
+                                uint32_t byte_addr  = mystique_mono_byte(mystique, src_addr);
                                 int      bit_offset = ((mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK) == DWGCTRL_BLTMOD_BMONOWF) ? (7 - (src_addr & 7)) : (src_addr & 7);
                                 uint32_t old_dst;
 
@@ -6394,7 +6404,7 @@ blit_bitblt(mystique_t *mystique)
                         int16_t              x     = x_start;
 
                         while (1) {
-                            uint32_t byte_addr  = (src_addr >> 3) & mystique->vram_mask;
+                            uint32_t byte_addr  = mystique_mono_byte(mystique, src_addr);
                             int      bit_offset = ((mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK) == DWGCTRL_BLTMOD_BMONOWF) ? (7 - (src_addr & 7)) : (src_addr & 7);
 
                             if (x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && ((svga->vram[byte_addr] & (1 << bit_offset)) || !(mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC)) && trans[x & 3]) {
