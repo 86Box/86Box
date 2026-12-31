@@ -5580,42 +5580,163 @@ static double lerp(double v0, double v1, double t) {
   return (1. - t) * v0 + t * v1;
 }
 
-// Taken from GZDoom.
-static inline double
-FixedToFloat(int fixed)
+/* The perspective division of the texture coordinates: the texel a pixel takes is s / q (and t / q)
+   scaled by the size field of TEXWIDTH (TEXHEIGHT). Measured on a real Millennium II by reading
+   the chip's quotient out of what it draws (size fields chosen so that the texel number shows
+   chosen bits of it), for s, q and their steps one at a time:
+   - of a coordinate the chip uses the top sixteen bits: with its top bit at 2^p, the bits below
+     2^(p - 15) are dropped. A coordinate below 2^15, or below zero, is used whole, but for what
+     lies below 2^-22 texels (at a q that is a power of two);
+   - q is not divided by: the coordinate is multiplied by a reciprocal of q's mantissa that comes
+     from a table of 128 entries with straight-line interpolation (texture_reciprocal);
+   - the quotient has nineteen bits below one texel; what the product has below them is dropped
+     (towards zero);
+   - only every second pixel of a line, counted from the line's left edge, gets a quotient of its
+     own; a pixel between two takes the mean of its neighbours' quotients;
+   - one step (2^-19 texels) is taken off the quotient, so that an exact one lands in the texel
+     before, then the round-up factor of the size register is added: 2^(13 - factor - top bit of
+     q) texels, 1/128 of a texel with the values of Matrox's MSI library, and one step at least.
+     It lifts a coordinate over the boundary it has reached, and one that its rounded steps have
+     left a few units short of it. A factor that puts the round-up's bit past bit 31 of the
+     coordinate adds nothing;
+   - the result is rounded down, below zero as well.
+   What is left out: for 32 of the 32,768 mantissas of sixteen bits the chip's reciprocal is one
+   off this table's, in either direction (each within 0.002 of where the straight line passes a
+   whole number; the rounding inside the chip's table was not found), and a line whose s, t or q
+   passes a power of two between two pixels was not measured. */
+#define TEXTURE_COORD_FRAC 19 /* the quotient's bits below one texel */
+
+/* The reciprocal of q's mantissa, fifteen bits (8000h for a power of two), with the place of q's
+   top bit: the chip takes q rounded to 22 bits; the seven below the top one pick an entry of a
+   table of 2^22 / (128 + i), the other fourteen interpolate on a straight line to the next
+   entry. */
+static uint32_t
+texture_reciprocal(uint32_t q, int *top)
 {
-    return fixed * (1.0 / (1 << 16));
+    uint32_t z;
+    uint32_t i;
+
+    *top = 31;
+    while (!(q & (UINT32_C(1) << *top)))
+        (*top)--;
+    if (*top > 21) {
+        z = (q + (UINT32_C(1) << (*top - 22))) >> (*top - 21);
+        if (z & (UINT32_C(1) << 22)) {
+            z >>= 1;
+            (*top)++;
+        }
+    } else
+        z = q << (21 - *top);
+    i = (z >> 14) & 0x7f;
+
+    return (256 * (((129 + i) << 14) - (z & 0x3fff))) / ((128 + i) * (129 + i));
+}
+
+/* One coordinate over q in units of 2^-TEXTURE_COORD_FRAC texels: the coordinate's sixteen bits
+   times the reciprocal of q's mantissa, scaled by the size field and by q's top bit. q must be
+   above zero. */
+static int64_t
+texture_quotient(int32_t coord, int32_t q, int size)
+{
+    int      cut = 0;
+    int      q_top;
+    int      shift;
+    int      drop;
+    int64_t  val;
+    uint32_t reciprocal = texture_reciprocal((uint32_t) q, &q_top);
+
+    if (coord >= (1 << 15)) {
+        cut = 30;
+        while (!(coord & (1 << cut)))
+            cut--;
+        cut -= 15;
+        coord >>= cut;
+    }
+
+    /* The coordinate's last bit is 2^(cut + size - 4 - q_top) texels at a q that is a power of
+       two. What lies below 2^-22 is dropped before the multiplication. */
+    drop = q_top - cut - size - 18;
+    if (drop > 30)
+        coord = 0;
+    else if (drop > 0)
+        coord = (coord < 0) ? (int32_t) -((-(int64_t) coord >> drop) << drop) : ((coord >> drop) << drop);
+
+    /* The product's last bit is 2^(cut + size - 4 - q_top - 15) texels. */
+    val   = (int64_t) coord * reciprocal;
+    shift = cut + size - 19 - q_top + TEXTURE_COORD_FRAC;
+    if (shift >= 0) {
+        /* No further than the 64 bits hold (values this large are not texel numbers any more). */
+        int      room = 62;
+        uint64_t mag  = (val < 0) ? (uint64_t) -val : (uint64_t) val;
+
+        for (; mag; mag >>= 1)
+            room--;
+
+        return val * ((int64_t) 1 << ((shift > room) ? room : shift));
+    }
+
+    /* Towards zero. */
+    shift = (shift < -62) ? 62 : -shift;
+
+    return (val < 0) ? -(-val >> shift) : (val >> shift);
+}
+
+/* The texel number of s (or t) over q and the fraction within the texel, for the pixel that is
+   `column` pixels right of the line's left edge. step and q_step are the coordinate's and q's
+   steps to the next pixel. */
+static int
+texture_coord(int32_t coord, int32_t step, int32_t q, int32_t q_step, uint32_t size_reg, int column, double *frac)
+{
+    const int size   = (int) (size_reg & 0x3f) - ((size_reg & 0x20) ? 64 : 0);
+    const int factor = (int) ((size_reg >> 9) & 0x3f) - ((size_reg & 0x4000) ? 64 : 0);
+    int       top    = 30;
+    int       up;
+    int64_t   val = texture_quotient(coord, q, size);
+
+    if (column & 1) {
+        /* The chip divides for every second pixel of a line, counted from its left edge; a pixel
+           between two takes the mean of its neighbours' quotients. */
+        const int64_t q_before = (int64_t) q - q_step;
+        const int64_t q_after  = (int64_t) q + q_step;
+
+        if ((q_before > 0) && (q_after > 0) && (q_after <= INT32_MAX)) {
+            val = texture_quotient((int32_t) ((int64_t) coord - step), (int32_t) q_before, size);
+            val = (val + texture_quotient((int32_t) ((int64_t) coord + step), (int32_t) q_after, size)) >> 1;
+        }
+    }
+
+    /* One step of the quotient (2^-19 texels) below, then the round-up: 2^(13 - factor - top bit
+       of q) texels, one step at least. */
+    val--;
+    if ((17 - size - factor) < 32) {
+        while (!(q & (1 << top)))
+            top--;
+        up = 13 - factor - top + TEXTURE_COORD_FRAC;
+        val += (up <= 0) ? 1 : ((int64_t) 1 << ((up > 61) ? 61 : up));
+    }
+
+    *frac = (double) (val & (((int64_t) 1 << TEXTURE_COORD_FRAC) - 1)) / (double) ((int64_t) 1 << TEXTURE_COORD_FRAC);
+
+    return (int) (val >> TEXTURE_COORD_FRAC);
 }
 
 static inline void
-persp_correct(mystique_t* mystique, int* s, int* t, int* q, double* s_frac, double* t_frac)
+persp_correct(mystique_t *mystique, int *s, int *t, int *q, double *s_frac, double *t_frac, int column)
 {
-    const int s_shift = 20 - (mystique->dwgreg.texwidth & TEXWIDTH_TW_MASK);
-    const int t_shift = 20 - (mystique->dwgreg.texheight & TEXHEIGHT_TH_MASK);
-    double s_d = ((*s) >> s_shift);
-    double t_d = ((*t) >> t_shift);
-    double q_d = FixedToFloat(*q);
+    const int32_t q_step = (int32_t) mystique->dwgreg.tmr[4];
 
-    double throwaway1 = 0;
-    double throwaway2 = 0;
-    if (q_d == 0.0)
-        q_d = INFINITY;
+    if (*q <= 0) {
+        *s = *t = 0;
+        *s_frac = *t_frac = 0.0;
+        return;
+    }
 
-    s_d *= 1. / q_d;
-    t_d *= 1. / q_d;
-
-    *s_frac = fabs(modf(s_d, &throwaway1));
-    *t_frac = fabs(modf(t_d, &throwaway2));
-
-    (void)throwaway1;
-    (void)throwaway2;
-
-    *s = s_d;
-    *t = t_d;
+    *s = texture_coord(*s, (int32_t) mystique->dwgreg.tmr[0], *q, q_step, mystique->dwgreg.texwidth, column, s_frac);
+    *t = texture_coord(*t, (int32_t) mystique->dwgreg.tmr[2], *q, q_step, mystique->dwgreg.texheight, column, t_frac);
 }
 
 static int
-texture_read(mystique_t *mystique, int *tex_r, int *tex_g, int *tex_b, int *atransp, int *tex_a)
+texture_read(mystique_t *mystique, int *tex_r, int *tex_g, int *tex_b, int *atransp, int *tex_a, int column)
 {
     const int          tex_shift = 3 + ((mystique->dwgreg.texctl & TEXCTL_TPITCH_MASK) >> TEXCTL_TPITCH_SHIFT);
     const uint16_t     tckey     = mystique->dwgreg.textrans & TEXTRANS_TCKEY_MASK;
@@ -5651,7 +5772,7 @@ texture_read(mystique_t *mystique, int *tex_r, int *tex_g, int *tex_b, int *atra
         s = (int32_t) mystique->dwgreg.tmr[6];
         t = (int32_t) mystique->dwgreg.tmr[7];
 
-        persp_correct(mystique, &s, &t, &q, &s_frac, &t_frac);
+        persp_correct(mystique, &s, &t, &q, &s_frac, &t_frac, column);
     }
 
     if (mystique->dwgreg.texctl & TEXCTL_CLAMPU) {
@@ -5809,7 +5930,7 @@ blit_texture_trap(mystique_t *mystique)
                                     i_fog = 0;
                             }
 
-                            ctransp = texture_read(mystique, &tex_r, &tex_g, &tex_b, &atransp, &tex_a);
+                            ctransp = texture_read(mystique, &tex_r, &tex_g, &tex_b, &atransp, &tex_a, x_l - old_x_l);
 
                             if (mystique->type >= MGA_G100)
                             {
