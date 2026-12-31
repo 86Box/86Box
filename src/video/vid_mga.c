@@ -403,10 +403,10 @@
 #define TEXTRANS_TKMASK_SHIFT         (16)
 #define TEXTRANS_TKMASK_MASK          (0xffff << TEXTRANS_TKMASK_SHIFT)
 
-#define DITHER_565                    0
-#define DITHER_NONE_565               1
-#define DITHER_555                    2
-#define DITHER_NONE_555               3
+/* A texel's colour of five or six bits as the eight bits the texture engine works with: the top bits
+   repeat in the low ones, as a real Millennium II shows in what it draws. */
+#define TEXEL_5_TO_8(v) (((v) << 3) | ((v) >> 2))
+#define TEXEL_6_TO_8(v) (((v) << 2) | ((v) >> 4))
 
 /*PCI configuration registers*/
 #define OPTION_INTERLEAVE (1 << 12)
@@ -507,7 +507,7 @@ typedef struct mystique_t {
         int xoff, yoff, selline, ydst,
             length_cur, iload_rem_count, idump_end_of_line, words,
             ta_key, ta_mask, lastpix_r, lastpix_g,
-            lastpix_b, highv_line, beta, dither, err, k1, k2,
+            lastpix_b, highv_line, beta, err, k1, k2,
             filter_have_prev,
             iload_yuv_pending, iload_yuv_y, iload_yuv_u, iload_yuv_v;
 
@@ -667,8 +667,6 @@ static const uint8_t trans_masks[16][16] = {
   // clang-format on
 };
 
-static int8_t dither5[256][2][2];
-static int8_t dither6[256][2][2];
 static double bayer_mat[4][4] =
 {
     { 0.0, 8. / 16., 2. / 16., 10. / 16.},
@@ -1968,7 +1966,6 @@ mystique_accel_ctrl_write_b(uint32_t addr, uint8_t val, void *priv)
         case REG_MACCESS + 2:
         case REG_MACCESS + 3:
             WRITE8(addr, mystique->maccess, val);
-            mystique->dwgreg.dither = mystique->maccess >> 30;
             if (mystique->type < MGA_2164W)
                 mystique->maccess &= ~MACCESS_ZWIDTH;
             else
@@ -3660,25 +3657,6 @@ bitop(uint32_t src, uint32_t dst, uint32_t dwgctrl)
     return 0;
 }
 
-static uint16_t
-dither(mystique_t *mystique, int r, int g, int b, int x, int y)
-{
-    switch (mystique->dwgreg.dither) {
-        case DITHER_NONE_555:
-            return (b >> 3) | ((g >> 3) << 5) | ((r >> 3) << 10);
-
-        case DITHER_NONE_565:
-            return (b >> 3) | ((g >> 2) << 5) | ((r >> 3) << 11);
-
-        case DITHER_555:
-            return dither5[b][y][x] | (dither5[g][y][x] << 5) | (dither5[r][y][x] << 10);
-
-        case DITHER_565:
-        default:
-            return dither5[b][y][x] | (dither6[g][y][x] << 5) | (dither5[r][y][x] << 11);
-    }
-}
-
 /* The dither matrix of Gouraud shading, read off a real Millennium II (256 grey levels at every
    screen position, at 8 and 16 bits per pixel). These are the blue channel's entries at six bits;
    red uses the matrix mirrored in x at five bits, green the complement of red. A channel of n bits
@@ -4254,9 +4232,9 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
                 while ((mystique->dwgreg.length_cur > 0) && (size >= 16)) {
                     uint16_t src = data & 0xffff;
 
-                    mystique->lut[mystique->dwgreg.ydst & 0xff].r = (src >> 11) << 3;
-                    mystique->lut[mystique->dwgreg.ydst & 0xff].g = ((src >> 5) & 0x3f) << 2;
-                    mystique->lut[mystique->dwgreg.ydst & 0xff].b = (src & 0x1f) << 3;
+                    mystique->lut[mystique->dwgreg.ydst & 0xff].r = TEXEL_5_TO_8(src >> 11);
+                    mystique->lut[mystique->dwgreg.ydst & 0xff].g = TEXEL_6_TO_8((src >> 5) & 0x3f);
+                    mystique->lut[mystique->dwgreg.ydst & 0xff].b = TEXEL_5_TO_8(src & 0x1f);
                     mystique->dwgreg.ydst++;
                     mystique->dwgreg.length_cur--;
                     data >>= 16;
@@ -5561,9 +5539,9 @@ static uint16_t texture_texel_fetch(mystique_t *mystique, int *tex_r, int *tex_g
             break;
         case TEXCTL_TEXFORMAT_TW15:
             src    = *(uint16_t*)((&svga->vram[(mystique->dwgreg.texorg + ((t * tex_pitch) + s) * 2) & mystique->vram_mask]));
-            *tex_r = ((src >> 10) & 0x1f) << 3;
-            *tex_g = ((src >> 5) & 0x1f) << 3;
-            *tex_b = (src & 0x1f) << 3;
+            *tex_r = TEXEL_5_TO_8((src >> 10) & 0x1f);
+            *tex_g = TEXEL_5_TO_8((src >> 5) & 0x1f);
+            *tex_b = TEXEL_5_TO_8(src & 0x1f);
             if (((src >> 15) & mystique->dwgreg.ta_mask) == mystique->dwgreg.ta_key)
                 *atransp = 1;
             else
@@ -5585,9 +5563,9 @@ static uint16_t texture_texel_fetch(mystique_t *mystique, int *tex_r, int *tex_g
             break;
         case TEXCTL_TEXFORMAT_TW16:
             src      = *(uint16_t*)((&svga->vram[(mystique->dwgreg.texorg + ((t * tex_pitch) + s) * 2) & mystique->vram_mask]));
-            *tex_r   = (src >> 11) << 3;
-            *tex_g   = ((src >> 5) & 0x3f) << 2;
-            *tex_b   = (src & 0x1f) << 3;
+            *tex_r   = TEXEL_5_TO_8(src >> 11);
+            *tex_g   = TEXEL_6_TO_8((src >> 5) & 0x3f);
+            *tex_b   = TEXEL_5_TO_8(src & 0x1f);
             *atransp = 0;
             break;
         default:
@@ -5938,7 +5916,7 @@ blit_texture_trap(mystique_t *mystique)
                                 ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_l] = MGA_PLNWT(tex_b | (tex_g << 8) | (tex_r << 16), ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_l]);
                                 svga->changedvram[((mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
                             } else {
-                                ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_w] = MGA_PLNWT(dither(mystique, tex_r, tex_g, tex_b, x_l & 1, mystique->dwgreg.selline & 1), ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_w]);
+                                ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_w] = MGA_PLNWT(mystique_colour_pixel(mystique, tex_r, tex_g, tex_b, x_l, mystique->dwgreg.ydst), ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_w]);
                                 svga->changedvram[((mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
                             }
                             if (z_write) {
@@ -6196,9 +6174,9 @@ blit_bitblt(mystique_t *mystique)
                 while (mystique->dwgreg.length) {
                     uint16_t src = ((uint16_t *) svga->vram)[src_addr & mystique->vram_mask_w];
 
-                    mystique->lut[y & 0xff].r = (src >> 11) << 3;
-                    mystique->lut[y & 0xff].g = ((src >> 5) & 0x3f) << 2;
-                    mystique->lut[y & 0xff].b = (src & 0x1f) << 3;
+                    mystique->lut[y & 0xff].r = TEXEL_5_TO_8(src >> 11);
+                    mystique->lut[y & 0xff].g = TEXEL_6_TO_8((src >> 5) & 0x3f);
+                    mystique->lut[y & 0xff].b = TEXEL_5_TO_8(src & 0x1f);
                     src_addr++;
                     y++;
                     mystique->dwgreg.length--;
@@ -7438,32 +7416,6 @@ mystique_init(const device_t *info)
     mystique->svga.adv_flags |= FLAG_PANNING_ATI;
     mystique->pci_regs[0x41]  = 0x01; /* vgaboot = 1 */
     mystique->pci_regs[0x43]  = 0x40; /* biosen = 1 */
-
-    for (uint16_t c = 0; c < 256; c++) {
-        dither5[c][0][0] = c >> 3;
-        dither5[c][1][1] = (c + 2) >> 3;
-        dither5[c][1][0] = (c + 4) >> 3;
-        dither5[c][0][1] = (c + 6) >> 3;
-
-        if (dither5[c][1][1] > 31)
-            dither5[c][1][1] = 31;
-        if (dither5[c][1][0] > 31)
-            dither5[c][1][0] = 31;
-        if (dither5[c][0][1] > 31)
-            dither5[c][0][1] = 31;
-
-        dither6[c][0][0] = c >> 2;
-        dither6[c][1][1] = (c + 1) >> 2;
-        dither6[c][1][0] = (c + 2) >> 2;
-        dither6[c][0][1] = (c + 3) >> 2;
-
-        if (dither6[c][1][1] > 63)
-            dither6[c][1][1] = 63;
-        if (dither6[c][1][0] > 63)
-            dither6[c][1][0] = 63;
-        if (dither6[c][0][1] > 63)
-            dither6[c][0][1] = 63;
-    }
 
     mystique->wake_fifo_thread    = thread_create_event();
     mystique->fifo_not_full_event = thread_create_event();
