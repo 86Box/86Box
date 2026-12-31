@@ -505,7 +505,7 @@ pc98_55_init(const device_t *info)
         return NULL;
     }
 
-    wd33c9x_init_variant(&dev->wd, WD33C9X_VARIANT_A, 0);
+    wd33c9x_init_model(&dev->wd, WD33C93A, 0);
 
     dev->wd.bus                = bus;
     dev->wd.priv               = dev;

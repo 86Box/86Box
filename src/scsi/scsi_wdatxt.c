@@ -282,7 +282,7 @@ wdatxt_init(UNUSED(const device_t *info))
         rom_init(&dev->bios_rom, WDATXT_ROM, device_get_config_hex20("bios_addr"),
                  0x2000, 0x1fff, 0, MEM_MAPPING_EXTERNAL);
 
-    wd33c9x_init_variant(&dev->wd, WD33C9X_VARIANT_A, 0);
+    wd33c9x_init_model(&dev->wd, WD33C93A, 0);
 
     dev->wd.bus         = bus;
     dev->wd.priv        = dev;

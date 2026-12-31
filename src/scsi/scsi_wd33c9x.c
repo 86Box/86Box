@@ -7,9 +7,9 @@
  *          This file is part of the 86Box distribution.
  *
  *          Register/protocol model of the Western Digital WD33C93 SCSI
- *          controller. The B variant implements the RAF, queue-tag and
- *          fault facilities from the manual; the A variant preserves
- *          the legacy WD33C93A behavior.
+ *          controller. The WD33C93B model implements the RAF, queue-tag and
+ *          fault facilities from the manual; the WD33C93A model
+ *          preserves the legacy behavior.
  *
  * Authors: Tyson Smith, <tyfighter@gmail.com>
  *          WNT50, <wnt2195@gmail.com>
@@ -167,7 +167,7 @@ wd33c9x_csr_pop(wd33c9x_t *wd)
 static void
 wd33c9x_update_irq(wd33c9x_t *wd)
 {
-    if (wd->variant == WD33C9X_VARIANT_A) {
+    if (wd->model == WD33C93A) {
         if (wd->regs[WD33C9X_AUX_STATUS] & WD33C9X_ASR_INT) {
             wd->regs[WD33C9X_AUX_STATUS] &= ~WD33C9X_ASR_INT;
             wd33c9x_set_irq(wd, 0);
@@ -211,7 +211,7 @@ wd33c9x_use_dma(const wd33c9x_t *wd)
 {
     if (wd->regs[WD33C9X_COMMAND] & WD33C9X_CMD_SBT)
         return 0;
-    if (wd->variant == WD33C9X_VARIANT_A) {
+    if (wd->model == WD33C93A) {
         if (!(wd->regs[WD33C9X_CONTROL] & WD33C9X_CONTROL_DM))
             return 0;
     } else {
@@ -272,7 +272,7 @@ wd33c9x_sync_active(const wd33c9x_t *wd)
 int
 wd33c9x_fast_sync_active(const wd33c9x_t *wd)
 {
-    if (!wd33c9x_sync_active(wd) || (wd->variant == WD33C9X_VARIANT_A))
+    if (!wd33c9x_sync_active(wd) || (wd->model == WD33C93A))
         return 0;
     if ((wd->regs[WD33C9X_SYNC_TRANSFER] & WD33C9X_SYNC_FSS) == 0)
         return 0;
@@ -327,9 +327,9 @@ wd33c9x_expected_identify(const wd33c9x_t *wd)
     const uint8_t target_lun = wd->regs[WD33C9X_TARGET_LUN];
     const uint8_t source_id  = wd->regs[WD33C9X_SOURCE_ID];
 
-    /* The A-compatible variant masks Target LUN to its ID bits and sets the
+    /* The WD33C93A model masks Target LUN to its ID bits and sets the
        ER bit directly, without the B-only TRN/DOK pass-through. */
-    if (wd->variant == WD33C9X_VARIANT_A) {
+    if (wd->model == WD33C93A) {
         value = 0x80 | (target_lun & WD33C9X_LUN_MASK);
         if (source_id & WD33C9X_SRC_ER)
             value |= 0x40;
@@ -349,7 +349,7 @@ wd33c9x_expected_identify(const wd33c9x_t *wd)
 uint8_t
 wd33c9x_queue_tag_message(const wd33c9x_t *wd)
 {
-    if (wd->variant == WD33C9X_VARIANT_A)
+    if (wd->model == WD33C93A)
         return 0;
 
     switch ((wd->regs[WD33C9X_DEST_ID] & WD33C9X_DEST_TG) >> WD33C9X_DEST_TG_SHIFT) {
@@ -455,7 +455,7 @@ wd33c9x_cdb_length(wd33c9x_t *wd)
 {
     const uint8_t group = wd->regs[WD33C9X_CDB1] >> 5;
 
-    if (wd->variant == WD33C9X_VARIANT_A) {
+    if (wd->model == WD33C93A) {
         if ((group >= 6) &&
             (wd->regs[WD33C9X_OWN_ID] & WD33C9X_OWN_ID_EAF) &&
             (wd->cdbsize & WD33C9X_OWN_ID_CDB_SIZE)) {
@@ -676,7 +676,7 @@ wd33c9x_fill_fifo(wd33c9x_t *wd)
         ((bus & SCSI_PHASE_MESSAGE_IN) != SCSI_PHASE_DATA_IN))
         wd33c9x_fifo_reset(wd);
 
-    if (wd->variant == WD33C9X_VARIANT_A) {
+    if (wd->model == WD33C93A) {
         if (!wd33c9x_fifo_empty(wd))
             wd->regs[WD33C9X_AUX_STATUS] |= WD33C9X_ASR_DBR;
         else if (((bus & SCSI_PHASE_MESSAGE_IN) != SCSI_PHASE_DATA_IN) ||
@@ -714,7 +714,7 @@ wd33c9x_flush_out(wd33c9x_t *wd)
         wd33c9x_fifo_reset(wd);
         wd33c9x_transfer_done(wd);
     } else if (wd33c9x_fifo_empty(wd)) {
-        if (wd->variant == WD33C9X_VARIANT_A) {
+        if (wd->model == WD33C93A) {
             if (wd->xfer_count == 0)
                 wd33c9x_transfer_done(wd);
             else if (!wd33c9x_use_dma(wd))
@@ -724,7 +724,7 @@ wd33c9x_flush_out(wd33c9x_t *wd)
             if (wd->xfer_count == 0)
                 wd33c9x_transfer_done(wd);
         }
-    } else if (wd->variant != WD33C9X_VARIANT_A) {
+    } else if (wd->model != WD33C93A) {
         wd33c9x_update_fifo_status(wd);
     }
 }
@@ -1062,7 +1062,7 @@ wd33c9x_select_only(wd33c9x_t *wd, uint8_t cc)
     wd->regs[WD33C9X_AUX_STATUS] |= WD33C9X_ASR_CIP | WD33C9X_ASR_BSY;
 
     if (!wd33c9x_select(wd, cc)) {
-        if (wd->variant == WD33C9X_VARIANT_A) {
+        if (wd->model == WD33C93A) {
             wd->regs[WD33C9X_AUX_STATUS] &= ~(WD33C9X_ASR_BSY | WD33C9X_ASR_CIP);
             wd33c9x_csr_push(wd, WD33C9X_CSR_SELECTION_TIMEOUT);
             wd33c9x_update_irq(wd);
@@ -1133,7 +1133,7 @@ wd33c9x_run(wd33c9x_t *wd, uint8_t cc)
             return;
     } else if (!resume_data) {
         if (!wd33c9x_select(wd, cc)) {
-            if (wd->variant == WD33C9X_VARIANT_A) {
+            if (wd->model == WD33C93A) {
                 wd->regs[WD33C9X_AUX_STATUS] &= ~(WD33C9X_ASR_BSY | WD33C9X_ASR_CIP);
                 wd33c9x_csr_push(wd, WD33C9X_CSR_SELECTION_TIMEOUT);
                 wd33c9x_update_irq(wd);
@@ -1338,7 +1338,7 @@ wd33c9x_transfer_info(wd33c9x_t *wd)
     }
 
     if ((wd->state == WD33C9X_STATE_TRANSFER) && (wd->tx_mode == WD33C9X_TX_PIO) &&
-        (wd->variant != WD33C9X_VARIANT_A))
+        (wd->model != WD33C93A))
         wd33c9x_update_fifo_status(wd);
 }
 
@@ -1420,7 +1420,7 @@ wd33c9x_start_command(wd33c9x_t *wd)
             const uint8_t config = wd->cdbsize;
             const uint8_t fs     = (config & WD33C9X_OWN_ID_FS) >> 6;
 
-            if (wd->variant == WD33C9X_VARIANT_A) {
+            if (wd->model == WD33C93A) {
                 wd->regs[WD33C9X_OWN_ID] = config;
                 memset(&wd->regs[WD33C9X_CONTROL], 0x00, WD33C9X_SOURCE_ID - WD33C9X_CONTROL + 1);
                 wd->regs[WD33C9X_COMMAND] = 0x00;
@@ -1488,7 +1488,7 @@ wd33c9x_start_command(wd33c9x_t *wd)
             wd->regs[WD33C9X_AUX_STATUS] &= ~(WD33C9X_ASR_BSY | WD33C9X_ASR_CIP | WD33C9X_ASR_DBR | WD33C9X_ASR_FFE);
             wd->state    = WD33C9X_STATE_IDLE;
             wd->ack_held = 0;
-            if (wd->variant == WD33C9X_VARIANT_A) {
+            if (wd->model == WD33C93A) {
                 wd33c9x_csr_push(wd, WD33C9X_CSR_LEGACY_ABORT);
             } else {
                 wd->level2 = 0;
@@ -1535,7 +1535,7 @@ wd33c9x_start_command(wd33c9x_t *wd)
             break;
 
         case WD33C9X_CMD_TRANSFER_PAD:
-            if (wd->variant == WD33C9X_VARIANT_A) {
+            if (wd->model == WD33C93A) {
                 wd33c9x_transfer_pad(wd);
                 break;
             }
@@ -1590,7 +1590,7 @@ wd33c9x_reg_read(wd33c9x_t *wd, uint8_t reg)
 
     switch (reg) {
         case WD33C9X_OWN_ID:
-            ret = (wd->variant == WD33C9X_VARIANT_A) ? wd->cdbsize : wd->own_id;
+            ret = (wd->model == WD33C93A) ? wd->cdbsize : wd->own_id;
             break;
 
         case WD33C9X_QUEUE_TAG:
@@ -1600,7 +1600,7 @@ wd33c9x_reg_read(wd33c9x_t *wd, uint8_t reg)
         case WD33C9X_DATA:
             if (wd->regs[WD33C9X_AUX_STATUS] & WD33C9X_ASR_DBR) {
                 ret = wd33c9x_fifo_pop(wd);
-                if (wd->variant == WD33C9X_VARIANT_A) {
+                if (wd->model == WD33C93A) {
                     if (wd33c9x_fifo_empty(wd))
                         wd->regs[WD33C9X_AUX_STATUS] &= ~WD33C9X_ASR_DBR;
                 } else
@@ -1625,7 +1625,7 @@ wd33c9x_reg_read(wd33c9x_t *wd, uint8_t reg)
 
         case WD33C9X_SCSI_STATUS:
             ret = wd->regs[WD33C9X_SCSI_STATUS];
-            if (wd->variant == WD33C9X_VARIANT_A)
+            if (wd->model == WD33C93A)
                 wd33c9x_update_irq(wd);
             else if (wd->regs[WD33C9X_AUX_STATUS] & WD33C9X_ASR_INT) {
                 wd->regs[WD33C9X_AUX_STATUS] &= ~WD33C9X_ASR_INT;
@@ -1667,7 +1667,7 @@ wd33c9x_reg_write(wd33c9x_t *wd, uint8_t reg, uint8_t val)
             return;
 
         case WD33C9X_QUEUE_TAG:
-            if (wd->variant == WD33C9X_VARIANT_A)
+            if (wd->model == WD33C93A)
                 return;
             wd->regs[WD33C9X_QUEUE_TAG] = val;
             break;
@@ -1705,13 +1705,13 @@ wd33c9x_reg_write(wd33c9x_t *wd, uint8_t reg, uint8_t val)
             wd33c9x_fifo_push(wd, val);
             wd33c9x_decrement_count(wd);
             wd33c9x_flush_out(wd);
-            if (wd->variant != WD33C9X_VARIANT_A && (wd->state == WD33C9X_STATE_TRANSFER))
+            if (wd->model != WD33C93A && (wd->state == WD33C9X_STATE_TRANSFER))
                 wd33c9x_update_fifo_status(wd);
             return;
 
         case WD33C9X_CONTROL:
             wd->regs[WD33C9X_CONTROL] = val;
-            if (wd->variant == WD33C9X_VARIANT_A) {
+            if (wd->model == WD33C93A) {
                 wd33c9x_set_tx(wd, (val & WD33C9X_CONTROL_DM) ? WD33C9X_TX_DMA_IN : WD33C9X_TX_PIO);
             } else {
                 /* Burst (001) and single-byte (100) use the host DMA channel.
@@ -1748,22 +1748,22 @@ wd33c9x_set_clock_hz(wd33c9x_t *wd, uint32_t clock_hz)
 void
 wd33c9x_init(wd33c9x_t *wd, uint32_t clock_hz)
 {
-    wd33c9x_init_variant(wd, WD33C9X_VARIANT_B, clock_hz);
+    wd33c9x_init_model(wd, WD33C93B, clock_hz);
 }
 
 void
-wd33c9x_init_variant(wd33c9x_t *wd, wd33c9x_variant_t variant, uint32_t clock_hz)
+wd33c9x_init_model(wd33c9x_t *wd, wd33c9x_model_t model, uint32_t clock_hz)
 {
     if (!wd)
         return;
     /* Preserve nothing: callers install board callbacks after initialization. */
     memset(wd, 0, sizeof(*wd));
     wd->iface = WD33C9X_IFACE_DIRECT;
-    wd->variant = variant;
+    wd->model = model;
     wd->clock_hz = clock_hz ? clock_hz : 20000000u;
     wd->revision = WD33C9X_MODEL_MICROCODE_REVISION;
     wd->state = WD33C9X_STATE_IDLE;
-    wd->xfer_phase = (variant == WD33C9X_VARIANT_A) ? 0x00 : 0xff;
+    wd->xfer_phase = (model == WD33C93A) ? 0x00 : 0xff;
     timer_add(&wd->timeout_timer, wd33c9x_selection_timeout_cb, wd, 0);
 }
 
@@ -1782,7 +1782,7 @@ wd33c9x_reset(wd33c9x_t *wd)
     timer_stop(&wd->timeout_timer);
     wd->timeout_pending = 0;
 
-    if (wd->variant == WD33C9X_VARIANT_A) {
+    if (wd->model == WD33C93A) {
         memset(wd->regs, 0x00, sizeof(wd->regs));
         wd->state      = WD33C9X_STATE_IDLE;
         wd->addr       = 0x00;

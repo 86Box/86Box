@@ -86,7 +86,7 @@ static void fake_command(scsi_common_t *sc, const uint8_t *cdb) {
 }
 static void fake_stop(scsi_common_t *sc) { (void) sc; stop_calls++; }
 
-static void fixture_reset_variant(uint32_t clock, wd33c9x_variant_t variant) {
+static void fixture_reset_model(uint32_t clock, wd33c9x_model_t model) {
     scsi_device_init();
     memset(&target_sc, 0, sizeof(target_sc));
     memset(&target_tf, 0, sizeof(target_tf));
@@ -107,7 +107,7 @@ static void fixture_reset_variant(uint32_t clock, wd33c9x_variant_t variant) {
     target_dev->command = fake_command;
     target_dev->command_stop = fake_stop;
     memset(&wd, 0, sizeof(wd));
-    wd33c9x_init_variant(&wd, variant, clock);
+    wd33c9x_init_model(&wd, model, clock);
     wd.iface = WD33C9X_IFACE_DIRECT;
     wd.priv = &wd;
     wd.irq_ena = test_irq;
@@ -127,7 +127,7 @@ static void fixture_reset_variant(uint32_t clock, wd33c9x_variant_t variant) {
 }
 
 static void fixture_reset(uint32_t clock) {
-    fixture_reset_variant(clock, WD33C9X_VARIANT_B);
+    fixture_reset_model(clock, WD33C93B);
 }
 
 static uint8_t rd(uint8_t reg) { return wd33c9x_reg_read(&wd, reg); }
@@ -594,8 +594,8 @@ static void test_indirect_port_and_queued_status(void) {
 }
 
 static void test_legacy_a_mode(void) {
-    fixture_reset_variant(20000000, WD33C9X_VARIANT_A);
-    CHECK(wd.variant == WD33C9X_VARIANT_A);
+    fixture_reset_model(20000000, WD33C93A);
+    CHECK(wd.model == WD33C93A);
     CHECK(wd33c9x_really_advanced(&wd) == 0);
     CHECK(wd33c9x_wire_fault(&wd, WD33C9X_FAULT_PROTOCOL) == 0);
     CHECK(!wd33c9x_fast_sync_active(&wd));
@@ -641,7 +641,7 @@ static void test_legacy_a_mode(void) {
     CHECK(rd(WD33C9X_SCSI_STATUS) == WD33C9X_CSR_RESET);
 
     /* A selects time out immediately instead of arming the B timer. */
-    fixture_reset_variant(20000000, WD33C9X_VARIANT_A);
+    fixture_reset_model(20000000, WD33C93A);
     wr(WD33C9X_DEST_ID, 4);
     wr(WD33C9X_COMMAND, WD33C9X_CMD_SELECT);
     CHECK(irq_level == 1 && !timer_is_enabled(&wd.timeout_timer));
@@ -649,7 +649,7 @@ static void test_legacy_a_mode(void) {
     CHECK(irq_level == 0);
 
     /* A presents the next CSR immediately while INT is still high. */
-    fixture_reset_variant(20000000, WD33C9X_VARIANT_A);
+    fixture_reset_model(20000000, WD33C93A);
     wr(WD33C9X_OWN_ID, WD33C9X_OWN_ID_EAF);
     wr(WD33C9X_COMMAND, WD33C9X_CMD_RESET);
     wr(WD33C9X_COMMAND, 0x7f);
@@ -659,7 +659,7 @@ static void test_legacy_a_mode(void) {
     CHECK(irq_level == 0);
 
     /* A ABORT returns 28h and any non-zero DM field selects DMA. */
-    fixture_reset_variant(20000000, WD33C9X_VARIANT_A);
+    fixture_reset_model(20000000, WD33C93A);
     wr(WD33C9X_COMMAND, WD33C9X_CMD_ABORT);
     CHECK(rd(WD33C9X_SCSI_STATUS) == WD33C9X_CSR_LEGACY_ABORT);
     wr(WD33C9X_CONTROL, 0x40);
@@ -668,7 +668,7 @@ static void test_legacy_a_mode(void) {
     CHECK(wd.tx_mode == WD33C9X_TX_PIO && !wd33c9x_use_dma(&wd));
 
     /* A FIFO status only reports DBR, never the B FFE bit. */
-    fixture_reset_variant(20000000, WD33C9X_VARIANT_A);
+    fixture_reset_model(20000000, WD33C93A);
     program_cdb(0x28, 1);
     start_sat(WD33C9X_CONTROL_DM_POLL, 0x03);
     CHECK(rd(WD33C9X_SCSI_STATUS) == (WD33C9X_CSR_TRANSFER_SUCCESS | WD33C9X_MCI_DATA_IN));
@@ -679,7 +679,7 @@ static void test_legacy_a_mode(void) {
     CHECK((rd(WD33C9X_AUX_STATUS) & WD33C9X_ASR_FFE) == 0);
 
     /* A Transfer Pad (0x21) drains Data In without touching host DMA. */
-    fixture_reset_variant(20000000, WD33C9X_VARIANT_A);
+    fixture_reset_model(20000000, WD33C93A);
     program_cdb(0x28, 1);
     start_sat(WD33C9X_CONTROL_DM_POLL, 0x03);
     (void) rd(WD33C9X_SCSI_STATUS);

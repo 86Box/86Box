@@ -322,7 +322,7 @@ maynard_init(const device_t *info)
     maynard_log("[MAYNARD] init: base %04X, IRQ %d, DMA %d, bus %d\n",
                 dev->base, dev->irq, dev->dma, bus);
 
-    wd33c9x_init_variant(&dev->wd, WD33C9X_VARIANT_A, 0);
+    wd33c9x_init_model(&dev->wd, WD33C93A, 0);
 
     dev->wd.bus       = bus;
     dev->wd.priv      = dev;

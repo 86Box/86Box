@@ -5,7 +5,7 @@
  *
  *          Shared WD33C93 controller model.  Register names and behaviour
  *          follow the Western Digital WD33C93/33C93A/33C93B manuals; the
- *          A-compatible variant preserves the legacy WD33C93A behavior.
+ *          WD33C93A model preserves the legacy behavior.
  *
  * Authors: WNT50, <wnt2195@gmail.com>
  *
@@ -221,9 +221,9 @@ enum { WD33C9X_STATE_IDLE = 0, WD33C9X_STATE_TRANSFER, WD33C9X_STATE_FINISHED };
 #define WD33C9X_MODEL_MICROCODE_REVISION 0x01
 
 typedef enum {
-    WD33C9X_VARIANT_A = 0, /* legacy WD33C93A-compatible behavior */
-    WD33C9X_VARIANT_B      /* full WD33C93B model */
-} wd33c9x_variant_t;
+    WD33C93A = 0, /* legacy WD33C93A behavior */
+    WD33C93B      /* full WD33C93B model */
+} wd33c9x_model_t;
 
 typedef struct wd33c9x_t {
     uint8_t regs[WD33C9X_REG_COUNT];
@@ -251,11 +251,11 @@ typedef struct wd33c9x_t {
     uint8_t full_select;
 
     /* B-specific latched configuration and clock. */
+    wd33c9x_model_t model;
     uint32_t clock_hz;
     uint8_t revision;
     uint8_t fs_divisor;      /* 2,3,4; zero for the undefined FS=11 encoding */
     uint8_t really_advanced; /* RAF was latched by the last soft reset */
-    wd33c9x_variant_t variant;
 
     /* SELECT timeout timer, armed from Timeout Period Register 02h. */
     pc_timer_t timeout_timer;
@@ -289,7 +289,7 @@ int wd33c9x_wire_fault(wd33c9x_t *wd, unsigned int fault);
 /* Board interface. wd33c9x_init establishes the cold state; the caller then
    installs callbacks. wd33c9x_reset is the software-visible power-on reset. */
 void    wd33c9x_init(wd33c9x_t *wd, uint32_t clock_hz);
-void    wd33c9x_init_variant(wd33c9x_t *wd, wd33c9x_variant_t variant, uint32_t clock_hz);
+void    wd33c9x_init_model(wd33c9x_t *wd, wd33c9x_model_t model, uint32_t clock_hz);
 void    wd33c9x_set_clock_hz(wd33c9x_t *wd, uint32_t clock_hz);
 uint8_t wd33c9x_port_read(wd33c9x_t *wd, uint16_t off);
 void    wd33c9x_port_write(wd33c9x_t *wd, uint16_t off, uint8_t val);
