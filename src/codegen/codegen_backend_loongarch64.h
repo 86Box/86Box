@@ -53,6 +53,11 @@ void *codegen_mem_routine_entry(void *routine, int no_entry);
 /* Cold-region branches (CMP_IMM_JZ_DEST_COLD, TEST_IMM_JZ_DEST_COLD,
    FCMP_JWITHIN_DEST_COLD). */
 #define CODEGEN_BACKEND_HAS_COLD_REGION
+/* On-demand LBT x86 flag materialization (UOP_FLAGS_REBUILD_LBT,
+   runtime-gated on loong64_has_lbt_x86) and inline parity TEST_SET
+   conditions (UOP_CC_P / UOP_CC_NP, using LBT when available or a
+   scalar parity fold otherwise). */
+#define CODEGEN_BACKEND_HAS_LBT_FLAGS
 
 /* Block linking, link sets, entry byte-checks, and short link checks
    (disabled under USE_GDBSTUB, which adds per-block work in the C loop). */
@@ -80,6 +85,12 @@ void codegen_link_store(codeblock_t *block, int offset, int size);
 #define LOONG64_STACKOFF_INT(reg) (56 + ((reg) - REG_S0) * 8)
 #define LOONG64_STACKOFF_FP(freg) (128 + ((freg) - REG_F24) * 8)
 
+/*Runtime-detected LoongArch64 host extensions (defined and probed via
+  AT_HWCAP in src/cpu/x87.c).*/
+extern int  loong64_has_lasx;
+extern int  loong64_has_lbt_x86;
+extern void loong64_probe_hwcaps(void);
+
 /*Branch/jump.*/
 
 void host_loong64_B(codeblock_t *block, void *dest);
@@ -102,6 +113,8 @@ uint32_t *host_loong64_BLT_SHORT_(codeblock_t *block, int src_a_reg, int src_b_r
 uint32_t *host_loong64_BGE_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg);
 uint32_t *host_loong64_BLTU_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg);
 uint32_t *host_loong64_BGEU_SHORT_(codeblock_t *block, int src_a_reg, int src_b_reg);
+uint32_t *host_loong64_BCEQZ_SHORT_(codeblock_t *block, int cj);
+uint32_t *host_loong64_BCNEZ_SHORT_(codeblock_t *block, int cj);
 void      host_loong64_short_branch_set_offset(uint32_t *opcode, void *dest);
 
 /*Emit 'if (cond) skip next; B <patched>' templates, return pointer to the
@@ -210,6 +223,86 @@ void host_loong64_ROTR_D_REG(codeblock_t *block, int dst_reg, int src_reg, int s
 void host_loong64_ROTR_W_IMM(codeblock_t *block, int dst_reg, int src_reg, int shift);
 void host_loong64_ROTR_D_IMM(codeblock_t *block, int dst_reg, int src_reg, int shift);
 
+/*LBT x86 extension ops (emit only when loong64_has_lbt_x86 is set).*/
+#define LOONG64_X86J_A   0
+#define LOONG64_X86J_AE  1
+#define LOONG64_X86J_B   2
+#define LOONG64_X86J_BE  3
+#define LOONG64_X86J_E   4
+#define LOONG64_X86J_NE  5
+#define LOONG64_X86J_G   6
+#define LOONG64_X86J_GE  7
+#define LOONG64_X86J_L   8
+#define LOONG64_X86J_LE  9
+#define LOONG64_X86J_S   10
+#define LOONG64_X86J_NS  11
+#define LOONG64_X86J_O   12
+#define LOONG64_X86J_NO  13
+#define LOONG64_X86J_PE  14
+#define LOONG64_X86J_PO  15
+
+void host_loong64_ROTR_B_REG(codeblock_t *block, int dst_reg, int src_reg, int shift_reg);
+void host_loong64_ROTR_H_REG(codeblock_t *block, int dst_reg, int src_reg, int shift_reg);
+void host_loong64_ROTR_B_IMM(codeblock_t *block, int dst_reg, int src_reg, int shift);
+void host_loong64_ROTR_H_IMM(codeblock_t *block, int dst_reg, int src_reg, int shift);
+void host_loong64_X86ADD_B(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86ADD_H(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86ADD_W(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86ADC_B(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86ADC_H(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86ADC_W(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86SUB_B(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86SUB_H(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86SUB_W(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86SBC_B(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86SBC_H(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86SBC_W(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86INC_B(codeblock_t *block, int src_reg);
+void host_loong64_X86INC_H(codeblock_t *block, int src_reg);
+void host_loong64_X86INC_W(codeblock_t *block, int src_reg);
+void host_loong64_X86DEC_B(codeblock_t *block, int src_reg);
+void host_loong64_X86DEC_H(codeblock_t *block, int src_reg);
+void host_loong64_X86DEC_W(codeblock_t *block, int src_reg);
+void host_loong64_X86AND_B(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86AND_H(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86AND_W(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86OR_B(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86OR_H(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86OR_W(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86XOR_B(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86XOR_H(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86XOR_W(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86SLL_B(codeblock_t *block, int src_reg, int shift_reg);
+void host_loong64_X86SLL_H(codeblock_t *block, int src_reg, int shift_reg);
+void host_loong64_X86SLL_W(codeblock_t *block, int src_reg, int shift_reg);
+void host_loong64_X86SRL_B(codeblock_t *block, int src_reg, int shift_reg);
+void host_loong64_X86SRL_H(codeblock_t *block, int src_reg, int shift_reg);
+void host_loong64_X86SRL_W(codeblock_t *block, int src_reg, int shift_reg);
+void host_loong64_X86SRA_B(codeblock_t *block, int src_reg, int shift_reg);
+void host_loong64_X86SRA_H(codeblock_t *block, int src_reg, int shift_reg);
+void host_loong64_X86SRA_W(codeblock_t *block, int src_reg, int shift_reg);
+void host_loong64_X86ROTL_B(codeblock_t *block, int src_reg, int shift_reg);
+void host_loong64_X86ROTL_H(codeblock_t *block, int src_reg, int shift_reg);
+void host_loong64_X86ROTL_W(codeblock_t *block, int src_reg, int shift_reg);
+void host_loong64_X86ROTR_B(codeblock_t *block, int src_reg, int shift_reg);
+void host_loong64_X86ROTR_H(codeblock_t *block, int src_reg, int shift_reg);
+void host_loong64_X86ROTR_W(codeblock_t *block, int src_reg, int shift_reg);
+void host_loong64_X86ROTLI_B(codeblock_t *block, int src_reg, int shift);
+void host_loong64_X86ROTLI_H(codeblock_t *block, int src_reg, int shift);
+void host_loong64_X86ROTLI_W(codeblock_t *block, int src_reg, int shift);
+void host_loong64_X86ROTRI_B(codeblock_t *block, int src_reg, int shift);
+void host_loong64_X86ROTRI_H(codeblock_t *block, int src_reg, int shift);
+void host_loong64_X86ROTRI_W(codeblock_t *block, int src_reg, int shift);
+void host_loong64_X86MUL_B(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86MUL_H(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86MUL_W(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86MUL_BU(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86MUL_HU(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86MUL_WU(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86MFFLAG(codeblock_t *block, int dst_reg, int mask);
+void host_loong64_X86MTFLAG(codeblock_t *block, int src_reg, int mask);
+void host_loong64_SETX86J(codeblock_t *block, int dst_reg, int cond);
+
 /*slt/sltu/slti/sltui (no flags reg - compare results are materialised in a
   register for the conditional-jump uops).*/
 void host_loong64_SLT(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
@@ -268,6 +361,31 @@ void host_loong64_VLD_IMM(codeblock_t *block, int dst_vreg, int base_reg, int of
 void host_loong64_VST_IMM(codeblock_t *block, int src_vreg, int base_reg, int offset);
 void host_loong64_VLD_REG(codeblock_t *block, int dst_vreg, int base_reg, int offset_reg);
 void host_loong64_VST_REG(codeblock_t *block, int src_vreg, int base_reg, int offset_reg);
+/*LASX 256-bit loads/stores and vector helpers (emit only when loong64_has_lasx).*/
+void host_loong64_XVLD_IMM(codeblock_t *block, int dst_xreg, int base_reg, int offset);
+void host_loong64_XVST_IMM(codeblock_t *block, int src_xreg, int base_reg, int offset);
+void host_loong64_XVLD_REG(codeblock_t *block, int dst_xreg, int base_reg, int offset_reg);
+void host_loong64_XVST_REG(codeblock_t *block, int src_xreg, int base_reg, int offset_reg);
+void host_loong64_XVREPLGR2VR_B(codeblock_t *block, int dst_xreg, int src_greg);
+void host_loong64_XVREPLGR2VR_H(codeblock_t *block, int dst_xreg, int src_greg);
+void host_loong64_XVREPLGR2VR_W(codeblock_t *block, int dst_xreg, int src_greg);
+void host_loong64_XVREPLGR2VR_D(codeblock_t *block, int dst_xreg, int src_greg);
+void host_loong64_XVAND_V(codeblock_t *block, int dst_xreg, int src_a_xreg, int src_b_xreg);
+void host_loong64_XVOR_V(codeblock_t *block, int dst_xreg, int src_a_xreg, int src_b_xreg);
+void host_loong64_XVXOR_V(codeblock_t *block, int dst_xreg, int src_a_xreg, int src_b_xreg);
+void host_loong64_XVPICKEV_D(codeblock_t *block, int dst_xreg, int src_a_xreg, int src_b_xreg);
+void host_loong64_XVPICKOD_D(codeblock_t *block, int dst_xreg, int src_a_xreg, int src_b_xreg);
+void host_loong64_XVPERMI_D(codeblock_t *block, int dst_xreg, int src_xreg, int imm);
+void host_loong64_XVSETEQZ_V(codeblock_t *block, int dst_fcc, int src_xreg);
+void host_loong64_XVSETNEZ_V(codeblock_t *block, int dst_fcc, int src_xreg);
+/*LSX 128-bit logical / deinterleave / zero-test helpers.*/
+void host_loong64_VAND_V(codeblock_t *block, int dst_vreg, int src_a_vreg, int src_b_vreg);
+void host_loong64_VOR_V(codeblock_t *block, int dst_vreg, int src_a_vreg, int src_b_vreg);
+void host_loong64_VXOR_V(codeblock_t *block, int dst_vreg, int src_a_vreg, int src_b_vreg);
+void host_loong64_VPICKEV_D(codeblock_t *block, int dst_vreg, int src_a_vreg, int src_b_vreg);
+void host_loong64_VPICKOD_D(codeblock_t *block, int dst_vreg, int src_a_vreg, int src_b_vreg);
+void host_loong64_VSETEQZ_V(codeblock_t *block, int dst_fcc, int src_vreg);
+void host_loong64_VSETNEZ_V(codeblock_t *block, int dst_fcc, int src_vreg);
 
 /*GPR <-> FPR bit copies, and the FP<->FP register copy.*/
 void host_loong64_MOVGR2FR_W(codeblock_t *block, int dst_freg, int src_greg);

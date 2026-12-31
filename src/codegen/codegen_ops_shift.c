@@ -40,6 +40,10 @@ emit_flags_rebuild_zpna(ir_data_t *ir)
         }
     }
     /*For the op this pass runs after, known or not*/
+#ifdef CODEGEN_BACKEND_HAS_LBT_FLAGS
+    if (loong64_has_lbt_x86 && codegen_flags_rebuild_known(ir, 0))
+        return;
+#endif
     call_flags_rebuild(ir, jit_flags_rebuild_zpna_op[cpu_state.flags_op]);
 }
 
