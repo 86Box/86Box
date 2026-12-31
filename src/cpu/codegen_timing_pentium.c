@@ -105,6 +105,8 @@ static uint64_t *u_pipe_deps;
 
 static uint32_t regmask_modified;
 
+static int lock_prefix;
+
 static int fpu_latency;
 static int fpu_st_latency[8];
 
@@ -993,12 +995,15 @@ codegen_timing_pentium_start(void)
 {
     last_prefix = 0;
     prefixes    = 0;
+    lock_prefix = 0;
 }
 
 void
 codegen_timing_pentium_prefix(uint8_t prefix, uint32_t fetchdat)
 {
     prefixes++;
+    if (prefix == 0xf0)
+        lock_prefix = 1;
     if ((prefix & 0xf8) == 0xd8) {
         last_prefix = prefix;
         return;
@@ -1188,6 +1193,7 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
     int       agi_stall = 0;
     uint8_t   byte      = opcode; /*opcode may become the index into a group*/
     uint64_t  addr_deps;
+    int       locked;
 
     switch (last_prefix) {
         case 0x0f:
@@ -1290,6 +1296,10 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
             }
     }
 
+    /*XCHG with memory locks the bus without the prefix. That LOCK
+      keeps an instruction out of the U pipe's pairs too is a simplification*/
+    locked = timing_lock && (lock_prefix || (timings == opcode_timings_p6 && (opcode & 0xfe) == 0x86));
+
     /*A divide (/6 and /7 of D8, DA, DC and DE) is faster in 24 bits (00b) and
       in 53 (10b)*/
     if ((last_prefix & 0xf9) == 0xd8 && opcode >= 6 && timings[opcode] != INVALID && !(codegen_timing_x87_pc & 0x100)) {
@@ -1332,7 +1342,7 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
             return;
         }
 
-        if ((timings[opcode] & PAIR_V) && !(u_pipe_regmask & regmask) && (decode_delay + decode_delay_offset + u_pipe_decode_delay_offset) <= 0) {
+        if ((timings[opcode] & PAIR_V) && !locked && !(u_pipe_regmask & regmask) && (decode_delay + decode_delay_offset + u_pipe_decode_delay_offset) <= 0) {
             int has_displacement;
 
             if (timings[opcode] & CYCLES_HASIMM)
@@ -1382,7 +1392,7 @@ nopair:
         agi_stall        = 0; /*Paid by the previous instruction*/
     }
 
-    if ((timings[opcode] & PAIR_U) && (decode_delay + decode_delay_offset) <= 0) {
+    if ((timings[opcode] & PAIR_U) && !locked && (decode_delay + decode_delay_offset) <= 0) {
         int has_displacement;
 
         if (timings[opcode] & CYCLES_HASIMM)
@@ -1408,7 +1418,7 @@ nopair:
     addr_deps = get_addr_deps(last_prefix, byte, deps[opcode]);
     if (check_agi(&addr_deps, 0, fetchdat, op_32))
         agi_stall = 1;
-    codegen_instruction(timings, deps, opcode, fetchdat, decode_delay_offset, op_32, agi_stall);
+    codegen_instruction(timings, deps, opcode, fetchdat, decode_delay_offset, op_32, agi_stall + (locked ? timing_lock : 0));
     decode_delay_offset = 0;
     regmask_modified    = get_wait_regmask(last_prefix, byte, deps[opcode], fetchdat, op_32);
 }

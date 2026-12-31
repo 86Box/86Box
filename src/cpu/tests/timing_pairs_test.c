@@ -82,6 +82,8 @@ int timing_mr  = 3;
 int timing_mm  = 3;
 int timing_int = 4;
 int timing_bnt = 1;
+/* A Pentium MMX 233's */
+int timing_lock = 16;
 
 cpu_state_t cpu_state;
 uint32_t    pccache;
@@ -286,13 +288,15 @@ pentium_clocks(const insn_t *ins)
     timing->block_start();
     addr = BLOCK_BASE;
     for (int i = 0; i < 4; i++) {
-        int prefix = (all[i]->bytes[0] == 0x0f);
+        int prefix = 0;
 
         if (!all[i]->len)
             continue;
         timing->start();
-        if (prefix)
-            timing->prefix(0x0f, read32(addr + 1));
+        while (image[addr + prefix] == 0xf0 || image[addr + prefix] == 0x0f) {
+            timing->prefix(image[addr + prefix], read32(addr + prefix + 1));
+            prefix++;
+        }
         timing->opcode(image[addr + prefix], read32(addr + prefix + 1), OP_32, addr + prefix + 1);
         addr += all[i]->len;
     }
@@ -351,6 +355,45 @@ check_pentium_clocks(void)
     };
 
     check_priced("clocks and pairs", cases, sizeof(cases) / sizeof(cases[0]));
+}
+
+/* XCHG with memory locks the bus by itself, with or without the prefix. A
+   Pentium MMX 233 takes 19 clocks for XCHG with other work behind it; LOCK has
+   the same price here, and does not pair in the U pipe, which is not measured.
+   LOCK and 0F are two prefixes to decode. Without a price for the lock, as on
+   the OverDrive, nothing changes. */
+static void
+check_pentium_locks(void)
+{
+    static const priced_t cases[] = {
+        { "XCHG [ESI],EBX",                 { { 2, { 0x87, 0x1e } } },                                     19 },
+        { "XCHG [ESI],BL",                  { { 2, { 0x86, 0x1e } } },                                     19 },
+        { "XCHG ECX,EBX",                   { { 2, { 0x87, 0xd9 } } },                                     3  },
+        { "LOCK XCHG [ESI],EBX",            { { 3, { 0xf0, 0x87, 0x1e } } },                               19 },
+        { "ADD [ESI],EBX",                  { { 2, { 0x01, 0x1e } } },                                     3  },
+        { "LOCK ADD [ESI],EBX",             { { 3, { 0xf0, 0x01, 0x1e } } },                               19 },
+        { "LOCK INC [ESI]",                 { { 3, { 0xf0, 0xff, 0x06 } } },                               19 },
+        { "XADD [ESI],EBX",                 { { 3, { 0x0f, 0xc1, 0x1e } } },                               4  },
+        { "LOCK XADD [ESI],EBX",            { { 4, { 0xf0, 0x0f, 0xc1, 0x1e } } },                         21 },
+        { "MOV EDX,ECX ; LOCK ADD [ESI],EBX", { { 2, { 0x8b, 0xd1 } }, { 3, { 0xf0, 0x01, 0x1e } } },      21 },
+        { "LOCK ADD [ESI],EBX ; MOV EDX,ECX", { { 3, { 0xf0, 0x01, 0x1e } }, { 2, { 0x8b, 0xd1 } } },      20 },
+        { "LOCK ADD [ESI],EBX ; ADD [EDI],EBX", { { 3, { 0xf0, 0x01, 0x1e } }, { 2, { 0x01, 0x1f } } },    22 },
+        { "XCHG [ESI],EBX ; ADD [EDI],EBX", { { 2, { 0x87, 0x1e } }, { 2, { 0x01, 0x1f } } },              22 },
+        { "MOV ESI,EDI ; LOCK ADD [ESI],EBX", { { 2, { 0x8b, 0xf7 } }, { 3, { 0xf0, 0x01, 0x1e } } },      22 }
+    };
+    static const priced_t unpriced[] = {
+        { "XCHG [ESI],EBX",                 { { 2, { 0x87, 0x1e } } },                                     3  },
+        { "LOCK ADD [ESI],EBX",             { { 3, { 0xf0, 0x01, 0x1e } } },                               3  },
+        { "MOV EDX,ECX ; LOCK ADD [ESI],EBX", { { 2, { 0x8b, 0xd1 } }, { 3, { 0xf0, 0x01, 0x1e } } },      3  },
+        { "LOCK ADD [ESI],EBX ; MOV EDX,ECX", { { 3, { 0xf0, 0x01, 0x1e } }, { 2, { 0x8b, 0xd1 } } },      3  },
+        { "LOCK ADD [ESI],EBX ; ADD [EDI],EBX", { { 3, { 0xf0, 0x01, 0x1e } }, { 2, { 0x01, 0x1f } } },    5  }
+    };
+    const int priced = timing_lock;
+
+    check_priced("locked accesses", cases, sizeof(cases) / sizeof(cases[0]));
+    timing_lock = 0;
+    check_priced("locked accesses without a price", unpriced, sizeof(unpriced) / sizeof(unpriced[0]));
+    timing_lock = priced;
 }
 
 /* The cycles of an instruction alone, of a register or [ESI], or behind MOV
@@ -918,6 +961,7 @@ int
 main(void)
 {
     check_pentium_clocks();
+    check_pentium_locks();
     check_pentium_groups();
     check_pentium_writes();
     check_pentium_targets_0f();

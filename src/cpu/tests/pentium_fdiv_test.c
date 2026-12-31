@@ -41,6 +41,7 @@
 
 /* What the model reaches outside itself */
 int codegen_block_cycles = 0;
+int timing_lock          = 0;
 
 void
 fatal(const char *fmt, ...)

@@ -313,6 +313,7 @@ int timing_jmp_pm;
 int timing_jmp_pm_gate;
 int timing_misaligned;
 int timing_misaligned_x87_state;
+int timing_lock; /* what a locked access costs more than a plain one */
 
 uint32_t cpu_features;
 uint32_t cpu_fast_off_flags;
@@ -1583,6 +1584,7 @@ cpu_set(void)
     memset(&msr, 0, sizeof(msr));
 
     timing_misaligned   = 0;
+    timing_lock         = 0;
     cpu_cyrix_alignment = 0;
     cpu_cpurst_on_sr    = 0;
     cpu_CR4_mask        = 0;
@@ -2248,6 +2250,13 @@ cpu_set(void)
             timing_jmp_pm_gate        = 18;
 
             timing_misaligned = 3;
+
+            /* A locked access goes to the bus, also when the data are in a cache
+               (241428, 6.4.3). A Pentium MMX 233 waits 4.5 bus clocks for it.
+               The bus of the OverDrive for the 486 is another one, and not
+               measured. */
+            if (cpu_s->cpu_type != CPU_P24T)
+                timing_lock = (int) ceil(4.5 * cpu_s->multi);
 
             cpu_features = CPU_FEATURE_RDTSC | CPU_FEATURE_MSR | CPU_FEATURE_CR4 | CPU_FEATURE_VME;
             if (cpu_s->cpu_type == CPU_PENTIUMMMX)
