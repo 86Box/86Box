@@ -40,7 +40,9 @@ if(Python3_Interpreter_FOUND)
         "${CMAKE_CURRENT_LIST_DIR}/test_ct1748_c_limits.py" $<TARGET_FILE:ct1748_diag_core>)
     add_test(NAME ct1748_c_rejections_py COMMAND ${Python3_EXECUTABLE}
         "${CMAKE_CURRENT_LIST_DIR}/test_ct1748_c_rejections.py" $<TARGET_FILE:ct1748_diag_core>)
-    set_tests_properties(ct1748_alu_py PROPERTIES TIMEOUT 120)
+    add_test(NAME ct1748_c_randomized_parity_py COMMAND ${Python3_EXECUTABLE}
+        "${CMAKE_CURRENT_LIST_DIR}/test_ct1748_c_randomized_parity.py" $<TARGET_FILE:ct1748_diag_core>)
+    set_tests_properties(ct1748_alu_py ct1748_c_randomized_parity_py PROPERTIES TIMEOUT 120)
     set_tests_properties(ct1748_c_core_py ct1748_c_limits_py ct1748_c_rejections_py
         PROPERTIES TIMEOUT 60)
 else()

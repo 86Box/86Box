@@ -688,10 +688,16 @@ loaded SBAWE/EMU8000/CSP drivers. These observations do not add a runtime
 CSP execution core or validate codec audio.
 
 The same CMake project was then configured with the eight staged original DSP
-ROM files and the three original CSP packets. All 38 registered CTest cases
-passed under the same 0x3000 affinity: six core/diagnostic tests, 29 DSP and
+ROM files and the three original CSP packets. All 39 registered CTest cases
+passed under the same 0x3000 affinity: seven core/diagnostic tests, 29 DSP and
 firmware cases, and three CSP upload, checksum/program-ID and code-window
 readback cases. The CSP packet cases verify transport and host-memory behavior
 through the original DSP/8052 path. They do not execute the signal-processing
 programs or validate mu-law, A-law or IMA audio decoding. The complete test log
 is retained at `build/current-csp-check-20261231/affinity-build-and-tests.log`.
+
+## Randomized mailbox-state differential check
+
+A fixed-seed software-state regression replays each of the 1,103 captured instruction cases into twelve fresh C/Python diagnostic instances. Each supported initial state receives 24 deterministic randomized run, mailbox exchange, host read or data-write operations, comparing return status and reason, program counter, host-read byte and output-latch initialization/value.
+
+On 2026-12-31, seed 174813 compared 317,664 operations over 13,236 instances with no state or error-reason mismatch. CMake registers this as `ct1748_c_randomized_parity_py`; all 39 tests in the isolated CSP/DSP regression project passed with configure, build and CTest process affinity verified as mask `0x3000` (logical processors 12 and 13). The result compares the native diagnostic evaluator to the current Python reference on the captured subset. It does not validate unmeasured hardware semantics, cycle timing, CSP audio or codec processing.
