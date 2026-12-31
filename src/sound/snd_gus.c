@@ -1350,10 +1350,16 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                         gus->addr = (gus->addr & 0x0ffff) | ((val << 16) & 0xf0000);
                     break;
                 case 0x45: /*Timer control*/
-                    if (!(val & 4))
+                    /* without its enable a timer's IRQ is gone, from 2x6
+                       and from bits 2 and 1 of 2x8 */
+                    if (!(val & 4)) {
                         gus->irqstatus &= ~4;
-                    if (!(val & 8))
+                        gus->ad_status &= ~0x04;
+                    }
+                    if (!(val & 8)) {
                         gus->irqstatus &= ~8;
+                        gus->ad_status &= ~0x02;
+                    }
                     if (!(val & 0x20))
                         gus->ad_status &= ~0x18;
                     if (!(val & 0x02))
@@ -1362,13 +1368,14 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     gus->sb_ctrl = val;
                     gus_update_int_status(gus);
                     break;
+                /* The count a timer starts from. A timer that is not
+                   started takes it on every tick of its clock, a started
+                   one when it runs out (gus_poll_timer_1()). */
                 case 0x46: /*Timer 1*/
-                    gus->t1 = gus->t1l = val;
-                    gus->t1on          = 1;
+                    gus->t1l = val;
                     break;
                 case 0x47: /*Timer 2*/
-                    gus->t2 = gus->t2l = val;
-                    gus->t2on          = 1;
+                    gus->t2l = val;
                     break;
 
                 case 0x48: /*ADC Sample Rate*/
@@ -1550,17 +1557,10 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                 if (val & 0x80) {
                     gus->ad_status &= ~0x60;
                 } else {
+                    /* Bits 0 and 1 start the timers, and stop them. */
                     gus->ad_timer_ctrl = val;
-
-                    if (val & 0x01)
-                        gus->t1on = 1;
-                    else
-                        gus->t1 = gus->t1l;
-
-                    if (val & 0x02)
-                        gus->t2on = 1;
-                    else
-                        gus->t2 = gus->t2l;
+                    gus->t1on          = !!(val & 0x01);
+                    gus->t2on          = !!(val & 0x02);
                 }
             }
             break;
@@ -2433,6 +2433,12 @@ gus_poll_timer_1(void *priv)
 {
     gus_t *gus = (gus_t *) priv;
 
+    /* A tick of the timer's clock. Started (2x9 bit 0), the timer counts and
+       takes its count again when it runs past FFh; not started, it takes the
+       count on every tick. So a count written less than a tick before the
+       start is not in the timer yet, and a timer that was stopped starts
+       over. A real UltraSound (board 3.7), and the InterWave programmer's
+       guide ("UADR", "UAT1I"). */
     timer_advance_u64(&gus->timer_1, (uint64_t) (TIMER_USEC * 80));
     if (gus->t1on) {
         gus->t1++;
@@ -2444,7 +2450,8 @@ gus_poll_timer_1(void *priv)
                 gus->irqstatus |= 0x04;
             }
         }
-    }
+    } else
+        gus->t1 = gus->t1l;
     if (gus->irqnext) {
         gus->irqnext = 0;
         gus->irqstatus |= 0x80;
@@ -2470,7 +2477,8 @@ gus_poll_timer_2(void *priv)
                 gus->irqstatus |= 0x08;
             }
         }
-    }
+    } else
+        gus->t2 = gus->t2l;
     if (gus->irqnext) {
         gus->irqnext = 0;
         gus->irqstatus |= 0x80;

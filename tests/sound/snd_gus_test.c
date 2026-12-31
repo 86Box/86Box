@@ -1153,6 +1153,155 @@ global8(const uint8_t reg)
     return port_in(0x305);
 }
 
+/* Lets that many microseconds pass. */
+static void
+run_us(const uint32_t us)
+{
+    const uint64_t end = tsc + ((uint64_t) us * (TIMER_USEC >> 32));
+
+    while (timer_target <= end) {
+        tsc = timer_target;
+        timer_process();
+    }
+    tsc = end;
+}
+
+/* Waits until a timer of 86Box has just been served. */
+static void
+after_tick(const pc_timer_t *timer)
+{
+    const uint32_t next = timer->ts_integer;
+
+    while (tsc <= next) {
+        tsc = timer_target;
+        timer_process();
+    }
+}
+
+static void
+timer_start(const uint8_t val)
+{
+    port_out(0x208, 0x04);
+    port_out(0x209, val);
+}
+
+/* The timers, as a real UltraSound (board 3.7) runs them: count in 46h (80 us
+   a count) and 47h (320 us), IRQ enable in 45h (bits 2 and 3), start in 2x9
+   (bits 0 and 1), IRQ in 2x6 (bits 2 and 3), status in 2x8. A count of F0h
+   is 16 counts: the IRQ comes 1,200 to 1,280 us after the start. */
+static void
+timers(void)
+{
+    card_reset();
+    timer_start(0x80);
+    timer_start(0x00);
+
+    /* a timer runs from its start bit, not from its count */
+    reg8(0x45, 0x04);
+    reg8(0x46, 0xf0);
+    run_us(3000);
+    CHECK(!(port_in(0x206) & 0x04));
+    timer_start(0x01);
+    run_us(1190);
+    CHECK(!(port_in(0x206) & 0x04));
+    run_us(100);
+    CHECK((port_in(0x206) & 0x0c) == 0x04);
+    CHECK(port_in(0x208) == 0xc4);
+
+    /* 2x9 = 80h takes the status bits away, not the IRQ, and the timer runs on */
+    timer_start(0x80);
+    CHECK((port_in(0x206) & 0x0c) == 0x04);
+    CHECK(port_in(0x208) == 0x04);
+    reg8(0x45, 0x00);
+    CHECK(!(port_in(0x206) & 0x0c));
+    CHECK(port_in(0x208) == 0x00);
+    reg8(0x45, 0x04);
+    run_us(1290);
+    CHECK((port_in(0x206) & 0x0c) == 0x04);
+    CHECK(port_in(0x208) == 0xc4);
+
+    /* stopped, it stays quiet, and it starts over when it is started again */
+    timer_start(0x00);
+    timer_start(0x80);
+    reg8(0x45, 0x00);
+    reg8(0x45, 0x04);
+    run_us(3000);
+    CHECK(!(port_in(0x206) & 0x04));
+    CHECK(port_in(0x208) == 0x00);
+    timer_start(0x01);
+    run_us(1190);
+    CHECK(!(port_in(0x206) & 0x04));
+    run_us(100);
+    CHECK((port_in(0x206) & 0x0c) == 0x04);
+
+    /* a count written less than a tick before the start is not in the timer
+       yet: the old one (80h, 128 counts) runs first */
+    timer_start(0x00);
+    timer_start(0x80);
+    reg8(0x45, 0x00);
+    reg8(0x45, 0x04);
+    reg8(0x46, 0x80);
+    run_us(1000);
+    after_tick(&gus->timer_1);
+    reg8(0x46, 0xf0);
+    timer_start(0x01);
+    run_us(10100);
+    CHECK(!(port_in(0x206) & 0x04));
+    run_us(200);
+    CHECK((port_in(0x206) & 0x0c) == 0x04);
+    /* a tick later it is */
+    timer_start(0x00);
+    timer_start(0x80);
+    reg8(0x45, 0x00);
+    reg8(0x45, 0x04);
+    reg8(0x46, 0x80);
+    run_us(1000);
+    after_tick(&gus->timer_1);
+    reg8(0x46, 0xf0);
+    run_us(90);
+    timer_start(0x01);
+    run_us(1290);
+    CHECK((port_in(0x206) & 0x0c) == 0x04);
+
+    /* without the enable in 45h there is no IRQ, only the status */
+    timer_start(0x00);
+    timer_start(0x80);
+    reg8(0x45, 0x00);
+    timer_start(0x01);
+    run_us(1290);
+    CHECK(!(port_in(0x206) & 0x0c));
+    CHECK(port_in(0x208) == 0xc0);
+    timer_start(0x80);
+    CHECK(port_in(0x208) == 0x00);
+
+    /* masked in 2x9 (bit 6), the IRQ is there and the status is not */
+    timer_start(0x00);
+    reg8(0x45, 0x04);
+    timer_start(0x41);
+    run_us(1290);
+    CHECK((port_in(0x206) & 0x0c) == 0x04);
+    CHECK(port_in(0x208) == 0x04);
+
+    /* timer 2: FCh is 4 counts of 320 us */
+    timer_start(0x00);
+    timer_start(0x80);
+    reg8(0x45, 0x00);
+    reg8(0x45, 0x08);
+    reg8(0x47, 0xfc);
+    run_us(3000);
+    CHECK(!(port_in(0x206) & 0x08));
+    timer_start(0x02);
+    run_us(950);
+    CHECK(!(port_in(0x206) & 0x08));
+    run_us(340);
+    CHECK((port_in(0x206) & 0x0c) == 0x08);
+    CHECK(port_in(0x208) == 0xa2);
+
+    timer_start(0x00);
+    timer_start(0x80);
+    reg8(0x45, 0x00);
+}
+
 /* Bytes put into the card's memory by DMA (register 41h: bit 0 go, bit 2
    16-bit channel, bit 5 IRQ at the end, bit 6 16-bit data, bit 7 invert;
    42h the address). The invert bit flips the top bit of every sample: of each
@@ -1432,6 +1581,7 @@ main(void)
     card_output();
     midi_port();
     dma_upload();
+    timers();
     beyond_the_count();
     single_voices();
     mixes();
