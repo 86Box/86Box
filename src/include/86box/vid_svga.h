@@ -33,10 +33,11 @@
 #    define FLAG_EXT_AR 8192
 #    define FLAG_NO_SCRBLANK 16384 /* SR01 bit 5 does not reach the display. */
 #    define FLAG_NO_PANNING  32768 /* AR13 (horizontal pel panning) does not reach the display. */
-#    define FLAG_CHAIN2_LATCH 65536 /* Odd/even reads load latches from the decoded address. */
-#    define FLAG_NM_WIDE_READ 131072 /* NM2093 planar read lanes and latch selection. */
 
 #    define SVGA_SCREEN_OFF(svga) ((svga)->scrblank && !((svga)->adv_flags & FLAG_NO_SCRBLANK))
+
+#    define FLAG_CHAIN2_LATCH 65536 /* Odd/even reads load latches from the decoded address. */
+#    define FLAG_NM_WIDE_READ 131072 /* NM2093 planar read lanes and latch selection. */
 struct monitor_t;
 
 typedef struct hwcursor_t {
