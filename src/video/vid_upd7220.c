@@ -57,6 +57,7 @@
 #define WORK_GCHR      2
 #define WORK_WDAT      3
 #define WORK_RDAT      4
+#define WORK_AREA      5
 
 #define LPEN_WAIT_CLOCKS 5u
 
@@ -707,9 +708,22 @@ upd7220_set_bus_position(upd7220_t *g, uint32_t hclock, uint16_t line)
 static void
 finish_work(upd7220_t *g)
 {
+    const bool    area = g->work_kind == WORK_GCHR || g->work_kind == WORK_AREA;
+    const uint8_t type = g->figs.type;
+
     g->work_kind = WORK_NONE;
     g->sr &= (uint8_t) ~UPD7220_SR_DRAW;
     reset_figs(g);
+    if (area) {
+        /* DIR has turned round after each row, the last one too. Seen on an
+         * EC 1834 (uPD7220) and measured on a uPD72020, zoomed rows too. On
+         * the EC 1834 the figure type survives as well: with FIGS left out,
+         * each FIGD then draws eight dots, to alternating sides. The uPD72020
+         * draws a single dot. The uPD7220A is assumed to be like the uPD7220. */
+        if (g->model != upd72020)
+            g->figs.type = type;
+        g->figs.dir  = (uint8_t) ((g->work_dir + ((g->work_row & 1) ? 4 : 0)) & 7);
+    }
 }
 
 /* Complete exactly one memory/DDA cycle. */
@@ -724,7 +738,7 @@ figure_step(upd7220_t *g)
             finish_work(g);
         return;
     }
-    if (g->work_kind == WORK_GCHR) {
+    if (g->work_kind == WORK_GCHR || g->work_kind == WORK_AREA) {
         /* The pattern starts at RA15 and the drawing goes back and forth:
          * odd rows run the opposite way with the pattern read in reverse, so
          * every row starts in the same column. The step between rows is
@@ -735,8 +749,11 @@ figure_step(upd7220_t *g)
         unsigned width = g->figs.d ? g->figs.d : 8;
         unsigned odd   = g->work_row & 1;
         unsigned bit   = i / zoom;
-        uint8_t  row   = g->ra[15 - ((g->work_row / zoom) & 7)];
-        g->pattern     = (uint16_t) (row | ((uint16_t) row << 8));
+        /* FIGD keeps the line pattern, only GCHRD goes through RA15 to RA8. */
+        if (g->work_kind == WORK_GCHR) {
+            uint8_t row = g->ra[15 - ((g->work_row / zoom) & 7)];
+            g->pattern  = (uint16_t) (row | ((uint16_t) row << 8));
+        }
         draw_dot(g, odd ? width - 1 - bit : bit);
         if (++g->work_index < width * zoom) {
             next_pixel(g, odd ? ((g->work_dir + 4) & 7) : g->work_dir);
@@ -950,9 +967,8 @@ begin_command(upd7220_t *g, uint8_t cr)
         return;
     }
     if (cr == CMD_FIGS) {
-        /* Omitted fields belong to this FIGS, rather than the previous one.
-         * Do not reload the pattern latch merely for specifying geometry. */
-        figs_defaults(g);
+        /* Without parameters nothing changes: the routine in the control ROM
+         * starts by waiting for the first one. */
         return;
     }
     if (cr == CMD_FIGD) {
@@ -962,6 +978,14 @@ begin_command(upd7220_t *g, uint8_t cr)
             case 4:
             case 8:
                 start_figure(g, WORK_FIGD);
+                break;
+            case 0x02:
+            case 0x12:
+                /* Not measured on the uPD72020. */
+                if (g->model != upd72020)
+                    start_figure(g, WORK_AREA);
+                else
+                    finish_work(g);
                 break;
             default:
                 finish_work(g);
@@ -1130,6 +1154,9 @@ accept_param(upd7220_t *g, uint8_t data)
     }
     if (cr == CMD_FIGS) {
         if (g->param_ptr == 1) {
+            /* Omitted fields belong to this FIGS, rather than the previous one.
+             * Do not reload the pattern latch merely for specifying geometry. */
+            figs_defaults(g);
             g->figs.dir  = g->pr[0] & 7;
             g->figs.type = (g->pr[0] & 0xf8) >> 3;
         } else if (g->param_ptr == 2) {

@@ -95,7 +95,9 @@ CMake registers `pc98_bios_patch_sasi_rom` only when
 
 `Upd7220` checks model-specific reset, cursor and write-mask behaviour,
 extended addressing, external sync and dual-port VRAM timing. Its fill
-and DMA rate checks use measurements from the EC 1834 COL. The separate
+and DMA rate checks use measurements from the EC 1834 COL. It also
+checks what an area drawing leaves in the FIGS registers, as seen on
+the real EC 1834 and on a real uPD72020. The separate
 `pc98_graphics` test checks both GDCs for each PC-98 model, along with
 the character generator, EGC and PEGC. It compares vector and arc cursor
 masks with uPD72020 measurements, covering 14-bit wraparound and the order
