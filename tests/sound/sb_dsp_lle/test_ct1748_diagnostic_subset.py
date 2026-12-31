@@ -47,7 +47,8 @@ class DiagnosticSubsetTests(unittest.TestCase):
                      'ct3990-csp-pending-command-reference.json', 'ct3990-csp-pending-command-rearm-reference.json',
                      'ct3990-csp-command-entry-reference.json', 'ct3990-csp-command-entry-control-reference.json',
                      'ct3990-csp-accumulator-reference.json', 'ct3990-csp-accumulator-flags-reference.json',
-                     'ct3990-csp-accumulator-overflow-reference.json'):
+                     'ct3990-csp-accumulator-overflow-reference.json',
+                     'ct3990-csp-multiplier-bsc-reference.json'):
             with self.subTest(fixture=name):
                 compared = subset.compare_reference(FIXTURES / name)
                 self.assertTrue(compared)
@@ -225,10 +226,18 @@ class DiagnosticSubsetTests(unittest.TestCase):
         words[position] ^= 0x400
         self.rejects(words, 'unmeasured multiplier control')
 
-    def test_shifted_product_rejected(self):
+    def test_product_without_initialized_bsc_rejected(self):
         words = self.words()
-        words[words.index(0x63020000) - 1] = 0x742b0001
-        self.rejects(words, 'shifted multiplier result')
+        words[words.index(0x63020000)] = 0x04000000
+        self.rejects(words, 'uninitialized shift control')
+
+    def test_nonzero_bsc_unmeasured_product_fields_rejected(self):
+        for instruction in (0x74a80000, 0x70a90000, 0x74a90001):
+            with self.subTest(instruction=instruction):
+                words = self.words()
+                words[words.index(0x63020000) - 1] = 0x742b001f
+                words[words.index(0x74a90000)] = instruction
+                self.rejects(words, 'unmeasured BSC product-transfer fields')
 
     def test_uninitialized_m_rejected(self):
         words = self.words()

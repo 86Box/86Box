@@ -129,8 +129,9 @@ class ObservedSubset:
             self.fail(word, 'unmeasured multiplier control combination')
         if self.mul_delay:
             self.fail(word, 'multiplier pipeline separation is outside measured scope')
-        if self.bsc != 0:
-            self.fail(word, 'shifted multiplier result is not modeled')
+        if self.bsc is None:
+            self.fail(word, 'uninitialized shift control')
+        # Measured settled product transfers preserve BSC without applying it.
         m = sign16(self.m) if self.mul_control & 0x10 else self.m
         n = sign16(self.n) if self.mul_control & 8 else self.n
         value = m * n
@@ -338,6 +339,8 @@ class ObservedSubset:
             if word & 0x00800000:
                 if code != 20:
                     self.fail(word, 'unimplemented product ALU operation')
+                if self.bsc not in (None, 0) and word != 0x74a90000:
+                    self.fail(word, 'unmeasured BSC product-transfer fields')
                 value = self.transfer_product(word)
             else:
                 left = 0 if code in (19, 21, 28) else self.left(source, word)

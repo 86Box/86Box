@@ -281,8 +281,8 @@ not a complete register specification. The calculation reproduces visible
 outputs and sampled flags; unexposed product low bits are not independently
 validated. The evaluator records masked control
 writes and rejects unsupported combinations on product use or interrupt
-execution. Bit 0's measured interrupt behavior is described below. Complex mode and
-shifted/accumulating product operations remain unsupported.
+execution. Bit 0's measured interrupt behavior is described below. Complex mode,
+general product ALU operations and accumulating product operations remain unsupported.
 
 With M=N=4000h, D1FFh gives 1000h and D9FFh gives 2000h. The rounding
 threshold with M=1 is N=C000h in D3h mode and N=4000h in DBh mode;
@@ -308,6 +308,33 @@ observation boundary, not a claimed processor latency. OPDI, unmeasured
 OPIM input forms and the limited Y0-right-bus NOP/store forms invalidate
 both tracked multiplier inputs. Their input effects have not been isolated.
 They cannot silently retain usable old inputs for a later product read.
+
+### BSC retention during settled product transfers
+
+On 2026-12-31, 22 register-only batches exercised 176 programs and 704 host
+reads on the CT3990 with DSP 4.13 and CSP 1.0. The
+[BSC product reference](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-multiplier-bsc-reference.json)
+records both 04A90000h and 74A90000h with every initialized BSC value from 0
+through 31. After eight separating NOPs, each transfer returns the same visible
+product. Control reads after 04A90000h retain BSC values 0, 1, 16 and 31.
+The evaluator accepts these measured transfer words with initialized nonzero
+BSC. Other product-transfer fields with nonzero BSC stop evaluation.
+
+The sampled format controls include unsigned, signed-M, signed-N and signed
+rounded products at BSC=31 for both words. Condition-code reads at BSC=0 and
+31 distinguish a zero visible high word with a nonzero full product from an
+actually zero product and cover negative and clipped signed products. These
+observations extend settled register transfers and sampled flags. Full-width
+product feedback, other ALU operations and pipeline timing remain unresolved.
+
+Every accepted batch verified the complete uploaded program window, restored
+all 2048 saved program-RAM bytes and passed a second restoration in the host
+cleanup path. CSP 1.0, EMU8000 PCM, the saved mixer state and the original
+system-file hashes were checked after cleanup. The programs use registers
+throughout. One format batch stopped during DSP preparation before its second
+upload. Its original failure and successful restoration are retained, and the
+same frozen packets completed under bounded STOP/reset preparation. Every
+program in that retry was ready on its first preparation attempt.
 
 ## Initializer stores and unresolved transfer
 

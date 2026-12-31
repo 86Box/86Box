@@ -20,8 +20,15 @@ def programs():
     bad_control = base.copy()
     position = next(i for i, word in enumerate(bad_control) if word >> 16 == 0x6821)
     bad_control[position] ^= 0x400
-    shifted = base.copy()
-    shifted[shifted.index(0x63020000) - 1] = 0x742b0001
+    missing_bsc = base.copy()
+    missing_bsc[missing_bsc.index(0x63020000)] = 0x04000000
+    product_fields = []
+    for instruction in (0x74a80000, 0x70a90000, 0x74a90001):
+        words = base.copy()
+        words[words.index(0x63020000) - 1] = 0x742b001f
+        words[words.index(0x74a90000)] = instruction
+        product_fields.append((f"unmeasured BSC product fields {instruction:08x}",
+                               words, 10000, "unmeasured BSC product-transfer fields"))
     return [
         ("extended transfer", [0x63900000], 100, "extended transfer fields"),
         ("RTI without interrupt", [0xa8080000], 100, "RTI without a supported mailbox exchange"),
@@ -32,10 +39,10 @@ def programs():
         ("unmodeled periodic source", [0x688e10ff, 0x68830000, 0x88000080], 100, "enabled peripheral/external interrupt source is not modeled"),
         ("short multiplier pipeline", short, 10000, "pipeline separation"),
         ("unmeasured multiplier control", bad_control, 10000, "unmeasured multiplier control"),
-        ("shifted product", shifted, 10000, "shifted multiplier result"),
+        ("product without initialized BSC", missing_bsc, 10000, "uninitialized shift control"),
         ("zero instruction budget", [0x88000000], 0, "instruction limit exceeded"),
         ("two-step loop needs three checks", [0x04000000, 0x88000000], 2, "instruction limit exceeded"),
-    ]
+    ] + product_fields
 
 
 def check_case(api, label, words, limit, reason):
@@ -106,7 +113,7 @@ def main():
         check_stable(api, [0x88000000], 1)
         check_stable(api, [0x04000000, 0x88000000], 3)
         check_vector_outside_code(api)
-    print("PASS: 13 refusal cases and 2 stable loops")
+    print(f"PASS: {len(programs()) + 1} refusal cases and 2 stable loops")
 
 
 if __name__ == "__main__":

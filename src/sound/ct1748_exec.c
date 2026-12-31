@@ -261,10 +261,11 @@ exec_product(ct1748_exec_t *cpu, uint32_t *out, const char **reason)
         *reason = "multiplier pipeline separation is outside measured scope";
         return 0;
     }
-    if (!cpu->has_bsc_reg || cpu->bsc_reg != 0) {
-        *reason = "shifted multiplier result is not modeled";
+    if (!cpu->has_bsc_reg) {
+        *reason = "uninitialized shift control";
         return 0;
     }
+    /* Measured settled product transfers preserve BSC without applying it. */
     m = (int32_t)cpu->m;
     n = (int32_t)cpu->n;
     if ((cpu->mul_control & 0x10u) && (cpu->m & 0x8000u))
@@ -469,6 +470,8 @@ exec_step(ct1748_exec_t *cpu)
         if ((word & 0x00800000u) != 0u) {
             if (code != 20u)
                 FAIL("unimplemented product ALU operation");
+            if (cpu->has_bsc_reg && cpu->bsc_reg != 0 && word != 0x74a90000u)
+                FAIL("unmeasured BSC product-transfer fields");
             if (!exec_transfer_product(cpu, &result, &reason))
                 FAIL(reason);
             has_result = 1;
