@@ -110,11 +110,11 @@ add_library(dev OBJECT
     radisys_config.c
     serial_backend.c
     serial_board_ask.c
+    serial_board_common.c
     serial_board_generic.c
     serial_board_ibm.c
     serial_board_pc98.c
-    serial_pc98.c
-    serial_board_table.c
+    serial_device_pc98.c
     serial_host.c
     serial_i8251.c
     serial_ns8250.c
