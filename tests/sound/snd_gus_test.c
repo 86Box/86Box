@@ -130,15 +130,47 @@ picint_common(UNUSED(uint16_t num), UNUSED(int level), UNUSED(int set), UNUSED(u
 {
 }
 
+/* The MIDI transmitter of midi.c without its timer: midi_byte_out() lets the
+   time of one byte pass. */
+static midi_tx_t *test_midi_tx;
+static uint8_t    test_midi_wire[32];
+static int        test_midi_sent;
+
 void
-midi_tx_init(UNUSED(midi_tx_t *tx), UNUSED(uint8_t *fifo), UNUSED(unsigned int size),
-             UNUSED(void (*complete)(void *)), UNUSED(void *priv))
+midi_tx_init(midi_tx_t *tx, UNUSED(uint8_t *fifo), unsigned int size, void (*complete)(void *), void *priv)
 {
+    tx->size     = size;
+    tx->count    = 0;
+    tx->complete = complete;
+    tx->priv     = priv;
+    test_midi_tx = tx;
 }
 
 void
-midi_tx_reset(UNUSED(midi_tx_t *tx))
+midi_tx_reset(midi_tx_t *tx)
 {
+    tx->count = 0;
+}
+
+void
+midi_tx_write(midi_tx_t *tx, uint8_t val)
+{
+    if (tx->count < tx->size)
+        tx->data[tx->count++] = val;
+}
+
+static void
+midi_byte_out(void)
+{
+    midi_tx_t *tx = test_midi_tx;
+
+    if (!tx->count)
+        return;
+    if (test_midi_sent < (int) sizeof(test_midi_wire))
+        test_midi_wire[test_midi_sent++] = tx->data[0];
+    tx->count--;
+    memmove(tx->data, &tx->data[1], tx->count);
+    tx->complete(tx->priv);
 }
 
 void
@@ -252,7 +284,6 @@ void io_removehandler(uint16_t base, uint16_t size, uint8_t (*inb)(uint16_t port
 void *isapnp_add_card(uint8_t *rom, uint16_t rom_size, void (*config_changed)(uint8_t ld, isapnp_device_config_t *config, void *priv), void (*csn_changed)(uint8_t csn, void *priv), uint8_t (*read_vendor_reg)(uint8_t ld, uint8_t reg, void *priv), void (*write_vendor_reg)(uint8_t ld, uint8_t reg, uint8_t val, void *priv), void *priv) { abort(); }
 void log_close(void *priv) { abort(); }
 void midi_in_handler(int set, void (*msg)(void *priv, uint8_t *msg, uint32_t len), int (*sysex)(void *priv, uint8_t *buffer, uint32_t len, int abort), int (*remain)(void *priv), void *priv) { abort(); }
-void midi_tx_write(midi_tx_t *tx, uint8_t val) { abort(); }
 void mpu401_init(mpu_t *mpu, uint16_t addr, int irq, int mode, int receive_input) { abort(); }
 void nmi_raise(void) { abort(); }
 FILE *rom_fopen(const char *fn, char *mode) { abort(); }
@@ -1082,6 +1113,162 @@ card_output(void)
     run_frames(4 * SOUND_RESAMPLE_TAPS);
 }
 
+/* The MIDI port: what a real UltraSound (board 3.7) answers at its status
+   port (3x0), its data port (3x1) and in the IRQ status (2x6, bit 0 transmit,
+   bit 1 receive), with the card looping its MIDI output to its input (mix
+   control bit 5). Status bits: 01h a byte has arrived, 02h the port takes a
+   byte, 20h a byte was lost, 80h IRQ. */
+static void
+midi_port(void)
+{
+    static const uint8_t wire[]    = { 0x61, 0x61, 0x62, 0x61, 0x63, 0x31, 0x32, 0x11, 0x12 };
+    static const uint8_t irqs[][3] = {
+        /* control, status, 2x6 */
+        { 0x00, 0x02, 0x00 }, /* no IRQ enabled, port idle */
+        { 0x20, 0x82, 0x01 }, /* transmit IRQ on */
+        { 0x00, 0x03, 0x00 }, /* off again, a byte has arrived meanwhile */
+        { 0x80, 0x83, 0x02 }, /* receive IRQ on while it waits */
+        { 0x00, 0x03, 0x00 }, /* off */
+        { 0xa0, 0x83, 0x03 }, /* both on */
+        { 0x03, 0x00, 0x00 }, /* reset */
+        { 0x00, 0x02, 0x00 }  /* released */
+    };
+
+    port_out(0x200, 0x2b);
+    port_out(0x300, 0x03);
+    CHECK(port_in(0x300) == 0x00);
+    port_out(0x300, 0x00);
+    CHECK(port_in(0x300) == 0x02);
+    CHECK((port_in(0x206) & 3) == 0);
+    test_midi_sent = 0;
+
+    /* one byte: the port takes another at once; the byte arrives when it is
+       out, and stays in the data port */
+    port_out(0x301, 0x61);
+    CHECK(port_in(0x300) == 0x02);
+    midi_byte_out();
+    CHECK(port_in(0x300) == 0x03);
+    CHECK(port_in(0x301) == 0x61);
+    CHECK(port_in(0x300) == 0x02);
+    CHECK(port_in(0x301) == 0x61);
+
+    /* a second byte waits until the first is out; only then the port is busy */
+    port_out(0x301, 0x61);
+    port_out(0x301, 0x62);
+    CHECK(port_in(0x300) == 0x00);
+    midi_byte_out();
+    CHECK(port_in(0x300) == 0x03);
+    CHECK(port_in(0x301) == 0x61);
+    midi_byte_out();
+    CHECK(port_in(0x300) == 0x03);
+    CHECK(port_in(0x301) == 0x62);
+    CHECK(port_in(0x300) == 0x02);
+
+    /* a byte written to the busy port replaces the one that waits */
+    port_out(0x301, 0x61);
+    port_out(0x301, 0x62);
+    port_out(0x301, 0x63);
+    midi_byte_out();
+    CHECK(port_in(0x301) == 0x61);
+    midi_byte_out();
+    CHECK(port_in(0x301) == 0x63);
+    midi_byte_out();
+    CHECK(port_in(0x300) == 0x02);
+
+    /* two bytes arrive and none is read: the second is lost. The first read
+       takes the byte, the second the overrun bit. */
+    port_out(0x301, 0x31);
+    port_out(0x301, 0x32);
+    midi_byte_out();
+    midi_byte_out();
+    CHECK(port_in(0x300) == 0x23);
+    CHECK(port_in(0x301) == 0x31);
+    CHECK(port_in(0x300) == 0x22);
+    CHECK(port_in(0x301) == 0x31);
+    CHECK(port_in(0x300) == 0x02);
+
+    /* the IRQs: there while enabled, and a byte written to the idle port
+       does not take the transmit IRQ away */
+    for (int i = 0; i < 2; i++) {
+        port_out(0x300, irqs[i][0]);
+        CHECK(port_in(0x300) == irqs[i][1]);
+        CHECK((port_in(0x206) & 3) == irqs[i][2]);
+    }
+    port_out(0x301, 0x11);
+    CHECK(port_in(0x300) == 0x82);
+    CHECK((port_in(0x206) & 3) == 0x01);
+    midi_byte_out();
+    CHECK(port_in(0x300) == 0x83);
+    CHECK((port_in(0x206) & 3) == 0x01);
+    for (int i = 2; i < 4; i++) {
+        port_out(0x300, irqs[i][0]);
+        CHECK(port_in(0x300) == irqs[i][1]);
+        CHECK((port_in(0x206) & 3) == irqs[i][2]);
+    }
+    CHECK(port_in(0x301) == 0x11);
+    CHECK(port_in(0x300) == 0x02);
+    CHECK((port_in(0x206) & 3) == 0x00);
+    port_out(0x301, 0x12);
+    midi_byte_out();
+    CHECK(port_in(0x300) == 0x83);
+    CHECK((port_in(0x206) & 3) == 0x02);
+    for (int i = 4; i < 8; i++) {
+        port_out(0x300, irqs[i][0]);
+        CHECK(port_in(0x300) == irqs[i][1]);
+        CHECK((port_in(0x206) & 3) == irqs[i][2]);
+    }
+    CHECK(test_midi_sent == (int) sizeof(wire));
+    CHECK(!memcmp(test_midi_wire, wire, sizeof(wire)));
+
+    /* a byte written in reset is not sent, and after a reset while a byte is
+       on its way nothing arrives; the data port keeps what it had */
+    port_out(0x300, 0x03);
+    port_out(0x301, 0x77);
+    port_out(0x300, 0x00);
+    midi_byte_out();
+    CHECK(port_in(0x300) == 0x02);
+    port_out(0x301, 0x78);
+    port_out(0x300, 0x03);
+    port_out(0x300, 0x00);
+    midi_byte_out();
+    CHECK(port_in(0x300) == 0x02);
+    CHECK(port_in(0x301) == 0x12);
+    CHECK(test_midi_sent == (int) sizeof(wire));
+
+    /* without the loop nothing arrives */
+    port_out(0x200, 0x0b);
+    port_out(0x301, 0x5a);
+    midi_byte_out();
+    CHECK(port_in(0x300) == 0x02);
+    CHECK(port_in(0x301) == 0x12);
+
+    /* The InterWave keeps 16 looped bytes for the reader, as a real
+       UltraSound PnP does: the 17th is lost and sets the overrun bit, which
+       the first read takes away. The test's card is a classic one, told to
+       be an InterWave for these checks. */
+    gus->type = GUS_INTERWAVE;
+    port_out(0x200, 0x2b);
+    port_out(0x300, 0x03);
+    port_out(0x300, 0x00);
+    for (int c = 0; c < 16; c++) {
+        port_out(0x301, 0x40 + c);
+        midi_byte_out();
+    }
+    CHECK(port_in(0x300) == 0x03);
+    port_out(0x301, 0x50);
+    midi_byte_out();
+    CHECK(port_in(0x300) == 0x23);
+    for (int c = 0; c < 16; c++) {
+        CHECK(port_in(0x301) == 0x40 + c);
+        CHECK(port_in(0x300) == ((c < 15) ? 0x03 : 0x02));
+    }
+    CHECK(port_in(0x301) == 0x4f);
+    port_out(0x300, 0x03);
+    port_out(0x300, 0x00);
+    gus->type = GUS_CLASSIC;
+    port_out(0x200, 0x08);
+}
+
 /* A voice beyond the active count does not move and is not heard. */
 static void
 beyond_the_count(void)
@@ -1145,6 +1332,7 @@ main(void)
     stopped_voices();
     output_lowcut();
     card_output();
+    midi_port();
     beyond_the_count();
     single_voices();
     mixes();

@@ -93,6 +93,7 @@ gus_log(void *priv, const char *fmt, ...)
 enum {
     MIDI_INT_RECEIVE  = 0x01,
     MIDI_INT_TRANSMIT = 0x02,
+    MIDI_INT_OVERRUN  = 0x20,
     MIDI_INT_MASTER   = 0x80
 };
 
@@ -304,6 +305,12 @@ typedef struct gus_t {
     uint8_t midi_ctrl;
     uint8_t midi_status;
     uint8_t midi_queue[64];
+    uint8_t   midi_shift; /* the byte on the wire */
+    uint8_t   midi_hold;  /* the byte that waits behind it */
+    int       midi_held;
+    uint8_t   midi_rx;       /* the receive register */
+    uint8_t   midi_loop[15]; /* looped bytes in front of it (InterWave) */
+    int       midi_loop_used;
     uint8_t midi_data;
     int     midi_r;
     int     midi_w;
@@ -571,10 +578,40 @@ gus_midi_update_int_status(gus_t *gus)
     gus_update_int_status(gus);
 }
 
+/* A byte the port has sent comes back in while the card loops its MIDI output
+   to its input (mix control bit 5). A GF1 has one register for it: a byte
+   that arrives while one waits there is lost and sets the overrun bit, as on
+   a real UltraSound (board 3.7). The InterWave has a FIFO in front of the
+   register (InterWave programmer's guide, "MIDI Receive FIFO and Register"),
+   and 16 bytes wait in the two together: a real UltraSound PnP gives back
+   16 bytes of 17 it looped, with the overrun bit set by the 17th. */
+static void
+gus_midi_loop_in(gus_t *gus, const uint8_t val)
+{
+    if (!(gus->midi_status & MIDI_INT_RECEIVE)) {
+        gus->midi_rx = val;
+        gus->midi_status |= MIDI_INT_RECEIVE;
+    } else if ((gus->type == GUS_INTERWAVE) && (gus->midi_loop_used < (int) sizeof(gus->midi_loop)))
+        gus->midi_loop[gus->midi_loop_used++] = val;
+    else
+        gus->midi_status |= MIDI_INT_OVERRUN;
+}
+
+/* The byte on the wire is out: a byte that waited behind it follows, and the
+   port takes another one. */
 static void
 gus_midi_tx_complete(void *priv)
 {
     gus_t *gus = priv;
+
+    if (gus->latch_enable & 0x20)
+        gus_midi_loop_in(gus, gus->midi_shift);
+
+    if (gus->midi_held) {
+        gus->midi_held  = 0;
+        gus->midi_shift = gus->midi_hold;
+        midi_tx_write(&gus->midi_tx, gus->midi_hold);
+    }
 
     gus->midi_status |= MIDI_INT_TRANSMIT;
     gus_midi_update_int_status(gus);
@@ -761,12 +798,14 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
             gus->uart_out  = ((val & 3) != 3);
 
             if ((val & 3) == 3) { /*Master reset*/
-                gus->uart_in     = 0;
+                gus->uart_in = 0;
                 midi_tx_reset(&gus->midi_tx);
-                gus->midi_status = 0;
-                gus->midi_r      = 0;
-                gus->midi_w      = 0;
-                gus->midi_used   = 0;
+                gus->midi_status    = 0;
+                gus->midi_r         = 0;
+                gus->midi_w         = 0;
+                gus->midi_used      = 0;
+                gus->midi_held      = 0;
+                gus->midi_loop_used = 0;
             } else if ((old & 3) == 3) {
                 gus->midi_status |= MIDI_INT_TRANSMIT;
             } else if (gus->midi_ctrl & MIDI_CTRL_RECEIVE) {
@@ -775,13 +814,23 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
             gus_midi_update_int_status(gus);
             break;
         case 0x301: /*MIDI data*/
-            if (!gus->uart_out || !midi_tx_ready(&gus->midi_tx))
+            /* The port has a register in front of its transmitter (a real
+               UltraSound, board 3.7, and the InterWave programmer's guide,
+               "GMSR"). A byte written to the idle port goes out at once and
+               the port stays ready for the next one, which waits in the
+               register until the first is out. Only then the port is not
+               ready, and a byte written to it replaces the one that waits. */
+            if (!gus->uart_out)
                 break;
             gus->midi_data = val;
-            midi_tx_write(&gus->midi_tx, val);
-            gus->midi_status &= ~MIDI_INT_TRANSMIT;
-            if (gus->latch_enable & 0x20)
-                gus->midi_status |= MIDI_INT_RECEIVE;
+            if (midi_tx_ready(&gus->midi_tx)) {
+                gus->midi_shift = val;
+                midi_tx_write(&gus->midi_tx, val);
+            } else {
+                gus->midi_hold = val;
+                gus->midi_held = 1;
+                gus->midi_status &= ~MIDI_INT_TRANSMIT;
+            }
             gus_midi_update_int_status(gus);
             break;
         case 0x302: /*Voice select*/
@@ -1757,22 +1806,35 @@ gus_read(uint16_t addr, void *priv)
             break;
 
         case 0x301: /*MIDI data*/
-            val = 0;
-            if (gus->uart_in) {
-                if ((gus->midi_data == 0xaa) && (gus->midi_ctrl & MIDI_CTRL_RECEIVE)) /*Handle master reset*/
-                    val = gus->midi_data;
-                else {
-                    val = gus->midi_queue[gus->midi_r];
-                    if (gus->midi_r != gus->midi_w) {
-                        gus->midi_r++;
-                        gus->midi_r &= 63;
-                        if (gus->midi_used > 0)
-                            gus->midi_used--;
-                    }
+            /* The byte received last stays in the register. */
+            if (gus->uart_in && (gus->midi_data == 0xaa) && (gus->midi_ctrl & MIDI_CTRL_RECEIVE)) /*Handle master reset*/
+                val = gus->midi_data;
+            else {
+                if (gus->uart_in && (gus->midi_r != gus->midi_w)) {
+                    gus->midi_rx = gus->midi_queue[gus->midi_r];
+                    gus->midi_r++;
+                    gus->midi_r &= 63;
+                    if (gus->midi_used > 0)
+                        gus->midi_used--;
                 }
-                gus->midi_status &= ~MIDI_INT_RECEIVE;
-                gus_midi_update_int_status(gus);
+                val = gus->midi_rx;
             }
+            /* A read takes the byte that waits, and the next looped one moves
+               up. The overrun bit of a GF1 goes with the read after that one
+               (a real UltraSound, board 3.7), the InterWave's with any read
+               (InterWave programmer's guide, "GMSR"). */
+            if (gus->midi_status & MIDI_INT_RECEIVE) {
+                if (gus->type == GUS_INTERWAVE)
+                    gus->midi_status &= ~MIDI_INT_OVERRUN;
+                if (gus->midi_loop_used > 0) {
+                    gus->midi_rx = gus->midi_loop[0];
+                    gus->midi_loop_used--;
+                    memmove(gus->midi_loop, &gus->midi_loop[1], gus->midi_loop_used);
+                } else
+                    gus->midi_status &= ~MIDI_INT_RECEIVE;
+            } else
+                gus->midi_status &= ~MIDI_INT_OVERRUN;
+            gus_midi_update_int_status(gus);
             break;
 
         case 0x200:
@@ -4346,6 +4408,9 @@ gus_reset(void *priv)
     gus->uart_in = 0;
     gus->sysex = 0;
 
+    gus->midi_held      = 0;
+    gus->midi_loop_used = 0;
+
     gus->gp1_in = 0;
     gus->gp1_out = 0;
     gus->gp2_in = 0;
@@ -4484,6 +4549,7 @@ gus_init(UNUSED(const device_t *info))
     }
 
     midi_tx_init(&gus->midi_tx, NULL, 1, gus_midi_tx_complete, gus);
+    gus->midi_rx = 0xff;
     timer_add(&gus->samp_timer, gus_poll_wave, gus, 1);
     timer_add(&gus->timer_1, gus_poll_timer_1, gus, 1);
     timer_add(&gus->timer_2, gus_poll_timer_2, gus, 1);
@@ -4634,6 +4700,7 @@ gus_extreme_init(UNUSED(const device_t *info))
     gus->base = 0;
 
     midi_tx_init(&gus->midi_tx, NULL, 1, gus_midi_tx_complete, gus);
+    gus->midi_rx = 0xff;
     timer_add(&gus->samp_timer, gus_poll_wave, gus, 1);
     timer_add(&gus->timer_1, gus_poll_timer_1, gus, 1);
     timer_add(&gus->timer_2, gus_poll_timer_2, gus, 1);
@@ -4818,6 +4885,7 @@ gus_pnp_init(const device_t *info)
 
 
     midi_tx_init(&gus->midi_tx, NULL, 1, gus_midi_tx_complete, gus);
+    gus->midi_rx = 0xff;
     timer_add(&gus->samp_timer, gus_poll_wave, gus, 1);
     timer_add(&gus->timer_1, gus_poll_timer_1, gus, 1);
     timer_add(&gus->timer_2, gus_poll_timer_2, gus, 1);
