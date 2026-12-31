@@ -41,6 +41,7 @@
 
 #define ROM_MILLENNIUM        "roms/video/matrox/matrox2064wr2.BIN"
 #define ROM_MILLENNIUM_II     "roms/video/matrox/matrox2164wpc.BIN"
+#define ROM_MILLENNIUM_II_V15 "roms/video/matrox/matrox2164wpc_v1.5.bin"
 #define ROM_MILLENNIUM_II_AGP "roms/video/matrox/865-4.bin"
 #define ROM_MYSTIQUE          "roms/video/matrox/MYSTIQUE.VBI"
 #define ROM_MYSTIQUE_220      "roms/video/matrox/Myst220_66-99mhz.vbi"
@@ -7435,9 +7436,12 @@ mystique_init(const device_t *info)
 
     if (mystique->type == MGA_2064W)
         romfn = ROM_MILLENNIUM;
-    else if (mystique->type == MGA_2164W)
-        romfn = mystique->is_agp ? ROM_MILLENNIUM_II_AGP : ROM_MILLENNIUM_II;
-    else if (mystique->type == MGA_1064SG)
+    else if (mystique->type == MGA_2164W) {
+        if (mystique->is_agp)
+            romfn = ROM_MILLENNIUM_II_AGP;
+        else
+            romfn = device_get_bios_file(info, device_get_config_bios("bios"), 0);
+    } else if (mystique->type == MGA_1064SG)
         romfn = ROM_MYSTIQUE;
     else if (mystique->type == MGA_G100)
         romfn = ROM_G100;
@@ -7602,12 +7606,6 @@ mystique_220_available(void)
 }
 
 static int
-millennium_ii_available(void)
-{
-    return rom_present(ROM_MILLENNIUM_II);
-}
-
-static int
 millennium_ii_agp_available(void)
 {
     return rom_present(ROM_MILLENNIUM_II_AGP);
@@ -7677,6 +7675,61 @@ static const device_config_t millennium_ii_config[] = {
     },
     { .name = "", .description = "", .type = CONFIG_END }
   // clang-format on
+};
+
+/* The PCI card: the BIOS choice must be the first entry (that is where the availability check looks). */
+static const device_config_t millennium_ii_pci_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Revision",
+        .type           = CONFIG_BIOS,
+        .default_string = "v1_5",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .bios           = {
+            {
+                .name          = "Version 1.5 (06/08/98)",
+                .internal_name = "v1_5",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 32768,
+                .flags         = 0,
+                .files         = { ROM_MILLENNIUM_II_V15, "" }
+            },
+            {
+                .name          = "Version 1.1 (06/19/97)",
+                .internal_name = "v1_1",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 32768,
+                .flags         = 0,
+                .files         = { ROM_MILLENNIUM_II, "" }
+            },
+            { .files_no = 0 }
+        },
+    },
+    {
+        .name           = "memory",
+        .description    = "Memory size",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 8,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description =  "4 MB", .value =  4 },
+            { .description =  "8 MB", .value =  8 },
+            { .description = "16 MB", .value = 16 },
+            { .description = ""                   }
+        },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
 };
 
 static const device_config_t g100_config[] = {
@@ -7752,10 +7805,10 @@ const device_t millennium_ii_device = {
     .init          = mystique_init,
     .close         = mystique_close,
     .reset         = NULL,
-    .available     = millennium_ii_available,
+    .available     = NULL,
     .speed_changed = mystique_speed_changed,
     .force_redraw  = mystique_force_redraw,
-    .config        = millennium_ii_config
+    .config        = millennium_ii_pci_config
 };
 
 const device_t millennium_ii_agp_device = {
