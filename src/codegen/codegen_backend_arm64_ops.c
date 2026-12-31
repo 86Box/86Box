@@ -141,6 +141,8 @@
 #    define OPCODE_CMGT_V4H           (0x0e603400)
 #    define OPCODE_CMGT_V2S           (0x0ea03400)
 #    define OPCODE_DUP_V2S            (0x0e040400)
+#    define OPCODE_DUP_V2S_W          (0x0e040c00)
+#    define OPCODE_DUP_V4H_W          (0x0e020c00)
 #    define OPCODE_EOR_V              (0x2e201c00)
 #    define OPCODE_FABS_D             (0x1e60c000)
 #    define OPCODE_FADD_D             (0x1e602800)
@@ -166,6 +168,7 @@
 #    define OPCODE_FDIV_S             (0x1e201800)
 #    define OPCODE_FMAX_V2S           (0x0e20f400)
 #    define OPCODE_FMIN_V2S           (0x0ea0f400)
+#    define OPCODE_FCSEL_D            (0x1e600c00)
 #    define OPCODE_FMOV_D_D           (0x1e604000)
 #    define OPCODE_FMOV_D_Q           (0x9e670000)
 #    define OPCODE_FMOV_Q_D           (0x9e660000)
@@ -222,6 +225,8 @@
 #    define OPCODE_SHL_VQ             (0x4f005400)
 #    define OPCODE_SHRN               (0x0f008400)
 #    define OPCODE_SMULL_V4S_4H       (0x0e60c000)
+#    define OPCODE_SSHL_V2S           (0x0ea04400)
+#    define OPCODE_SSHL_V4H           (0x0e604400)
 #    define OPCODE_SSHR_VD            (0x0f000400)
 #    define OPCODE_SSHR_VQ            (0x4f000400)
 #    define OPCODE_SRSHR_VQ           (0x4f302400)
@@ -245,6 +250,9 @@
 #    define OPCODE_UDIV               (0x1ac00800)
 #    define OPCODE_UQXTN_V4H_4S       (0x2e614800)
 #    define OPCODE_URHADD_V8B         (0x2e201400)
+#    define OPCODE_USHL_D             (0x7ee04400)
+#    define OPCODE_USHL_V2S           (0x2ea04400)
+#    define OPCODE_USHL_V4H           (0x2e604400)
 #    define OPCODE_USHR_VD            (0x2f000400)
 #    define OPCODE_USHR_VQ            (0x6f000400)
 #    define OPCODE_ZIP1_V8B           (0x0e003800)
@@ -1188,6 +1196,57 @@ void
 host_arm64_CSET_NE(codeblock_t *block, int dst_reg)
 {
     codegen_addlong(block, OPCODE_CSINC | CSEL_COND(COND_EQ) | Rd(dst_reg) | Rn(0x1f) | Rm(0x1f));
+}
+
+void
+host_arm64_CSELX_LS(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg)
+{
+    codegen_addlong(block, OPCODE_CSEL | (1u << 31) | CSEL_COND(COND_LS) | Rd(dst_reg) | Rn(src_n_reg) | Rm(src_m_reg));
+}
+void
+host_arm64_FCSEL_D_NE(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg)
+{
+    codegen_addlong(block, OPCODE_FCSEL_D | CSEL_COND(COND_NE) | Rd(dst_reg) | Rn(src_n_reg) | Rm(src_m_reg));
+}
+
+/*DUP from a general register: every element gets its low bits*/
+void
+host_arm64_DUP_V2S_W(codeblock_t *block, int dst_reg, int src_n_reg)
+{
+    codegen_addlong(block, OPCODE_DUP_V2S_W | Rd(dst_reg) | Rn(src_n_reg));
+}
+void
+host_arm64_DUP_V4H_W(codeblock_t *block, int dst_reg, int src_n_reg)
+{
+    codegen_addlong(block, OPCODE_DUP_V4H_W | Rd(dst_reg) | Rn(src_n_reg));
+}
+
+/*Shifts by the signed low byte of each element of src_m_reg: left when it is
+  positive, right when negative, any count past the element's width included*/
+void
+host_arm64_SSHL_V2S(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg)
+{
+    codegen_addlong(block, OPCODE_SSHL_V2S | Rd(dst_reg) | Rn(src_n_reg) | Rm(src_m_reg));
+}
+void
+host_arm64_SSHL_V4H(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg)
+{
+    codegen_addlong(block, OPCODE_SSHL_V4H | Rd(dst_reg) | Rn(src_n_reg) | Rm(src_m_reg));
+}
+void
+host_arm64_USHL_D(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg)
+{
+    codegen_addlong(block, OPCODE_USHL_D | Rd(dst_reg) | Rn(src_n_reg) | Rm(src_m_reg));
+}
+void
+host_arm64_USHL_V2S(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg)
+{
+    codegen_addlong(block, OPCODE_USHL_V2S | Rd(dst_reg) | Rn(src_n_reg) | Rm(src_m_reg));
+}
+void
+host_arm64_USHL_V4H(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg)
+{
+    codegen_addlong(block, OPCODE_USHL_V4H | Rd(dst_reg) | Rn(src_n_reg) | Rm(src_m_reg));
 }
 
 void

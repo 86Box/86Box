@@ -446,6 +446,8 @@ void host_loong64_FCMP_D(codeblock_t *block, int dst_fcc, int src_a_freg, int sr
 void host_loong64_MOVCF2GR(codeblock_t *block, int dst_greg, int cj);
 void host_loong64_MOVGR2FCSR(codeblock_t *block, int fcsr, int src_greg);
 void host_loong64_MOVFCSR2GR(codeblock_t *block, int dst_greg, int fcsr);
+/*Bit 0 of a GPR -> FCC.*/
+void host_loong64_MOVGR2CF(codeblock_t *block, int dst_fcc, int src_greg);
 
 /*Block allocation chaining (mirrors the arm64 backend).*/
 void codegen_alloc(codeblock_t *block, int size);

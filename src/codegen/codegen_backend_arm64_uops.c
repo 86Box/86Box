@@ -3501,6 +3501,172 @@ codegen_PSRLQ_IMM(codeblock_t *block, uop_t *uop)
     return 0;
 }
 
+/*The count of an MMX shift by a register into REG_TEMP, for USHL and SSHL:
+  negative for a right shift. They take a signed byte, so the 64-bit operand
+  is limited to 127, which shifts out every bit of any element*/
+static void
+mmx_shift_count(codeblock_t *block, int count_reg, int right)
+{
+    host_arm64_FMOV_Q_D(block, REG_TEMP, count_reg);
+    host_arm64_MOVZ_IMM(block, REG_TEMP2, 127);
+    host_arm64_CMPX_IMM(block, REG_TEMP, 127);
+    host_arm64_CSELX_LS(block, REG_TEMP, REG_TEMP, REG_TEMP2);
+    if (right)
+        host_arm64_SUB_REG(block, REG_TEMP, REG_WZR, REG_TEMP, 0);
+}
+static int
+codegen_PSLLW(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        mmx_shift_count(block, src_reg_b, 0);
+        host_arm64_DUP_V4H_W(block, REG_V_TEMP, REG_TEMP);
+        host_arm64_USHL_V4H(block, dest_reg, src_reg_a, REG_V_TEMP);
+    } else
+        fatal("PSLLW %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PSLLD(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        mmx_shift_count(block, src_reg_b, 0);
+        host_arm64_DUP_V2S_W(block, REG_V_TEMP, REG_TEMP);
+        host_arm64_USHL_V2S(block, dest_reg, src_reg_a, REG_V_TEMP);
+    } else
+        fatal("PSLLD %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PSLLQ(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        mmx_shift_count(block, src_reg_b, 0);
+        host_arm64_FMOV_D_Q(block, REG_V_TEMP, REG_TEMP);
+        host_arm64_USHL_D(block, dest_reg, src_reg_a, REG_V_TEMP);
+    } else
+        fatal("PSLLQ %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PSRAW(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        mmx_shift_count(block, src_reg_b, 1);
+        host_arm64_DUP_V4H_W(block, REG_V_TEMP, REG_TEMP);
+        host_arm64_SSHL_V4H(block, dest_reg, src_reg_a, REG_V_TEMP);
+    } else
+        fatal("PSRAW %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PSRAD(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        mmx_shift_count(block, src_reg_b, 1);
+        host_arm64_DUP_V2S_W(block, REG_V_TEMP, REG_TEMP);
+        host_arm64_SSHL_V2S(block, dest_reg, src_reg_a, REG_V_TEMP);
+    } else
+        fatal("PSRAD %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PSRLW(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        mmx_shift_count(block, src_reg_b, 1);
+        host_arm64_DUP_V4H_W(block, REG_V_TEMP, REG_TEMP);
+        host_arm64_USHL_V4H(block, dest_reg, src_reg_a, REG_V_TEMP);
+    } else
+        fatal("PSRLW %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PSRLD(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        mmx_shift_count(block, src_reg_b, 1);
+        host_arm64_DUP_V2S_W(block, REG_V_TEMP, REG_TEMP);
+        host_arm64_USHL_V2S(block, dest_reg, src_reg_a, REG_V_TEMP);
+    } else
+        fatal("PSRLD %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PSRLQ(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        mmx_shift_count(block, src_reg_b, 1);
+        host_arm64_FMOV_D_Q(block, REG_V_TEMP, REG_TEMP);
+        host_arm64_USHL_D(block, dest_reg, src_reg_a, REG_V_TEMP);
+    } else
+        fatal("PSRLQ %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+
 static int
 codegen_PSUBB(codeblock_t *block, uop_t *uop)
 {
@@ -4270,6 +4436,31 @@ codegen_TEST_SET(codeblock_t *block, uop_t *uop)
     return 0;
 }
 static int
+codegen_SELECT(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int src_reg_c  = HOST_REG_GET(uop->src_reg_c_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+    int src_size_c = IREG_GET_SIZE(uop->src_reg_c_real);
+
+    if (!REG_IS_L(src_size_a) || (src_size_b != dest_size) || (src_size_c != dest_size))
+        fatal("SELECT %02x %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real, uop->src_reg_c_real);
+
+    host_arm64_CMP_IMM(block, src_reg_a, 0);
+    if (REG_IS_L(dest_size))
+        host_arm64_CSEL_NE(block, dest_reg, src_reg_b, src_reg_c);
+    else if (REG_IS_D(dest_size) || REG_IS_Q(dest_size))
+        host_arm64_FCSEL_D_NE(block, dest_reg, src_reg_b, src_reg_c);
+    else
+        fatal("SELECT %02x %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real, uop->src_reg_c_real);
+
+    return 0;
+}
+static int
 codegen_BSWAP(codeblock_t *block, uop_t *uop)
 {
     int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
@@ -4754,6 +4945,9 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_TEST_SET &
         UOP_MASK]
     = codegen_TEST_SET,
+    [UOP_SELECT &
+        UOP_MASK]
+    = codegen_SELECT,
     [UOP_BSWAP &
         UOP_MASK]
     = codegen_BSWAP,
@@ -4967,6 +5161,30 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_PSRLQ_IMM &
         UOP_MASK]
     = codegen_PSRLQ_IMM,
+    [UOP_PSLLW &
+        UOP_MASK]
+    = codegen_PSLLW,
+    [UOP_PSLLD &
+        UOP_MASK]
+    = codegen_PSLLD,
+    [UOP_PSLLQ &
+        UOP_MASK]
+    = codegen_PSLLQ,
+    [UOP_PSRAW &
+        UOP_MASK]
+    = codegen_PSRAW,
+    [UOP_PSRAD &
+        UOP_MASK]
+    = codegen_PSRAD,
+    [UOP_PSRLW &
+        UOP_MASK]
+    = codegen_PSRLW,
+    [UOP_PSRLD &
+        UOP_MASK]
+    = codegen_PSRLD,
+    [UOP_PSRLQ &
+        UOP_MASK]
+    = codegen_PSRLQ,
 
     [UOP_PSUBB &
         UOP_MASK]

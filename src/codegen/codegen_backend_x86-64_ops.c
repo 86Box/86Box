@@ -960,6 +960,11 @@ host_x86_CMOVNZ32_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
     emit_rr(block, 0, 0, 0, 2, 0x0f45, dst_reg, src_reg); /*CMOVNZ dst_reg, src_reg*/
 }
 void
+host_x86_CMOVZ32_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0, 0, 0, 2, 0x0f44, dst_reg, src_reg); /*CMOVZ dst_reg, src_reg*/
+}
+void
 host_x86_BSWAP32_REG(codeblock_t *block, int reg)
 {
     emit_head(block, 0, (reg & 8) ? 0x41 : 0, 2, 0x0fc8 | (reg & 7), 0); /*BSWAP reg*/

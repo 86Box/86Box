@@ -637,6 +637,34 @@ cmp_x86sub_lbt(codeblock_t *block, int size_a, int size_b, int src_a, int src_b)
 }
 
 static int
+codegen_SELECT(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int src_reg_c  = HOST_REG_GET(uop->src_reg_c_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+    int src_size_c = IREG_GET_SIZE(uop->src_reg_c_real);
+
+    if (!REG_IS_L(src_size_a) || (src_size_b != dest_size) || (src_size_c != dest_size))
+        fatal("SELECT %02x %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real, uop->src_reg_c_real);
+
+    if (REG_IS_L(dest_size)) {
+        host_loong64_MASKEQZ(block, REG_TEMP, src_reg_b, src_reg_a);
+        host_loong64_MASKNEZ(block, REG_TEMP2, src_reg_c, src_reg_a);
+        host_loong64_OR_REG(block, dest_reg, REG_TEMP, REG_TEMP2);
+    } else if (REG_IS_D(dest_size) || REG_IS_Q(dest_size)) {
+        host_loong64_MOVGR2CF(block, 0, src_reg_a);
+        host_loong64_FSEL(block, dest_reg, src_reg_c, src_reg_b, 0);
+    } else
+        fatal("SELECT %02x %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real, uop->src_reg_c_real);
+
+    return 0;
+}
+
+static int
 codegen_CMP_IMM_JNZ_DEST(codeblock_t *block, uop_t *uop)
 {
     int src_reg  = HOST_REG_GET(uop->src_reg_a_real);
@@ -4028,6 +4056,53 @@ codegen_MMX_SHIFT(codeblock_t *block, uop_t *uop)
     return 0;
 }
 
+/*The MMX shifts by a register. The LSX shifts take their count modulo the
+  element's width, so one past it is dealt with here: REG_TEMP2 is all ones for
+  such a count and 0 otherwise, which makes it width - 1 for an arithmetic
+  shift, and clears the result of a logical one.*/
+static int
+codegen_MMX_SHIFT_REG(codeblock_t *block, uop_t *uop)
+{
+    int      d = HOST_REG_GET(uop->dest_reg_a_real);
+    int      s = HOST_REG_GET(uop->src_reg_a_real);
+    int      c = HOST_REG_GET(uop->src_reg_b_real);
+    int      width;
+    uint32_t op;
+    int      arithmetic = 0;
+
+    if (!REG_IS_Q(IREG_GET_SIZE(uop->dest_reg_a_real)) ||
+        !REG_IS_Q(IREG_GET_SIZE(uop->src_reg_a_real)) ||
+        !REG_IS_Q(IREG_GET_SIZE(uop->src_reg_b_real)))
+        fatal("MMX_SHIFT_REG %08x %02x %02x %02x\n", uop->type, uop->dest_reg_a_real,
+              uop->src_reg_a_real, uop->src_reg_b_real);
+
+    switch (uop->type & UOP_MASK) {
+        case UOP_PSLLW & UOP_MASK: width = 16; op = 0x70e88000; break; /* vsll.h */
+        case UOP_PSLLD & UOP_MASK: width = 32; op = 0x70e90000; break; /* vsll.w */
+        case UOP_PSLLQ & UOP_MASK: width = 64; op = 0x70e98000; break; /* vsll.d */
+        case UOP_PSRLW & UOP_MASK: width = 16; op = 0x70ea8000; break; /* vsrl.h */
+        case UOP_PSRLD & UOP_MASK: width = 32; op = 0x70eb0000; break; /* vsrl.w */
+        case UOP_PSRLQ & UOP_MASK: width = 64; op = 0x70eb8000; break; /* vsrl.d */
+        case UOP_PSRAW & UOP_MASK: width = 16; op = 0x70ec8000; arithmetic = 1; break; /* vsra.h */
+        case UOP_PSRAD & UOP_MASK: width = 32; op = 0x70ed0000; arithmetic = 1; break; /* vsra.w */
+        default: fatal("MMX_SHIFT_REG unknown %08x\n", uop->type); return 0;
+    }
+
+    host_loong64_MOVFR2GR_D(block, REG_TEMP, c);
+    host_loong64_SLTUI(block, REG_TEMP2, REG_TEMP, width);
+    host_loong64_ADDI_D(block, REG_TEMP2, REG_TEMP2, -1);
+    if (arithmetic)
+        host_loong64_OR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
+    /* vreplgr2vr.h/w/d */
+    host_loong64_LSX_2R(block, (width == 16) ? 0x729f0400 : ((width == 32) ? 0x729f0800 : 0x729f0c00), REG_V_TEMP, REG_TEMP);
+    host_loong64_LSX_3R(block, op, d, s, REG_V_TEMP);
+    if (!arithmetic) {
+        host_loong64_LSX_2R(block, 0x729f0c00, REG_V_TEMP, REG_TEMP2); /* vreplgr2vr.d */
+        host_loong64_LSX_3R(block, 0x71280000, d, REG_V_TEMP, d);      /* vandn.v: d & ~mask */
+    }
+    return 0;
+}
+
 static int
 codegen_MMX_UNPACK(codeblock_t *block, uop_t *uop)
 {
@@ -4626,6 +4701,15 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_PSRLD_IMM & UOP_MASK] = codegen_MMX_SHIFT,
     [UOP_PSRLQ_IMM & UOP_MASK] = codegen_MMX_SHIFT,
 
+    [UOP_PSLLW & UOP_MASK] = codegen_MMX_SHIFT_REG,
+    [UOP_PSLLD & UOP_MASK] = codegen_MMX_SHIFT_REG,
+    [UOP_PSLLQ & UOP_MASK] = codegen_MMX_SHIFT_REG,
+    [UOP_PSRAW & UOP_MASK] = codegen_MMX_SHIFT_REG,
+    [UOP_PSRAD & UOP_MASK] = codegen_MMX_SHIFT_REG,
+    [UOP_PSRLW & UOP_MASK] = codegen_MMX_SHIFT_REG,
+    [UOP_PSRLD & UOP_MASK] = codegen_MMX_SHIFT_REG,
+    [UOP_PSRLQ & UOP_MASK] = codegen_MMX_SHIFT_REG,
+
     [UOP_PUNPCKLBW & UOP_MASK] = codegen_MMX_UNPACK,
     [UOP_PUNPCKLWD & UOP_MASK] = codegen_MMX_UNPACK,
     [UOP_PUNPCKLDQ & UOP_MASK] = codegen_MMX_UNPACK,
@@ -4699,6 +4783,7 @@ const uOpFn uop_handlers[UOP_MAX] = {
 
     [UOP_CMP_SET & UOP_MASK]           = codegen_CMP_SET,
     [UOP_TEST_SET & UOP_MASK]          = codegen_TEST_SET,
+    [UOP_SELECT & UOP_MASK]            = codegen_SELECT,
     [UOP_FLAGS_REBUILD_LBT & UOP_MASK] = codegen_FLAGS_REBUILD_LBT,
     [UOP_BSWAP & UOP_MASK]             = codegen_BSWAP,
     [UOP_IMUL & UOP_MASK]     = codegen_IMUL,

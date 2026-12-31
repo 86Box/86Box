@@ -113,10 +113,20 @@ void host_arm64_CSEL_LT(codeblock_t *block, int dst_reg, int src_n_reg, int src_
 void host_arm64_CSELX_EQ(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 void host_arm64_CSEL_NE(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 void host_arm64_CSEL_VS(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_CSELX_LS(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_FCSEL_D_NE(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 
 void host_arm64_CSET_NE(codeblock_t *block, int dst_reg);
 
 void host_arm64_DUP_V2S(codeblock_t *block, int dst_reg, int src_n_reg, int element);
+void host_arm64_DUP_V2S_W(codeblock_t *block, int dst_reg, int src_n_reg);
+void host_arm64_DUP_V4H_W(codeblock_t *block, int dst_reg, int src_n_reg);
+
+void host_arm64_SSHL_V2S(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_SSHL_V4H(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_USHL_D(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_USHL_V2S(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_USHL_V4H(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 void host_arm64_INS_D(codeblock_t *block, int dst_reg, int src_reg, int dst_index, int src_index);
 void host_arm64_INS_S(codeblock_t *block, int dst_reg, int src_reg, int dst_index, int src_index);
 

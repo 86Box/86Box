@@ -294,6 +294,41 @@ ropFCOMPP(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fe
     return op_pc;
 }
 
+/*FCOMI, FUCOMI and their popping forms: FCOM with C0, C2 and C3 (status word
+  bits 8, 10 and 14) in CF, PF and ZF (flags bits 0, 2 and 6). OF, SF and AF
+  are cleared, so nothing of the flags before is left to rebuild. The status
+  word keeps what it was, as interpreted*/
+static void
+fcomi_common(ir_data_t *ir, uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
+{
+    int src_reg = fetchdat & 7;
+
+    uop_FP_ENTER(ir);
+    codegen_fpu_guard_stack(ir, fetchdat, op_32, op_pc - 1, NULL, FPU_GUARD_ST(0) | FPU_GUARD_ST(src_reg));
+    uop_FCOM_X87(ir, IREG_temp0_W, IREG_ST(0), IREG_ST(src_reg));
+    uop_MOVZX(ir, IREG_temp0, IREG_temp0_W);
+    uop_SHR_IMM(ir, IREG_temp0, IREG_temp0, 8);
+    uop_AND_IMM(ir, IREG_flags, IREG_flags, (uint16_t) ~(V_FLAG | N_FLAG | Z_FLAG | A_FLAG | P_FLAG | C_FLAG));
+    uop_OR(ir, IREG_flags, IREG_flags, IREG_temp0_W);
+    uop_MOV_IMM(ir, IREG_flags_op, FLAGS_UNKNOWN);
+    codegen_flags_unknown_from(ir);
+}
+uint32_t
+ropFCOMI(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
+{
+    fcomi_common(ir, fetchdat, op_32, op_pc);
+
+    return op_pc;
+}
+uint32_t
+ropFCOMIP(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
+{
+    fcomi_common(ir, fetchdat, op_32, op_pc);
+    fpu_POP(block, ir);
+
+    return op_pc;
+}
+
 uint32_t
 ropFDIV(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, UNUSED(uint32_t op_32), uint32_t op_pc)
 {

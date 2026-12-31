@@ -136,6 +136,7 @@ void host_x86_BT64_REG_REG(codeblock_t *block, int base_reg, int bit_reg);
 void host_x86_BSF32_REG_REG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_BSR32_REG_REG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_CMOVNZ32_REG_REG(codeblock_t *block, int dst_reg, int src_reg);
+void host_x86_CMOVZ32_REG_REG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_MOVZX_REG_32_16(codeblock_t *block, int dst_reg, int src_reg);
 
 void host_x86_MOVZX_REG_ABS_16_8(codeblock_t *block, int dst_reg, void *p);
