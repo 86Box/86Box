@@ -863,11 +863,13 @@ queue_word_for_read(upd7220_t *g, uint16_t value, unsigned type)
 }
 
 static void
-next_rdat_address(upd7220_t *g)
+finish_rdat_read(upd7220_t *g)
 {
-    /* On the EC 1834 COL, graphics word reads advance the dot mask.
-     * Keep the transfer pitch even when GD halves the drawing pitch. */
-    if (g->model != upd72020 && g->transfer_type == 0 && (g->mode & 0x22) == 0x02)
+    /* CURD sees the step after the last read too. In graphics mode the
+     * COL and V200 step the mask for both word and byte reads with WG
+     * clear. Keep the transfer pitch even when GD halves the drawing pitch. */
+    g->transfer_words_left--;
+    if ((g->mode & 0x22) == 0x02 && !g->wg)
         step_dot(g, g->figs.dir, effective_pitch(g, false));
     else
         next_word(g, g->figs.dir);
@@ -879,9 +881,7 @@ rdat_fill(upd7220_t *g)
     unsigned type = g->transfer_type;
     if (g->transfer_words_left) {
         queue_word_for_read(g, read_vram_type(g, type), type);
-        g->transfer_words_left--;
-        if (g->transfer_words_left)
-            next_rdat_address(g);
+        finish_rdat_read(g);
     }
     fifo_status(g);
 }
@@ -1123,6 +1123,10 @@ accept_param(upd7220_t *g, uint8_t data)
             if (g->wmask_control & WMASK_PN)
                 return;
             g->wg = g->model != upd7220 && (data & 8);
+            /* On the V200, graphics CURS with WG set starts at bit 0
+             * regardless of dAD. An explicit MASK can still override it. */
+            if (g->model == upd72020 && (g->mode & 0x22) == 0x02 && g->wg)
+                g->mask = 1;
             param_complete(g);
         } else if (g->param_ptr == 4) {
             g->mask = (uint16_t) (1u << (g->pr[2] >> 4));

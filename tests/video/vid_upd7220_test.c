@@ -215,6 +215,7 @@ rdat_count(uint8_t op, unsigned dc)
     }
     CHECK(!(upd7220_read(&g, 0) & UPD7220_SR_DRDY));
     CHECK(!g.transfer_words_left && !g.command_active);
+    CHECK(g.ead == 0x200 + dc && g.mask == 0xffff);
 }
 
 static void
@@ -527,7 +528,7 @@ model_commands(void)
         upd7220_advance(&g, 14);
         CHECK(g.busy_clocks == (original ? 28u : 0u));
         upd7220_advance(&g, 28);
-        CHECK(g.ead == 0x1234 && g.mask == 0x80 && g.wg == !original);
+        CHECK(g.ead == 0x1234 && g.mask == (enhanced ? 1 : 0x80) && g.wg == !original);
         cmd(0x5a, wmask, sizeof(wmask));
         CHECK(g.wmask == (enhanced ? 0xaa55 : 0xffff));
         CHECK(g.wmask_control == (enhanced ? 0x80 : 0));
@@ -556,6 +557,61 @@ check_readback(uint8_t op, uint32_t address, uint16_t expected_mask)
         upd7220_advance(&g, 4);
     }
     CHECK(!(upd7220_read(&g, 0) & UPD7220_SR_DRDY));
+}
+
+/* CURD after graphics reads on the EC 1834 COL and PC-9821V200.
+ * The uPD7220A is assumed to behave like the uPD7220 with WG clear. */
+static void
+rdat_horizontal(upd7220_model_t model)
+{
+    static const uint8_t ops[] = { 0xa0, 0xb0, 0xb8 };
+    static const struct {
+        uint8_t  dir, p3, dc, first;
+        uint16_t ead, mask;
+    } cases[] = {
+        /* first is the number of reads from 7F00h before crossing a word. */
+        { 2, 0x00,  1,  1, 0x7f00, 0x0002 },
+        { 2, 0x00, 16, 16, 0x7f01, 0x0001 },
+        { 2, 0x00, 20, 16, 0x7f01, 0x0010 },
+        /* Additional V200 cases, including WG set in CURS P3. */
+        { 2, 0xf0,  2,  1, 0x7f01, 0x0002 },
+        { 6, 0x00,  2,  1, 0x7eff, 0x4000 },
+        { 2, 0x08,  2,  1, 0x7f02, 0x0001 },
+        { 6, 0xf8,  2,  1, 0x7efe, 0x0001 }
+    };
+
+    upd7220_init(&g, model, NULL, rd, wr);
+    param(0x0f, 0x16);
+    ram[0x7eff] = 0x7fff;
+    ram[0x7f00] = 0x8000;
+    ram[0x7f01] = 0x8101;
+    for (unsigned c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        if (model != upd72020 && (cases[c].dir != 2 || cases[c].p3))
+            continue;
+        const uint8_t curs[] = { 0x00, 0x7f, cases[c].p3 };
+        const uint16_t next = cases[c].dir == 2 ? 0x8101 : 0x7fff;
+        for (unsigned j = 0; j < sizeof(ops); j++) {
+            cmd(0x49, curs, sizeof(curs));
+            figs(cases[c].dir, cases[c].dc, 0);
+            send(ops[j], NULL, 0);
+            for (unsigned i = 0; i < cases[c].dc; i++) {
+                const uint16_t word = i < cases[c].first ? 0x8000 : next;
+                if (ops[j] != 0xb8) {
+                    upd7220_advance(&g, 32);
+                    CHECK(upd7220_read(&g, 0) & UPD7220_SR_DRDY);
+                    CHECK(upd7220_read(&g, 1) == (word & 0xff));
+                }
+                if (ops[j] != 0xb0) {
+                    upd7220_advance(&g, 32);
+                    CHECK(upd7220_read(&g, 0) & UPD7220_SR_DRDY);
+                    CHECK(upd7220_read(&g, 1) == (word >> 8));
+                }
+            }
+            upd7220_advance(&g, 32);
+            CHECK(!(upd7220_read(&g, 0) & UPD7220_SR_DRDY));
+            check_readback(0xe0, cases[c].ead, cases[c].mask);
+        }
+    }
 }
 
 /* Address widths with and without the uPD72020 address extension. */
@@ -590,7 +646,11 @@ expanded_addresses(void)
             CHECK(upd7220_get_display_line(&g, 1, &line) && line.addr == 1);
             cmd(0x49, curs, modes[i].mode == 0x20 ? 2 : 3 + pn);
             CHECK(g.ead == last);
-            check_readback(0xe0, last, modes[i].mode == 0x20 ? 0xffff : 8);
+            /* P3 = 3Fh sets WG in non-extended graphics mode. */
+            uint16_t expected_mask = modes[i].mode == 0x20 ? 0xffff : 8;
+            if (modes[i].mode == 2 && !pn)
+                expected_mask = 1;
+            check_readback(0xe0, last, expected_mask);
             upd7220_lpen(&g, 1, 0xfffff);
             upd7220_lpen(&g, 0, 0);
             upd7220_set_retrace(&g, 0, 1, 1);
@@ -877,6 +937,9 @@ main(void)
     rdat_steps(upd7220, 0);
     rdat_steps(upd7220a, 2);
     rdat_steps(upd7220a, 0);
+    rdat_horizontal(upd7220);
+    rdat_horizontal(upd7220a);
+    rdat_horizontal(upd72020);
     fill_rate();
     dma_raster_lines();
     dma_rate_and_rectangle();
