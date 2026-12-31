@@ -508,6 +508,12 @@ extern uint8_t  codegen_timing_priced;
 extern uint8_t  codegen_op_priced;
 extern uint32_t codegen_op_priced_pc;
 
+/*The precision control (bits 8 and 9 of the x87 control word) an instruction
+  is compiled under, set before a timing model's opcode hook. A block keeps
+  the clocks it was compiled with: 24 bits is part of its state with the usual
+  x87, but 53 and 64 bits share a block, and with the softfloat one all do*/
+extern int codegen_timing_x87_pc;
+
 typedef struct codegen_timing_t {
     void (*start)(void);
     void (*prefix)(uint8_t prefix, uint32_t fetchdat);

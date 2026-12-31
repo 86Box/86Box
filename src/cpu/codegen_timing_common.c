@@ -9,6 +9,7 @@
 #include "codegen_timing_common.h"
 
 uint8_t codegen_timing_priced;
+int     codegen_timing_x87_pc = 0x300;
 
 uint64_t opcode_deps[256] = {
     // clang-format off
