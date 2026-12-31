@@ -720,8 +720,14 @@ then
 
 		while :
 		do
-			# Attempt to install dependencies.
-			sudo "$macports/bin/port" install $(cat .ci/dependencies_macports.txt) 2>&1 | tee macports.log
+			# Keep live output while retaining port's exit status under POSIX sh.
+			rm -f macports.status || exit 99
+			(
+				sudo "$macports/bin/port" install $(cat .ci/dependencies_macports.txt) 2>&1
+				printf '%s\n' "$?" > macports.status
+			) | tee macports.log
+			port_status=$(cat macports.status) || exit 99
+			rm -f macports.status
 
 			# Check for port activation errors.
 			stuck_dep=$(grep " cannot be built while another version of " macports.log | cut -d" " -f10)
@@ -740,7 +746,22 @@ then
 				continue
 			fi
 
-			# Stop if no errors were found.
+			# Other failures must not reach CMake or save a successful build tag.
+			if [ "$port_status" -ne 0 ]
+			then
+				sed -n 's/^Error: See \(.*\) for details\.$/\1/p' macports.log |
+				while IFS= read -r port_log
+				do
+					if [ -f "$port_log" ]
+					then
+						echo "[-] End of $port_log"
+						tail -n 300 "$port_log"
+					fi
+				done
+				exit "$port_status"
+			fi
+
+			# Stop after a successful installation.
 			break
 		done
 
