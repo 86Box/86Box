@@ -329,6 +329,7 @@ opWAIT(UNUSED(uint32_t fetchdat))
     } else if (x87_legacy_pending())
         return 1;
 
+    FPU_SYNC();
     CLOCK_CYCLES(4);
     return 0;
 }

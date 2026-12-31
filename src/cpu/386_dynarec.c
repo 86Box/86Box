@@ -22,6 +22,7 @@
 #include "x87_sf.h"
 #include "x87.h"
 #include "x87_add_rc.h"
+#include "x87_timings.h"
 #include <86box/io.h>
 #include <86box/mem.h>
 #include <86box/nmi.h>
@@ -206,25 +207,44 @@ fetch_ea_16_long(uint32_t rmdat)
 #define PREFETCH_FLUSH() prefetch_flush()
 
 #define OP_TABLE(name)   ops_##name
-#if 0
-#    define CLOCK_CYCLES(c)               \
-        {                                 \
-            if (fpu_cycles > 0) {         \
-                fpu_cycles -= (c);        \
-                if (fpu_cycles < 0) {     \
-                    cycles += fpu_cycles; \
-                }                         \
-            } else {                      \
-                cycles -= (c);            \
-            }                             \
-        }
-#    define CLOCK_CYCLES_FPU(c)   cycles -= (c)
-#    define CONCURRENCY_CYCLES(c) fpu_cycles = (c)
-#else
-#    define CLOCK_CYCLES(c)     cycles -= (c)
-#    define CLOCK_CYCLES_FPU(c) cycles -= (c)
-#    define CONCURRENCY_CYCLES(c)
-#endif
+#define CLOCK_CYCLES(c) cycles -= (c)
+
+/* The x87 works on its own until x87_busy_until. The integer unit only waits for
+   it at the next x87 instruction or WAIT, so nothing else has to look at it.
+   exec386() advances the TSC after every instruction, so that is the time an
+   instruction starts at. */
+static uint64_t x87_busy_until;
+static uint64_t x87_op_end;
+
+static __inline void
+x87_sync(int clocks)
+{
+    /* The longest instruction is well below this: the TSC has been set back. */
+    if ((x87_busy_until > tsc) && ((x87_busy_until - tsc) < 2048))
+        cycles -= (int) (x87_busy_until - tsc);
+    else
+        x87_busy_until = tsc;
+    x87_op_end = x87_busy_until + clocks;
+}
+
+#define FPU_SYNC()          \
+    do {                    \
+        if (x87_overlap)    \
+            x87_sync(0);    \
+    } while (0)
+#define CLOCK_CYCLES_FPU(c) \
+    do {                    \
+        if (x87_overlap)    \
+            x87_sync(c);    \
+        cycles -= (c);      \
+    } while (0)
+#define CONCURRENCY_CYCLES(c)            \
+    do {                                 \
+        if (x87_overlap && ((c) > 0)) {  \
+            cycles += (c);               \
+            x87_busy_until = x87_op_end; \
+        }                                \
+    } while (0)
 #define CLOCK_CYCLES_ALWAYS(c) cycles -= (c)
 
 #include "386_ops.h"

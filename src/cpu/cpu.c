@@ -2774,7 +2774,14 @@ cpu_set(void)
         default:
             x87_timings     = x87_timings_486;
             x87_concurrency = x87_concurrency_486;
+            if (cpu_s->cpu_type == CPU_Cx486DX) {
+                x87_timings     = x87_timings_cx486;
+                x87_concurrency = x87_concurrency_cx486;
+            }
     }
+
+    /* The recompiler has its own timings, without overlap. */
+    x87_overlap = (cpu_s->cpu_type == CPU_Cx486DX) && (fpu_type != FPU_NONE) && !cpu_use_dynarec;
 
     cpu_use_exec = 0;
 
