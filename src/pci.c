@@ -917,6 +917,16 @@ pci_write(uint16_t port, uint8_t val, UNUSED(void *priv))
             if (pci_flags & FLAG_TRC_CONTROLS_CPURST)
                 cpu_cpurst_on_sr = !(val & 0x10);
 
+            /* The SiS 5581/5582 and 5597/5598 have no D1: 11 written to D[3:2] is
+               their software reset, and it needs no edge. The ASUS SP97-XV's
+               BIOS leaves its setup through it (1Ch), expecting the keyboard
+               controller's system flag cleared. */
+            if ((pci_flags & FLAG_TRC_D3_D2_RESETS) && ((val & 0x0c) == 0x0c)) {
+                pci_trc_reset(0x02);
+                pci_trc_reg = val & 0xf1;
+                break;
+            }
+
             if (!(pci_trc_reg & 4) && (val & 4))
                 pci_trc_reset(val);
 

@@ -16,6 +16,7 @@
 #ifndef EMU_MODEM_SOFTMODEM_H
 #define EMU_MODEM_SOFTMODEM_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -35,6 +36,19 @@ void softmodem_set_rate(modem_softmodem_t *sm, uint32_t rate);
 
 /* Called when codec GPO (reg 0x54 / Slot 12) changes (bit 0 = Line1 OH). */
 void softmodem_set_gpo(modem_softmodem_t *sm, uint16_t gpo);
+
+/* For the Courier, whose dialing is decoded elsewhere: goes off hook and calls number, or
+   answers if it was ringing. internet is the local IP connection. port_speed is that of the
+   Courier's serial port. */
+void softmodem_call(modem_softmodem_t *sm, const char *number, bool internet, uint32_t port_speed);
+
+/* Data that does not go over the telephone line. Whether a call is through to where its
+   data goes; no data to be sent over the line, from when it is; and that data, for both
+   of which the result is how much was moved. */
+bool softmodem_online(const modem_softmodem_t *sm);
+void softmodem_hold(modem_softmodem_t *sm, bool hold);
+int  softmodem_data_read(modem_softmodem_t *sm, uint8_t *data, int len);
+int  softmodem_data_write(modem_softmodem_t *sm, const uint8_t *data, int len);
 
 /* Exchange one linear 16-bit PCM sample at the codec's current sample rate.
    tx_sample: sample from guest softmodem DAC (Slot 5 out).

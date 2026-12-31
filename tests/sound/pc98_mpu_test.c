@@ -1,6 +1,8 @@
 /* Real MPU-401 protocol and native PC-98 I/O; host MIDI/PIC/timers adapted. */
 #include "../../src/sound/snd_mpu401.c"
 
+cpu_state_t     cpu_state;
+int             io_delay;
 uint64_t        TIMER_USEC = 1ULL << 32, tsc, timer_target;
 static uint16_t active_irqs, base = 0xe0d0;
 static int      irq = 6, input_attached;
@@ -185,8 +187,13 @@ main(void)
     mpu_t uart = { 0 };
     mpu401_init(&uart, 0, 0, M_UART | M_PC98, 0);
     CHECK(!uart.intelligent && !ports[0x330].read && !ports[0x2a20].write);
+    io_delay = 3;
+    cycles   = 2 * io_delay;
     mpu401_write(1, 0x3f, &uart);
+    CHECK(cycles == io_delay);
     CHECK(uart.mode == M_UART && mpu401_read(0, &uart) == MSG_MPU_ACK);
+    CHECK(cycles == 0);
+    io_delay = 0;
     mpu401_reset(&uart);
     CHECK(!uart.queue_used && !uart.intelligent);
     for (unsigned choice = 0; choice < 16; choice++) {

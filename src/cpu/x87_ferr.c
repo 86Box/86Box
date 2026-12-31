@@ -15,6 +15,7 @@
 #include <86box/86box.h>
 #include "cpu.h"
 #include <86box/pic.h>
+#include "x86_interrupt.h"
 #include "x87_sf.h"
 #include "x87.h"
 
@@ -103,6 +104,22 @@ x87_ferr_assert(void)
         return;
     fpu_ferr = 1;
     picint(1 << fpu_irq);
+}
+
+/* A waiting instruction with an error pending: FERR# goes up, and the
+   processor freezes before the instruction (SDM vol. 1, D.2.1.1) until an
+   interrupt, a reset or IGNNE#. The caller has put pc back on it, so it is
+   run again until then. IRQ 13, or any interrupt, that can be taken now is
+   taken at no charge. Otherwise time passes as it does in HLT: without that,
+   nothing could end the wait. */
+void
+x87_ferr_wait(void)
+{
+    x87_ferr_assert();
+    if (!((cpu_state.flags & I_FLAG) && x86_external_interrupt_pending())) {
+        cycles -= 100;
+        cpu_block_end = 1;
+    }
 }
 
 /* ES cleared (FNCLEX, FNINIT, FNSAVE, or an environment or control word

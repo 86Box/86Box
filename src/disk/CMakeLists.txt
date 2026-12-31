@@ -16,6 +16,7 @@
 #
 
 add_library(hdd OBJECT
+    diskonchip_image.c
     fat_image.c
     hdd.c
     hdd_file_io.c

@@ -119,21 +119,23 @@ extern void cardbus_card_irq(int socket, int level);
 extern void pcmcia_card_irq(int socket, int level);
 
 /* The PCMCIA settings (86box.cfg, [PCMCIA]). */
-extern int  pcmcia_enabled;                      /* the controller is fitted   */
-extern int  pcmcia_controller_type;              /* which one (pcmcia.c's list) */
+extern int  pcmcia_controller_type;              /* which one (pcmcia.c's list); 0: none */
 extern int  pcmcia_card_type[PCMCIA_SOCKETS];    /* the card in each socket    */
-extern int  pcmcia_net_type[PCMCIA_SOCKETS];     /* a network card's link      */
-extern char pcmcia_net_host[PCMCIA_SOCKETS][128]; /* and its host interface    */
+
+/* The first two entries of the controller list, as for the SCSI cards: none,
+   and the machine's own controller (machine_t.pcmcia_device). */
+enum {
+    PCMCIA_CONTROLLER_NONE = 0,
+    PCMCIA_CONTROLLER_INTERNAL
+};
 
 /* The controllers the PCMCIA settings can fit: the CL-PD6722 on ISA, the
-   CL-PD6729 on PCI. */
+   CL-PD6729 on PCI.  The bus of each is its device's flags. */
 extern int         pcmcia_controller_count(void);
+extern int         pcmcia_controller_available(int c);
 extern const char *pcmcia_controller_get_internal_name(int c);
 extern int         pcmcia_controller_get_from_internal_name(const char *s);
 extern int         pcmcia_controller_has_config(int c);
-extern int         pcmcia_controller_is_pci(int c);
-/* The "internal" entry: the machine's own controller (machine_t.pcmcia_device). */
-extern int         pcmcia_controller_is_internal(int c);
 
 extern void        pcmcia_reset(void);
 extern int         pcmcia_card_count(void);
@@ -145,7 +147,13 @@ extern int         pcmcia_card_is_network(int card);
 extern int         pcmcia_card_is_scsi(int card);
 extern int         pcmcia_card_is_cardbus(int card);   /* a 32-bit card */
 extern int         pcmcia_card_is_usb(int card);       /* a USB host controller card */
-/* A USB card is saved for a socket, with the controller fitted. */
+/* The sockets machine m has with controller ctl fitted, and whether card type
+   `card` can go in socket s of them.  Both answer from the settings, not from
+   the controllers that are running: for the Settings dialog, and before a
+   hard reset has made them. */
+extern int         pcmcia_config_sockets(int m, int ctl);
+extern int         pcmcia_config_card_fits(int card, int s, int m, int ctl);
+/* A USB card is saved for a socket that can take it. */
 extern int         pcmcia_usb_card_set(void);
 /* Whether the machine gets a USB bus from the slots, as device_is_valid()
    judges it: by the Settings dialog's choice while it is open
@@ -302,6 +310,8 @@ extern int pccard_cis_3c589d(uint8_t *buf);
 extern int pccard_cis_apa1460(uint8_t *buf);
 /* The Hayes Accura 56K PC Card's, with where its configuration registers are. */
 extern int pccard_cis_accura56k(uint8_t *buf, uint32_t *cfg_base);
+/* The Megahertz XJ/CC5560's (card 0), the XJ/CC1560's (1) or that of the IBM 56K (2). */
+extern int pccard_cis_megahertz(uint8_t *buf, int card, uint32_t *cfg_base);
 /* A multi-function card's: into buf (512 bytes), with where each function's
    configuration registers are. */
 extern int pccard_cis_3c562d(uint8_t *buf, const uint8_t mac[6], uint32_t *lan_cfg, uint32_t *modem_cfg);

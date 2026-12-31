@@ -528,6 +528,27 @@ static void ci_decode(v8_state_t *s)
 }
 /*- End of function --------------------------------------------------------*/
 
+/* V.90 needs one end that can be the analogue modem and one that can be the digital
+   one. Where the PCM modem availability of the two ends does not make such a pair,
+   it is not a modulation they have in common, and must not be in the JM (V.8 7.4). */
+static void withdraw_unpaired_v90(v8_state_t *s)
+{
+    const int pair = V8_PSTN_PCM_MODEM_V90_V92_ANALOGUE | V8_PSTN_PCM_MODEM_V90_V92_DIGITAL;
+    const int ours = s->parms.jm_cm.pcm_modem_availability;
+    const int theirs = s->result.jm_cm.pcm_modem_availability;
+
+    if (!s->far_pcm_category  ||  !(ours & pair)  ||  !(theirs & pair))
+        return;
+    /*endif*/
+    if ((ours & pair) == (theirs & pair)  &&  (ours & pair) != pair)
+    {
+        span_log(&s->logging, SPAN_LOG_FLOW, "Both ends have the same side of V.90 only. Not using it.\n");
+        s->result.jm_cm.modulations &= ~V8_MOD_V90;
+    }
+    /*endif*/
+}
+/*- End of function --------------------------------------------------------*/
+
 static void cm_jm_decode(v8_state_t *s)
 {
     const uint8_t *p;
@@ -600,6 +621,7 @@ static void cm_jm_decode(v8_state_t *s)
         /*endwhile*/
     }
     /*endwhile*/
+    withdraw_unpaired_v90(s);
 }
 /*- End of function --------------------------------------------------------*/
 
@@ -657,6 +679,7 @@ static bool cm_jm_decode_saved(v8_state_t *s)
         /*endwhile*/
     }
     /*endwhile*/
+    withdraw_unpaired_v90(s);
     return true;
 }
 /*- End of function --------------------------------------------------------*/

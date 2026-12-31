@@ -63,6 +63,7 @@ option(USE_SDL_SHADER "Build SDL GLES2 shader pipeline" OFF)
 
 add_library(ui OBJECT
     sdl_render.c
+    sdl_cmd.c
     sdl_monitor.c
     sdl_ui_glue.c
 )
@@ -71,7 +72,8 @@ add_library(ui OBJECT
 # confused with USE_SDL_UI, which marks any build of the SDL frontend.
 if(SDL_UI)
     add_compile_definitions(USE_SDL_IMGUI_UI)
-    target_sources(ui PRIVATE sdl_ui.cpp sdl_ui_modal.cpp sdl_ui_sbar.cpp sdl_icons.cpp sdl_sbar.c)
+    target_sources(ui PRIVATE sdl_ui.cpp sdl_ui_modal.cpp sdl_ui_sbar.cpp
+        sdl_hotkey.c sdl_icons.cpp sdl_sbar.c)
 
     # The status bar's icons, shared with the Qt frontend.
     set(SDL_UI_ICONS

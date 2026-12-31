@@ -409,7 +409,7 @@ jim_set(europc_t *sys, uint8_t reg, uint8_t val)
             break;
 
         case 4: /* CPU Speed control: 4.77, 7.16 or 9.54 MHz, up to the selected CPU's speed */
-            cpu_dynamic_switch(MIN((val & 0x80) ? 2 : ((val & 0x40) ? 1 : 0), cpu));
+            cpu_set_input_clock((val & 0x80) ? 9545456 : ((val & 0x40) ? 7159092 : CPU_CLOCK_XT));
             break;
 
         default:

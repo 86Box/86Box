@@ -119,6 +119,7 @@ philips_tuner_receives(const philips_tuner_t *tuner, const philips_tuner_station
             return station->system == TUNER_SYSTEM_BG || station->system == TUNER_SYSTEM_DK;
         case PHILIPS_TUNER_FM1236:
         case PHILIPS_TUNER_FI1236:
+        case PHILIPS_TUNER_ALPS_TSBH1:
             return station->system == TUNER_SYSTEM_MN;
         default:
             return true;
@@ -153,9 +154,25 @@ philips_tuner_picture_if(const philips_tuner_t *tuner, const philips_tuner_stati
    their ends, and drivers split them differently: near 160 MHz (US cable
    20-22) and between 450 and 470 MHz (US cable 62-64, S41, C61-C63). */
 static bool
-philips_tuner_band_receives(unsigned band, const philips_tuner_station_t *station)
+philips_tuner_band_receives(philips_tuner_model_t model, unsigned band,
+                            const philips_tuner_station_t *station)
 {
     const uint32_t hz = station->picture_hz;
+
+    if (model == PHILIPS_TUNER_ALPS_TSBH1) {
+        /* Alps TSBH1 (RFMTUNER.INI): 01h low (cable 2-6, 95-99, 14-15),
+           02h mid (cable 16-22, 7-13, 23-47), 08h high (48+). */
+        switch (band) {
+            case 0x01:
+                return hz < 135000000u;
+            case 0x02:
+                return hz >= 130000000u && hz < 370000000u;
+            case 0x08:
+                return hz >= 360000000u;
+            default:
+                return false;
+        }
+    }
 
     switch (band) {
         case 0xa0:
@@ -169,11 +186,11 @@ philips_tuner_band_receives(unsigned band, const philips_tuner_station_t *statio
     }
 }
 
-/* The FI1216/FM1236/FI1236 band outputs are P7, P5 and P4. */
+/* The FI1216/FM1236/FI1236 band outputs are P7, P5 and P4; Alps TSBH1 uses P3-P0. */
 static unsigned
 philips_tuner_band(const philips_tuner_t *tuner)
 {
-    return tuner->ports & 0xb0;
+    return (tuner->model == PHILIPS_TUNER_ALPS_TSBH1) ? (tuner->ports & 0x0f) : (tuner->ports & 0xb0);
 }
 
 /* FM radio IF. */
@@ -204,9 +221,11 @@ philips_tuner_step(const philips_tuner_t *tuner)
 static bool
 philips_tuner_locked(const philips_tuner_t *tuner)
 {
-    const unsigned band = philips_tuner_band(tuner);
-    if (!tuner->divider || (tuner->control & 1) ||
-        (band != 0xa0 && band != 0x90 && band != 0x30))
+    const unsigned band       = philips_tuner_band(tuner);
+    const bool     valid_band = (tuner->model == PHILIPS_TUNER_ALPS_TSBH1)
+                                    ? (band == 0x01 || band == 0x02 || band == 0x08)
+                                    : (band == 0xa0 || band == 0x90 || band == 0x30);
+    if (!tuner->divider || (tuner->control & 1) || !valid_band)
         return false;
 
     /* FL requires eight periods of the internal reference (PLL step / 8). */
@@ -270,7 +289,7 @@ philips_tuner_find(const philips_tuner_t *tuner, int *offset)
     int64_t       best_d   = 0;
     for (int i = 0; i < stations; i++) {
         const philips_tuner_station_t station = philips_tuner_station(tv_station_picture_hz(i));
-        if (!station.picture_hz || !philips_tuner_band_receives(philips_tuner_band(tuner), &station))
+        if (!station.picture_hz || !philips_tuner_band_receives(tuner->model, philips_tuner_band(tuner), &station))
             continue;
         const int64_t d = received - (int64_t) station.picture_hz;
         if (d < -250000 || d > 250000)
@@ -374,14 +393,16 @@ philips_tuner_write(UNUSED(void *bus), UNUSED(uint8_t addr), uint8_t data, void 
             tuner->next_byte = TUNER_SELECT_BYTE;
             break;
         }
-        case TUNER_PORTS:
-            if ((tuner->ports ^ data) & 0xb4) {
+        case TUNER_PORTS: {
+            const uint8_t mask = (tuner->model == PHILIPS_TUNER_ALPS_TSBH1) ? 0x0f : 0xb4;
+            if ((tuner->ports ^ data) & mask) {
                 tuner->retune_us = video_input_get_emu_time_us();
                 tuner->tune_gen++;
             }
             tuner->ports     = data;
             tuner->next_byte = TUNER_SELECT_BYTE;
             break;
+        }
         default:
             /* Bit 7 distinguishes a control byte from the divider MSB.
                Either pair can come first, and a pair can end the write. */

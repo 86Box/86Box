@@ -12,7 +12,7 @@
  *
  *          Copyright 2022-2026 Jasmine Iwanek.
  */
-#define ENABLE_COMPATICARD_LOG 1
+/*#define ENABLE_COMPATICARD_LOG 1*/
 #ifdef ENABLE_COMPATICARD_LOG
 #include <stdarg.h>
 #endif

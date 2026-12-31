@@ -33,9 +33,7 @@ static int            vx_roms, da_roms, bx4_roms, ap2_roms, an_roms, font_roms =
 static size_t         pc9821_font_size = PC98_FONT_DUMP_SIZE;
 static unsigned       bank_opens;
 static unsigned       vrtc_raises;
-static int            timer_patch_option;
 static int            onboard_sound = 1;
-static unsigned       timer_patch_errors;
 static int            wab_option, wab_selected;
 static int            gd5430_option, gd5430_added;
 static int            internal_sound_enabled;
@@ -100,9 +98,18 @@ pc98_gfx_mode_set(int mode)
     gfx_mode = mode;
 }
 
+static int         microcode_option;
+static unsigned    microcode_opens;
+static unsigned    microcode_size;
+static const char *microcode_path;
+
 int
 device_get_config_int(const char *name)
 {
+    if (!strcmp(name, "gdc_microcode")) {
+        CHECK(vx_roms || da_roms);
+        return microcode_option;
+    }
     if (!strcmp(name, "onboard_s3"))
         return wab_option;
     if (!strcmp(name, "onboard_gd5430"))
@@ -111,26 +118,35 @@ device_get_config_int(const char *name)
     return 0;
 }
 
+static int da_clock = 20;
+
 int
 machine_get_config_int(char *name)
 {
+    if (!strcmp(name, "cpu_clock"))
+        return da_clock;
     if (!strcmp(name, "onboard_sound"))
         return onboard_sound;
-    return !strcmp(name, "skip_timer_checks") && timer_patch_option;
-}
-int
-ui_msgbox_header(int flags, char *header, char *message)
-{
-    (void) header;
-    (void) message;
-    if (flags == MBX_ERROR)
-        timer_patch_errors++;
     return 0;
 }
 FILE *
 rom_fopen(const char *path, char *mode)
 {
-    (void) mode;
+    if (!strcmp(path, UPD7220_ROM_PATH)) {
+        microcode_opens++;
+        if (microcode_path && *microcode_path)
+            return fopen(microcode_path, mode);
+        if (!microcode_size)
+            return NULL;
+        FILE *fp = tmpfile();
+        if (!fp)
+            abort();
+        /* A single MAST write at the dispatch root. */
+        for (unsigned i = 0; i < microcode_size; i++)
+            fputc(i == 0x81 ? 0x0c : 0, fp);
+        rewind(fp);
+        return fp;
+    }
     size_t   size = 0;
     unsigned seed = 0;
     if ((strstr(path, "pc9801vx/ipl.rom") && vx_roms) ||
@@ -199,6 +215,7 @@ rom_init_data(rom_t *rom, const uint8_t *data, uint32_t addr, int sz, int mask, 
 }
 
 void(pclog)(const char *fmt, ...) { (void) fmt; }
+void always_log(const char *fmt, ...) { (void) fmt; }
 void
 timer_enable(pc_timer_t *t)
 {
@@ -400,6 +417,45 @@ close_video(const device_t *dev, pc98_86box_t *d)
     chipset = NULL;
 }
 
+static void
+test_microcode_config(void)
+{
+    const device_t *boards[] = { &pc9801_video_device, &pc9801da_video_device,
+                                 &pc9821ap2_video_device, &pc9821an_video_device,
+                                 &pc9801bx4_video_device, &pc9821xe10_video_device };
+    CHECK(!microcode_opens);
+    microcode_option = 1;
+    microcode_path   = getenv("UPD7220_TEST_ROM");
+    for (unsigned i = 0; i < sizeof(boards) / sizeof(boards[0]); i++) {
+        const device_config_t *cfg = boards[i]->config;
+        while (cfg && cfg->type != CONFIG_END && strcmp(cfg->name, "gdc_microcode"))
+            cfg++;
+        CHECK((cfg && cfg->type == CONFIG_BINARY && !cfg->default_int) == (i < 2));
+        microcode_size  = UPD7220_ROM_SIZE;
+        microcode_opens = 0;
+        pc98_86box_t *d = open_video(boards[i]);
+        CHECK(microcode_opens == (i < 2));
+        if (!d)
+            continue;
+        reset_video(boards[i], d);
+        bool enabled = i < 2 && microcode_path && *microcode_path;
+        CHECK(!!d->core.text_gdc.control[0x40] == enabled);
+        CHECK(!!d->core.graph_gdc.control[0x40] == enabled);
+        close_video(boards[i], d);
+    }
+    microcode_path = NULL;
+    const unsigned sizes[] = { 0, UPD7220_ROM_SIZE - 1, UPD7220_ROM_SIZE, UPD7220_ROM_SIZE + 1 };
+    for (unsigned i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        microcode_size = sizes[i];
+        pc98_86box_t *d = open_video(&pc9801_video_device);
+        if (!d)
+            continue;
+        CHECK(!d->core.text_gdc.control[0x40] && !d->core.graph_gdc.control[0x40]);
+        close_video(&pc9801_video_device, d);
+    }
+    microcode_option = 0;
+}
+
 /* Raster and clock tests need the core without ROMs or bus registration. */
 static pc98_86box_t *
 new_video_core(void)
@@ -408,7 +464,7 @@ new_video_core(void)
     if (!d)
         abort();
     d->monitor = &test_monitor;
-    pc98_video_init(&d->core);
+    pc98_video_init(&d->core, PC98_MODEL_VX);
     return d;
 }
 
@@ -1679,10 +1735,8 @@ main(void)
     CHECK(!pc9801_video_device.available());
     CHECK(pc9801_video_device.init(&pc9801_video_device) == NULL);
     font_roms = 1;
-    timer_patch_option = 1; /* A stale VX setting must leave the ITF alone. */
+    test_microcode_config();
     test_model(&pc9801_video_device, 2, 3);
-    CHECK(timer_patch_errors == 0);
-    timer_patch_option = 0;
     is386        = 1;
     cpu_16bitbus = 0;
     test_model(&pc9801da_video_device, 3, 3);
@@ -1693,18 +1747,11 @@ main(void)
         close_video(&pc9801da_video_device, da);
     }
     onboard_sound = 1;
-    timer_patch_option = 1;
-    video_bus_reset();
-    CHECK(pc9801da_chipset_device.init(&pc9801da_chipset_device) == NULL);
-    CHECK(timer_patch_errors == 1); /* Unknown fixture ROM is not patched. */
-    CHECK(map_count == 0);          /* Reject before installing partial firmware maps. */
     cpu_16bitbus = 1;
     is386        = 0;
     bx4_roms = 1;
     CHECK(pc9801bx4_video_device.available());
     test_model(&pc9801bx4_video_device, 3, 14);
-    CHECK(timer_patch_errors == 1); /* The DA timer patch does not affect the BX4. */
-    timer_patch_option = 0;
     test_e_plane_window(&pc9801_video_device);
     test_e_plane_window(&pc9801da_video_device);
     test_e_plane_window(&pc9821ap2_video_device);
@@ -1729,6 +1776,22 @@ main(void)
     ram_remaps = 0;
     test_bx4_simm();
     test_board_memory_ports();
+
+    /* A hard reset recreates the generic RAM map before chipset init. */
+    const uint32_t installed = mem_size;
+    const int remaps = ram_remaps;
+    for (int i = 0; i < 2; i++) {
+        da_clock = i ? 16 : 8;
+        ram_high_mapping.enable = 1;
+        pc98_86box_t *da = open_video(&pc9801da_video_device);
+        CHECK(!!ram_high_mapping.enable == i && ram_remaps == remaps + i);
+        reset_video(&pc9801da_video_device, da);
+        nec_pc98_reset_board(chipset);
+        CHECK(!!ram_high_mapping.enable == i && ram_remaps == remaps + i);
+        CHECK(mem_size == installed);
+        close_video(&pc9801da_video_device, da);
+    }
+    da_clock = 20;
     printf("PC-98 video mappings and rendering: %u checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }

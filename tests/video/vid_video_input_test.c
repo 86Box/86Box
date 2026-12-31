@@ -512,9 +512,12 @@ test_capability_resolver(void)
     stub_cfg_mx2 = 0;
     assert(!video_input_vm_is_capable(0, (const int[GFXCARD_MAX]) { 9, 0 }));
 
-    /* ViRGE: the legacy zero setting uses the direct port. */
+    /* ViRGE: the legacy zero setting uses the direct port, and S3 Live needs no MX2. */
     const device_t virge = { .flags = DEVICE_PCI | DEVICE_VIDEO_IN, .config = s3_digitizer_config };
     stub_cfg_mx2_vpx = SCENIC_MX2_DIGITIZER_NONE;
+    assert(video_input_device_is_capable(&virge, 1));
+    stub_cfg_mx2_vpx = S3_VIDEO_INPUT_SAA7110_TUNER;
+    stub_cfg_mx2     = 0;
     assert(video_input_device_is_capable(&virge, 1));
     stub_cfg_mx2_vpx = SCENIC_MX2_DIGITIZER_SAA7110;
     assert(!video_input_device_is_capable(&virge, 1));

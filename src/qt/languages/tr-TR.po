@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-16 15:05+0000\n"
+"PO-Revision-Date: 2026-12-30 15:08+0000\n"
 "Last-Translator: Hisuzu <185547947+sentogahara@users.noreply.github.com>\n"
 "Language-Team: Turkish <https://weblate.86box.net/projects/86box/86box/tr/>\n"
 "Language: tr-TR\n"
@@ -8,7 +8,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: tr_TR\n"
 "X-Source-Language: en_US\n"
 
@@ -703,6 +703,9 @@ msgstr "Tuş tekrarı:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
 msgstr ""
+"Basılı tuşların, emüle edilen klavyenin emüle edilen zamanda yinelemesiyle "
+"mi, yoksa ana sistemin tuş tekrarlama mekanizması tarafından girdilendiğinde "
+"mi yineleneceğini belirler."
 
 msgid "Emulated keyboard"
 msgstr "Emüle edilen klavye"
@@ -810,7 +813,7 @@ msgid "Stereo"
 msgstr "Stereo"
 
 msgid "Stereo Sound Module"
-msgstr ""
+msgstr "Stereo Ses Modülü"
 
 msgid "&Add"
 msgstr "&Ekle"
@@ -819,7 +822,7 @@ msgid "Audio file"
 msgstr "Ses dosyası"
 
 msgid "Audio and video files"
-msgstr ""
+msgstr "Ses ve video dosyaları"
 
 msgid "Network stream"
 msgstr "Ağ yayını"
@@ -868,8 +871,20 @@ msgstr "Dahili LPT ECP DMA'sı:"
 msgid "Floppy disk controller:"
 msgstr "Disket denetleyicisi:"
 
+msgid "Floppy disk controller"
+msgstr "Disket sürücü denetleyicisi"
+
 msgid "CD-ROM controller:"
 msgstr "CD-ROM denetleyicisi:"
+
+msgid "CD-ROM interface"
+msgstr "CD-ROM arayüzü"
+
+msgid "CD-ROM interface address"
+msgstr "CD-ROM arayüz adresi"
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr "Creative CD-ROM arayüzünü (MKE) etkinleştir"
 
 msgid "Mitsumi interface"
 msgstr "Mitsumi arayüzü"
@@ -979,6 +994,15 @@ msgstr "Entegre"
 msgid "Onboard %1"
 msgstr "Entegre %1"
 
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr "Entegre S3 86C928 (1 MB, An/U8W)"
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr "WSN-V MPEG kartı (MELCO MBO-D, S3 Scenic/MX2)"
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr "WSN-V FM ses kartı (MELCO SRO-F, YMF288)"
+
 msgid "Onboard controller"
 msgstr "Entegre denetleyici"
 
@@ -1014,6 +1038,21 @@ msgstr "Veri kafaları:"
 msgid "Cylinders:"
 msgstr "Silindirler:"
 
+msgid "Sector size:"
+msgstr "Sektör boyutu:"
+
+msgid "Sector size in bytes"
+msgstr "Bayt cinsinden sektör boyutu"
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr "256 bayt sektör görüntüleri yalnızca PC-98 makinelerinde kullanılabilir"
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr "PC-9801-27, SASI hard diskler için 256 bayt sektörler kullanır"
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr "Bu arayüzde oluşturulan görüntüler 512 bayt sektörler kullanır"
+
 msgid "Size (MB):"
 msgstr "Boyut (MB):"
 
@@ -1024,10 +1063,10 @@ msgid "Image Format:"
 msgstr "Görüntü Biçimi:"
 
 msgid "Allocation:"
-msgstr ""
+msgstr "Paylaştırma:"
 
 msgid "Cluster size:"
-msgstr ""
+msgstr "Küme boyutu:"
 
 msgid "Block Size:"
 msgstr "Blok boyutu:"
@@ -1083,11 +1122,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "MO sürücüleri"
 
+msgid "MO:"
+msgstr "MO:"
+
 msgid "MD DATA drives"
 msgstr "MD DATA sürücüleri"
 
-msgid "MO:"
-msgstr "MO:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Çıkarılabilir disk sürücüleri"
@@ -1262,16 +1304,22 @@ msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
 msgstr "IPv4 ve ARP'yi 802.3 LLC/SNAP olarak al"
 
 msgid "Subnet:"
-msgstr ""
+msgstr "Altağ:"
 
 msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
 msgstr ""
+"Bu SLiRP aygıtına özel /24 altağı. Burada yalnızca ilk üç sekizliler "
+"(oktetler) belirlenebilir. Varsayılan değerler için boş bırakın."
 
 msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
 msgstr ""
+"Loopback (127.0.0.0/8), D/E sınıfı (224.0.0.0/3) ve bu ağ (0.0.0.0/24) "
+"öneklerine izin verilmemektedir."
 
 msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
 msgstr ""
+"Bu önek, özel aralıkların (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) "
+"dışındadır.  İnternet erişimi kısıtlanabilir."
 
 msgid "Ports (COM & LPT)"
 msgstr "Bağlantı noktaları (COM & LPT)"
@@ -1287,6 +1335,18 @@ msgstr "Seri bağlantı noktaları"
 
 msgid "Serial ports:"
 msgstr "Seri bağlantı noktaları:"
+
+msgid "Adapters"
+msgstr "Aygıtlar"
+
+msgid "Primary (COM1, COM2)"
+msgstr "Birincil (COM1, COM2)"
+
+msgid "Secondary (COM3, COM4)"
+msgstr "İkincil (COM3, COM4)"
+
+msgid "Both"
+msgstr "İkisi de"
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -1369,14 +1429,16 @@ msgstr "CompactFlash kartını &çıkar"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "%1 bir CompactFlash görüntüsü olarak kullanılamıyor."
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
-msgstr ""
+msgstr "PC Card köprüsü:"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
+"Dizüstü bilgisayarlarda ve PC Card adaptör kartlarında bulunan Intel 82365SL "
+"uyumlu PC Card denetleyicileri."
 
 msgid "Network:"
 msgstr "Ağ:"
@@ -1388,10 +1450,10 @@ msgid "Socket %1: %2"
 msgstr "Soket %1: %2"
 
 msgid "PC Cards"
-msgstr ""
+msgstr "PC Card'lar"
 
 msgid "PC Card &%1 (%2) %3"
-msgstr ""
+msgstr "PC Card &%1 (%2) %3"
 
 msgid "PC Card %1 (%2) %3"
 msgstr ""
@@ -1400,7 +1462,7 @@ msgid "Interrupt wiring"
 msgstr ""
 
 msgid "ISA IRQs (laptop)"
-msgstr ""
+msgstr "ISA IRQ'ları (dizüstü bilgisayar)"
 
 msgid "PCI INTA# (add-in card)"
 msgstr ""
@@ -1534,16 +1596,19 @@ msgid "Steering wheel (3-axis, 4-button)"
 msgstr "3 eksenli ve 4 düğmeli direksiyon"
 
 msgid "Thrustmaster Formula T1/T2 with adapter"
-msgstr "Adaptörlü Thrustmaster Formula T1/T2"
+msgstr "Thrustmaster Formula T1/T2 (adaptörlü)"
 
 msgid "Thrustmaster Formula T1/T2 without adapter"
-msgstr "Adaptörsüz Thrustmaster Formula T1/T2"
+msgstr "Thrustmaster Formula T1/T2 (adaptörsüz)"
 
 msgid "None"
 msgstr "Hiçbiri"
 
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 MB (CHS: %2, %3, %4)"
+
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CHS: %2, %3, %4)"
 
 msgid "Floppy %1 (%2): %3"
 msgstr "Disket %1 (%2): %3"
@@ -1589,6 +1654,11 @@ msgstr "MD DATA %1 (%2): %3"
 
 msgid "Welcome to 86Box!"
 msgstr "86Box'a hoşgeldiniz!"
+
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr ""
+"<html><head/><body><h1>86Box'a Hoşgeldiniz!</h1><p>Başlamak için, <a "
+"href=\"#newmachine\">yeni bir makine oluşturun</a>.</p></body></html>"
 
 msgid "Internal device"
 msgstr "Dahili aygıt"
@@ -1830,6 +1900,8 @@ msgstr ""
 
 msgid "The PD cartridge image could not be created:\n%1"
 msgstr ""
+"PD kartuş görüntüsü oluşturulamadı:\n"
+"%1"
 
 msgid "%1 Device Configuration"
 msgstr "%1 Aygıt Seçenekleri"
@@ -1879,8 +1951,8 @@ msgstr "1 MB (2HD)"
 msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
-msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr "BIOS zamanlayıcı denetimlerini atla (CPU yükseltmeleri)"
+msgid "CPU mode"
+msgstr "İşlemci modu"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 SASI arayüzü"
@@ -1943,7 +2015,7 @@ msgid "Chibi-oto ADPCM memory (256 KiB)"
 msgstr "Chibi-oto ADPCM belleği (256 KiB)"
 
 msgid "Sound BIOS at CC000H (SW2)"
-msgstr "CC000H (SW2) adresindeki ses BIOS'u"
+msgstr "CC000H adresinde ses BIOS'u (SW2)"
 
 msgid "Port base"
 msgstr "Port tabanı"
@@ -2121,7 +2193,7 @@ msgstr "%1 kullanılıyor"
 
 msgid "%n machine(s) active"
 msgid_plural "%n machines active"
-msgstr[0] ""
+msgstr[0] "%n makine aktif"
 
 msgid " (+%n more)"
 msgid_plural " (+%n more)"
@@ -2226,10 +2298,10 @@ msgid "Select an icon"
 msgstr "Bir simge seç"
 
 msgid "Use a custom icon:"
-msgstr ""
+msgstr "Özel bir simge kullan:"
 
 msgid "Could not open the icon file."
-msgstr ""
+msgstr "Simge dosyası açılamadı."
 
 msgid "C&lone…"
 msgstr "K&lonla…"
@@ -2238,7 +2310,7 @@ msgid "Virtual machine \"%1\" (%2) will be cloned into:"
 msgstr "Sanal makine \"%1\" (%2) şuraya klonlanacaktır:"
 
 msgid "Directory %1 already exists"
-msgstr "Dizin &1 zaten var"
+msgstr "Dizin %1 zaten var"
 
 msgid "You cannot use the following characters in the name: %1"
 msgstr "İsimde şu karakterleri kullanamazsınız: %1"
@@ -2437,11 +2509,11 @@ msgstr "Blok aygıtı, sabit disk olarak kullanılabilmesi için çok büyük."
 msgid "Block device detected"
 msgstr "Blok aygıtı tespit edildi"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Tespit edilen blok aygıtı: %1\n"
 "Boyut: %2 MB\n"
-"Geometri: &3 silindir, %4 kafa, %5 sektör"
+"Geometri (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Disk görüntüsüne yazma başarısız."
@@ -2474,7 +2546,7 @@ msgid "Differencing VHD"
 msgstr "Farklandıran VHD"
 
 msgid "QCOW2 image"
-msgstr ""
+msgstr "QCOW2 görüntüsü"
 
 msgid "QCOW2 images"
 msgstr "QCOW2 görüntüleri"
@@ -2511,9 +2583,13 @@ msgstr ""
 
 msgid "Safe writes (QCOW2): order every write on the host disk; slower"
 msgstr ""
+"Güvenli yazma (QCOW2): her ana diske veri yazma işlemini sıralar; daha yavaş"
 
 msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
 msgstr ""
+"Ana sistemin çökmesi ya da güç kaybı yaşaması durumunda görüntünün tutarlı "
+"kalmasını sağlar. Bunun yanı sıra, makinenin önbellek temizleme işlemlerini "
+"veriler ana sistem diskine yazılana kadar bekletir."
 
 msgid "Large blocks (2 MB)"
 msgstr "Büyük bloklar (2 MB)"
@@ -2702,11 +2778,14 @@ msgstr ""
 msgid "Device"
 msgstr "Aygıt"
 
+msgid "Triggers (combined)"
+msgstr ""
+
 msgid "%1 (X axis)"
-msgstr "1 (X ekseni)"
+msgstr "%1 (X ekseni)"
 
 msgid "%1 (Y axis)"
-msgstr "1 (Y ekseni)"
+msgstr "%1 (Y ekseni)"
 
 msgid "No devices."
 msgstr "Herhangi bir aygıt yok."
@@ -3566,6 +3645,9 @@ msgstr "EEPROM ayarını kullan"
 msgid "RTC IRQ"
 msgstr "RTC IRQ"
 
+msgid "GLaTICK BIOS extension"
+msgstr "GLaTICK BIOS uzantısı"
+
 msgid "RTC Port Address"
 msgstr "RTC Bağlantı Noktası Adresi"
 
@@ -3609,10 +3691,10 @@ msgid "Codec"
 msgstr "Codec"
 
 msgid "Enable legacy audio at power-on"
-msgstr ""
+msgstr "Açılış sırasında eski sesi etkinleştir"
 
 msgid "Connect SB-Link cable with supported boards"
-msgstr ""
+msgstr "Desteklenen kartlarla birlikte SB-Link kablosu bağla"
 
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "0x04 \"86Box'tan çık\" komutunu etkinleştir"
@@ -3738,36 +3820,45 @@ msgid "EMS Fast Mode (16-bit EMS)"
 msgstr ""
 
 msgid "Off (8-bit)"
-msgstr ""
+msgstr "Kapalı (8 bit)"
 
 msgid "On (16-bit)"
-msgstr ""
+msgstr "Açık (16 bit)"
 
 msgid "Dual Page Mode"
-msgstr ""
+msgstr "Çift Sayfa Modu"
 
 msgid "Conventional Memory Starting Address"
-msgstr ""
+msgstr "Geleneksel Bellek Başlangıç Adresi"
 
 msgid "Memory used for Base 640K"
-msgstr ""
+msgstr "Temel 640K için kullanılan bellek"
 
 msgid "Up to 256K"
-msgstr ""
+msgstr "256K'ya kadar"
 
 msgid "Up to 512K"
-msgstr ""
+msgstr "512K'ya kadar"
 
 msgid "Up to 768K"
-msgstr ""
+msgstr "768K'ya kadar"
 
 msgid "Conventional Memory"
-msgstr ""
+msgstr "Geleneksel Bellek"
 
 msgid "260H (default)"
-msgstr ""
+msgstr "260H (varsayılan)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
+msgstr ""
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
 msgstr ""
 
 msgid "Extended memory start (KB)"
@@ -4496,12 +4587,12 @@ msgstr "NVRAM'i te&mizle"
 
 msgid "This will delete all NVRAM (and related) files of the virtual machine located in the \"nvr\" subdirectory. You'll have to reconfigure the BIOS (and possibly other devices inside the VM) settings again if applicable.\n\nAre you sure you want to wipe all NVRAM contents of the virtual machine \"%1\"?"
 msgstr ""
-"Bu işlem, sanal makinenin \"nvr\" klasöründe bulunan tüm NVRAM (ve ilişkili) "
-"dosyalarını silecektir. Eğer uygulanabilir ise, makinenin BIOS'unu (ve "
-"muhtemelen ayrıca sanal makinede kurulu diğer aygıtları) yeniden "
-"yapılandırmanız gerekecektir.\n"
+"Bu işlem sanal makinenin \"nvr\" klasöründe bulunan tüm NVRAM (ve ilişkili) "
+"dosyalarını silecektir. Eğer uygulanabilir ise, BIOS'u (ve muhtemelen "
+"makinede kurulu diğer aygıtları) yeniden yapılandırmanız gerekecektir.\n"
 "\n"
-"Sanal makinenin tüm NVRAM içeriğini silmek istediğinizden emin misiniz?"
+"%1 sanal makinesinin tüm NVRAM içeriklerini silmek istediğinizden emin "
+"misiniz?"
 
 msgid "Success"
 msgstr "İşlem başarılı"
@@ -4768,8 +4859,8 @@ msgstr "Sağ Kanal"
 msgid "Allow Flash BIOS Updates"
 msgstr "Flash BIOS güncellemelerine izin ver"
 
-msgid "Parallel Port"
-msgstr "Paralel Bağlantı Noktası"
+msgid "Parallel port"
+msgstr "Paralel bağlantı noktası"
 
 msgid "Paper Size"
 msgstr "Kağıt Boyutu"
@@ -4800,6 +4891,9 @@ msgstr "Taslak"
 
 msgid "(Near) Letter"
 msgstr "(Yakın) Letter"
+
+msgid "Draft font"
+msgstr ""
 
 msgid "Auto LF"
 msgstr "Auto LF"
@@ -5102,7 +5196,7 @@ msgstr ""
 msgid "Commands"
 msgstr ""
 
-msgid "Show or hide debugger commands (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
 msgstr ""
 
 msgid "Hex bytes"
@@ -5126,13 +5220,13 @@ msgstr ""
 msgid "Memory search"
 msgstr ""
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
 msgstr ""
 
 msgid "Find previous"
 msgstr ""
 
-msgid "Search upwards from the selection (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
 msgstr ""
 
 msgid "Find next"
@@ -5472,6 +5566,12 @@ msgstr "Japonya"
 msgid "Handshake Modem Standard"
 msgstr ""
 
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
+msgstr ""
+
 msgid "Automatic (from DTE speed)"
 msgstr ""
 
@@ -5483,6 +5583,9 @@ msgstr ""
 
 msgid "Password"
 msgstr ""
+
+msgid "PPP and SLIP"
+msgstr "PPP ve SLIP"
 
 msgid "PPP Compression and Encryption"
 msgstr ""
@@ -5529,6 +5632,9 @@ msgstr ""
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr ""
 
+msgid "Calls"
+msgstr "Telefon aramaları"
+
 msgid "Report received DTMF to the host (<DLE>digit)"
 msgstr ""
 
@@ -5565,7 +5671,10 @@ msgstr ""
 msgid "Card:"
 msgstr ""
 
-msgid "Hub:"
+msgid "Hub 1:"
+msgstr ""
+
+msgid "Hub 2:"
 msgstr ""
 
 msgid "Mass storage:"
@@ -5588,6 +5697,9 @@ msgstr ""
 
 msgid "USB Mass Storage"
 msgstr "USB Yığın Depolama"
+
+msgid "USB Hub"
+msgstr ""
 
 msgid "Mount folder as a temporary floppy"
 msgstr "Klasörü geçici bir disket olarak bağla"
@@ -6576,6 +6688,9 @@ msgstr ""
 msgid "Video capture"
 msgstr ""
 
+msgid "Video capture:"
+msgstr ""
+
 msgid "Direct V-Port input"
 msgstr ""
 
@@ -6745,6 +6860,9 @@ msgid "FM radio"
 msgstr ""
 
 msgid "Odd raster brightness (200-line mode)"
+msgstr ""
+
+msgid "Use GDC microcode"
 msgstr ""
 
 msgid "Linear interpolation (200-line graphics)"
@@ -6936,9 +7054,6 @@ msgstr ""
 msgid "No free channels"
 msgstr ""
 
-msgid "Parallel port"
-msgstr ""
-
 msgid "Mitsumi interface (hosted)"
 msgstr ""
 
@@ -7039,10 +7154,10 @@ msgid "Enable MIDI interrupt (SW10 off)"
 msgstr ""
 
 msgid "Joystick port at 1480h"
-msgstr ""
+msgstr "1480h adresinde oyun kolu portu"
 
 msgid "Sound BIOS at CC000H (SW4 off)"
-msgstr ""
+msgstr "CC000H adresinde ses BIOS'u (SW4 kapalı)"
 
 msgid "PnP assigned"
 msgstr ""
@@ -7066,40 +7181,65 @@ msgid "Reserve all of the disk space now without writing it. Where the file syst
 msgstr ""
 
 msgid "Write the whole image with zeros."
-msgstr ""
+msgstr "Tüm görüntünün üzerine sıfırlar yaz."
 
 msgid "Parent image not found"
-msgstr ""
+msgstr "Ana görüntü bulunamadı"
 
 msgid "Select the parent image"
-msgstr ""
+msgstr "Ana görüntüyü seç"
 
 msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
 msgstr ""
+"Bu QCOW2 görüntüsünün ana görüntüsü bulunamadı:\n"
+"%1\n"
+"\n"
+"Ana görüntüyü seçmek ister misiniz?"
 
 msgid "Could not change the parent image."
-msgstr ""
+msgstr "Ana görüntü değiştirilemedi."
 
 msgid "QCOW2, VHD and raw images"
-msgstr ""
+msgstr "QCOW2, VHD ve ham görüntüler"
 
 msgid "Unsupported parent image"
-msgstr ""
+msgstr "Desteklenmeyen ana görüntü"
 
 msgid "A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."
 msgstr ""
 
 msgid "Failed to read the parent image."
-msgstr ""
+msgstr "Ana görüntü okunamadı."
 
 msgid "The parent image of this disk image cannot be read."
-msgstr ""
+msgstr "Disk görüntüsünün ana görüntüsü okunamıyor."
 
 msgid "SB IRQ"
-msgstr ""
+msgstr "SB IRQ'su"
 
 msgid "SCSI address"
-msgstr ""
+msgstr "SCSI adresi"
 
 msgid "SCSI IRQ"
+msgstr "SCSI IRQ'su"
+
+msgid "Drive type"
+msgstr "Sürücü tipi"
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
 msgstr ""

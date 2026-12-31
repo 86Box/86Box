@@ -48,6 +48,9 @@ extern "C" {
 #include "qt_harddrive_common.hpp"
 
 #include "qt_settingsports.hpp"
+#include "qt_settings.hpp"
+#include "qt_settingsinput.hpp"
+#include "qt_settingsnetwork.hpp"
 #include "ui_qt_settingsports.h"
 
 #include <QSignalBlocker>
@@ -69,21 +72,31 @@ configured_port(const device_t *device, int instance)
     return port;
 }
 
-static bool
-port_used_by_network_or_mouse(bool parallel, int port)
+bool
+SettingsPorts::portUsedByNetworkOrMouse(bool parallel, int port) const
 {
     const uint32_t bus_flag = parallel ? DEVICE_LPT : DEVICE_COM;
 
     for (int i = 0; i < NET_CARD_MAX; i++) {
-        const device_t *device = network_card_getdevice(net_cards_conf[i].device_num);
+        const int card = (Settings::settings && Settings::settings->network)
+                           ? Settings::settings->network->netCard(i)
+                           : net_cards_conf[i].device_num;
+        const device_t *device = (card == NET_INTERNAL)
+                                   ? machine_get_net_device(Settings::settings ? Settings::settings->currentMachine() : machine)
+                                   : network_card_getdevice(card);
         if (device && (device->flags & bus_flag)
             && configured_port(device, i + 1) == port)
             return true;
     }
 
+    const int mouse = (Settings::settings && Settings::settings->input)
+                        ? Settings::settings->input->currentMouseType() : mouse_type;
+    const int tablet = (Settings::settings && Settings::settings->input)
+                         ? Settings::settings->input->currentTabletType() : tablet_type;
+    const int currentMachine = Settings::settings ? Settings::settings->currentMachine() : machine;
     const device_t *mouse_devices[] = {
-        mouse_get_device(mouse_type),
-        tablet_get_device(tablet_type)
+        (mouse == MOUSE_TYPE_INTERNAL) ? machine_get_mouse_device(currentMachine) : mouse_get_device(mouse),
+        (tablet == TABLET_TYPE_INTERNAL) ? machine_get_tablet_device(currentMachine) : tablet_get_device(tablet)
     };
     for (const device_t *device : mouse_devices) {
         if (device && (device->flags & bus_flag)
@@ -179,7 +192,7 @@ SettingsPorts::updateLptPortControls(int i)
     const bool enabled = checkBox->isChecked();
     const bool available = !machine_has_bus(machineId, MACHINE_PC98) || i == 0;
     comboBox->setEnabled(available && enabled && comboBox->model()->rowCount() > 1
-                         && !port_used_by_network_or_mouse(true, i));
+                         && !portUsedByNetworkOrMouse(true, i));
     if (buttonCfg) {
         const int device = comboBox->currentData().toInt();
         buttonCfg->setEnabled(enabled && device_has_config(char_get_device(device)));
@@ -215,11 +228,20 @@ SettingsPorts::updateComPortControls(int i)
     checkBox->setChecked(available && enabled);
     checkBox->setEnabled(available);
     comboBox->setEnabled(available && enabled && comboBox->model()->rowCount() > 1
-                         && !port_used_by_network_or_mouse(false, i));
+                         && !portUsedByNetworkOrMouse(false, i));
     if (buttonCfg) {
         const int device = comboBox->currentData().toInt();
         buttonCfg->setEnabled(available && enabled && device_has_config(char_get_device(device)));
     }
+}
+
+void
+SettingsPorts::updateDevicePortControls()
+{
+    for (int i = 0; i < PARALLEL_MAX; i++)
+        updateLptPortControls(i);
+    for (int i = 0; i < SERIAL_MAX_UI; i++)
+        updateComPortControls(i);
 }
 
 int
@@ -232,7 +254,8 @@ SettingsPorts::changed()
     has_changed |= (serial_board_type != ui->comboBoxSerialBoard->currentData().toInt());
     has_changed |= (jumpered_internal_ecp_dma != ui->comboBoxLptECPDMA->currentData().toInt());
     has_changed |= (usb_card_type != ui->comboBoxUsbCard->currentData().toInt());
-    has_changed |= (usb_hub_type != ui->comboBoxUsbHub->currentData().toInt());
+    for (int i = 0; i < USB_HUB_MAX; i++)
+        has_changed |= (usb_hub_type[i] != findChild<QComboBox *>(QString("comboBoxUsbHub%1").arg(i + 1))->currentData().toInt());
     has_changed |= (usb_msd_type != ui->comboBoxUsbMsd->currentData().toInt());
 
     for (int i = 0; i < PARALLEL_MAX; i++) {
@@ -305,8 +328,9 @@ SettingsPorts::save(int soft)
     jumpered_internal_ecp_dma = ui->comboBoxLptECPDMA->currentData().toInt();
     serial_board_type         = ui->comboBoxSerialBoard->currentData().toInt();
     usb_card_type             = ui->comboBoxUsbCard->currentData().toInt();
-    usb_hub_type              = ui->comboBoxUsbHub->currentData().toInt();
     usb_msd_type              = ui->comboBoxUsbMsd->currentData().toInt();
+    for (int i = 0; i < USB_HUB_MAX; i++)
+        usb_hub_type[i] = findChild<QComboBox *>(QString("comboBoxUsbHub%1").arg(i + 1))->currentData().toInt();
 }
 
 int
@@ -508,25 +532,28 @@ SettingsPorts::onCurrentMachineChanged(int machineId)
 void
 SettingsPorts::updateUsbHubList()
 {
-    auto *usbHubModel   = ui->comboBoxUsbHub->model();
-    auto  removeRowsHub = usbHubModel->rowCount();
-    int   curHub        = (removeRowsHub > 0) ? ui->comboBoxUsbHub->currentData().toInt() : usb_hub_type;
-    int   selectedRow   = 0;
+    for (int i = 0; i < USB_HUB_MAX; i++) {
+        auto *combo         = findChild<QComboBox *>(QString("comboBoxUsbHub%1").arg(i + 1));
+        auto *usbHubModel   = combo->model();
+        auto  removeRowsHub = usbHubModel->rowCount();
+        int   curHub        = (removeRowsHub > 0) ? combo->currentData().toInt() : usb_hub_type[i];
+        int   selectedRow   = 0;
 
-    Models::Batch usbHubRows(usbHubModel);
-    for (const auto &hub : Models::Devices(usb_hub_get_device, usb_hub_get_internal_name, nullptr, 0)) {
-        if (device_is_valid(hub.dev, machineId) == 0)
-            continue;
+        Models::Batch usbHubRows(usbHubModel);
+        for (const auto &hub : Models::Devices(usb_hub_get_device, usb_hub_get_internal_name, nullptr, 0)) {
+            if (device_is_valid(hub.dev, machineId) == 0)
+                continue;
 
-        int row = usbHubRows.add(hub.name, hub.id);
-        if (hub.id == curHub)
-            selectedRow = row - removeRowsHub;
+            int row = usbHubRows.add(hub.name, hub.id);
+            if (hub.id == curHub)
+                selectedRow = row - removeRowsHub;
+        }
+        usbHubRows.commit();
+        usbHubModel->removeRows(0, removeRowsHub);
+        combo->setEnabled(usbHubModel->rowCount() > 1);
+        combo->setCurrentIndex(-1);
+        combo->setCurrentIndex(selectedRow);
     }
-    usbHubRows.commit();
-    usbHubModel->removeRows(0, removeRowsHub);
-    ui->comboBoxUsbHub->setEnabled(usbHubModel->rowCount() > 1);
-    ui->comboBoxUsbHub->setCurrentIndex(-1);
-    ui->comboBoxUsbHub->setCurrentIndex(selectedRow);
 }
 
 void

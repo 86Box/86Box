@@ -301,6 +301,7 @@ VMManagerDetails::updateConfig(VMManagerSystem *passed_sysconfig)
     // Video
     videoSection->clear();
     videoSection->addSection("Video", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Video));
+    videoSection->addSection("Video capture", passed_sysconfig->getDisplayValue(VMManager::Display::Name::VideoCapture));
     if (!passed_sysconfig->getDisplayValue(VMManager::Display::Name::Voodoo).isEmpty()) {
         videoSection->addSection("Voodoo", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Voodoo));
     }
@@ -313,6 +314,7 @@ VMManagerDetails::updateConfig(VMManagerSystem *passed_sysconfig)
     storageSection->addSection("Removable disks", passed_sysconfig->getDisplayValue(VMManager::Display::Name::RDisk));
     storageSection->addSection("MO", passed_sysconfig->getDisplayValue(VMManager::Display::Name::MO));
     storageSection->addSection("Tape drives", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Tape));
+    storageSection->addSection("MD DATA", passed_sysconfig->getDisplayValue(VMManager::Display::Name::MD));
     storageSection->addSection("SCSI", passed_sysconfig->getDisplayValue(VMManager::Display::Name::SCSIController));
     storageSection->addSection("Controllers", passed_sysconfig->getDisplayValue(VMManager::Display::Name::StorageController));
 
@@ -342,6 +344,7 @@ VMManagerDetails::updateConfig(VMManagerSystem *passed_sysconfig)
     otherSection->addSection("ISA RTC", passed_sysconfig->getDisplayValue(VMManager::Display::Name::IsaRtc));
     otherSection->addSection("ISA RAM", passed_sysconfig->getDisplayValue(VMManager::Display::Name::IsaMem));
     otherSection->addSection("ISA ROM", passed_sysconfig->getDisplayValue(VMManager::Display::Name::IsaRom));
+    otherSection->addSection("PCMCIA", passed_sysconfig->getDisplayValue(VMManager::Display::Name::PCMCIA));
 
     systemSection->setSections();
     videoSection->setSections();

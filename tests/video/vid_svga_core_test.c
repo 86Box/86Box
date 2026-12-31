@@ -512,6 +512,76 @@ run_two_cards(void)
     return failed;
 }
 
+/* A line has to be drawn when any page of display memory that it shows has
+   changed: 1600 pixels of 24 or 32 bits can touch three, and a line can go on
+   at the start of display memory. */
+static int
+run_changed_pages(void)
+{
+    static const struct {
+        const char *name;
+        void (*render)(svga_t *svga);
+        int bytes;
+    } kinds[] = {
+        { "svga_render_15bpp_highres",    svga_render_15bpp_highres,    2 },
+        { "svga_render_16bpp_highres",    svga_render_16bpp_highres,    2 },
+        { "svga_render_24bpp_highres",    svga_render_24bpp_highres,    3 },
+        { "svga_render_32bpp_highres",    svga_render_32bpp_highres,    4 },
+        { "svga_render_ABGR8888_highres", svga_render_ABGR8888_highres, 4 },
+        { "svga_render_RGBA8888_highres", svga_render_RGBA8888_highres, 4 }
+    };
+    static const int      widths[]  = { 640, 1024, 1280, 1600, 1920 };
+    static const uint32_t starts[]  = { 0x10000, 0x10700, 0x10ffc, 0xfe800, 0xffffc };
+    const renderer_t      r         = { "", NULL, NULL };
+    const uint32_t        mask      = 0xfffff;
+    svga_t               *svga      = &card[CUR];
+    static svga_t         saved;
+
+    memcpy(&saved, svga, sizeof(svga_t));
+    rng = case_seed(0);
+    random_render_state(svga, &r);
+    svga->displine          = 1;
+    svga->y_add             = 0;
+    svga->x_add             = 8;
+    svga->scrollcache       = 0;
+    svga->vram_display_mask = mask;
+    svga->vram_mask         = mask;
+    svga->fullchange        = 0;
+    svga->force_dword_mode  = 0;
+    svga->fb_only           = 1;
+    svga_recalc_remap_func(svga);
+
+    for (int n = 0; n < (6 * 5 * 5 * 2); n++) {
+        const int      k         = n % 6;
+        const uint32_t start     = starts[(n / 6) % 5];
+        uint8_t        shown[256] = { 0 };
+
+        svga->hdisp          = widths[(n / 30) % 5];
+        svga->force_old_addr = n / 150;
+        for (int i = 0; i < (svga->hdisp * kinds[k].bytes); i++)
+            shown[((start + i) & mask) >> 12] = 1;
+
+        /* No page, then each on its own. */
+        for (int page = -1; page < 256; page++) {
+            memset(svga->changedvram, 0, (MAX_VRAM >> 12) + SPARE_PAGES);
+            if (page >= 0)
+                svga->changedvram[page] = 1;
+            svga->memaddr       = start;
+            svga->lastline_draw = -1;
+            kinds[k].render(svga);
+            if ((page < 0) ? (svga->lastline_draw != -1) : (shown[page] && (svga->lastline_draw != 1))) {
+                printf("FAIL %s: %d pixels at %05x, force_old_addr %d, changed page %d: %s\n", kinds[k].name, svga->hdisp, start,
+                       svga->force_old_addr, page, (page < 0) ? "drawn" : "not drawn");
+                memcpy(svga, &saved, sizeof(svga_t));
+                return 1;
+            }
+        }
+    }
+    memcpy(svga, &saved, sizeof(svga_t));
+    printf("ok   lines are drawn for every changed page they show\n");
+    return 0;
+}
+
 static int
 run_lut(void)
 {
@@ -553,6 +623,7 @@ run_renderers(void)
     if (!only) {
         failed += run_24bpp_remap();
         failed += run_two_cards();
+        failed += run_changed_pages();
         failed += run_lut();
     }
 
@@ -721,12 +792,30 @@ random_memory_state(svga_t *svga)
 static const struct {
     const char *name;
     int         linear;
+    int         width;
 } accesses[ACCESSES] = {
-    { "svga_write", 0 },         { "svga_writew", 0 },         { "svga_writel", 0 },
-    { "svga_write_linear", 1 },  { "svga_writeb_linear", 1 },  { "svga_writew_linear", 1 }, { "svga_writel_linear", 1 },
-    { "svga_read", 0 },          { "svga_readw", 0 },          { "svga_readl", 0 },
-    { "svga_read_linear", 1 },   { "svga_readb_linear", 1 },   { "svga_readw_linear", 1 },  { "svga_readl_linear", 1 }
+    { "svga_write", 0, 1 },         { "svga_writew", 0, 2 },         { "svga_writel", 0, 4 },
+    { "svga_write_linear", 1, 1 },  { "svga_writeb_linear", 1, 1 },  { "svga_writew_linear", 1, 2 }, { "svga_writel_linear", 1, 4 },
+    { "svga_read", 0, 1 },          { "svga_readw", 0, 2 },          { "svga_readl", 0, 4 },
+    { "svga_read_linear", 1, 1 },   { "svga_readb_linear", 1, 1 },   { "svga_readw_linear", 1, 2 },  { "svga_readl_linear", 1, 4 }
 };
+
+/* The reference charges slow non-ISA/MCA word and dword transfers by the
+   byte. They now cost one bus access, with a minimum of one byte time. */
+static int
+expected_cost(const svga_t *svga, int op, int reference)
+{
+    const video_timings_t *t     = svga->timing.desc;
+    const int              width = accesses[op].width;
+
+    if (svga->fast || (width == 1) || (t->type == VIDEO_ISA) || (t->type == VIDEO_MCA))
+        return reference;
+
+    const int byte = (op < WRITES) ? t->write_b : t->read_b;
+    const int wide = (op < WRITES) ? ((width == 2) ? t->write_w : t->write_l)
+                                   : ((width == 2) ? t->read_w : t->read_l);
+    return (wide > byte) ? wide : byte;
+}
 
 /* Makes one access; returns what it read. */
 #define ACCESS_FUNC(name, prefix)                                        \
@@ -872,15 +961,16 @@ run_memory(void)
             call_log = NULL;
             count[op]++;
 
-            if ((ret[REF] == ret[CUR]) && (cost[REF] == cost[CUR]) && !calls_differ() && !memcmp(changed[REF], changed[CUR], pages) &&
+            const int expected = expected_cost(s, op, cost[REF]);
+            if ((ret[REF] == ret[CUR]) && (expected == cost[CUR]) && !calls_differ() && !memcmp(changed[REF], changed[CUR], pages) &&
                 !memcmp(vram[REF], vram[CUR], used) && (card_diff() == SAME))
                 continue;
 
             printf("FAIL %s(%08x, %08x), access %d of case %d of seed %" PRIu64 "\n", accesses[op].name, addr, val, i, n, seed);
             if (ret[REF] != ret[CUR])
                 printf("  read %08x instead of %08x\n", ret[CUR], ret[REF]);
-            if (cost[REF] != cost[CUR])
-                printf("  took %d cycles instead of %d\n", cost[CUR], cost[REF]);
+            if (expected != cost[CUR])
+                printf("  took %d cycles instead of %d\n", cost[CUR], expected);
             if (calls_differ())
                 printf("  made other calls to the card or the XGA (%d instead of %d)\n", calls[CUR].n, calls[REF].n);
             for (size_t k = 0; k < pages; k++) {

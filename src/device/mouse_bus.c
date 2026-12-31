@@ -147,6 +147,7 @@ typedef struct mouse {
     logibus_counter_t ctr;
     uint8_t           irq_lines; /* port C low nibble as the guest reads it next */
     uint8_t           sig_latch; /* last byte written to port B */
+    uint8_t           bsr_lower; /* ignore port C output callbacks for BSR on PC3..0 */
 } mouse_t;
 
 #ifdef ENABLE_MOUSE_BUS_LOG
@@ -245,6 +246,9 @@ lt_ppi_out_c(uint8_t val, void *priv)
 {
     mouse_t *dev = (mouse_t *) priv;
 
+    if (dev->bsr_lower)
+        return;
+
     /* Account for host motion up to the latching edge. */
     if ((val & LOGIBUS_HOLD) && !(dev->ctr.control & LOGIBUS_HOLD))
         lt_pull_motion(dev);
@@ -336,17 +340,35 @@ ms_read(uint16_t port, void *priv)
 static void
 lt_write(uint16_t port, uint8_t val, void *priv)
 {
-    mouse_t *dev = (mouse_t *) priv;
+    mouse_t      *dev = (mouse_t *) priv;
+    const uint8_t reg = port & 0x03;
 
     bm_log("DEBUG: write  to address 0x%04x, value = 0x%02x\n", port, val);
 
-    if ((port & 0x03) == BUSM_PORT_SIGNATURE)
+    if (reg == BUSM_PORT_SIGNATURE)
         dev->sig_latch = val;
 
-    i8255_write(&dev->ppi, port & 0x03, val);
+    if ((reg == BUSM_PORT_CONFIG) && !(val & DEVICE_ACTIVE)) {
+        /* Bit set/reset: lower port C bits are IRQ inputs in mode 91h,
+           and BSR writes do not reset the IRQ readout latch. */
+        const uint8_t bit       = (val >> 1) & 0x07;
+        const uint8_t irq_lines = dev->irq_lines;
+
+        if (bit < 4) {
+            dev->bsr_lower = 1;
+            i8255_write(&dev->ppi, reg, val);
+            dev->bsr_lower = 0;
+        } else {
+            i8255_write(&dev->ppi, reg, val);
+            dev->irq_lines = irq_lines;
+        }
+        return;
+    }
+
+    i8255_write(&dev->ppi, reg, val);
 
     /* Drivers set 91h: port A in, port B out, port C upper out, lower in. */
-    if (((port & 0x03) == BUSM_PORT_CONFIG) && (val & DEVICE_ACTIVE)) {
+    if ((reg == BUSM_PORT_CONFIG) && (val & DEVICE_ACTIVE)) {
         dev->flags |= FLAG_ENABLED;
         dev->irq_lines = 0x0f & ~lt_irq_mask(dev);
     }

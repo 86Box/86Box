@@ -469,9 +469,14 @@ mach64_recalctimings(svga_t *svga)
 {
     mach64_t *mach64 = (mach64_t *) svga->priv;
 
-    svga->adv_flags &= ~FLAG_NO_SHIFT3;
+    svga->adv_flags &= ~(FLAG_NO_SHIFT3 | FLAG_NO_SCRBLANK);
 
     if (((mach64->crtc_gen_cntl >> 24) & 3) == 3) {
+        /* The VGA controller's Screen Off has no effect on this mode, which
+           has CRTC_DISPLAY_DIS instead. ATI's Windows 3.1 driver leaves it
+           set. */
+        svga->adv_flags |= FLAG_NO_SCRBLANK;
+
         /* CRTC_INTERLACE_EN (CRTC_GEN_CNTL bit 1): the vertical registers
            count the lines of the whole frame, and each field scans half of
            them -- ATI's 800x600 89 Hz interlaced mode programs V_DISP 257h
@@ -3932,6 +3937,7 @@ mach64_disable_handlers(mach64_t *dev)
     dev->reset_state->svga.timer      = dev->svga.timer;
     dev->reset_state->svga.timer_8514 = dev->svga.timer_8514;
     dev->reset_state->svga.timer_xga  = dev->svga.timer_xga;
+    svga_save_attached(&dev->reset_state->svga, &dev->svga);
 }
 
 static void

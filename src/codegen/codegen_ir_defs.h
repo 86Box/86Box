@@ -380,12 +380,8 @@
 #define UOP_PFCMPGT (UOP_TYPE_PARAMS_REGS | 0xc1)
 /*UOP_PF2ID - (packed long)dest_reg = (packed float)src_reg_a*/
 #define UOP_PF2ID (UOP_TYPE_PARAMS_REGS | 0xc2)
-/*UOP_PF2IW - dest_reg keeps high 32-bit lane from src_reg_a; low 32 bits get truncated low words from src_reg_b floats*/
-#define UOP_PF2IW (UOP_TYPE_PARAMS_REGS | 0xc9)
 /*UOP_PI2FD - (packed float)dest_reg = (packed long)src_reg_a*/
 #define UOP_PI2FD (UOP_TYPE_PARAMS_REGS | 0xc3)
-/*UOP_PI2FW - (packed float)dest_reg = sign-extended low words from src_reg_a*/
-#define UOP_PI2FW (UOP_TYPE_PARAMS_REGS | 0xca)
 /*UOP_PFRCP - (packed float) dest_reg[0] = dest_reg[1] = 1.0 / src_reg[0]*/
 #define UOP_PFRCP (UOP_TYPE_PARAMS_REGS | 0xc4)
 /*UOP_PFRSQRT - (packed float) dest_reg[0] = dest_reg[1] = 1.0 / sqrt(src_reg[0])*/
@@ -508,11 +504,20 @@ typedef struct uop_t {
     ir_host_reg_t dest_reg_a_real;
     ir_host_reg_t src_reg_a_real, src_reg_b_real, src_reg_c_real;
     int           is_a16;
+    /*On a limit test: the parts of it that may move to the slow path of its
+      access. On an access: the parts it makes there (LATE_LIMIT_*,
+      codegen_late_limits_pass)*/
+    int           late_limits;
     int           jump_dest_uop;
     int           jump_list_next;
     void         *jump_dest;
     uint32_t      pc;
 } uop_t;
+
+/*The low limit of a wide0 segment*/
+#define LATE_LIMIT_LOW 1
+/*A push or pop whose end passes 4 GB on a stack with base 0*/
+#define LATE_LIMIT_TOP 2
 
 #define UOP_NR_MAX 4096
 
@@ -615,7 +620,8 @@ uop_alloc(ir_data_t *ir, uint32_t uop_type)
     if (uop_type & UOP_TYPE_JUMP)
         ir->jump_uops[ir->nr_jump_uops++] = ir->wr_pos - 1;
 
-    uop->is_a16     = 0;
+    uop->is_a16      = 0;
+    uop->late_limits = 0;
     if (uop_type_can_fault(uop_type)) {
         uop->imm_data2 = codegen_exit_cycles(EXIT_FAULT_HELD);
         codegen_record_exit(ir->wr_pos - 1, EXIT_FAULT_HELD);
@@ -650,7 +656,8 @@ uop_alloc_unroll(ir_data_t *ir, uint32_t uop_type)
     if (uop_type & UOP_TYPE_JUMP)
         ir->jump_uops[ir->nr_jump_uops++] = ir->wr_pos - 1;
 
-    uop->is_a16     = 0;
+    uop->is_a16      = 0;
+    uop->late_limits = 0;
 
     uop->dest_reg_a = invalid_ir_reg;
     uop->src_reg_a  = invalid_ir_reg;
@@ -1083,7 +1090,7 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
 #define uop_CALL_FUNC(ir, p)                                     uop_gen_pointer(UOP_CALL_FUNC, ir, p)
 #define uop_CALL_FUNC_RESULT(ir, dst_reg, p)                     uop_gen_reg_dst_pointer(UOP_CALL_FUNC_RESULT, ir, dst_reg, p)
 #define uop_CALL_FUNC_ORDERED(ir, p)                             uop_gen_pointer(UOP_CALL_FUNC_ORDERED, ir, p)
-#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
+#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64 || defined __loongarch_lp64
 #define uop_CALL_FUNC_RESULT_ORDERED(ir, dst_reg, p)             uop_gen_reg_dst_pointer(UOP_CALL_FUNC_RESULT_ORDERED, ir, dst_reg, p)
 #else
 /*Only the arm64 and x86-64 backends keep the cached registers across a C call*/
@@ -1145,7 +1152,7 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
   would on the exit path only (codegen_exit_cycles): imm_data2 of the uop, or
   codegen_exit_on_one after a helper. The path that goes on leaves the cycles
   to the next flush.*/
-#if defined __aarch64__ || defined _M_ARM64
+#if defined __aarch64__ || defined _M_ARM64 || defined __loongarch_lp64
 #define uop_FP_ENTER_NOWAIT(ir)                             \
     do {                                                    \
         if (!codegen_fpu_entered) {                         \
@@ -1287,7 +1294,6 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
 #define uop_PCMPGTD(ir, dst_reg, src_reg_a, src_reg_b)                   uop_gen_reg_dst_src2(UOP_PCMPGTD, ir, dst_reg, src_reg_a, src_reg_b)
 
 #define uop_PF2ID(ir, dst_reg, src_reg)                                  uop_gen_reg_dst_src1(UOP_PF2ID, ir, dst_reg, src_reg)
-#define uop_PF2IW(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PF2IW, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_PFADD(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PFADD, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_PFCMPEQ(ir, dst_reg, src_reg_a, src_reg_b)                   uop_gen_reg_dst_src2(UOP_PFCMPEQ, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_PFCMPGE(ir, dst_reg, src_reg_a, src_reg_b)                   uop_gen_reg_dst_src2(UOP_PFCMPGE, ir, dst_reg, src_reg_a, src_reg_b)
@@ -1305,7 +1311,6 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
 #define uop_PAVGUSB(ir, dst_reg, src_reg_a, src_reg_b)                   uop_gen_reg_dst_src2(UOP_PAVGUSB, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_PFSUB(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PFSUB, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_PI2FD(ir, dst_reg, src_reg)                                  uop_gen_reg_dst_src1(UOP_PI2FD, ir, dst_reg, src_reg)
-#define uop_PI2FW(ir, dst_reg, src_reg)                                  uop_gen_reg_dst_src1(UOP_PI2FW, ir, dst_reg, src_reg)
 
 #define uop_PMADDWD(ir, dst_reg, src_reg_a, src_reg_b)                   uop_gen_reg_dst_src2(UOP_PMADDWD, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_PMULHW(ir, dst_reg, src_reg_a, src_reg_b)                    uop_gen_reg_dst_src2(UOP_PMULHW, ir, dst_reg, src_reg_a, src_reg_b)

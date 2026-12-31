@@ -260,7 +260,8 @@ pic_slave_on(pic_t *dev, int channel)
 {
     pic_log("pic_slave_on(%i): %i, %02X, %02X\n", channel, pic_cascade_mode(dev), dev->icw4 & 0x0c, dev->icw3 & (1 << channel));
 
-    return pic_cascade_mode(dev) && (dev->is_master || ((dev->icw4 & 0x0c) == 0x0c)) && (dev->icw3 & (1 << channel));
+    return (channel >= 0) && (channel < 8) && (dev->slaves[channel] != NULL) &&
+           pic_cascade_mode(dev) && (dev->is_master || ((dev->icw4 & 0x0c) == 0x0c)) && (dev->icw3 & (1 << channel));
 }
 
 static __inline int
@@ -377,6 +378,13 @@ pic_update_pending_at(void)
                 pic.irr &= ~(1 << slave->master_irq);
         }
 
+        /* A master that has not been programmed since the reset doesn't
+           hold a timer tick that came in meanwhile: the PIT runs across a
+           soft reset, and the tick would reach the BIOS before it has set
+           the controllers up. */
+        if (pic.icw1 == 0x00)
+            pic.irr &= ~0x01;
+
         pic.int_pending = (find_best_interrupt(&pic) != -1);
         pic_intr_report();
     }
@@ -429,7 +437,8 @@ pic_reset(void)
 {
     int is_at     = IS_AT(machine);
     int is_zenith = !!machine_has_flags_64(machine, MACHINE_ZENITH);
-    is_at         = is_at || (machines[machine].init == machine_xt_xi8088_init);
+    is_at         = is_at || (machines[machine].init == machine_xt_xi8088_init) ||
+                    (machines[machine].init == machine_at_tandy_vis_init); /* no slots, so no AT bus flag */
     const int     is_pc98     = machine_has_bus(machine, MACHINE_BUS_CBUS);
     const int     is_dual     = is_at || is_pc98;
     const uint8_t board_flags    = pic.flags & (PIC_IBM5140 | PIC_KEEP_MASKED_EDGE);
@@ -1002,15 +1011,6 @@ pic_clear_output_callback(void)
     pic.out_priv = pic2.out_priv = NULL;
 }
 
-uint8_t
-pic_any_pending(void)
-{
-    if (!cascade && i8018x_pcb_cascade)
-        return 0;
-
-    return pic.int_pending || (!cascade && pic2.int_pending);
-}
-
 /* In the PC-98 low I/O window, CPU A4 must be clear for either 8259.
  * A3 selects the slave and A1 selects the register. Writes ignore A2. */
 static uint8_t
@@ -1249,8 +1249,16 @@ picint_lines(uint16_t num, int level, int set, uint8_t *irq_state, int to_ioapic
     if (!slaves && (pic.slaves[pic2.master_irq] == &pic2))
         slaves = 1;
 
-    if (!slaves)
+    if (!slaves) {
         max = 8;
+
+        /* With one controller, slot pin B4 - IRQ 9 on an AT - is IRQ 2. */
+        if (num & (1 << 9)) {
+            num = (num & ~(1 << 9)) | (1 << 2);
+            if (!level)
+                lines = num;
+        }
+    }
 
     if (!num) {
         pic_log("Attempting to %s null IRQ\n", set ? "raise" : "lower");
@@ -1284,8 +1292,11 @@ picint_lines(uint16_t num, int level, int set, uint8_t *irq_state, int to_ioapic
                             apic_lines |= w;
                     }
                 }
-                if (!pic_level_triggered(dev, b) ||
-                    (((!!*irq_state) != !!set) && (dev->lines[b] == (!!set))))
+                /* On an edge-triggered line, a source that does not hold it has
+                   nothing to lower: that would take back another's request. */
+                if (pic_level_triggered(dev, b) ?
+                    (((!!*irq_state) != !!set) && (dev->lines[b] == (!!set))) :
+                    (set || *irq_state))
                     lines |= w;
             }
         }
@@ -1530,8 +1541,8 @@ picinterrupt(void)
                 /* Error correction mechanism: Do a supurious IRQ 15 (spurious IRQ 7 on PIC 2). */
                 pic.slaves[pic.interrupt]->int_pending = 1;
                 pic.slaves[pic.interrupt]->interrupt = 0x07;
-            } else
-                pic.interrupt |= 0x40; /* Mark slave pending. */
+            }
+            pic.interrupt |= 0x40; /* Mark slave pending. */
         }
     } else {
         /* pic.int_pending was somehow cleared despite the fact we made it here,

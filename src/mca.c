@@ -38,7 +38,7 @@ static uint8_t    mca_index;
 static uint8_t    mca_nr_cards;
 static uint8_t    mca_feedback_latch;
 
-#define ENABLE_MCA_LOG 1
+/*#define ENABLE_MCA_LOG 1*/
 #if ENABLE_MCA_LOG
 uint8_t mca_do_log = ENABLE_MCA_LOG;
 

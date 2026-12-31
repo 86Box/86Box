@@ -199,6 +199,17 @@ ht216_set_start_address(ht216_t *ht216)
     svga->memaddr_latch += ((ht216->ht_regs[0xf6] & 0x30) << 12);
 }
 
+static void
+ht216_update_hwcursor_addr(ht216_t *ht216)
+{
+    svga_t *svga = &ht216->svga;
+
+    svga->hwcursor.addr = ((ht216->ht_regs[0x94] << 6) | 0xc000 | ((ht216->ht_regs[0xff] & 0x60) << 11)) << 2;
+    if (svga->crtc[0x17] == 0xeb) /*Looks like that 1024x768 mono mode expects 512K of video memory*/
+        svga->hwcursor.addr += 0x40000;
+    svga->hwcursor.addr &= svga->vram_mask;
+}
+
 void
 ht216_out(uint16_t addr, uint8_t val, void *priv)
 {
@@ -326,10 +337,7 @@ ht216_out(uint16_t addr, uint8_t val, void *priv)
 
                     case 0x94:
                     case 0xff:
-                        svga->hwcursor.addr = ((ht216->ht_regs[0x94] << 6) | 0xc000 | ((ht216->ht_regs[0xff] & 0x60) << 11)) << 2;
-                        svga->hwcursor.addr &= svga->vram_mask;
-                        if (svga->crtc[0x17] == 0xeb) /*Looks like that 1024x768 mono mode expects 512K of video memory*/
-                            svga->hwcursor.addr += 0x40000;
+                        ht216_update_hwcursor_addr(ht216);
                         break;
                     case 0x9c:
                     case 0x9d:
@@ -490,8 +498,11 @@ ht216_out(uint16_t addr, uint8_t val, void *priv)
 
         case 0x3cb:
             if ((ht216->id == 0x7152) && ht216->mca) {
-                ht216->reg_3cb = val;
+                /* Bit 7 is the read-only mercury tilt-switch orientation sensor
+                   (0 = landscape, 1 = portrait); only bits 6:0 are writable. */
+                ht216->reg_3cb = (ht216->reg_3cb & 0x80) | (val & 0x7f);
                 svga_set_ramdac_type(svga, (val & 0x20) ? RAMDAC_6BIT : RAMDAC_8BIT);
+                return;
             }
             break;
 
@@ -1018,6 +1029,7 @@ ht216_recalctimings(svga_t *svga)
     }
 
     ht216_set_start_address(ht216);
+    ht216_update_hwcursor_addr(ht216);
 
     /* F6h bit 6 clear keeps the display address within 256 KB; that is the
        bank of bits 5-4, which the mask cannot hold, so it stays unmasked then. */
@@ -1033,6 +1045,8 @@ ht216_hwcursor_draw(svga_t *svga, int displine)
     const ht216_t *ht216 = (ht216_t *) svga->priv;
     int            shift = (ht216->adjust_cursor ? 2 : 1);
     uint32_t       dat[2];
+    uint32_t       addr;
+    uint32_t       mask  = svga->vram_mask;
     int            offset = svga->hwcursor_latch.x + svga->hwcursor_latch.xoff;
     int            width  = (ht216->adjust_cursor ? 16 : 32);
 
@@ -1042,8 +1056,15 @@ ht216_hwcursor_draw(svga_t *svga, int displine)
     if (svga->interlace && svga->hwcursor_oddeven)
         svga->hwcursor_latch.addr += 4;
 
-    dat[0] = (svga->vram[svga->hwcursor_latch.addr] << 24) | (svga->vram[svga->hwcursor_latch.addr + 1] << 16) | (svga->vram[svga->hwcursor_latch.addr + 2] << 8) | svga->vram[svga->hwcursor_latch.addr + 3];
-    dat[1] = (svga->vram[svga->hwcursor_latch.addr + 128] << 24) | (svga->vram[svga->hwcursor_latch.addr + 128 + 1] << 16) | (svga->vram[svga->hwcursor_latch.addr + 128 + 2] << 8) | svga->vram[svga->hwcursor_latch.addr + 128 + 3];
+    addr   = svga->hwcursor_latch.addr;
+    dat[0] = (svga->vram[addr & mask] << 24) |
+             (svga->vram[(addr + 1) & mask] << 16) |
+             (svga->vram[(addr + 2) & mask] << 8) |
+             svga->vram[(addr + 3) & mask];
+    dat[1] = (svga->vram[(addr + 128) & mask] << 24) |
+             (svga->vram[(addr + 129) & mask] << 16) |
+             (svga->vram[(addr + 130) & mask] << 8) |
+             svga->vram[(addr + 131) & mask];
 
     for (int x = 0; x < width; x++) {
         if (!(dat[0] & 0x80000000))
@@ -1162,7 +1183,7 @@ ht216_dm_write(ht216_t *ht216, uint32_t addr, uint8_t cpu_dat, uint8_t cpu_dat_u
         writemask2 = svga->seqregs[2];
 
     if (!(svga->gdcreg[6] & 1))
-        svga->fullchange = 2;
+        svga->fullchange = svga->monitor->mon_changeframecount;
 
     if (svga->chain4) {
         writemask2 = 1 << (addr & 3);
@@ -1875,6 +1896,7 @@ ht216_disable_handlers(ht216_t *ht216)
     ht216->reset_state->svga.mapping     = ht216->svga.mapping;
 
     ht216->reset_state->svga.timer       = ht216->svga.timer;
+    svga_save_attached(&ht216->reset_state->svga, &ht216->svga);
 
     memset(ht216->svga.vram, 0x00, ht216->svga.vram_max + 8);
     memset(ht216->svga.changedvram, 0x00, (ht216->svga.vram_max >> 12) + 1);
@@ -1886,12 +1908,17 @@ ht216_reset(void *priv)
     ht216_t *ht216 = (ht216_t *) priv;
 
     if (ht216->reset_state != NULL) {
+        uint8_t pos_regs[8];
+
+        memcpy(pos_regs, ht216->pos_regs, sizeof(pos_regs));
         ht216_disable_handlers(ht216);
         ht216_log("HT216 reset.\n");
         ht216->svga.bpp = 8;
         ht216->svga.miscout = 0;
         ht216->misc = ht216->svga.miscout;
         *ht216 = *ht216->reset_state;
+        if (ht216->mca)
+            memcpy(ht216->pos_regs, pos_regs, sizeof(pos_regs));
     } else
         ht216_log("NULL reset.\n");
 }
@@ -2047,13 +2074,21 @@ ht216_init(const device_t *info, uint32_t mem_size, int has_rom)
     }
 
     if ((ht216->id == 0x7152) && ht216->mca) {
-        ht216->reg_3cb = 0x20;
+        /* Sequencer F7h reports active-low SW1 DIP switches: bit 0 is SW1#1
+           (0 = 48 kHz fixed-frequency, 1 = multi-frequency) and bit 4 is SW1#2
+           (0 = pivoting display, 1 = landscape-only). */
+        ht216->monitor_type  = device_get_config_int("monitor_type");
+        ht216->ht_regs[0xf7] = ht216->monitor_type & 0x11;
+        ht216->reg_3cb       = 0x20;
+        if (!(ht216->monitor_type & 0x10) && device_get_config_int("orientation"))
+            ht216->reg_3cb |= 0x80;
         ht216->ht_regs[0xa4] = 0x10;
     }
 
     /* Initialize the cursor pointer towards the end of its segment, needed for ht256sf.drv to work correctly
        when Windows 3.1 is started after boot. */
     ht216->ht_regs[0x94] = 0xff;
+    ht216_update_hwcursor_addr(ht216);
 
     svga->adv_flags = 0;
 
@@ -2258,6 +2293,41 @@ static const device_config_t ht216_32_standalone_config[] = {
     },
     { .name = "", .description = "", .type = CONFIG_END }
 };
+
+static const device_config_t radius_svga_multiview_mca_config[] = {
+    {
+        .name           = "monitor_type",
+        .description    = "Monitor type",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 0x00,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Full Page Pivot (48 kHz)",               .value = 0x00 },
+            { .description = "PrecisionColor Pivot (Multi-frequency)", .value = 0x01 },
+            { .description = "Landscape-only (Multi-frequency)",       .value = 0x11 },
+            { .description = ""                                                      }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "orientation",
+        .description    = "Pivot orientation",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 0x00,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Landscape", .value = 0x00 },
+            { .description = "Portrait",  .value = 0x80 },
+            { .description = ""                         }
+        },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+};
 // clang-format on
 
 const device_t g2_gc205_device = {
@@ -2325,11 +2395,11 @@ const device_t radius_svga_multiview_mca_device = {
     .local         = 0x7152, /*HT209*/
     .init          = radius_svga_multiview_init,
     .close         = ht216_close,
-    .reset         = NULL,
+    .reset         = ht216_reset,
     .available     = radius_svga_multiview_available,
     .speed_changed = ht216_speed_changed,
     .force_redraw  = ht216_force_redraw,
-    .config        = NULL
+    .config        = radius_svga_multiview_mca_config
 };
 
 const device_t v7_vram_2_ergo_device = {

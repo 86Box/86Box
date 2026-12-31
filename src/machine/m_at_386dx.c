@@ -131,7 +131,7 @@ machine_at_deskpro386_init(const machine_t *model)
 
     device_add(&compaq_386_device);
 
-    machine_at_common_init(model);
+    machine_at_common_init_ex(model, MACHINE_COMPAQ_386);
 
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
 
@@ -163,7 +163,7 @@ machine_at_portableiii386_init(const machine_t *model)
 
     device_add(&compaq_386_device);
 
-    machine_at_common_init(model);
+    machine_at_common_init_ex(model, MACHINE_COMPAQ_386);
 
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
 

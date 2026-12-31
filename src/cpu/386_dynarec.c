@@ -341,14 +341,6 @@ dr_blocks_cache(void)
 #define CACHE_ON()        CACHE_ON_DBG(cpu_debug_regs_486)
 
 int32_t         cycles_main = 0;
-#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
-/* The block link routine does the loop-top stores itself. */
-int32_t  cycles_old = 0;
-uint64_t tsc_old    = 0;
-#    else
-static int32_t  cycles_old  = 0;
-static uint64_t tsc_old     = 0;
-#    endif
 static int dynarec_executing;
 
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
@@ -573,17 +565,9 @@ x87_dyn_ftst_nan(UNUSED(uint32_t imm))
 void
 update_tsc(void)
 {
-    int      cycdiff;
-    uint64_t delta;
-
-    cycdiff = cycles_old - cycles;
-
-    delta = tsc - tsc_old;
-    if (delta > 0) {
-        /* TSC has changed, this means interim timer processing has happened,
-           see how much we still need to add. */
-        cycdiff -= delta;
-    }
+    /* The cycles run since the block's start, less what interim timer
+       processing has already added. */
+    const int cycdiff = (int) (cpu_state.tsc_end - cycles - tsc);
 
     if (cycdiff > 0)
         tsc += cycdiff;
@@ -595,13 +579,13 @@ update_tsc(void)
 }
 
 /* The TSC is about to be set to new_tsc (WRMSR), after update_tsc(). The
-   block-start value moves by the same step, so that tsc - tsc_old stays the
-   cycles already counted and the rest of the block's cycles are added to the
-   new count, whichever way it moved. */
+   block's values move by the same step, so that the cycles already counted
+   stay counted and the rest of the block's cycles are added to the new
+   count, whichever way it moved. */
 void
 update_tsc_write(uint64_t new_tsc)
 {
-    tsc_old += new_tsc - tsc;
+    cpu_state.tsc_end += new_tsc - tsc;
 }
 
 /* dbg is a constant, cpu_debug_regs_486 as the block starts: each caller below
@@ -1298,7 +1282,8 @@ exec386_dynarec_dyn(const int dbg)
   any may be due. cpu_events.irq stands for the interrupt sources below.*/
 _Static_assert(offsetof(cpu_events_t, ne) == offsetof(cpu_events_t, init) + 4
                    && offsetof(cpu_events_t, irq) == offsetof(cpu_events_t, nmi_req) + 4
-                   && offsetof(cpu_events_t, irq_pad) == offsetof(cpu_events_t, irq) + 1
+                   && offsetof(cpu_events_t, link_stop) == offsetof(cpu_events_t, irq) + 1
+                   && offsetof(cpu_events_t, irq_pad) == offsetof(cpu_events_t, irq) + 2
                    && offsetof(cpu_state_t, _smi_line) == offsetof(cpu_state_t, abrt) + 1
                    && !(offsetof(cpu_events_t, stpclk) & 7)
                    && offsetof(cpu_events_t, throttle_run) == offsetof(cpu_events_t, stpclk) + 4,
@@ -1391,10 +1376,9 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
             cpu_halted      = 0;
             oldcs           = CS;
             oldcpl          = CPL;
-            oldcyc = cycles;
-            cycles_old       = cycles;
-            oldtsc           = tsc;
-            tsc_old          = tsc;
+            oldcyc                 = cycles;
+            cpu_state.block_cycles = cycles;
+            cpu_state.tsc_end      = tsc + cycles;
             /* While a traced interrupt call waits for its return (automation
                inttrace), interpret, so that the return is seen between blocks. */
             if (cpu_force_interpreter || cpu_override_dynarec || cpu_flush_pending || automation_int_pending || (!CACHE_ON_DBG(dbg))) /*Interpret block*/
@@ -1408,7 +1392,7 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
                 /* Linked blocks moved the loop-top state on; time is counted
                    from the last link. */
-                oldcyc = cycles_old;
+                oldcyc = cpu_state.block_cycles;
 #    endif
                 /* A CR0 paging toggle ends the block it is in, so it was the
                    last instruction executed. */
@@ -1427,7 +1411,7 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
                 }
             }
             /* Moved on by linked blocks, and by a TSC write (update_tsc_write()). */
-            oldtsc = tsc_old;
+            oldtsc = cpu_state.tsc_end - oldcyc;
 
             /* Every test below fails while none of its inputs is set, the
                clock control's included. */
@@ -1469,13 +1453,13 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
 
                 /* A P_LVL2/P_LVL3 read in the block, or throttling.  The
                    stall is for the block that just ran, from its start
-                   (cycles_old): no block links to another while either is
+                   (block_cycles): no block links to another while either is
                    on, so that is every block run since the loop top, but a
                    block that turned throttling on may have been entered
                    through a link. */
                 if (cpu_stpclk || cpu_throttle_run) {
                     cpu_clock_control_check();
-                    cpu_throttle_stall(cycles_old - cycles);
+                    cpu_throttle_stall(cpu_state.block_cycles - cycles);
                 }
 
                 /* Read again: the tests above can raise an event. */
@@ -1589,10 +1573,10 @@ cpu_bus_timestamp(void)
         return (uint64_t) (timer_cb_ts >> 32);
 #ifdef USE_DYNAREC
     if (dynarec_executing) {
-        const int elapsed = cycles_old - cycles;
+        const int cycdiff = (int) (cpu_state.tsc_end - cycles - tsc);
 
-        if (elapsed > 0 && (uint64_t) elapsed > tsc - tsc_old)
-            return tsc_old + elapsed;
+        if (cycdiff > 0)
+            return tsc + cycdiff;
     }
 #endif
     return tsc;

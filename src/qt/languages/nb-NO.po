@@ -847,8 +847,20 @@ msgstr "Intern LPT ECP DMA:"
 msgid "Floppy disk controller:"
 msgstr "Diskettkontroller:"
 
+msgid "Floppy disk controller"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "CD-ROM-kontroller:"
+
+msgid "CD-ROM interface"
+msgstr ""
+
+msgid "CD-ROM interface address"
+msgstr ""
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr ""
 
 msgid "Mitsumi interface"
 msgstr "Mitsumi-grensesnitt"
@@ -957,6 +969,15 @@ msgstr ""
 msgid "Onboard %1"
 msgstr ""
 
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr ""
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr ""
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr ""
+
 msgid "Onboard controller"
 msgstr ""
 
@@ -989,6 +1010,21 @@ msgstr "Hoder:"
 
 msgid "Cylinders:"
 msgstr "Sylindre:"
+
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
 
 msgid "Size (MB):"
 msgstr "Størrelse (MB):"
@@ -1059,11 +1095,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "MO-stasjoner"
 
+msgid "MO:"
+msgstr "MO:"
+
 msgid "MD DATA drives"
 msgstr ""
 
-msgid "MO:"
-msgstr "MO:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Flyttbare stasjoner"
@@ -1257,6 +1296,18 @@ msgstr "Seriellporter"
 msgid "Serial ports:"
 msgstr "Seriellporter:"
 
+msgid "Adapters"
+msgstr ""
+
+msgid "Primary (COM1, COM2)"
+msgstr ""
+
+msgid "Secondary (COM3, COM4)"
+msgstr ""
+
+msgid "Both"
+msgstr ""
+
 msgid "COM1:"
 msgstr "COM1:"
 
@@ -1338,8 +1389,8 @@ msgstr ""
 msgid "Could not use %1 as a CompactFlash image."
 msgstr ""
 
-msgid "PCMCIA"
-msgstr ""
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr ""
@@ -1511,6 +1562,9 @@ msgstr "Ingen"
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 MB (CHS: %2, %3, %4)"
 
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CHS: %2, %3, %4)"
+
 msgid "Floppy %1 (%2): %3"
 msgstr "Diskett %1 (%2): %3"
 
@@ -1555,6 +1609,9 @@ msgstr ""
 
 msgid "Welcome to 86Box!"
 msgstr "Velkommen til 86Box!"
+
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr ""
 
 msgid "Internal device"
 msgstr "Intern enhet"
@@ -1811,7 +1868,7 @@ msgstr ""
 msgid "640 KB (2DD)"
 msgstr ""
 
-msgid "Skip BIOS timer checks (CPU upgrades)"
+msgid "CPU mode"
 msgstr ""
 
 msgid "NEC PC-9801-27 SASI interface"
@@ -2357,11 +2414,11 @@ msgstr "Blokkenheten er for stor til å brukes som harddisk."
 msgid "Block device detected"
 msgstr "Blokkenhet oppdaget"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Oppdaget blokkenhet: %1\n"
 "Størrelse: %2 MB\n"
-"Geometri: %3 sylindere, %4 hoder, %5 sektorer"
+"Geometri (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Opptaket av diskbildet mislyktes."
@@ -2602,6 +2659,9 @@ msgstr ""
 
 msgid "Device"
 msgstr "Enhet"
+
+msgid "Triggers (combined)"
+msgstr ""
 
 msgid "%1 (X axis)"
 msgstr "%1 (X-akse)"
@@ -3458,6 +3518,9 @@ msgstr "Bruk EEPROM-innstilling"
 msgid "RTC IRQ"
 msgstr "IRQ for RTC"
 
+msgid "GLaTICK BIOS extension"
+msgstr ""
+
 msgid "RTC Port Address"
 msgstr "Portadresse for RTC"
 
@@ -3660,6 +3723,15 @@ msgid "260H (default)"
 msgstr ""
 
 msgid "Fill base memory from (KB, 0 = no fill)"
+msgstr ""
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
 msgstr ""
 
 msgid "Extended memory start (KB)"
@@ -4650,7 +4722,7 @@ msgstr "Høyre kanal"
 msgid "Allow Flash BIOS Updates"
 msgstr "Tillat oppdatering av BIOS via flash"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Parallellport"
 
 msgid "Paper Size"
@@ -4682,6 +4754,9 @@ msgstr "Utkast"
 
 msgid "(Near) Letter"
 msgstr "(Nær) Letter"
+
+msgid "Draft font"
+msgstr ""
 
 msgid "Auto LF"
 msgstr "Automatisk radmating"
@@ -4980,7 +5055,7 @@ msgstr ""
 msgid "Commands"
 msgstr ""
 
-msgid "Show or hide debugger commands (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
 msgstr ""
 
 msgid "Hex bytes"
@@ -5004,13 +5079,13 @@ msgstr ""
 msgid "Memory search"
 msgstr ""
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
 msgstr ""
 
 msgid "Find previous"
 msgstr ""
 
-msgid "Search upwards from the selection (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
 msgstr ""
 
 msgid "Find next"
@@ -5351,6 +5426,12 @@ msgstr ""
 msgid "Handshake Modem Standard"
 msgstr ""
 
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
+msgstr ""
+
 msgid "Automatic (from DTE speed)"
 msgstr ""
 
@@ -5362,6 +5443,9 @@ msgstr ""
 
 msgid "Password"
 msgstr ""
+
+msgid "PPP and SLIP"
+msgstr "PPP og SLIP"
 
 msgid "PPP Compression and Encryption"
 msgstr ""
@@ -5408,6 +5492,9 @@ msgstr ""
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr ""
 
+msgid "Calls"
+msgstr "Anrop"
+
 msgid "Report received DTMF to the host (<DLE>digit)"
 msgstr ""
 
@@ -5444,7 +5531,10 @@ msgstr ""
 msgid "Card:"
 msgstr ""
 
-msgid "Hub:"
+msgid "Hub 1:"
+msgstr ""
+
+msgid "Hub 2:"
 msgstr ""
 
 msgid "Mass storage:"
@@ -5466,6 +5556,9 @@ msgid "4-port USB 1.1 hub"
 msgstr ""
 
 msgid "USB Mass Storage"
+msgstr ""
+
+msgid "USB Hub"
 msgstr ""
 
 msgid "Mount folder as a temporary floppy"
@@ -6455,6 +6548,9 @@ msgstr ""
 msgid "Video capture"
 msgstr ""
 
+msgid "Video capture:"
+msgstr ""
+
 msgid "Direct V-Port input"
 msgstr ""
 
@@ -6624,6 +6720,9 @@ msgid "FM radio"
 msgstr ""
 
 msgid "Odd raster brightness (200-line mode)"
+msgstr ""
+
+msgid "Use GDC microcode"
 msgstr ""
 
 msgid "Linear interpolation (200-line graphics)"
@@ -6815,9 +6914,6 @@ msgstr ""
 msgid "No free channels"
 msgstr ""
 
-msgid "Parallel port"
-msgstr ""
-
 msgid "Mitsumi interface (hosted)"
 msgstr ""
 
@@ -6981,4 +7077,25 @@ msgid "SCSI address"
 msgstr ""
 
 msgid "SCSI IRQ"
+msgstr ""
+
+msgid "Drive type"
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
 msgstr ""

@@ -174,10 +174,14 @@ extern int                cpu_waitstates;
 extern int                cpu_debug_regs_486;
 
 extern cpu_family_t *     cpu_get_family(const char *internal_name);
+extern int                cpu_follows_board(int machine_id);
+extern uint32_t           cpu_board_speed(int machine_id, const CPU *c);
 extern uint8_t            cpu_is_eligible(const cpu_family_t *cpu_family,
                                           int cpu, int machine);
 extern uint8_t            cpu_family_is_eligible(const cpu_family_t *cpu_family,
                                                  int machine);
+extern uint8_t            cpu_family_is_base(const cpu_family_t *cpu_family,
+                                             int machine);
 extern int                fpu_get_type(const cpu_family_t *cpu_family,
                                        int cpu, const char *internal_name);
 extern const char *       fpu_get_internal_name(const cpu_family_t *cpu_family,

@@ -61,7 +61,10 @@ add_library(snd OBJECT
     snd_covox.c
     snd_cs423x.c
     snd_ibm_speech.c
-    snd_imfc.cpp
+    snd_imfc.c
+    snd_imfc_opp.cpp
+    snd_imfc_hle.cpp
+    z80/z80_wrap.c
     snd_gus.c
     snd_sb.c
     snd_sb_dsp.c
@@ -70,6 +73,7 @@ add_library(snd OBJECT
     ct1748.c
     ct1351.c
     snd_emu8k.c
+    snd_emu8k_fx.c
     snd_emu8008.c
     snd_mindset.c
     snd_mmb.c
@@ -127,6 +131,7 @@ set_source_files_properties(
     musashi/m68kcpu.c
     musashi/m68kops.c
     musashi/softfloat/softfloat.c
+    z80/z80_wrap.c
     PROPERTIES COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>"
 )
 
@@ -291,5 +296,6 @@ if(SERIALPORT_FOUND OR DEFINED LIBSERIALPORT_ROOT)
 endif()
 
 add_subdirectory(resid-fp)
-set_property(SOURCE snd_resid.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}/resid-fp")
+# snd_pc98_opn.cpp and snd_imfc_opp.cpp use reSID-fp's resampler.
+set_property(SOURCE snd_resid.cpp snd_pc98_opn.cpp snd_imfc_opp.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}/resid-fp")
 target_link_libraries(86Box resid-fp)

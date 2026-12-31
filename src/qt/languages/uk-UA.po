@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-21 17:25+0000\n"
+"PO-Revision-Date: 2026-12-30 21:44+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -879,8 +879,20 @@ msgstr "DMA ECP вбудованого LPT:"
 msgid "Floppy disk controller:"
 msgstr "Контролер гнучких дисків:"
 
+msgid "Floppy disk controller"
+msgstr "Контролер гнучких дисків"
+
 msgid "CD-ROM controller:"
 msgstr "Контролер CD-ROM:"
+
+msgid "CD-ROM interface"
+msgstr "Інтерфейс CD-ROM"
+
+msgid "CD-ROM interface address"
+msgstr "Адреса інтерфейсу CD-ROM"
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr "Увімкнути інтерфейс CD-ROM від Creative (MKE)"
 
 msgid "Mitsumi interface"
 msgstr "Інтерфейс Mitsumi"
@@ -989,6 +1001,15 @@ msgstr "На платі"
 msgid "Onboard %1"
 msgstr "Вбудований %1"
 
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr "Вбудований S3 86C928 (1 МБ, An/U8W)"
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr "MPEG-плата WSN-V (MELCO MBO-D, S3 Scenic/MX2)"
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr "Звукова плата FM WSN-V (MELCO SRO-F, YMF288)"
+
 msgid "Onboard controller"
 msgstr "Вбудований контролер"
 
@@ -1023,6 +1044,21 @@ msgstr "Головки:"
 
 msgid "Cylinders:"
 msgstr "Циліндри:"
+
+msgid "Sector size:"
+msgstr "Розмір сектору:"
+
+msgid "Sector size in bytes"
+msgstr "Розмір сектору в байтах"
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr "Образи дисків з секторами 256 байт доступні лише для комп'ютерів PC-98"
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr "PC-9801-27 використовує сектори 256 байт для жорстких дисків SASI"
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr "Створення образів для цього інтерфейсу використовує сектори 512 байтів"
 
 msgid "Size (MB):"
 msgstr "Розмір (МБ):"
@@ -1093,11 +1129,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "Магнітооптичні дисководи"
 
+msgid "MO:"
+msgstr "Дисководи MO:"
+
 msgid "MD DATA drives"
 msgstr "Дисководи MD DATA"
 
-msgid "MO:"
-msgstr "Дисководи MO:"
+msgid "MD DATA:"
+msgstr "Дисководи MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Дисководи знімних дисків"
@@ -1309,6 +1348,18 @@ msgstr "Послідовні порти"
 msgid "Serial ports:"
 msgstr "Послідовні порти:"
 
+msgid "Adapters"
+msgstr "Адаптери"
+
+msgid "Primary (COM1, COM2)"
+msgstr "Первинний (COM1, COM2)"
+
+msgid "Secondary (COM3, COM4)"
+msgstr "Вторинний (COM3, COM4)"
+
+msgid "Both"
+msgstr "Обидва"
+
 msgid "COM1:"
 msgstr "COM1:"
 
@@ -1390,14 +1441,16 @@ msgstr "&Вийняти картку CompactFlash"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Не вдалося використати %1 як образ картки CompactFlash."
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr "Міст PC Card:"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
+"Контролери PC Card, сумісні з Intel 82365SL; такі контролери зустрічаються в "
+"ноутбуках, а також на адаптерних платах PC Card."
 
 msgid "Network:"
 msgstr "Мережа:"
@@ -1564,6 +1617,9 @@ msgstr "Немає"
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 МБ (CHS: %2, %3, %4)"
 
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 МБ, CHS: %2, %3, %4)"
+
 msgid "Floppy %1 (%2): %3"
 msgstr "Дисковод %1 (%2): %3"
 
@@ -1608,6 +1664,11 @@ msgstr "MD DATA %1 (%2): %3"
 
 msgid "Welcome to 86Box!"
 msgstr "Ласкаво просимо до 86Box!"
+
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr ""
+"<html><head/><body><h1>Ласкаво просимо до 86Box!</h1><p>Щоб розпочати, <a "
+"href=\"#newmachine\">створіть новий комп'ютер</a>.</p></body></html>"
 
 msgid "Internal device"
 msgstr "Вбудований пристрій"
@@ -1899,8 +1960,8 @@ msgstr "1 МБ (2HD)"
 msgid "640 KB (2DD)"
 msgstr "640 КБ (2DD)"
 
-msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr "Пропускати перевірки таймера BIOS (для оновлення ЦП)"
+msgid "CPU mode"
+msgstr "Режим ЦП"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Інтерфейс SASI NEC PC-9801-27"
@@ -2454,11 +2515,11 @@ msgstr ""
 msgid "Block device detected"
 msgstr "Виявлено блоковий пристрій"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Виявлено блоковий пристрій: %1\n"
 "Розмір: %2 МБ\n"
-"Геометрія: %3 циліндрів, %4 голівок, %5 секторів"
+"Геометрія (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Не вдалося записати образ диска."
@@ -2708,6 +2769,9 @@ msgstr ""
 
 msgid "Device"
 msgstr "Пристрій"
+
+msgid "Triggers (combined)"
+msgstr "Тригери (комбіновані)"
 
 msgid "%1 (X axis)"
 msgstr "%1 (вісь X)"
@@ -3565,6 +3629,9 @@ msgstr "Використовувати налаштування EEPROM"
 msgid "RTC IRQ"
 msgstr "IRQ RTC"
 
+msgid "GLaTICK BIOS extension"
+msgstr "Розширення BIOS GLaTICK"
+
 msgid "RTC Port Address"
 msgstr "Адреса порту RTC"
 
@@ -3768,6 +3835,15 @@ msgstr "260H (звичайна)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
 msgstr "Заповнити основну пам'ять, починаючи з (в КБ, 0 = не заповнювати)"
+
+msgid "Fill base memory from (KB)"
+msgstr "Заповнити основну пам'ять, починаючи з (в КБ)"
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr "Початок основної області пам'яті в КБ (640 = без)"
+
+msgid "Conventional fill"
+msgstr "Заповнення основної пам'яті"
 
 msgid "Extended memory start (KB)"
 msgstr "Початок розширеної пам'яті (в КБ)"
@@ -4241,40 +4317,40 @@ msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[Стандартний] ОЗП-диск (макс. швидкість)"
 
 msgid "[Generic] 1983 MFM (3600 RPM)"
-msgstr "[Стандартний] 1983 MFM (3600 RPM)"
+msgstr "[Стандартний] 1983 MFM (3600 об./хв.)"
 
 msgid "[Generic] 1983 RLL (3600 RPM)"
-msgstr "[Стандартний] 1983 RLL (3600 RPM)"
+msgstr "[Стандартний] 1983 RLL (3600 об./хв.)"
 
 msgid "[Generic] 1989 (3500 RPM)"
-msgstr "[Стандартний] 1989 (3500 RPM)"
+msgstr "[Стандартний] 1989 (3500 об./хв.)"
 
 msgid "[Generic] 1992 (3600 RPM)"
-msgstr "[Стандартний] 1992 (3600 RPM)"
+msgstr "[Стандартний] 1992 (3600 об./хв.)"
 
 msgid "[Generic] 1993 (4000 RPM)"
-msgstr "[Стандартний] 1993 (4000 RPM)"
+msgstr "[Стандартний] 1993 (4000 об./хв.)"
 
 msgid "[Generic] 1994 (4500 RPM)"
-msgstr "[Стандартний] 1994 (4500 RPM)"
+msgstr "[Стандартний] 1994 (4500 об./хв.)"
 
 msgid "[Generic] 1995 (5200 RPM)"
-msgstr "[Стандартний] 1995 (5200 RPM)"
+msgstr "[Стандартний] 1995 (5200 об./хв.)"
 
 msgid "[Generic] 1996 (5400 RPM)"
-msgstr "[Стандартний] 1996 (5400 RPM)"
+msgstr "[Стандартний] 1996 (5400 об./хв.)"
 
 msgid "[Generic] 1997 (5400 RPM)"
-msgstr "[Стандартний] 1997 (5400 RPM)"
+msgstr "[Стандартний] 1997 (5400 об./хв.)"
 
 msgid "[Generic] 1998 (5400 RPM)"
-msgstr "[Стандартний] 1998 (5400 RPM)"
+msgstr "[Стандартний] 1998 (5400 об./хв.)"
 
 msgid "[Generic] 2000 (7200 RPM)"
-msgstr "[Стандартний] 2000 (7200 RPM)"
+msgstr "[Стандартний] 2000 (7200 об./хв.)"
 
 msgid "[Generic] 2004 (10000 RPM)"
-msgstr "[Стандартний] 2004 (10000 RPM)"
+msgstr "[Стандартний] 2004 (10000 об./хв.)"
 
 msgid "IBM 8514/A clone"
 msgstr "Клон IBM 8514/A"
@@ -4759,7 +4835,7 @@ msgstr "Правий канал"
 msgid "Allow Flash BIOS Updates"
 msgstr "Увімкнути оновлення BIOS"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Паралельний порт"
 
 msgid "Paper Size"
@@ -4791,6 +4867,9 @@ msgstr "Чернетка"
 
 msgid "(Near) Letter"
 msgstr "Висока"
+
+msgid "Draft font"
+msgstr "Чернетковий шрифт"
 
 msgid "Auto LF"
 msgstr "Автоматичне перенесення"
@@ -4967,12 +5046,12 @@ msgstr ""
 
 msgid "VFIO: Could not prepare the devices for passthrough:\n%s"
 msgstr ""
-"VFIO %s: Не вдалося приготувати пристрої для прокидання:\n"
+"VFIO: Не вдалося приготувати пристрої для прокидання:\n"
 "%s"
 
 msgid "VFIO: Administrator rights could not be requested. To prepare the devices for passthrough, run this command, then hard reset:\n\n%s"
 msgstr ""
-"VFIO %s: Права адміністратора не можуть бути запрошені. Для підготування "
+"VFIO: Права адміністратора не можуть бути запрошені. Для підготування "
 "пристроїв для прокидання, виконайте дану команду та перезавантажте систему.\n"
 "\n"
 "%s"
@@ -5123,8 +5202,8 @@ msgstr "Вивантажити…"
 msgid "Commands"
 msgstr "Команди"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "Показати або приховати команди налагоджувача (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "Показати або приховати команди налагоджувача (%1)"
 
 msgid "Hex bytes"
 msgstr "Hex-байти"
@@ -5149,16 +5228,16 @@ msgstr ""
 msgid "Memory search"
 msgstr "Пошук в пам'яті"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
 msgstr ""
-"Ctrl+F встановлює фокус у це поле; Enter або F3 знаходить наступний збіг, а "
-"Shift+F3 — попередній."
+"%1 встановлює фокус у це поле; Enter або F3 знаходить наступний збіг, а "
+"%2 — попередній."
 
 msgid "Find previous"
 msgstr "Знайти попередній"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "Шукати вгору від вибору (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "Шукати вгору від вибору (%1)"
 
 msgid "Find next"
 msgstr "Знайти наступний"
@@ -5270,7 +5349,7 @@ msgid "Too many breakpoints."
 msgstr "Забагато точок зупину."
 
 msgid "Stopped: %1"
-msgstr "Зупинено: &1"
+msgstr "Зупинено: %1"
 
 msgid "The emulator is busy; the view was not updated."
 msgstr "Емулятор зайнятий, тому представлення не було оновлено."
@@ -5560,6 +5639,12 @@ msgstr "Японія"
 msgid "Handshake Modem Standard"
 msgstr "Стандарт модемного квитування"
 
+msgid "Modem Standard"
+msgstr "Стандарт модему"
+
+msgid "V.8bis negotiation"
+msgstr "Узгодження V.8bis"
+
 msgid "Automatic (from DTE speed)"
 msgstr "Автоматично (від швидкості DTE)"
 
@@ -5571,6 +5656,9 @@ msgstr "Ім'я користувача"
 
 msgid "Password"
 msgstr "Пароль"
+
+msgid "PPP and SLIP"
+msgstr "PPP та SLIP"
 
 msgid "PPP Compression and Encryption"
 msgstr "Стиснення та шифрування PPP"
@@ -5617,6 +5705,9 @@ msgstr "Потрібний (абонент повинен прийняти)"
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr "Інтервал підтримання з'єднання PPP (у секундах, 0 = вимк.)"
 
+msgid "Calls"
+msgstr "Виклики"
+
 msgid "Report received DTMF to the host (<DLE>digit)"
 msgstr "Повідомляти основній системі про отриманий DTMF-сигнал (<DLE>цифра)"
 
@@ -5653,8 +5744,11 @@ msgstr "Таймаут відправлення TCP"
 msgid "Card:"
 msgstr "Карта:"
 
-msgid "Hub:"
-msgstr "Хаб:"
+msgid "Hub 1:"
+msgstr "Хаб 1:"
+
+msgid "Hub 2:"
+msgstr "Хаб 2:"
 
 msgid "Mass storage:"
 msgstr "Накопичувач:"
@@ -5680,6 +5774,9 @@ msgstr "Чотирьохпортовий хаб USB 1.1"
 
 msgid "USB Mass Storage"
 msgstr "USB-накопичувач"
+
+msgid "USB Hub"
+msgstr "USB-хаб"
 
 msgid "Mount folder as a temporary floppy"
 msgstr "Підключити теку як тимчасовий гнучкий диск"
@@ -6716,6 +6813,9 @@ msgstr "Вимкнено (ЦП-рендерер)"
 msgid "Video capture"
 msgstr "Відеозахоплення"
 
+msgid "Video capture:"
+msgstr "Відеозахоплення:"
+
 msgid "Direct V-Port input"
 msgstr "Прямий вхід V-Port"
 
@@ -6887,6 +6987,9 @@ msgstr "FM-радіо"
 
 msgid "Odd raster brightness (200-line mode)"
 msgstr "Яскравість непарного растра (200-рядковий режим)"
+
+msgid "Use GDC microcode"
+msgstr ""
 
 msgid "Linear interpolation (200-line graphics)"
 msgstr "Лінійна інтерполяція (200-рядкова графіка)"
@@ -7077,9 +7180,6 @@ msgstr "Дисків немає"
 msgid "No free channels"
 msgstr "Немає вільних каналів"
 
-msgid "Parallel port"
-msgstr "Паралельний порт"
-
 msgid "Mitsumi interface (hosted)"
 msgstr "Інтерфейс Mitsumi (хостований)"
 
@@ -7254,3 +7354,53 @@ msgstr "Адреса SCSI"
 
 msgid "SCSI IRQ"
 msgstr "IRQ для SCSI"
+
+msgid "Drive type"
+msgstr "Тип диску"
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
+msgstr ""
+"Не вдалося прикріпити SASI-диск %u:\n"
+"%s\n"
+"\n"
+"Комп'ютеру Mindset потрібен образ із 512-байтовими секторами."
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
+msgstr ""
+"Не вдалося прикріпити SASI-диск %u:\n"
+"%s\n"
+"\n"
+"Вибране налаштування типу диску не є правильним. Диск не було встановлено."
+
+msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
+msgstr ""
+"Не вдалося прикріпити SASI-диск %u:\n"
+"%s\n"
+"\n"
+"Усі диски мають спільні перемички, тому вони повинні співпадати з тією самою "
+"геометрією картриджів. Цей диск відповідає %u/%u/%u, тоді як %s відповідає "
+"%u/%u/%u. Диски не були встановлені."
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
+msgstr ""
+"Не вдалося прикріпити SASI-диск %u:\n"
+"%s\n"
+"\n"
+"Налаштована геометрія %u/%u/%u не збігається з параметром типу диска (%u/%u/"
+"%u). Диск не було встановлено."
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
+msgstr ""
+"Не вдалося прикріпити SASI-диск %u:\n"
+"%s\n"
+"\n"
+"Налаштована геометрія %u/%u/%u не відповідає жодному з підтримуваних типів "
+"дисків. Диск не було встановлено."
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
+msgstr ""
+"Не вдалося прикріпити SASI-диск %u:\n"
+"%s\n"
+"\n"
+"Налаштована геометрія %u/%u/%u не збігається з типом диска %u (%u/%u/%u). "
+"Диск не було встановлено."

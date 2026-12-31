@@ -1189,6 +1189,12 @@ Preferences::reloadStrings()
     translatedstrings[STRING_CHARDEV_TERMINAL_ERROR]    = QCoreApplication::translate("", "%s: Could not create terminal: %s").toUtf8();
     translatedstrings[STRING_USB_NO_PORT]               = QCoreApplication::translate("", "%s was not connected: every USB port of this machine is in use.").toUtf8();
     translatedstrings[STRING_USB_NO_CONTROLLER]         = QCoreApplication::translate("", "%s was not connected: this machine has no USB controller that can take devices.").toUtf8();
+    translatedstrings[STRING_MINDSET_HDC_SECTOR_SIZE]   = QCoreApplication::translate("", "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors.").toUtf8();
+    translatedstrings[STRING_MINDSET_HDC_TYPE_INVALID]  = QCoreApplication::translate("", "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed.").toUtf8();
+    translatedstrings[STRING_MINDSET_HDC_GEOM_MISMATCH] = QCoreApplication::translate("", "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed.").toUtf8();
+    translatedstrings[STRING_MINDSET_HDC_GEOM_SETTING]  = QCoreApplication::translate("", "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed.").toUtf8();
+    translatedstrings[STRING_MINDSET_HDC_GEOM_UNSUP]    = QCoreApplication::translate("", "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed.").toUtf8();
+    translatedstrings[STRING_MINDSET_HDC_GEOM_TYPE]     = QCoreApplication::translate("", "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed.").toUtf8();
 #ifdef USE_VFIO
     translatedstrings[STRING_VFIO_NO_CONTAINER]         = QCoreApplication::translate("", "VFIO: Could not open /dev/vfio/vfio: %s. Make sure the vfio-pci module is loaded.").toUtf8();
     translatedstrings[STRING_VFIO_INVALID_LOCATION]     = QCoreApplication::translate("", "VFIO %s: Invalid device location.").toUtf8();

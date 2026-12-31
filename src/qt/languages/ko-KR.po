@@ -1,14 +1,14 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-14 02:27+0000\n"
-"Last-Translator: pc1412 <pc1412@gmail.com>\n"
+"PO-Revision-Date: 2026-12-27 08:52+0000\n"
+"Last-Translator: Alexander Babikov <lemondrops358@gmail.com>\n"
 "Language-Team: Korean <https://weblate.86box.net/projects/86box/86box/ko/>\n"
 "Language: ko-KR\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: ko_KR\n"
 "X-Source-Language: en_US\n"
 
@@ -846,8 +846,20 @@ msgstr "내부 LPT ECP DMA:"
 msgid "Floppy disk controller:"
 msgstr "플로피 디스크 컨트롤러:"
 
+msgid "Floppy disk controller"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "CD-ROM 컨트롤러:"
+
+msgid "CD-ROM interface"
+msgstr ""
+
+msgid "CD-ROM interface address"
+msgstr ""
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr ""
 
 msgid "Mitsumi interface"
 msgstr "Mitsumi 인터페이스"
@@ -956,6 +968,15 @@ msgstr ""
 msgid "Onboard %1"
 msgstr ""
 
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr ""
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr ""
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr ""
+
 msgid "Onboard controller"
 msgstr ""
 
@@ -988,6 +1009,21 @@ msgstr "헤드:"
 
 msgid "Cylinders:"
 msgstr "실린더:"
+
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
 
 msgid "Size (MB):"
 msgstr "용량(MB):"
@@ -1058,11 +1094,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "광자기 드라이브"
 
+msgid "MO:"
+msgstr "광자기:"
+
 msgid "MD DATA drives"
 msgstr ""
 
-msgid "MO:"
-msgstr "광자기:"
+msgid "MD DATA:"
+msgstr ""
 
 msgid "Removable disk drives"
 msgstr "제거 가능한 디스크 드라이브"
@@ -1263,6 +1302,18 @@ msgstr "시리얼 포트"
 msgid "Serial ports:"
 msgstr "시리얼 포트:"
 
+msgid "Adapters"
+msgstr ""
+
+msgid "Primary (COM1, COM2)"
+msgstr ""
+
+msgid "Secondary (COM3, COM4)"
+msgstr ""
+
+msgid "Both"
+msgstr ""
+
 msgid "COM1:"
 msgstr "COM1:"
 
@@ -1344,8 +1395,8 @@ msgstr ""
 msgid "Could not use %1 as a CompactFlash image."
 msgstr ""
 
-msgid "PCMCIA"
-msgstr ""
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr ""
@@ -1518,6 +1569,9 @@ msgstr "없음"
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 MB (CHS: %2, %3, %4)"
 
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CHS: %2, %3, %4)"
+
 msgid "Floppy %1 (%2): %3"
 msgstr "플로피 %1 (%2): %3"
 
@@ -1571,6 +1625,9 @@ msgstr ""
 
 msgid "Welcome to 86Box!"
 msgstr "86Box에 어서오세요!"
+
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr ""
 
 msgid "Internal device"
 msgstr "내부 장치"
@@ -1843,7 +1900,7 @@ msgstr ""
 msgid "640 KB (2DD)"
 msgstr ""
 
-msgid "Skip BIOS timer checks (CPU upgrades)"
+msgid "CPU mode"
 msgstr ""
 
 msgid "NEC PC-9801-27 SASI interface"
@@ -2393,11 +2450,11 @@ msgstr "블록 장치가 너무 커서 하드 디스크로 사용할 수 없습�
 msgid "Block device detected"
 msgstr "블록 장치 감지됨"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "감지된 블록 장치: %1\n"
 "크기: %2 MB\n"
-"지오메트리: %3 실린더, %4 헤드, %5 섹터"
+"지오메트리 (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "디스크 이미지에 쓰는 데 실패했습니다."
@@ -2660,11 +2717,14 @@ msgstr ""
 msgid "Device"
 msgstr "장치"
 
+msgid "Triggers (combined)"
+msgstr ""
+
 msgid "%1 (X axis)"
-msgstr "1(X 축)"
+msgstr "%1(X 축)"
 
 msgid "%1 (Y axis)"
-msgstr "1(Y 축)"
+msgstr "%1(Y 축)"
 
 msgid "No devices."
 msgstr ""
@@ -3522,6 +3582,9 @@ msgstr "EEPROM 설정 사용"
 msgid "RTC IRQ"
 msgstr "RTC의 IRQ"
 
+msgid "GLaTICK BIOS extension"
+msgstr ""
+
 msgid "RTC Port Address"
 msgstr "RTC의 포트 주소"
 
@@ -3724,6 +3787,15 @@ msgid "260H (default)"
 msgstr ""
 
 msgid "Fill base memory from (KB, 0 = no fill)"
+msgstr ""
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
 msgstr ""
 
 msgid "Extended memory start (KB)"
@@ -4723,7 +4795,7 @@ msgstr "오른쪽 채널"
 msgid "Allow Flash BIOS Updates"
 msgstr "플래시 BIOS 업데이트 허용"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "병렬 포트"
 
 msgid "Paper Size"
@@ -4755,6 +4827,9 @@ msgstr "초안"
 
 msgid "(Near) Letter"
 msgstr "(준) Letter"
+
+msgid "Draft font"
+msgstr ""
 
 msgid "Auto LF"
 msgstr "자동 줄바꿈"
@@ -5053,7 +5128,7 @@ msgstr ""
 msgid "Commands"
 msgstr ""
 
-msgid "Show or hide debugger commands (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
 msgstr ""
 
 msgid "Hex bytes"
@@ -5077,13 +5152,13 @@ msgstr ""
 msgid "Memory search"
 msgstr ""
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
 msgstr ""
 
 msgid "Find previous"
 msgstr ""
 
-msgid "Search upwards from the selection (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
 msgstr ""
 
 msgid "Find next"
@@ -5423,6 +5498,12 @@ msgstr ""
 msgid "Handshake Modem Standard"
 msgstr ""
 
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
+msgstr ""
+
 msgid "Automatic (from DTE speed)"
 msgstr ""
 
@@ -5434,6 +5515,9 @@ msgstr ""
 
 msgid "Password"
 msgstr ""
+
+msgid "PPP and SLIP"
+msgstr "PPP 및 SLIP"
 
 msgid "PPP Compression and Encryption"
 msgstr ""
@@ -5480,6 +5564,9 @@ msgstr ""
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr ""
 
+msgid "Calls"
+msgstr "통화"
+
 msgid "Report received DTMF to the host (<DLE>digit)"
 msgstr ""
 
@@ -5516,7 +5603,10 @@ msgstr ""
 msgid "Card:"
 msgstr ""
 
-msgid "Hub:"
+msgid "Hub 1:"
+msgstr ""
+
+msgid "Hub 2:"
 msgstr ""
 
 msgid "Mass storage:"
@@ -5538,6 +5628,9 @@ msgid "4-port USB 1.1 hub"
 msgstr ""
 
 msgid "USB Mass Storage"
+msgstr ""
+
+msgid "USB Hub"
 msgstr ""
 
 msgid "Mount folder as a temporary floppy"
@@ -6527,6 +6620,9 @@ msgstr ""
 msgid "Video capture"
 msgstr ""
 
+msgid "Video capture:"
+msgstr ""
+
 msgid "Direct V-Port input"
 msgstr ""
 
@@ -6696,6 +6792,9 @@ msgid "FM radio"
 msgstr ""
 
 msgid "Odd raster brightness (200-line mode)"
+msgstr ""
+
+msgid "Use GDC microcode"
 msgstr ""
 
 msgid "Linear interpolation (200-line graphics)"
@@ -6887,9 +6986,6 @@ msgstr ""
 msgid "No free channels"
 msgstr ""
 
-msgid "Parallel port"
-msgstr ""
-
 msgid "Mitsumi interface (hosted)"
 msgstr ""
 
@@ -7053,4 +7149,25 @@ msgid "SCSI address"
 msgstr ""
 
 msgid "SCSI IRQ"
+msgstr ""
+
+msgid "Drive type"
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
 msgstr ""

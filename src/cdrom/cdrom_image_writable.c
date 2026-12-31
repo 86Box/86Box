@@ -102,6 +102,7 @@ typedef struct cd_image_writable_t {
     cue_area_t         cue[WIMAGE_MAX_CUE];
     int                cue_num;
     int32_t            cue_end;
+    int                cue_leadin_sub;   /* The host sends the lead-in as 96-byte sub-channel blocks only. */
     int32_t            cue_written;
     int                cue_tracks_num;   /* The track count from before the cue sheet. */
 
@@ -112,10 +113,10 @@ typedef struct cd_image_writable_t {
 static int     wimage_finalize(cd_image_t *img);
 
 #ifdef ENABLE_IMAGE_WRITABLE_LOG
-int image_writable_do_log = ENABLE_WRITABLE_IMAGE_LOG;
+int image_writable_do_log = ENABLE_IMAGE_WRITABLE_LOG;
 
 void
-image_log(void *priv, const char *fmt, ...)
+image_writable_log(void *priv, const char *fmt, ...)
 {
     va_list ap;
 
@@ -651,6 +652,10 @@ static int
 wimage_decode_data_form(const void *local, const uint8_t form,
                         int *data_block_type, int *mode, int *generated)
 {
+#ifdef ENABLE_IMAGE_WRITABLE_LOG
+    const cd_image_t *img = (const cd_image_t *) local;
+#endif
+
     const int sub = form & 0xc0;
 
     *generated = 0;
@@ -748,6 +753,7 @@ wimage_send_cuesheet(const void *local, const uint8_t *buffer, const int len)
 
     wimage_drop_cue(img);
     tracks_num = img->tracks_num;
+    img->cue_leadin_sub = 0;
 
     for (int i = 0; i < len; i += 8) {
         const uint8_t *e       = &(buffer[i]);
@@ -773,8 +779,10 @@ wimage_send_cuesheet(const void *local, const uint8_t *buffer, const int len)
         if ((e[0] & 0x0f) != 0x01)
             continue;
 
-        if (tno == 0x00)
+        if (tno == 0x00) {
+            img->cue_leadin_sub = (((e[3] & 0x3f) == 0x01) && ((e[3] & 0xc0) != 0x00));
             continue;
+        }
 
         if (wimage_decode_data_form(img, e[3], &dbt, &mode, &generated))
             return -1;
@@ -873,6 +881,22 @@ wimage_get_sao_block_type(const void *local, const int32_t sector, int *data_blo
             *data_block_type = img->cue[i].data_block_type;
             return 0;
         }
+
+    /* Hosts also send the lead-in (before the first cue entry) in SAO; it takes the first track's format. */
+    if (sector < img->cue[0].start) {
+        if (img->cue_leadin_sub) {
+            *data_block_type = 0x40;
+            return 0;
+        }
+
+        *data_block_type = img->cue[0].data_block_type;
+        for (int i = 0; i < img->cue_num; i++)
+            if (!img->cue[i].generated) {
+                *data_block_type = img->cue[i].data_block_type;
+                break;
+            }
+        return 0;
+    }
 
     return -1;
 }

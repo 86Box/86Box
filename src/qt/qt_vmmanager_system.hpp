@@ -47,6 +47,7 @@ namespace Display {
         RDisk,
         MO,
         Tape,
+        MD,
         SCSIController,
         StorageController,
         MidiOut,
@@ -55,6 +56,7 @@ namespace Display {
         Parallel,
         Audio,
         Voodoo,
+        VideoCapture,
         NIC,
         Keyboard,
         Mouse,
@@ -62,6 +64,7 @@ namespace Display {
         IsaRtc,
         IsaMem,
         IsaRom,
+        PCMCIA,
         Unknown
     };
     Q_ENUM_NS(Name)

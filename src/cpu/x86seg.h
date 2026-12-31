@@ -79,7 +79,7 @@ typedef struct seg_load_cache_t {
     uintptr_t    *lookup;    /* &readlookup2[addr >> 12] */
     uint64_t      desc;      /* the descriptor read */
     uint32_t      image[5];  /* the first 20 bytes of the x86seg loaded */
-    uint16_t      status_ds; /* the NOTFLAT, NOTWIDE and NOT64K bits */
+    uint16_t      status_ds; /* the NOTFLAT, NOTWIDE, NOTWIDE0 and NOT64K bits */
     uint16_t      status_es; /* seg_load_status() gives for DS and ES */
 } seg_load_cache_t;
 

@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-23 07:22+0000\n"
+"PO-Revision-Date: 2026-12-28 11:17+0000\n"
 "Last-Translator: sharkbyte16 <mjacobs74@protonmail.com>\n"
 "Language-Team: Dutch <https://weblate.86box.net/projects/86box/86box/nl/>\n"
 "Language: nl-NL\n"
@@ -157,7 +157,7 @@ msgid "RGB Color"
 msgstr "RGB kleur"
 
 msgid "RGB (no brown)"
-msgstr "RGN (geen bruin)"
+msgstr "RGB (geen bruin)"
 
 msgid "RGB Grayscale"
 msgstr "RGB grijstinten"
@@ -874,8 +874,20 @@ msgstr "Interne LPT ECP DMA:"
 msgid "Floppy disk controller:"
 msgstr "Diskettecontroller:"
 
+msgid "Floppy disk controller"
+msgstr "Diskettecontroller"
+
 msgid "CD-ROM controller:"
-msgstr "Cd-rom controller:"
+msgstr "Cd-rom-controller:"
+
+msgid "CD-ROM interface"
+msgstr "Cd-rom-interface"
+
+msgid "CD-ROM interface address"
+msgstr "Adres van de cd-rom-interface"
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr "Creative cd-rom-interface (MKE) inschakelen"
 
 msgid "Mitsumi interface"
 msgstr "Mitsumi-interface"
@@ -985,6 +997,15 @@ msgstr "Geïntegreerd"
 msgid "Onboard %1"
 msgstr "Geïntegreerde %1"
 
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr "Geïntegreerde S3 86C928 (1 MB, An/U8W)"
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr "WSN-V MPEG-kaart (MELCO MBO-D, S3 Scenic/MX2)"
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr "WSN-V FM geluidskaart (MELCO SRO-F, YMF288)"
+
 msgid "Onboard controller"
 msgstr "Geïntegreerde controller"
 
@@ -1019,6 +1040,25 @@ msgstr "Koppen:"
 
 msgid "Cylinders:"
 msgstr "Cilinders:"
+
+msgid "Sector size:"
+msgstr "Sectorgrootte:"
+
+msgid "Sector size in bytes"
+msgstr "Sectorgrootte in bytes"
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+"Schijfkopieën met 256-byte sectoren worden alleen aangeboden op PC-98 "
+"machines"
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr "PC-9801-27 gebruikt sectoren van 256 bytes voor SASI harde schijven"
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
+"Bij het aanmaken van schijfkopieën gebruikt deze interface sectoren van 512 "
+"bytes"
 
 msgid "Size (MB):"
 msgstr "Grootte (MB):"
@@ -1089,11 +1129,14 @@ msgstr "Cd-rom:"
 msgid "MO drives"
 msgstr "MO-stations"
 
+msgid "MO:"
+msgstr "MO:"
+
 msgid "MD DATA drives"
 msgstr "MD DATA-stations"
 
-msgid "MO:"
-msgstr "MO:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Verwisselbare schijfstations"
@@ -1298,6 +1341,18 @@ msgstr "Seriële poorten"
 msgid "Serial ports:"
 msgstr "Seriële poorten:"
 
+msgid "Adapters"
+msgstr "Adapters"
+
+msgid "Primary (COM1, COM2)"
+msgstr "Primair (COM1, COM2)"
+
+msgid "Secondary (COM3, COM4)"
+msgstr "Secondair (COM3, COM4)"
+
+msgid "Both"
+msgstr "Beide"
+
 msgid "COM1:"
 msgstr "COM1:"
 
@@ -1379,14 +1434,16 @@ msgstr "Ve&rwijder CompactFlash-kaart"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Kan %1 niet gebruiken als CompactFlash-schijfkopie."
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr "PC Card-brug:"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
+"Intel 82365SL-compatibele PC Card-controllers, zoals die in laptops en op PC "
+"Card-adapterkaarten worden aangetroffen."
 
 msgid "Network:"
 msgstr "Netwerk:"
@@ -1443,7 +1500,7 @@ msgid "Geometry"
 msgstr "Geometrie"
 
 msgid "KB"
-msgstr "KB"
+msgstr "kB"
 
 msgid "Default"
 msgstr "Standaard"
@@ -1552,6 +1609,9 @@ msgstr "Geen"
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 MB (CHS: %2, %3, %4)"
 
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CHS: %2, %3, %4)"
+
 msgid "Floppy %1 (%2): %3"
 msgstr "Diskette %1 (%2): %3"
 
@@ -1596,6 +1656,9 @@ msgstr "MD DATA %1 (%2): %3"
 
 msgid "Welcome to 86Box!"
 msgstr "Welkom bij 86Box!"
+
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr "<html><head/><body><h1>Welkom bij 86Box!</h1><p>Om te beginnen, <a href=\"#newmachine\">maak een nieuwe machine aan</a>.</p></body></html>"
 
 msgid "Internal device"
 msgstr "Intern apparaat"
@@ -1870,10 +1933,10 @@ msgid "1 MB (2HD)"
 msgstr "1 MB (2HD)"
 
 msgid "640 KB (2DD)"
-msgstr "640 KB (2DD)"
+msgstr "640 kB (2DD)"
 
-msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr "BIOS-timercontroles overslaan (CPU-upgrades)"
+msgid "CPU mode"
+msgstr "CPU-modus"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 SASI-interface"
@@ -2422,8 +2485,8 @@ msgstr "Blokapparaat is te groot voor gebruik als harde schijf."
 msgid "Block device detected"
 msgstr "Blokapparaat gedetecteerd"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
-msgstr "Gedetecteerd blokapparaat: %1\nGrootte: %2 MB\nGeometrie: %3 cilinders, %4 koppen, %5 sectoren"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
+msgstr "Gedetecteerd blokapparaat: %1\nGrootte: %2 MB\nGeometrie (CHS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Schrijven van de schijfkopie mislukt."
@@ -2507,7 +2570,7 @@ msgid "Large blocks (2 MB)"
 msgstr "Grote blokken (2 MB)"
 
 msgid "Small blocks (512 KB)"
-msgstr "Kleine blokken (512 KB)"
+msgstr "Kleine blokken (512 kB)"
 
 msgid "VHD files"
 msgstr "VHD-bestanden"
@@ -2540,22 +2603,22 @@ msgid "&CD-ROM %1 (%2): %3"
 msgstr "&Cd-rom %1 (%2): %3"
 
 msgid "160 KB"
-msgstr "160 KB"
+msgstr "160 kB"
 
 msgid "180 KB"
-msgstr "180 KB"
+msgstr "180 kB"
 
 msgid "320 KB"
-msgstr "320 KB"
+msgstr "320 kB"
 
 msgid "360 KB"
-msgstr "360 KB"
+msgstr "360 kB"
 
 msgid "640 KB"
-msgstr "640 KB"
+msgstr "640 kB"
 
 msgid "720 KB"
-msgstr "720 KB"
+msgstr "720 kB"
 
 msgid "1.2 MB"
 msgstr "1,2 MB"
@@ -2688,6 +2751,9 @@ msgstr ""
 
 msgid "Device"
 msgstr "Apparaat"
+
+msgid "Triggers (combined)"
+msgstr "Triggers (gecombineerd)"
 
 msgid "%1 (X axis)"
 msgstr "%1 (X-as)"
@@ -3548,6 +3614,9 @@ msgstr "Gebruik EEPROM-instelling"
 msgid "RTC IRQ"
 msgstr "IRQ van de RTC"
 
+msgid "GLaTICK BIOS extension"
+msgstr "GLaTICK BIOS-extensie"
+
 msgid "RTC Port Address"
 msgstr "Poortadres van de RTC"
 
@@ -3705,16 +3774,16 @@ msgid "EMS 2 Memory Size"
 msgstr "EMS 3 geheugengrootte"
 
 msgid "Range 1 start address (KB)"
-msgstr "Bereik 1 beginadres (KB)"
+msgstr "Bereik 1 beginadres (kB)"
 
 msgid "Range 1 size (KB, 0 = none)"
-msgstr "Bereik 1 grootte (KB, 0 = none)"
+msgstr "Bereik 1 grootte (kB, 0 = geen)"
 
 msgid "Range 2 start address (KB)"
-msgstr "Bereik 2 beginadres (KB)"
+msgstr "Bereik 2 beginadres (kB)"
 
 msgid "Range 2 size (KB, 0 = none)"
-msgstr "Bereik 2 grootte (KB, 0 = none)"
+msgstr "Bereik 2 grootte (kB, 0 = geen)"
 
 msgid "EMS Fast Mode (16-bit EMS)"
 msgstr "EMS snelle modus (16-bit EMS)"
@@ -3751,6 +3820,15 @@ msgstr "260H (standaard)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
 msgstr "Basisgeheugen vullen vanaf (kB, 0 = niet vullen)"
+
+msgid "Fill base memory from (KB)"
+msgstr "Basisgeheugen vullen vanaf (kB)"
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr "Start van het conventionele geheugen (kB, 640 = geen)"
+
+msgid "Conventional fill"
+msgstr "Conventioneel vullen"
 
 msgid "Extended memory start (KB)"
 msgstr "Startadres uitgebreid geheugen (kB)"
@@ -3858,10 +3936,10 @@ msgid "BIOS setting + Hotkeys (off during POST)"
 msgstr "BIOS-instelling + sneltoetsen (niet actief tijdens POST)"
 
 msgid "64 KB starting from F0000"
-msgstr "64 KB vanaf F0000"
+msgstr "64 kB vanaf F0000"
 
 msgid "128 KB starting from E0000 (address MSB inverted, last 64 KB first)"
-msgstr "128 KB vanaf E0000 (geïnverteerd MSB adres, laatste 64 KB eerst)"
+msgstr "128 kB vanaf E0000 (geïnverteerd MSB-adres, laatste 64 kB eerst)"
 
 msgid "Sine"
 msgstr "Sinus"
@@ -3906,22 +3984,22 @@ msgid "Q1 - SMT3(R) Serial"
 msgstr "Q1 - SMT3(R) serieel"
 
 msgid "8 KB"
-msgstr "8 KB"
+msgstr "8 kB"
 
 msgid "32 KB"
-msgstr "32 KB"
+msgstr "32 kB"
 
 msgid "16 KB"
-msgstr "16 KB"
+msgstr "16 kB"
 
 msgid "64 KB"
-msgstr "64 KB"
+msgstr "64 kB"
 
 msgid "Disable BIOS"
 msgstr "BIOS uitschakelen"
 
 msgid "512 KB"
-msgstr "512 KB"
+msgstr "512 kB"
 
 msgid "2 MB"
 msgstr "2 MB"
@@ -3954,7 +4032,7 @@ msgid "SigmaTel STAC9721T (stereo)"
 msgstr "SigmaTel STAC9721T (stereo)"
 
 msgid "256 KB"
-msgstr "256 KB"
+msgstr "256 kB"
 
 msgid "Composite"
 msgstr "Composite"
@@ -4005,7 +4083,7 @@ msgid "Alternate monochrome contrast"
 msgstr "Alternatief monochroom contrast"
 
 msgid "128 KB"
-msgstr "128 KB"
+msgstr "128 kB"
 
 msgid "Monochrome (5151/MDA) (white)"
 msgstr "Monochroom (5151/MDA) (wit)"
@@ -4744,7 +4822,7 @@ msgstr "Rechterkanaal"
 msgid "Allow Flash BIOS Updates"
 msgstr "Flash-BIOS-updates toestaan"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Parallelaansluiting"
 
 msgid "Paper Size"
@@ -4776,6 +4854,9 @@ msgstr "Concept"
 
 msgid "(Near) Letter"
 msgstr "(Bijna) Brief"
+
+msgid "Draft font"
+msgstr "Conceptlettertype"
 
 msgid "Auto LF"
 msgstr "Automatische regelafbreking"
@@ -5116,8 +5197,8 @@ msgstr "Dump…"
 msgid "Commands"
 msgstr "Opdrachten"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "Toon of verberg debuggeropdrachten (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "Toon of verberg debuggeropdrachten (%1)"
 
 msgid "Hex bytes"
 msgstr "Hexadecimale bytes"
@@ -5142,16 +5223,16 @@ msgstr ""
 msgid "Memory search"
 msgstr "Geheugen doorzoeken"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
 msgstr ""
-"Ctrl+F voor focus op dit veld; Enter of F3 voor de volgende "
-"zoekovereenkomst, Shift+F3 voor de vorige."
+"%1 voor focus op dit veld; Enter of F3 voor de volgende "
+"zoekovereenkomst, %2 voor de vorige."
 
 msgid "Find previous"
 msgstr "Vind vorige"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "Vooruit zoeken vanaf de selectie (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "Vooruit zoeken vanaf de selectie (%1)"
 
 msgid "Find next"
 msgstr "Vind volgende"
@@ -5554,6 +5635,12 @@ msgstr "Japan"
 msgid "Handshake Modem Standard"
 msgstr "Modemstandaard voor handshakes"
 
+msgid "Modem Standard"
+msgstr "Modemstandaard"
+
+msgid "V.8bis negotiation"
+msgstr "V.8bis-onderhandeling"
+
 msgid "Automatic (from DTE speed)"
 msgstr "Automatisch (op basis van de DTE-snelheid)"
 
@@ -5565,6 +5652,9 @@ msgstr "Gebruikersnaam"
 
 msgid "Password"
 msgstr "Wachtwoord"
+
+msgid "PPP and SLIP"
+msgstr "PPP en SLIP"
 
 msgid "PPP Compression and Encryption"
 msgstr "PPP Compressie en Encryptie"
@@ -5611,6 +5701,9 @@ msgstr "Verplicht (de beller moet accepteren)"
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr "PPP-keepalive-interval (seconden, 0 = uitgeschakeld)"
 
+msgid "Calls"
+msgstr "Oproepen"
+
 msgid "Report received DTMF to the host (<DLE>digit)"
 msgstr "Ontvangen DTMF-tonen doorgeven aan de host(<DLE>cijfer)"
 
@@ -5647,8 +5740,11 @@ msgstr "TCP-timeout voor verzenden"
 msgid "Card:"
 msgstr "Kaart:"
 
-msgid "Hub:"
-msgstr "Hub:"
+msgid "Hub 1:"
+msgstr "Hub 1:"
+
+msgid "Hub 2:"
+msgstr "Hub 2:"
 
 msgid "Mass storage:"
 msgstr "Massaopslag:"
@@ -5674,6 +5770,9 @@ msgstr "4-poorts USB 1.1-hub"
 
 msgid "USB Mass Storage"
 msgstr "USB-massaopslag"
+
+msgid "USB Hub"
+msgstr "USB-hub"
 
 msgid "Mount folder as a temporary floppy"
 msgstr "Map als tijdelijke diskette koppelen"
@@ -6141,7 +6240,7 @@ msgid "No Drive / Other (720KB, 8 inch)"
 msgstr "Geen station / Overig (720 kB, 8 inch)"
 
 msgid "360KB or 1.2MB"
-msgstr "360KB of 1.2MB"
+msgstr "360 kB of 1.2 MB"
 
 msgid "Drive Position 1 Type"
 msgstr "Type station op positie 1"
@@ -6704,6 +6803,9 @@ msgstr "Uit (CPU-renderer)"
 msgid "Video capture"
 msgstr "Video-opname"
 
+msgid "Video capture:"
+msgstr "Video-opname:"
+
 msgid "Direct V-Port input"
 msgstr "Directe V-Port-invoer"
 
@@ -6876,6 +6978,9 @@ msgstr "FM-radio"
 
 msgid "Odd raster brightness (200-line mode)"
 msgstr "Helderheid van oneven rasterlijnen (modus met 200 lijnen)"
+
+msgid "Use GDC microcode"
+msgstr ""
 
 msgid "Linear interpolation (200-line graphics)"
 msgstr "Lineaire interpolatie (grafische modus met 200 lijnen)"
@@ -7066,9 +7171,6 @@ msgstr "Geen stations"
 msgid "No free channels"
 msgstr "Geen vrije kanalen"
 
-msgid "Parallel port"
-msgstr "Parellelle poort"
-
 msgid "Mitsumi interface (hosted)"
 msgstr "Mitsumi-interface (via hostsysteem)"
 
@@ -7245,3 +7347,24 @@ msgstr "SCSI-adres"
 
 msgid "SCSI IRQ"
 msgstr "SCSI-IRQ"
+
+msgid "Drive type"
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
+msgstr ""

@@ -12,7 +12,8 @@ typedef enum philips_tuner_model_t {
     PHILIPS_TUNER_AUTO, /* Generic capture cards follow the VM's video standard. */
     PHILIPS_TUNER_FI1216, /* Voodoo3 3500 PAL: B/G at 38.9 MHz IF, D/K at 40.125. */
     PHILIPS_TUNER_FM1236,
-    PHILIPS_TUNER_FI1236 /* FI1236 MK2: M/N TV only, no FM */
+    PHILIPS_TUNER_FI1236, /* FI1236 MK2: M/N TV only, no FM */
+    PHILIPS_TUNER_ALPS_TSBH1 /* Alps TSBH1 (S3 Live): M/N TV, bands 01h/02h/08h */
 } philips_tuner_model_t;
 
 typedef struct philips_tuner_t philips_tuner_t;

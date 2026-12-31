@@ -33,6 +33,9 @@ public:
     void restore();
     void save(int soft);
 
+    int currentMouseType() const;
+    int currentTabletType() const;
+
 public slots:
     void onCurrentMachineChanged(int machineId);
 

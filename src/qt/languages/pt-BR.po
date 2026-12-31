@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-21 17:25+0000\n"
+"PO-Revision-Date: 2026-12-29 13:56+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -853,8 +853,20 @@ msgstr "DMA ECP LPT Interna:"
 msgid "Floppy disk controller:"
 msgstr "Controlador de disquete:"
 
+msgid "Floppy disk controller"
+msgstr "Controlador de disquete"
+
 msgid "CD-ROM controller:"
 msgstr "Controlador de CD-ROM:"
+
+msgid "CD-ROM interface"
+msgstr "Interface de CD-ROM"
+
+msgid "CD-ROM interface address"
+msgstr "Endereço da interface de CD-ROM"
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr "Habilitar interface de CD-ROM Creative (MKE)"
 
 msgid "Mitsumi interface"
 msgstr "Interface Mitsumi"
@@ -963,6 +975,15 @@ msgstr "Integrado"
 msgid "Onboard %1"
 msgstr "Integrado %1"
 
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr "S3 86C928 integrado (1 MB, An/U8W)"
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr "Placa WSN-V MPEG (MELCO MBO-D, S3 Scenic/MX2)"
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr "Placa de som WSN-V FM (MELCO SRO-F, YMF288)"
+
 msgid "Onboard controller"
 msgstr "Controlador integrado"
 
@@ -995,6 +1016,23 @@ msgstr "Cabeças:"
 
 msgid "Cylinders:"
 msgstr "Cilindros:"
+
+msgid "Sector size:"
+msgstr "Tamanho de setor:"
+
+msgid "Sector size in bytes"
+msgstr "Tamanho de setor em bytes"
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+"Imagens com tamanho de setor de 256 bytes são oferecidas apenas à máquinas "
+"PC-98"
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr "PC-9801-27 usa setores de 256 bytes para discos rígidos SASI"
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr "A criação de imagem nesta interface usa setores de 512 bytes"
 
 msgid "Size (MB):"
 msgstr "Tamanho (MB):"
@@ -1065,11 +1103,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "Unidades magneto-ópticas"
 
+msgid "MO:"
+msgstr "Magneto-ópticas:"
+
 msgid "MD DATA drives"
 msgstr "Drives MD DATA"
 
-msgid "MO:"
-msgstr "Magneto-ópticas:"
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "Unidades de disco removível"
@@ -1269,6 +1310,18 @@ msgstr "Portas seriais"
 msgid "Serial ports:"
 msgstr "Portas seriais:"
 
+msgid "Adapters"
+msgstr "Adaptadores"
+
+msgid "Primary (COM1, COM2)"
+msgstr "Primário (COM1, COM2)"
+
+msgid "Secondary (COM3, COM4)"
+msgstr "Secundário (COM3, COM4)"
+
+msgid "Both"
+msgstr "Ambos"
+
 msgid "COM1:"
 msgstr "COM1:"
 
@@ -1350,14 +1403,16 @@ msgstr "&Remover cartão CompactFlash"
 msgid "Could not use %1 as a CompactFlash image."
 msgstr "Não é possível usar %1 como uma imagem CompactFlash."
 
-msgid "PCMCIA"
-msgstr "PCMCIA"
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
 msgstr "Ponte PC Card:"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
+"Controladores PC Card compatíveis com Intel 82365SL, como os encontrados em "
+"laptops e placas adaptadoras PC Card."
 
 msgid "Network:"
 msgstr "Rede:"
@@ -1523,6 +1578,9 @@ msgstr "Nenhum"
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 MB (CCS: %2, %3, %4)"
 
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CCS: %2, %3, %4)"
+
 msgid "Floppy %1 (%2): %3"
 msgstr "Disquete %1 (%2): %3"
 
@@ -1567,6 +1625,11 @@ msgstr "MD DATA %1 (%2): %3"
 
 msgid "Welcome to 86Box!"
 msgstr "Bem-vindo ao 86Box!"
+
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr ""
+"<html><head/><body><h1>Bem-vindo ao 86Box!</h1><p>Para começar, <a "
+"href=\"#newmachine\">crie uma nova máquina</a>.</p></body></html>"
 
 msgid "Internal device"
 msgstr "Dispositivo interno"
@@ -1620,7 +1683,7 @@ msgid "Hardware in this machine profile is not supported by this current build o
 msgstr "O hardware neste perfil de máquina não é suportado por esta versão atual do 86Box."
 
 msgid "(and %i others)"
-msgstr "(e %1 outros)"
+msgstr "(e %i outros)"
 
 msgid "Loading the configuration anyway will replace the machine and overwrite the existing configuration."
 msgstr "Carregar a configuração mesmo assim, substituirá a máquina e sobrescreverá a configuração existente."
@@ -1825,8 +1888,8 @@ msgstr "1 MB (2HD)"
 msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
-msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr "Ignorar verificações de temporizador da BIOS (atualizações de CPU)"
+msgid "CPU mode"
+msgstr "Modo de CPU"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Interface SASI NEC PC-9801-27"
@@ -2374,11 +2437,11 @@ msgstr ""
 msgid "Block device detected"
 msgstr "Dispositivo de bloco detectado"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Dispositivo de bloco detectado: %1\n"
 "Tamanho: %2 MB\n"
-"Geometria: %3 cilindros, %4 cabeças, %5 setores"
+"Geometria (CCS): %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Não foi possível gravar a imagem de disco."
@@ -2614,15 +2677,22 @@ msgstr "Modelo de GamePad"
 
 msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
 msgstr ""
+"Os slots 3 and 4 estão encadeados atrás dos slots 1 and 2. Um GamePad-I não "
+"pode hospedar um controlador encadeado."
 
 msgid "GamePad configuration"
 msgstr "Configuração de GamePad"
 
 msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
 msgstr ""
+"O GamePad-I no slot %1 não pode hospedar um controlador encadeado. O "
+"controlador no slot %2 não estará disponível."
 
 msgid "Device"
 msgstr "Dispositivo"
+
+msgid "Triggers (combined)"
+msgstr "Gatilhos (combinados)"
 
 msgid "%1 (X axis)"
 msgstr "%1 (eixo X)"
@@ -3479,6 +3549,9 @@ msgstr "Usar configuração da EEPROM"
 msgid "RTC IRQ"
 msgstr "IRQ RTC"
 
+msgid "GLaTICK BIOS extension"
+msgstr "Extensão de BIOS GLaTICK"
+
 msgid "RTC Port Address"
 msgstr "Endereço Porta RTC"
 
@@ -3681,7 +3754,16 @@ msgid "260H (default)"
 msgstr "260H (padrão)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
-msgstr "Preencher memória base de (KB, 0 = não preencher)"
+msgstr "Preencher memória base a partir de (KB, 0 = não preencher)"
+
+msgid "Fill base memory from (KB)"
+msgstr "Preencher memória base a partir de (KB)"
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr "KB do início da memória convencional (640 = nenhum)"
+
+msgid "Conventional fill"
+msgstr "Preencher convencional"
 
 msgid "Extended memory start (KB)"
 msgstr "Início da memória extendida (KB)"
@@ -4672,7 +4754,7 @@ msgstr "Canal direito"
 msgid "Allow Flash BIOS Updates"
 msgstr "Permitir atualizações de BIOS Flash"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Porta paralela"
 
 msgid "Paper Size"
@@ -4704,6 +4786,9 @@ msgstr "Rascunho"
 
 msgid "(Near) Letter"
 msgstr "(Próxima a) Carta"
+
+msgid "Draft font"
+msgstr "Fonte rascunho"
 
 msgid "Auto LF"
 msgstr "Quebra automática de linha"
@@ -5035,8 +5120,8 @@ msgstr "Despejo…"
 msgid "Commands"
 msgstr "Comandos"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr "Mostrar ou esconder comandos do depurador (Ctrl+D)"
+msgid "Show or hide debugger commands (%1)"
+msgstr "Mostrar ou esconder comandos do depurador (%1)"
 
 msgid "Hex bytes"
 msgstr "Bytes hex"
@@ -5059,14 +5144,14 @@ msgstr "O que procurar: bytes hex brutos, texto, ou um valor hex armazenado em f
 msgid "Memory search"
 msgstr "Pesquisa de memória"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
-msgstr "Ctrl+F foca nesse campo; Enter ou F3 encontra a próxima correspondência, Shift+F3 a anterior."
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
+msgstr "%1 foca nesse campo; Enter ou F3 encontra a próxima correspondência, %2 a anterior."
 
 msgid "Find previous"
 msgstr "Encontrar anterior"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr "Procurar para cima da seleção (Shift+F3)"
+msgid "Search upwards from the selection (%1)"
+msgstr "Procurar para cima da seleção (%1)"
 
 msgid "Find next"
 msgstr "Encontrar próximo"
@@ -5285,8 +5370,8 @@ msgstr "limpo"
 
 msgid "%n breakpoint(s), linear addresses:"
 msgid_plural "%n breakpoints, linear addresses:"
-msgstr[0] "%1 breakpoint, endereços lineares:"
-msgstr[1] "%1 breakpoints, endereços lineares:"
+msgstr[0] "%n breakpoint, endereços lineares:"
+msgstr[1] "%n breakpoints, endereços lineares:"
 
 msgid "Pause the processor before accessing I/O ports."
 msgstr "Pause o processador antes de acessar portas de I/O."
@@ -5435,6 +5520,12 @@ msgstr "Japão"
 msgid "Handshake Modem Standard"
 msgstr "Padrão de Handshake do Modem"
 
+msgid "Modem Standard"
+msgstr "Padrão de Modem"
+
+msgid "V.8bis negotiation"
+msgstr "Negociação V.8bis"
+
 msgid "Automatic (from DTE speed)"
 msgstr "Automático (da velocidade DTE)"
 
@@ -5446,6 +5537,9 @@ msgstr "Usuário"
 
 msgid "Password"
 msgstr "Senha"
+
+msgid "PPP and SLIP"
+msgstr "PPP e SLIP"
 
 msgid "PPP Compression and Encryption"
 msgstr "Compressão e criptografia PPP"
@@ -5492,6 +5586,9 @@ msgstr "Requerido (chamador precisa aceitar)"
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr "Intervalo Keepalive PPP (segundos, 0 = desligado)"
 
+msgid "Calls"
+msgstr "Chamadas"
+
 msgid "Report received DTMF to the host (<DLE>digit)"
 msgstr "Reportar DTMF recebido para o host (<DLE>digito)"
 
@@ -5528,8 +5625,11 @@ msgstr "Tempo limite de envio TCP"
 msgid "Card:"
 msgstr "Placa:"
 
-msgid "Hub:"
-msgstr "Hub:"
+msgid "Hub 1:"
+msgstr "Hub 1:"
+
+msgid "Hub 2:"
+msgstr "Hub 2:"
 
 msgid "Mass storage:"
 msgstr "Armazenamento em massa:"
@@ -5551,6 +5651,9 @@ msgstr "Hub 4-portas USB 1.1"
 
 msgid "USB Mass Storage"
 msgstr "Armazenamento em massa USB"
+
+msgid "USB Hub"
+msgstr "Hub USB"
 
 msgid "Mount folder as a temporary floppy"
 msgstr "Montar pasta como um disquete temporário"
@@ -6544,6 +6647,9 @@ msgstr "Desligado (renderizador CPU)"
 msgid "Video capture"
 msgstr "Captura de vídeo"
 
+msgid "Video capture:"
+msgstr "Captura de vídeo:"
+
 msgid "Direct V-Port input"
 msgstr "Entrada Direct V-Port"
 
@@ -6714,6 +6820,9 @@ msgstr "Rádio FM"
 
 msgid "Odd raster brightness (200-line mode)"
 msgstr "Brilho da varredura ímpar (modo de 200 linhas)"
+
+msgid "Use GDC microcode"
+msgstr ""
 
 msgid "Linear interpolation (200-line graphics)"
 msgstr "Interpolação linear (gráficos de 200 linhas)"
@@ -6904,9 +7013,6 @@ msgstr "Sem drives"
 msgid "No free channels"
 msgstr "Sem canais livres"
 
-msgid "Parallel port"
-msgstr "Porta paralela"
-
 msgid "Mitsumi interface (hosted)"
 msgstr "Interface Mitsumi (hospedada)"
 
@@ -7071,3 +7177,24 @@ msgstr "Endereço SCSI"
 
 msgid "SCSI IRQ"
 msgstr "IRQ SCSI"
+
+msgid "Drive type"
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
+msgstr ""

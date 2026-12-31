@@ -90,6 +90,7 @@ jit_flags_rebuild(void)
         JIT_FLAGS_REBUILD_CASE(FLAGS_SBC8)
         JIT_FLAGS_REBUILD_CASE(FLAGS_SBC16)
         JIT_FLAGS_REBUILD_CASE(FLAGS_SBC32)
+        JIT_FLAGS_REBUILD_CASE(FLAGS_CX5_SHRD16)
         JIT_FLAGS_REBUILD_CASE(FLAGS_SHRD16)
         JIT_FLAGS_REBUILD_CASE(FLAGS_SHRD32)
         default:
@@ -178,6 +179,7 @@ JIT_FLAGS_REBUILD_ZPNA_OP(FLAGS_ADC32)
 JIT_FLAGS_REBUILD_ZPNA_OP(FLAGS_SBC8)
 JIT_FLAGS_REBUILD_ZPNA_OP(FLAGS_SBC16)
 JIT_FLAGS_REBUILD_ZPNA_OP(FLAGS_SBC32)
+JIT_FLAGS_REBUILD_ZPNA_OP(FLAGS_CX5_SHRD16)
 JIT_FLAGS_REBUILD_ZPNA_OP(FLAGS_SHRD16)
 JIT_FLAGS_REBUILD_ZPNA_OP(FLAGS_SHRD32)
 
@@ -221,6 +223,7 @@ void (*const jit_flags_rebuild_zpna_op[FLAGS_SHRD32 + 1])(void) = {
     [FLAGS_SBC8]    = jit_flags_rebuild_zpna_FLAGS_SBC8,
     [FLAGS_SBC16]   = jit_flags_rebuild_zpna_FLAGS_SBC16,
     [FLAGS_SBC32]   = jit_flags_rebuild_zpna_FLAGS_SBC32,
+    [FLAGS_CX5_SHRD16] = jit_flags_rebuild_zpna_FLAGS_CX5_SHRD16,
     [FLAGS_SHRD16]  = jit_flags_rebuild_zpna_FLAGS_SHRD16,
     [FLAGS_SHRD32]  = jit_flags_rebuild_zpna_FLAGS_SHRD32
 };
@@ -297,6 +300,7 @@ JIT_FLAGS_REBUILD_C_OP(FLAGS_ADC32)
 JIT_FLAGS_REBUILD_C_OP(FLAGS_SBC8)
 JIT_FLAGS_REBUILD_C_OP(FLAGS_SBC16)
 JIT_FLAGS_REBUILD_C_OP(FLAGS_SBC32)
+JIT_FLAGS_REBUILD_C_OP(FLAGS_CX5_SHRD16)
 JIT_FLAGS_REBUILD_C_OP(FLAGS_SHRD16)
 JIT_FLAGS_REBUILD_C_OP(FLAGS_SHRD32)
 
@@ -338,6 +342,7 @@ void (*const jit_flags_rebuild_c_op[FLAGS_SHRD32 + 1])(void) = {
     [FLAGS_SBC8]    = jit_flags_rebuild_c_FLAGS_SBC8,
     [FLAGS_SBC16]   = jit_flags_rebuild_c_FLAGS_SBC16,
     [FLAGS_SBC32]   = jit_flags_rebuild_c_FLAGS_SBC32,
+    [FLAGS_CX5_SHRD16] = jit_flags_rebuild_c_FLAGS_CX5_SHRD16,
     [FLAGS_SHRD16]  = jit_flags_rebuild_c_FLAGS_SHRD16,
     [FLAGS_SHRD32]  = jit_flags_rebuild_c_FLAGS_SHRD32
 };
@@ -555,7 +560,7 @@ codegen_flags_known_use(ir_data_t *ir, int cf_kept)
 static int
 flags_read_begin(int src_a, int src_b)
 {
-#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
+#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64 || defined __loongarch_lp64
     if (flags_read_nr == FLAGS_READ_MAX)
         return 0;
     if (((src_a != IREG_INVALID) && !codegen_reg_read_has_room(src_a)) || ((src_b != IREG_INVALID) && !codegen_reg_read_has_room(src_b)))
@@ -822,7 +827,7 @@ flags_op_set_from(ir_data_t *ir, int start, int incdec_too)
 int
 codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
 {
-#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
+#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64 || defined __loongarch_lp64
     int      start = ir->wr_pos;
     int      op    = codegen_flags_changed ? cpu_state.flags_op : FLAGS_UNKNOWN;
     int      is_add;

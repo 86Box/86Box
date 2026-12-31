@@ -18,6 +18,7 @@ void host_x86_AND32_REG_IMM(codeblock_t *block, int dst_reg, uint32_t imm_data);
 void host_x86_AND8_REG_REG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_AND16_REG_REG(codeblock_t *block, int dst_reg, int src_reg);
 void host_x86_AND32_REG_REG(codeblock_t *block, int dst_reg, int src_reg);
+void host_x86_AND64_REG_REG(codeblock_t *block, int dst_reg, int src_reg);
 
 void host_x86_CALL(codeblock_t *block, void *p);
 
@@ -88,7 +89,7 @@ void host_x86_MOV16_REG_ABS(codeblock_t *block, int dst_reg, void *p);
 void host_x86_MOV32_REG_ABS(codeblock_t *block, int dst_reg, void *p);
 void host_x86_MOV64_REG_ABS(codeblock_t *block, int dst_reg, void *p);
 
-void host_x86_MOV8_REG_ABS_REG_REG_SHIFT(codeblock_t *block, int dst_reg, uint32_t addr, int base_reg, int index_reg, int shift);
+void host_x86_MOVZX_REG_ABS_REG_REG_SHIFT_32_8(codeblock_t *block, int dst_reg, uint32_t addr, int base_reg, int index_reg, int shift);
 
 void host_x86_MOV8_REG_BASE_INDEX(codeblock_t *block, int dst_reg, int base_reg, int index_reg);
 void host_x86_MOV16_REG_BASE_INDEX(codeblock_t *block, int dst_reg, int base_reg, int index_reg);

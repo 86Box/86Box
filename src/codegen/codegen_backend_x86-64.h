@@ -57,6 +57,10 @@
    the block (codegen_lazy_stubs_emit). A backend without it writes them
    back before each of those uops. */
 #define CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
+/* Accesses can make the limit test of a segment with base 0 on their slow
+   path (uop_t's late_limits). A backend without it makes every test before
+   the access. */
+#define CODEGEN_BACKEND_HAS_LATE_LIMITS
 void codegen_lazy_stubs_emit(codeblock_t *block);
 /* CMP_IMM_JZ_DEST_COLD, TEST_IMM_JZ_DEST_COLD and FCMP_JWITHIN_DEST_COLD, the
    branches over a cold region (UOP_TYPE_COLD). A backend without them writes

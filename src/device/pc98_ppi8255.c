@@ -6,11 +6,30 @@
 #include <string.h>
 #include <86box/pc98_ppi8255.h>
 
+static uint8_t
+port_c_output_value(const pc98_ppi8255_t *p)
+{
+    uint8_t result = p->latch[2];
+
+    if (p->mode_b == 1) {
+        result = (uint8_t) ((result & ~0x03u) | (p->intr_b ? 0x01u : 0) | ((p->dir_b ? p->ibf_b : p->obf_b) ? 0x02u : 0));
+    }
+    if (p->mode_a == 1) {
+        if (p->dir_a)
+            result = (uint8_t) ((result & ~0x28u) | (p->intr_a ? 0x08u : 0) | (p->ibf_a ? 0x20u : 0));
+        else
+            result = (uint8_t) ((result & ~0x88u) | (p->intr_a ? 0x08u : 0) | (p->obf_a ? 0x80u : 0));
+    } else if (p->mode_a == 2) {
+        result = (uint8_t) ((result & ~0xa8u) | (p->intr_a ? 0x08u : 0) | (p->ibf_a ? 0x20u : 0) | (p->obf_a ? 0x80u : 0));
+    }
+    return result;
+}
+
 static void
 notify_out(pc98_ppi8255_t *p, unsigned port)
 {
     if (p->out_cb)
-        p->out_cb(p->opaque, port, p->latch[port]);
+        p->out_cb(p->opaque, port, (port == 2) ? port_c_output_value(p) : p->latch[port]);
 }
 
 static void
@@ -147,6 +166,19 @@ set_mode(pc98_ppi8255_t *p, uint8_t v)
     notify_out(p, 2);
     notify_intr(p, 0, 0);
     notify_intr(p, 1, 0);
+
+    if (p->mode_a && (p->dir_a || p->mode_a == 2) && !p->stb_a) {
+        p->latch[0] = sample_port(p, 0);
+        p->ibf_a    = 1;
+        recalc_a(p);
+        notify_out(p, 2);
+    }
+    if (p->mode_b == 1 && p->dir_b && !p->stb_b) {
+        p->latch[1] = sample_port(p, 1);
+        p->ibf_b    = 1;
+        recalc_b(p);
+        notify_out(p, 2);
+    }
 }
 
 static void
@@ -182,18 +214,20 @@ pc98_ppi8255_read(pc98_ppi8255_t *p, unsigned reg)
     if (reg == 2)
         return port_c_value(p);
     if (reg == 0) {
-        if (p->mode_a && p->dir_a) {
+        if (p->mode_a && (p->dir_a || p->mode_a == 2)) {
             uint8_t v = p->latch[0];
             p->ibf_a  = 0;
             recalc_a(p);
+            notify_out(p, 2);
             return v;
         }
-        return p->dir_a || p->mode_a == 2 ? sample_port(p, 0) : p->latch[0];
+        return p->dir_a ? sample_port(p, 0) : p->latch[0];
     }
     if (p->mode_b && p->dir_b) {
         uint8_t v = p->latch[1];
         p->ibf_b  = 0;
         recalc_b(p);
+        notify_out(p, 2);
         return v;
     }
     return p->dir_b ? sample_port(p, 1) : p->latch[1];
@@ -216,15 +250,17 @@ pc98_ppi8255_write(pc98_ppi8255_t *p, unsigned reg, uint8_t value)
         return;
     }
     p->latch[reg] = value;
-    if (reg == 0 && p->mode_a && !p->dir_a) {
+    notify_out(p, reg);
+    if (reg == 0 && p->mode_a && (!p->dir_a || p->mode_a == 2)) {
         p->obf_a = 0;
         recalc_a(p);
+        notify_out(p, 2);
     }
     if (reg == 1 && p->mode_b && !p->dir_b) {
         p->obf_b = 0;
         recalc_b(p);
+        notify_out(p, 2);
     }
-    notify_out(p, reg);
 }
 
 void
@@ -238,9 +274,12 @@ pc98_ppi8255_strobe_a(pc98_ppi8255_t *p, int level)
 {
     uint8_t old = p->stb_a;
     p->stb_a    = !!level;
-    if (!old && p->stb_a && p->dir_a) {
+    if (old && !p->stb_a && p->mode_a && (p->dir_a || p->mode_a == 2)) {
         p->latch[0] = sample_port(p, 0);
         p->ibf_a    = 1;
+        recalc_a(p);
+        notify_out(p, 2);
+        return;
     }
     recalc_a(p);
 }
@@ -249,8 +288,12 @@ pc98_ppi8255_ack_a(pc98_ppi8255_t *p, int level)
 {
     uint8_t old = p->ack_a;
     p->ack_a    = !!level;
-    if (!old && p->ack_a && !p->dir_a)
+    if (old && !p->ack_a && p->mode_a && (!p->dir_a || p->mode_a == 2)) {
         p->obf_a = 1;
+        recalc_a(p);
+        notify_out(p, 2);
+        return;
+    }
     recalc_a(p);
 }
 void
@@ -258,9 +301,12 @@ pc98_ppi8255_strobe_b(pc98_ppi8255_t *p, int level)
 {
     uint8_t old = p->stb_b;
     p->stb_b    = !!level;
-    if (!old && p->stb_b && p->dir_b) {
+    if (old && !p->stb_b && p->mode_b == 1 && p->dir_b) {
         p->latch[1] = sample_port(p, 1);
         p->ibf_b    = 1;
+        recalc_b(p);
+        notify_out(p, 2);
+        return;
     }
     recalc_b(p);
 }
@@ -269,7 +315,11 @@ pc98_ppi8255_ack_b(pc98_ppi8255_t *p, int level)
 {
     uint8_t old = p->ack_b;
     p->ack_b    = !!level;
-    if (!old && p->ack_b && !p->dir_b)
+    if (old && !p->ack_b && p->mode_b == 1 && !p->dir_b) {
         p->obf_b = 1;
+        recalc_b(p);
+        notify_out(p, 2);
+        return;
+    }
     recalc_b(p);
 }

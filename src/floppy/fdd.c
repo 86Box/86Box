@@ -1330,6 +1330,22 @@ fdd_reset(void)
     fdd_tape_init();
 }
 
+/* Four select lines with no drive on them, for a controller that finds the drive
+   table full. The ids lie past the table's: no media or tape uses them. */
+fdd_drive_t *
+fdd_no_drives_init(void)
+{
+    fdd_drive_t *drv = calloc(4, sizeof(fdd_drive_t));
+
+    for (uint8_t i = 0; i < 4; i++) {
+        drv[i].id    = FDD_NUM + i;
+        drv[i].empty = 1;
+        timer_add(&drv[i].poll_time, fdd_poll, &drv[i], 0);
+    }
+
+    return drv;
+}
+
 void
 fdd_readsector(void *priv, const int sector, const int track, const int side,
                const int density, const int sector_size)

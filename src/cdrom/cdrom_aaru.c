@@ -400,7 +400,7 @@ aaru_image_read_sector(const void *local, UNUSED(uint8_t *buffer), UNUSED(uint32
                                                                  ioctl->dev->seek_pos : sector);
     raw_track_info_t       *rti           = (raw_track_info_t *) (ioctl->full_toc + 4);
     const raw_track_info_t *ct            = &(rti[track]);
-    const uint32_t          start         = (ct->pm * 60 * 75) + (ct->ps * 75) + ct->pf;
+    uint32_t                start         = (ct->pm * 60 * 75) + (ct->ps * 75) + ct->pf;
     int                     ret           = 1;
     int                     m, s, f;
     uint8_t                 mode = 0, form = 0;
@@ -409,12 +409,26 @@ aaru_image_read_sector(const void *local, UNUSED(uint8_t *buffer), UNUSED(uint32
 
     memset(buffer, 0, 2448);
 
+    if (sector == 0xFFFFFFFF)
+        lba = ioctl->dev->seek_pos;
+
+    /* The pre-gap of the first track is before LBA 0 and is silence. */
+    const int32_t signed_lba = (int32_t) lba;
+    if ((signed_lba < 0) && (signed_lba >= -150)) {
+        const int first = aaru_image_get_track(ioctl, 0);
+
+        if (first < 0)
+            return -1;
+
+        track = first;
+        ct    = &(rti[track]);
+        start = (ct->pm * 60 * 75) + (ct->ps * 75) + ct->pf;
+        goto generate_subchannel;
+    }
+
     /* For starters: Yes, negative numbers have the signed bit (here, bit 31) set. */
     if (track & (1 << 31))
         return -1;
-
-    if (sector == 0xFFFFFFFF)
-        lba = ioctl->dev->seek_pos;
 
     /* Use the resolved LBA, not the raw sector argument (which may be ~0u). */
     aaru_image_get_track_mode(ioctl, (int64_t) lba, &mode, &form);
@@ -535,7 +549,10 @@ generate_subchannel:
     buffer[2352 + 1] = bin2bcd(ct->point);
     pregap_length = aaru_image_get_pregap_length(ioctl, ct->point);
 
-    if (pregap_length && ((lba + 150) - start) < pregap_length) {
+    if (signed_lba < 0) {
+        buffer[2352 + 2] = 0;
+        FRAMES_TO_MSF((int32_t) (start - (signed_lba + 150) - 1), &m, &s, &f);
+    } else if (pregap_length && ((lba + 150) - start) < pregap_length) {
         /*
            Pre-gap sector relative frame addresses count from
            the pregap length downwards.
@@ -549,7 +566,7 @@ generate_subchannel:
     buffer[2352 + 3] = bin2bcd(m);
     buffer[2352 + 4] = bin2bcd(s);
     buffer[2352 + 5] = bin2bcd(f);
-    FRAMES_TO_MSF(lba + 150, &m, &s, &f);
+    FRAMES_TO_MSF((int32_t) (signed_lba + 150), &m, &s, &f);
     buffer[2352 + 7] = bin2bcd(m);
     buffer[2352 + 8] = bin2bcd(s);
     buffer[2352 + 9] = bin2bcd(f);

@@ -161,6 +161,10 @@ public:
 	// configure an override
 	void override(ssg_override &override) { m_override = &override; }
 
+	// 86Box: use a board's own 32-entry level-to-amplitude table; it must
+	// outlive the engine
+	void set_amplitudes(int16_t const *amplitudes) { m_amplitudes = amplitudes; }
+
 	// reset our status
 	void reset();
 
@@ -200,6 +204,7 @@ private:
 	uint32_t m_noise_state;                 // current noise state
 	ssg_registers m_regs;                   // registers
 	ssg_override *m_override;               // override interface
+	int16_t const *m_amplitudes;            // 86Box: board's amplitude table, or null
 };
 
 }

@@ -243,7 +243,7 @@ static int op0F00_common(uint32_t fetchdat, UNUSED(int ea32))
             }
             addr        = (sel & ~7) + gdt.base;
             limit       = readmemw(0, addr) + ((readmemb(0, addr + 6) & 0xf) << 16);
-            base        = (readmemw(0, addr + 2)) | (readmemb(0, addr + 4) << 16) | (readmemb(0, addr + 7) << 24);
+            base        = (readmemw(0, addr + 2)) | (readmemb(0, addr + 4) << 16) | ((uint32_t) readmemb(0, addr + 7) << 24);
             access      = readmemb(0, addr + 5);
             ar_high     = readmemb(0, addr + 6);
             granularity = readmemb(0, addr + 6) & 0x80;
@@ -298,7 +298,7 @@ static int op0F00_common(uint32_t fetchdat, UNUSED(int ea32))
             }
             addr        = (sel & ~7) + gdt.base;
             limit       = readmemw(0, addr) + ((readmemb(0, addr + 6) & 0xf) << 16);
-            base        = (readmemw(0, addr + 2)) | (readmemb(0, addr + 4) << 16) | (readmemb(0, addr + 7) << 24);
+            base        = (readmemw(0, addr + 2)) | (readmemb(0, addr + 4) << 16) | ((uint32_t) readmemb(0, addr + 7) << 24);
             access      = readmemb(0, addr + 5);
             ar_high     = readmemb(0, addr + 6);
             granularity = readmemb(0, addr + 6) & 0x80;
@@ -468,6 +468,8 @@ op0F01_common(UNUSED(uint32_t fetchdat), int is32, int is286, UNUSED(int ea32))
             SEG_CHECK_WRITE(cpu_state.ea_seg);
             CHECK_WRITE_EA(6); /* the limit and the base */
             seteaw(gdt.limit);
+            if (cpu_state.abrt)
+                return 1;
             base = gdt.base; // is32 ? gdt.base : (gdt.base & 0xffffff);
             if (is286)
                 base |= 0xff000000;
@@ -480,6 +482,8 @@ op0F01_common(UNUSED(uint32_t fetchdat), int is32, int is286, UNUSED(int ea32))
             SEG_CHECK_WRITE(cpu_state.ea_seg);
             CHECK_WRITE_EA(6); /* the limit and the base */
             seteaw(idt.limit);
+            if (cpu_state.abrt)
+                return 1;
             base = idt.base;
             if (is286)
                 base |= 0xff000000;

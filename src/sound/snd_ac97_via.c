@@ -683,8 +683,8 @@ ac97_via_update_stereo(ac97_via_t *dev, ac97_via_sgd_t *sgd)
     int32_t l = (((sgd->out_l * sgd->vol_l) >> 15) * dev->master_vol_l) >> 15;
     int32_t r = (((sgd->out_r * sgd->vol_r) >> 15) * dev->master_vol_r) >> 15;
 #else
-    int32_t l = (((sgd->out_l * sgd->vol_l) / 208925) * dev->master_vol_l) >> 15;
-    int32_t r = (((sgd->out_r * sgd->vol_r) / 208925) * dev->master_vol_r) >> 15;
+    int32_t l = ((((int64_t) sgd->out_l * sgd->vol_l) / 208925) * dev->master_vol_l) >> 15;
+    int32_t r = ((((int64_t) sgd->out_r * sgd->vol_r) / 208925) * dev->master_vol_r) >> 15;
 #endif
 
     if (l < -32768)
@@ -1265,8 +1265,9 @@ ac97_via_filter_cd_audio(int channel, double *buffer, void *priv)
     const ac97_via_t *dev = (ac97_via_t *) priv;
     double            c;
     double            volume = channel ? dev->cd_vol_r : dev->cd_vol_l;
+    const double      master = channel ? dev->master_vol_r : dev->master_vol_l;
 
-    c       = ((*buffer) * volume) / 65536.0;
+    c       = (((*buffer) * volume) / 65536.0) * (master / 32767.0);
     *buffer = c;
 }
 

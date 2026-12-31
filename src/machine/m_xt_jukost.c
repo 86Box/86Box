@@ -69,8 +69,7 @@
 #define JUKO_ST_HIDDEN_BASE      0xa0000u
 #define JUKO_ST_HIDDEN_END       0x100000u
 
-#define JUKO_CPU_477_SPEED       4772728
-#define JUKO_CPU_120_SPEED       12000000
+#define JUKO_ST_TURBO_CLOCK      12000000
 
 typedef struct juko_st_t {
     /* 0xE0 port: 0 -- default mapping, 1 -- alternate mapping. Reads as 0xFF */
@@ -90,9 +89,6 @@ typedef struct juko_st_t {
      * Note: wait states not yet implemented -- only reading-writing the port.
      */
     uint8_t         ws_latch;
-
-    int cpu_477_index;
-    int cpu_120_index;
 
     mem_mapping_t   window_mapping;
 } juko_st_t;
@@ -114,22 +110,6 @@ juko_st_log(const char *fmt, ...)
 #else
 # define juko_st_log(fmt, ...)
 #endif
-
-static int
-juko_st_find_cpu_by_speed(int speed)
-{
-    int i = 0;
-
-    while (cpu_f->cpus[i].cpu_type) {
-        if (cpu_is_eligible(cpu_f, i, machine) &&
-            cpu_f->cpus[i].rspeed == speed)
-            return i;
-
-        i++;
-    }
-
-    return -1;
-}
 
 static inline int
 juko_st_alt_mapping_enabled(const juko_st_t *dev)
@@ -249,29 +229,22 @@ juko_st_read(uint16_t port, void *priv)
 }
 
 static void
-juko_st_set_turbo(juko_st_t *dev, uint8_t val)
+juko_st_set_turbo(uint8_t val)
 {
     switch (val) {
         case 0x00:
             /* Follow hardware switch. Set as always on for simplicity */
-            if (dev->cpu_120_index >= 0)
-                cpu_dynamic_switch(dev->cpu_120_index);
+            cpu_set_input_clock(JUKO_ST_TURBO_CLOCK);
             break;
 
         case 0x02:
             /* Turbo ON: 12 MHz */
-            if (dev->cpu_120_index >= 0)
-                cpu_dynamic_switch(dev->cpu_120_index);
-            else
-                cpu_dynamic_switch(cpu);  /* fallback */
+            cpu_set_input_clock(JUKO_ST_TURBO_CLOCK);
             break;
 
         case 0x03:
             /* Turbo OFF / normal: 4.77 MHz */
-            if (dev->cpu_477_index >= 0)
-                cpu_dynamic_switch(dev->cpu_477_index);
-            else
-                cpu_dynamic_switch(0);    /* fallback */
+            cpu_set_input_clock(CPU_CLOCK_XT);
             break;
 
         default:
@@ -307,7 +280,7 @@ juko_st_write(uint16_t port, uint8_t val, void *priv)
 
             dev->turbo_latch = val;
 
-            juko_st_set_turbo(dev, val);
+            juko_st_set_turbo(val);
 
             break;
 
@@ -334,7 +307,7 @@ juko_st_reset(void *priv)
     dev->e0_latch = 0xFE;
     juko_st_update_mapping(dev);
     dev->turbo_latch = 0x00;
-    juko_st_set_turbo(dev, dev->turbo_latch);
+    juko_st_set_turbo(dev->turbo_latch);
     dev->ws_latch = 0xF5; /* Default value returned by hardware */
 }
 
@@ -390,15 +363,6 @@ juko_st_init(UNUSED(const device_t *info))
     dev = (juko_st_t *) calloc(1, sizeof(juko_st_t));
     if (dev == NULL)
         return NULL;
-
-    dev->cpu_477_index = juko_st_find_cpu_by_speed(JUKO_CPU_477_SPEED);
-    dev->cpu_120_index  = juko_st_find_cpu_by_speed(JUKO_CPU_120_SPEED);
-
-    if (dev->cpu_477_index < 0)
-        juko_st_log("Juko ST: 4.77 MHz CPU speed not available\n");
-
-    if (dev->cpu_120_index < 0)
-        juko_st_log("Juko ST: 12 MHz CPU speed not available\n");
 
     /*
      * One always-enabled overlay mapping.

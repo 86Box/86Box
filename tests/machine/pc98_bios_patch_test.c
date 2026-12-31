@@ -88,14 +88,9 @@ test_sasi_rom(const char *directory)
 int
 main(int argc, char **argv)
 {
-    uint8_t image[0x8000], snapshot[0x8000];
+    uint8_t image[0x1000], snapshot[0x1000];
     memset(image, 0xa5, sizeof(image));
     memcpy(snapshot, image, sizeof(image));
-    CHECK(pc98_bios_patch_da_timer(NULL, 0x8000) == PC98_BIOS_PATCH_UNSUPPORTED);
-    CHECK(pc98_bios_patch_da_timer(image, 0x7fff) == PC98_BIOS_PATCH_UNSUPPORTED);
-    CHECK(pc98_bios_patch_da_timer(image, 0x8001) == PC98_BIOS_PATCH_UNSUPPORTED);
-    CHECK(pc98_bios_patch_da_timer(image, sizeof(image)) == PC98_BIOS_PATCH_UNSUPPORTED);
-    CHECK(!memcmp(image, snapshot, sizeof(image)));
     CHECK(pc98_bios_patch_sasi(NULL, 0x1000, 1) == PC98_BIOS_PATCH_UNSUPPORTED);
     CHECK(pc98_bios_patch_sasi(image, 0x0fff, 1) == PC98_BIOS_PATCH_UNSUPPORTED);
     CHECK(pc98_bios_patch_sasi(image, 0x1001, 1) == PC98_BIOS_PATCH_UNSUPPORTED);
@@ -104,27 +99,6 @@ main(int argc, char **argv)
     if (argc == 3 && !strcmp(argv[1], "--sasi"))
         return test_sasi_rom(argv[2]);
 
-    /* Synthetic DA ITF. Reject a mismatched patch site without changing any bytes. */
-    image[0xd4b] = 0x75;
-    image[0xdbd] = image[0xdd1] = image[0xdfd] = 0x74;
-    image[0xd4c] = image[0xdbe] = image[0xdd2] = image[0xdfe] = 0x0a;
-    image[0x7fec] = image[0x7fed] = 0;
-    static const uint8_t original_timeout[] = {
-        0xbe, 0x68, 0x1d, 0xbc, 0x2e, 0x0e, 0xe9, 0x8f, 0x10, 0xf4
-    };
-    memcpy(image + 0xe25, original_timeout, sizeof(original_timeout));
-    image[0xdfe] ^= 1;
-    memcpy(snapshot, image, sizeof(image));
-    CHECK(pc98_bios_patch_da_timer(image, sizeof(image)) == PC98_BIOS_PATCH_UNSUPPORTED);
-    CHECK(!memcmp(image, snapshot, sizeof(image)));
-    image[0xdfe] ^= 1;
-    CHECK(pc98_bios_patch_da_timer(image, sizeof(image)) == PC98_BIOS_PATCH_APPLIED);
-    CHECK(image[0xd4b] == 0xeb && image[0xdbd] == 0xeb && image[0xdd1] == 0xeb && image[0xdfd] == 0xeb);
-    CHECK(image[0xe25] == 0xb0 && image[0xe29] == 0xeb && image[0xe2f] == 0xa5);
-    check_lanes(image, sizeof(image));
-    memcpy(snapshot, image, sizeof(image));
-    CHECK(pc98_bios_patch_da_timer(image, sizeof(image)) == PC98_BIOS_PATCH_ALREADY_APPLIED);
-    CHECK(!memcmp(image, snapshot, sizeof(image)));
     printf("%u synthetic checks, %u failures\n", checks, failures);
     return failures ? 1 : 0;
 }

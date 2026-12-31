@@ -2,20 +2,14 @@
 #ifndef VIDEO_PC98_WAB_H
 #define VIDEO_PC98_WAB_H
 
-enum {
-    PC98_WAB_B3,
-    PC98_WAB_B,
-    PC98_WAB_A2,
-    PC98_WAB_MELCO_WAB_S,
-    PC98_WAB_MELCO_WSN_A2F,
-    PC98_WAB_MELCO_WSN_A4F,
-    PC98_WAB_IODATA_GA98NB1,
-    PC98_WAB_IODATA_GA98NB2,
-    PC98_WAB_IODATA_GA98NB4,
-    PC98_WAB_MELCO_WSN_V2,
-    PC98_WAB_MELCO_WSN_V4,
-    PC98_WAB_IODATA_GA1280A
-};
+typedef struct pc98_wab_model_t {
+    const device_t *device;
+    const char     *description;
+    const char     *legacy_id;
+} pc98_wab_model_t;
+
+extern const pc98_wab_model_t  pc98_wab_models[];
+extern const pc98_wab_model_t *pc98_wab_get_model(const char *name);
 
 /* 98 graphics modes that use memory a C-bus window accelerator may also
    decode: in 16-colour mode E0000h-E7FFFh is the fourth graphics plane, and

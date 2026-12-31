@@ -57,6 +57,7 @@ public:
 
     // Server functions
     bool        startServer();
+    void        stopServer();
     void        serverConnectionReceived();
     void        serverReceivedMessage();
     void        serverSendMessage(VMManagerProtocol::ManagerMessage protocol_message, const QJsonObject &params = QJsonObject()) const;

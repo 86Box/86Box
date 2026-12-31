@@ -48,6 +48,7 @@ private slots:
 private:
     Ui::HarddiskDialog *ui;
     bool                existingImageDialog;
+    bool                fileReady_ = false;
     bool                restoreDefaultFormatAfterSasi = false;
     uint32_t            existingSectorSize_ = 512;
 
@@ -77,10 +78,11 @@ private:
     bool checkAndAdjustHeads();
     bool checkAndAdjustSectors();
     uint32_t sectorSize() const;
-    bool sasiIsPc98() const;
+    void updateSectorSizeOptions();
     void recalcSize();
     void recalcSelection();
     void refreshSpeeds();
+    void updateOkButton();
 
     SettingsCompleter *scSpeed;
 };

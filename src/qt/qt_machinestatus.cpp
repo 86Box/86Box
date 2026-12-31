@@ -48,6 +48,7 @@ extern "C" {
 #include <86box/indicator.h>
 #include <86box/config.h>
 #include <86box/board_led.h>
+#include <86box/char_courier.h>
 #include <86box/runctl.h>
 
 extern volatile int fdcinited;
@@ -71,6 +72,7 @@ extern int          is_dynarec_active(void);
 #include "qt_pccard_menu.hpp"
 
 #include <array>
+#include <vector>
 
 extern MainWindow *main_window;
 
@@ -343,34 +345,82 @@ PixmapSetEmptyActive::load(const QIcon &icon)
 }
 }
 
-/* A board LED: a lit or dark green lamp. */
+/* A board LED: a lit or dark lamp in the machine's colour. */
 static QPixmap
-boardLedPixmap(bool on)
+boardLedPixmap(bool on, uint32_t color)
 {
-    QPixmap  pixmap(pixmap_size);
-    QPainter painter;
+    QPixmap      pixmap(pixmap_size);
+    QPainter     painter;
+    const QColor lit(static_cast<int>((color >> 16) & 0xff),
+                     static_cast<int>((color >> 8) & 0xff),
+                     static_cast<int>(color & 0xff));
+    const QColor dark = lit.darker(300);
 
     pixmap.fill(Qt::transparent);
     painter.begin(&pixmap);
+    painter.setBrush(on ? lit : dark);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(QPen(QColor(0x20, 0x20, 0x20), 1));
-    painter.setBrush(on ? QColor(0x40, 0xe0, 0x40) : QColor(0x20, 0x48, 0x20));
     painter.drawEllipse(QRectF(3.5, 3.5, pixmap_size.width() - 7, pixmap_size.height() - 7));
     painter.end();
 
     return pixmap;
 }
 
+static const char *const courierLampNames[COURIER_LAMP_MAX] = { "AA", "CD", "OH", "RD", "SD", "TR", "MR", "RS", "CS", "SYN", "ARQ", "NS", "B1", "B2", "HS" };
+
+/* What is on each panel, left to right. The I-modem has a SYN too, but which of
+   its outputs that is, is not known. */
+static const std::vector<int> courierPanel     = { COURIER_LAMP_HS, COURIER_LAMP_AA, COURIER_LAMP_CD, COURIER_LAMP_OH, COURIER_LAMP_RD, COURIER_LAMP_SD,
+                                                   COURIER_LAMP_TR, COURIER_LAMP_MR, COURIER_LAMP_RS, COURIER_LAMP_CS, COURIER_LAMP_SYN, COURIER_LAMP_ARQ };
+static const std::vector<int> courierIsdnPanel = { COURIER_LAMP_B1, COURIER_LAMP_B2, COURIER_LAMP_AA, COURIER_LAMP_CD, COURIER_LAMP_NS, COURIER_LAMP_RD,
+                                                   COURIER_LAMP_SD, COURIER_LAMP_TR, COURIER_LAMP_MR, COURIER_LAMP_RS, COURIER_LAMP_CS, COURIER_LAMP_ARQ };
+
+/* The front panel of a Courier modem: a row of red lamps over their names.
+   They are drawn at the screen's own resolution, or the names would be too
+   small to read. */
+static QPixmap
+courierLampsPixmap(int lamps, qreal scale, const QColor &text)
+{
+    constexpr int narrow = 14;
+    constexpr int wide   = 21; /* three letters */
+    const auto    width  = [](int i) { return (strlen(courierLampNames[i]) > 2) ? wide : narrow; };
+    const auto   &panel  = (lamps & COURIER_LAMPS_ISDN) ? courierIsdnPanel : courierPanel;
+    int           total  = 0;
+
+    for (int i : panel)
+        total += width(i);
+
+    QPixmap pixmap(QSize(total, pixmap_size.height()) * scale);
+    pixmap.setDevicePixelRatio(scale);
+    pixmap.fill(Qt::transparent);
+
+    QPainter painter(&pixmap);
+    QFont    font = painter.font();
+    font.setPixelSize(8);
+    painter.setFont(font);
+
+    int x = 0;
+    for (int i : panel) {
+        const int  w  = width(i);
+        const bool on = lamps & (1 << i);
+
+        painter.fillRect(QRect(x + (w - 8) / 2, 1, 8, 4), on ? QColor(0xff, 0x30, 0x20) : QColor(0x50, 0x18, 0x14));
+        painter.setPen(text);
+        painter.drawText(QRect(x, 6, w, 10), Qt::AlignCenter, courierLampNames[i]);
+        x += w;
+    }
+
+    return pixmap;
+}
+
 struct MachineStatus::States {
-    Pixmaps pixmaps;
-    QPixmap board_led_on;
-    QPixmap board_led_off;
+    Pixmaps                            pixmaps;
+    std::array<QPixmap, BOARD_LED_MAX> board_led_on;
+    std::array<QPixmap, BOARD_LED_MAX> board_led_off;
 
     States(QObject *parent)
     {
-        board_led_on  = boardLedPixmap(true);
-        board_led_off = boardLedPixmap(false);
-
         pixmaps.cartridge.load(QIcon(":/settings/qt/icons/cartridge.ico"));
         pixmaps.cassette.load(QIcon(":/settings/qt/icons/cassette.ico"));
         pixmaps.floppy_disabled.normal                  = QIcon(":/settings/qt/icons/floppy_disabled.ico").pixmap(pixmap_size);
@@ -410,7 +460,7 @@ struct MachineStatus::States {
            drive shows a stick (the mass storage adapter has its own disk
            icon), an empty USB port a socket. */
         for (int i = 0; i < USB_SLOTS; i++)
-            pixmaps.usb[i].load(QIcon(QString(":/settings/qt/icons/%1.ico").arg(usb_slot_internal_name(i))));
+            pixmaps.usb[i].load(QIcon(QString(":/settings/qt/icons/%1.ico").arg(usb_slot_is_hub(i) ? "usb_hub_4port" : usb_slot_internal_name(i))));
         pixmaps.usb_flash.load(QIcon(":/settings/qt/icons/usb_flash.ico"));
         pixmaps.usb_port.load(QIcon(":/settings/qt/icons/usb_port.ico"));
         pixmaps.usb_active.load(QIcon(":/settings/qt/icons/usb_port.ico"));
@@ -565,6 +615,41 @@ struct MachineStatus::States {
 
     std::array<std::unique_ptr<QLabel>, BOARD_LED_MAX> board_leds;
     std::array<int, BOARD_LED_MAX>                     board_led_shown;
+    std::array<std::unique_ptr<QLabel>, SERIAL_MAX>    courier_lamps;
+    std::array<int, SERIAL_MAX>                        courier_lamps_shown;
+
+    void showCourierLamps(int port, int lamps)
+    {
+        auto &label = courier_lamps[port];
+
+        courier_lamps_shown[port] = lamps;
+        label->setPixmap(courierLampsPixmap(lamps, label->devicePixelRatioF(), label->palette().color(QPalette::WindowText)));
+
+        QString tip = (port == (SERIAL_MAX - 1)) ? tr("Courier modem (ISA)") : tr("Courier modem (COM%1)").arg(port + 1);
+        if (!(lamps & COURIER_LAMPS_ONLINE))
+            tip += QStringLiteral("\n") + tr("The modem's ROM files are missing");
+        else
+            switch ((lamps >> COURIER_LAMPS_ACCOUNT) & 7) {
+                case COURIER_ACCOUNT_TRYING:
+                    tip += QStringLiteral("\n") + tr("SIP: registering");
+                    break;
+                case COURIER_ACCOUNT_REGISTERED:
+                    tip += QStringLiteral("\n") + tr("SIP: registered");
+                    break;
+                case COURIER_ACCOUNT_REFUSED:
+                    tip += QStringLiteral("\n") + tr("SIP: the server refused the user name or password");
+                    break;
+                case COURIER_ACCOUNT_NO_ANSWER:
+                    tip += QStringLiteral("\n") + tr("SIP: the server does not answer");
+                    break;
+                case COURIER_ACCOUNT_NO_ADDRESS:
+                    tip += QStringLiteral("\n") + tr("SIP: there is no server of that name");
+                    break;
+                default:
+                    break;
+            }
+        label->setToolTip(tip);
+    }
 };
 
 MachineStatus::MachineStatus(QObject *parent)
@@ -655,7 +740,7 @@ MachineStatus::hasAnySCSI()
 bool
 MachineStatus::pcmciaHasSCSI()
 {
-    if (!pcmcia_enabled)
+    if (pcmcia_controller_type == PCMCIA_CONTROLLER_NONE)
         return false;
     for (int s = 0; s < pcmcia_socket_count(); s++) {
         if (pcmcia_card_is_scsi(pcmcia_card_type[s]))
@@ -786,7 +871,7 @@ MachineStatus::iterateNIC(const std::function<void(int)> &cb)
     }
     /* A PC network card: its socket's link, after the Network settings' four. */
     for (int s = 0; s < pcmcia_socket_count(); s++) {
-        if (pcmcia_enabled && pcmcia_card_is_network(pcmcia_card_type[s]))
+        if ((pcmcia_controller_type != PCMCIA_CONTROLLER_NONE) && pcmcia_card_is_network(pcmcia_card_type[s]))
             cb(NET_CARD_MAX + s);
     }
 }
@@ -890,8 +975,20 @@ MachineStatus::refreshIcons()
     for (size_t i = 0; i < BOARD_LED_MAX; i++) {
         if (d->board_leds[i] && (d->board_led_shown[i] != board_led_get(i))) {
             d->board_led_shown[i] = board_led_get(i);
-            d->board_leds[i]->setPixmap(d->board_led_shown[i] ? d->board_led_on : d->board_led_off);
+            d->board_leds[i]->setPixmap(d->board_led_shown[i] ? d->board_led_on[i] : d->board_led_off[i]);
         }
+    }
+
+    /* RD and SD are taken on every tick, so that a byte shows for one. */
+    for (int i = 0; i < SERIAL_MAX; i++) {
+        const int lamps = courier_lamps_take(i);
+        if (sbar_initialized && ((lamps >= 0) != !!d->courier_lamps[i])) {
+            /* A modem was plugged in or unplugged without a hard reset. */
+            ui_sb_update_panes();
+            break;
+        }
+        if ((lamps >= 0) && d->courier_lamps[i] && (lamps != d->courier_lamps_shown[i]))
+            d->showCourierLamps(i, lamps);
     }
 
     if (d->dynarec) {
@@ -1033,6 +1130,10 @@ MachineStatus::refresh(QStatusBar *sbar)
     for (size_t i = 0; i < BOARD_LED_MAX; i++) {
         sbar->removeWidget(d->board_leds[i].get());
         d->board_leds[i].reset();
+    }
+    for (auto &lamps : d->courier_lamps) {
+        sbar->removeWidget(lamps.get());
+        lamps.reset();
     }
     sbar->removeWidget(d->pccard.get());
 
@@ -1400,17 +1501,29 @@ MachineStatus::refresh(QStatusBar *sbar)
     }
 
     for (int i = 0; i < board_led_count(); i++) {
+        const uint32_t color  = board_led_get_color(i);
+        d->board_led_on[i]    = boardLedPixmap(true, color);
+        d->board_led_off[i]   = boardLedPixmap(false, color);
         d->board_leds[i]      = std::make_unique<QLabel>();
         d->board_led_shown[i] = board_led_get(i);
-        d->board_leds[i]->setPixmap(d->board_led_shown[i] ? d->board_led_on : d->board_led_off);
+        d->board_leds[i]->setPixmap(d->board_led_shown[i] ? d->board_led_on[i] : d->board_led_off[i]);
         d->board_leds[i]->setToolTip((board_led_count() > 1) ? tr("Board LED %1").arg(i + 1) : tr("Board LED"));
         sbar->addWidget(d->board_leds[i].get());
+    }
+
+    for (int i = 0; i < SERIAL_MAX; i++) {
+        const int lamps = courier_lamps_take(i);
+        if (lamps < 0)
+            continue;
+        d->courier_lamps[i] = std::make_unique<QLabel>();
+        sbar->addWidget(d->courier_lamps[i].get());
+        d->showCourierLamps(i, lamps);
     }
 
     /* The PC Card icon, while a PC Card controller is fitted: a click opens
        the sockets' menu. */
     d->pccard.reset();
-    if (pcmcia_enabled && pcCardMenu) {
+    if ((pcmcia_controller_type != PCMCIA_CONTROLLER_NONE) && pcCardMenu) {
         d->pccard = std::make_unique<ClickableLabel>();
         connect(d->pccard.get(), &ClickableLabel::clicked, this, [this](QPoint pos) {
             QMenu *m = this->pcCardMenu->menu();

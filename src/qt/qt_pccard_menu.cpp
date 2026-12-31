@@ -34,6 +34,7 @@
 extern "C" {
 #include <86box/86box.h>
 #include <86box/config.h>
+#include <86box/device.h>
 #include <86box/pcmcia.h>
 }
 
@@ -83,7 +84,7 @@ PcCardMenu::buildMenu()
         auto         *grp = new QActionGroup(sub);
 
         for (int t = 0; t < pcmcia_card_count(); t++) {
-            if (pcmcia_card_is_cf(t) || !pcmcia_card_fits_socket(t, s))
+            if (pcmcia_card_is_cf(t) || !pcmcia_card_fits_socket(t, s) || !device_available(pcmcia_card_get_device(t)))
                 continue;
             QAction *a = sub->addAction((t == 0) ? tr("Empty (take the card out)") : QString::fromUtf8(pcmcia_card_get_name(t)));
             a->setCheckable(true);

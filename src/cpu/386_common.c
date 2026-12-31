@@ -192,11 +192,11 @@ int opcode_min_length[256] = { 2, 2, 2, 2, 2, 3, 1, 1, 2, 2, 2, 2, 2, 3, 1, 2,  
                            2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 2, 1, 1, 1, 1,   /* 0xex */
                            1, 1, 1, 1, 1, 1, 2, 2, 1, 1, 1, 1, 1, 1, 2, 2 }; /* 0xfx */
 
-/* 0 = no, 1 = always, 2 = depends on second opcode, 3 = depends on mod/rm */
-int lock_legal[256]    = { 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 2,   /* 0x0x */
-                           1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0,   /* 0x1x */
-                           1, 1, 1, 1, 1, 1, 4, 0, 1, 1, 1, 1, 1, 1, 4, 0,   /* 0x2x */
-                           1, 1, 1, 1, 1, 1, 4, 0, 0, 0, 0, 0, 0, 0, 4, 0,   /* 0x3x */
+/* 0 = no, 1 = with memory, 2 = depends on second opcode, 3 = depends on mod/rm */
+int lock_legal[256]    = { 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 2,   /* 0x0x */
+                           1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0,   /* 0x1x */
+                           1, 1, 0, 0, 0, 0, 4, 0, 1, 1, 0, 0, 0, 0, 4, 0,   /* 0x2x */
+                           1, 1, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 4, 0,   /* 0x3x */
                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   /* 0x4x */
                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   /* 0x5x */
                            0, 0, 0, 0, 4, 4, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0,   /* 0x6x */
@@ -220,7 +220,7 @@ int lock_legal_0f[256] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   /* 
                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   /* 0x7x */
                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   /* 0x8x */
                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   /* 0x9x */
-                           0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0,   /* 0xax */
+                           0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0,   /* 0xax */
                            1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 3, 1, 0, 0, 0, 0,   /* 0xbx */
                            1, 1, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0,   /* 0xcx */
                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   /* 0xdx */
@@ -228,7 +228,7 @@ int lock_legal_0f[256] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   /* 
                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }; /* 0xfx */
 
 /* (modrm >> 3) & 0x07 */
-int lock_legal_ba[8]   = { 0, 0, 0, 0, 1, 1, 1, 1 };
+int lock_legal_ba[8]   = { 0, 0, 0, 0, 0, 1, 1, 1 };
 
 /* (modrm >> 3) & 0x07 */
 int lock_legal_c7[8]   = { 0, 1, 0, 0, 0, 0, 0, 0 };
@@ -516,7 +516,7 @@ is_lock_legal(uint32_t fetchdat)
 
         legal = lock_legal[fetch_dat.b[0]];
         if (legal == 1)
-            legal = 1; // ((fetch_dat.b[1] >> 6) != 0x03);    /* reg is illegal */
+            legal = ((fetch_dat.b[1] >> 6) != 0x03);    /* reg is illegal */
         else if (legal == 2) {
             legal = lock_legal_0f[fetch_dat.b[1]];
             if (legal == 1)
@@ -816,6 +816,10 @@ smm_seg_load(x86seg *s)
         s->checked = s->seg ? 1 : 0;
     else
         s->checked = 1;
+
+    /* A null data segment is saved with the base its load gave it */
+    s->null_sel = (s != &cpu_state.seg_cs) && (s != &cpu_state.seg_ss) && (cr0 & 1) && !(cpu_state.eflags & VM_FLAG) &&
+                  !(s->seg & 0xfffc) && (s->base == 0xffffffff);
 
     if (s == &cpu_state.seg_cs)
         set_use32(s->ar_high & 0x40);
@@ -1801,7 +1805,7 @@ enter_smm(int in_hlt)
 
     cr4 = 0;
 
-    dr[7] = 0x400;
+    dr[7] = cpu_dr7_value(0);
     cpu_dr7_update();
 
     if (is_cxsmm) {
@@ -1824,12 +1828,13 @@ enter_smm(int in_hlt)
         smm_seg_load(&cpu_state.seg_cs);
         mem_held_release();
     } else {
-        cpu_state.pc             = 0x8000;
-        cpu_state.seg_ds.seg     = 0x00000000;
-        cpu_state.seg_ds.base    = 0x00000000;
-        cpu_state.seg_ds.limit   = 0xffffffff;
-        cpu_state.seg_ds.access  = 0x93;
-        cpu_state.seg_ds.ar_high = 0x80;
+        cpu_state.pc              = 0x8000;
+        cpu_state.seg_ds.seg      = 0x00000000;
+        cpu_state.seg_ds.base     = 0x00000000;
+        cpu_state.seg_ds.limit    = 0xffffffff;
+        cpu_state.seg_ds.access   = 0x93;
+        cpu_state.seg_ds.ar_high  = 0x80;
+        cpu_state.seg_ds.null_sel = 0;
 
         memcpy(&cpu_state.seg_es, &cpu_state.seg_ds, sizeof(x86seg));
         memcpy(&cpu_state.seg_ss, &cpu_state.seg_ds, sizeof(x86seg));
@@ -2512,7 +2517,7 @@ sysenter(UNUSED(uint32_t fetchdat))
     codegen_flat_ss = codegen_wide_ss = 0;
 #endif
 
-    cpu_cur_status &= ~(CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTWIDESS | CPU_STATUS_V86);
+    cpu_cur_status &= ~(CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTWIDESS | CPU_STATUS_NOTWIDE0SS | CPU_STATUS_V86);
     cpu_cur_status |= (CPU_STATUS_USE32 | CPU_STATUS_STACK32 | CPU_STATUS_NOT64K /* | CPU_STATUS_PMODE*/);
     set_use32(1);
     set_stack32(1);
@@ -2597,7 +2602,7 @@ sysexit(UNUSED(uint32_t fetchdat))
     codegen_flat_ss = codegen_wide_ss = 0;
 #endif
 
-    cpu_cur_status &= ~(CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTWIDESS /* | CPU_STATUS_V86*/);
+    cpu_cur_status &= ~(CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTWIDESS | CPU_STATUS_NOTWIDE0SS /* | CPU_STATUS_V86*/);
     cpu_cur_status |= (CPU_STATUS_USE32 | CPU_STATUS_STACK32 | CPU_STATUS_PMODE);
     flushmmucache_ring3();
     set_use32(1);
@@ -2657,7 +2662,7 @@ syscall_op(UNUSED(uint32_t fetchdat))
     codegen_flat_ss = codegen_wide_ss = 0;
 #endif
 
-    cpu_cur_status &= ~(CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTWIDESS | CPU_STATUS_V86);
+    cpu_cur_status &= ~(CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTWIDESS | CPU_STATUS_NOTWIDE0SS | CPU_STATUS_V86);
     cpu_cur_status |= (CPU_STATUS_USE32 | CPU_STATUS_STACK32 | CPU_STATUS_PMODE | CPU_STATUS_NOT64K);
     set_use32(1);
     set_stack32(1);
@@ -2716,7 +2721,7 @@ sysret(UNUSED(uint32_t fetchdat))
     codegen_flat_ss = codegen_wide_ss = 0;
 #endif
 
-    cpu_cur_status &= ~(CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTWIDESS /* | CPU_STATUS_V86*/);
+    cpu_cur_status &= ~(CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTWIDESS | CPU_STATUS_NOTWIDE0SS /* | CPU_STATUS_V86*/);
     cpu_cur_status |= (CPU_STATUS_USE32 | CPU_STATUS_STACK32 | CPU_STATUS_PMODE);
     flushmmucache_ring3();
     set_use32(1);

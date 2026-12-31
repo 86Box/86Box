@@ -669,6 +669,16 @@ nic_eeprom_init(eepro100_t *s)
     eeprom_contents[EEPROM_ID] |= 0x0001; /* RJ-45 connector */
     /* Primary PHY record: device type 7 (82555) in bits 13:8, MDI address 1. */
     eeprom_contents[EEPROM_PHY_ID] = 0x0701;
+    /* Word Ah: a valid EEPROM, with the 1229h device ID (bit 7), whose words
+       Bh and Ch give the subsystem IDs, and Wake on LAN mode (bit 5), which
+       drivers look for before they offer it. The ER part has no Wake on LAN. */
+    if (s->info->power_management) {
+        eeprom_contents[0x0a] = EEPROM_ID_VALID | EEPROM_ID_ALT;
+        if (s->device != i82559ER)
+            eeprom_contents[0x0a] |= EEPROM_ID_WOL;
+        eeprom_contents[0x0b] = s->info->subsystem_id;
+        eeprom_contents[0x0c] = s->info->subsystem_vendor_id;
+    }
     for (i = 0; i < EEPROM_SIZE - 1; i++) {
         sum += eeprom_contents[i];
     }
@@ -714,8 +724,13 @@ nic_reset(void *opaque)
 
     nic_selective_reset(s);
 
-    /* The IA reverts to the broadcast address and the hash table is cleared. */
+    /* The IA reverts to the broadcast address and the hash table is cleared.
+       In Wake on LAN mode (EEPROM word Ah bit 5) it is the EEPROM's until an
+       IA Setup command, so that a Magic Packet wakes the machine without a
+       driver (82559 data sheet, table 1). */
     memset(s->mac, 0xff, sizeof(s->mac));
+    if (s->info->power_management && ((s->eeprom->contents[0x0a] & (BITS(15, 14) | EEPROM_ID_WOL)) == (EEPROM_ID_VALID | EEPROM_ID_WOL)))
+        memcpy(s->mac, s->eeprom->contents, sizeof(s->mac));
     memset(&s->mult[0], 0, sizeof(s->mult));
 
     memcpy(s->configuration, eepro100_config_default, sizeof(s->configuration));
@@ -879,7 +894,7 @@ tx_command(eepro100_t *s)
         uint8_t tbd_count = 0;
         uint32_t tx_buffer_address;
         uint16_t tx_buffer_size;
-        uint16_t tx_buffer_el;
+        uint16_t tx_buffer_el = 0;
 
         if (s->has_extended_tcb_support && !(s->configuration[6] & BIT(4))) {
             for (; (tbd_count < 2) && (tbd_count < s->tx.tbd_count); tbd_count++) {
@@ -899,7 +914,8 @@ tx_command(eepro100_t *s)
             }
         }
         tbd_address = tbd_array;
-        for (; tbd_count < s->tx.tbd_count; tbd_count++) {
+        /* Nothing of the array is read after an end of list in the TCB itself. */
+        for (; !(tx_buffer_el & 0x8000) && (tbd_count < s->tx.tbd_count); tbd_count++) {
             tx_buffer_address = ldl_le_pci_dma(s, tbd_address);
             tx_buffer_el      = lduw_le_pci_dma(s, tbd_address + 4);
             tx_buffer_size    = tx_buffer_el & 0x7fff;
@@ -2435,6 +2451,7 @@ nic_init(const device_t *info)
     s->pci_revision = device_info->revision;
     s->pci_subsystem_id = device_info->subsystem_id;
     s->pci_subsystem_vendor_id = device_info->subsystem_vendor_id;
+    s->info = device_info;
 
     s->eeprom = calloc(1, offsetof(eeprom_t, contents) + sizeof(s->eeprom->contents));
     s->eeprom->size = EEPROM_SIZE;

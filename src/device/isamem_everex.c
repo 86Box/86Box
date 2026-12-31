@@ -45,7 +45,7 @@
 #define EV178_TABLE    (4 * EV178_WINDOWS)
 
 #ifdef ENABLE_ISAMEM_EVEREX_LOG
-int isamem_everex_do_log = ENABLE_ISAMEM_EVEREX_LOG;
+uint8_t isamem_everex_do_log = ENABLE_ISAMEM_EVEREX_LOG;
 
 static void
 everex_log(void *priv, const char *fmt, ...)
@@ -240,7 +240,7 @@ ev158_in(uint16_t port, void *priv)
             ret = dev->set[s].reg[port >> 14];
     }
 
-    everex_log(dev->log, "EV-158A: in  %04X = %02X\n", port, ret);
+    everex_log(dev->log, "[%04X:%08X] EV-158A: read(%04X) = %02X\n", CS, cpu_state.pc, port, ret);
 
     return ret;
 }
@@ -251,7 +251,7 @@ ev158_out(uint16_t port, uint8_t val, void *priv)
     everex_t *dev = (everex_t *) priv;
     int       p   = port >> 14;
 
-    everex_log(dev->log, "EV-158A: out %04X, %02X\n", port, val);
+    everex_log(dev->log, "[%04X:%08X] EV-158A: write(%04X, %02X)\n", CS, cpu_state.pc, port, val);
 
     for (int s = 0; s < dev->nsets; s++) {
         ev158_set_t *set = &dev->set[s];
@@ -324,7 +324,7 @@ ev178_in(uint16_t port, void *priv)
         case 14: ret = dev->first_addr; break;
     }
 
-    everex_log(dev->log, "EV-178: in  %04X = %02X\n", port, ret);
+    everex_log(dev->log, "[%04X:%08X] EV-178: read(%04X) = %02X\n", CS, cpu_state.pc, port, ret);
 
     return ret;
 }
@@ -335,7 +335,7 @@ ev178_out(uint16_t port, uint8_t val, void *priv)
     everex_t *dev = (everex_t *) priv;
     int       reg = port - dev->base;
 
-    everex_log(dev->log, "EV-178: out %04X, %02X\n", port, val);
+    everex_log(dev->log, "[%04X:%08X] EV-178: write(%04X, %02X)\n", CS, cpu_state.pc, port, val);
 
     switch (reg) {
         case 0: dev->index = (dev->index & 0xf00) | val; break;

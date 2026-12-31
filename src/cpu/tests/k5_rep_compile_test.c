@@ -42,6 +42,7 @@ int            is486;
 int            is_k5;
 int            cpu_block_end;
 int            max_version_refcount;
+int            codegen_reg_in_place;
 x86seg        *op_ea_seg;
 void          *codegen_rep_rout[2][3][2];
 uint64_t       dirty_ir_regs[2];
@@ -99,6 +100,7 @@ uint32_t       addr64a_2[8];
 cpu_events_t   cpu_events;
 uint8_t        high_page;
 int            mem_held_num;
+uint32_t       mem_logical_addr;
 uintptr_t      mmut_hit_r;
 uintptr_t      mmut_hit_w;
 uint32_t       mmut_hit_r_page;
@@ -143,6 +145,31 @@ page_t *
 mem_held_write_page(uint32_t page)
 {
     (void) page;
+    abort();
+}
+
+int
+mem_walk_keep(mem_walk_t *w, uint32_t addr, int write)
+{
+    (void) w;
+    (void) addr;
+    (void) write;
+    abort();
+}
+
+int
+mem_walk_holds(const mem_walk_t *w)
+{
+    (void) w;
+    abort();
+}
+
+void
+mem_walk_again(const mem_walk_t *w, uint32_t addr, uint32_t *a64)
+{
+    (void) w;
+    (void) addr;
+    (void) a64;
     abort();
 }
 

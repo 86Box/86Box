@@ -21,10 +21,4 @@ readable without a seek.
 
 Creating absent tracks, changing the number or order of IDs, changing sector
 sizes and reconstructing the D88 offset table remain unsupported. Persistence
-uses the existing D88 writeback path; this change does not add crash-atomic file
-replacement or change how host write failures are reported.
-
-The standalone `tests/floppy/d88` suite exercises FORMAT through the native PC-98
-ports and production FDC/D86F/backend, in normal and turbo modes on both heads.
-Synthetic-image comparisons check the full file after accepted and rejected
-commands; READ ID/READ DATA check immediate visibility and reopened media.
+uses the D88 writeback path, which does not provide crash-atomic replacement.

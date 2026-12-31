@@ -60,18 +60,27 @@ rom_log(const char *fmt, ...)
 static void
 add_path(rom_path_t *list, const char *path)
 {
-    rom_path_t *rom_path = calloc(1, sizeof(rom_path_t));
+    if (!path || !*path)
+        return;
 
-    /* Save the path, turning it into absolute if needed. */
+    rom_path_t *rom_path = calloc(1, sizeof(rom_path_t));
+    if (!rom_path)
+        return;
+
     if (!path_abs((char *) path)) {
-        plat_getcwd(rom_path->path, sizeof(rom_path->path));
-        path_append_filename(rom_path->path, rom_path->path, path);
-    } else {
-        strncpy(rom_path->path, path, sizeof(rom_path->path) - 1);
+        plat_getcwd(rom_path->path, sizeof(rom_path->path) - 1);
+        if (!rom_path->path[0]) {
+            free(rom_path);
+            return;
+        }
     }
 
-    /* Ensure the path ends with a separator. */
-    path_slash(rom_path->path);
+    if (!path_join(rom_path->path, sizeof(rom_path->path), rom_path->path, path) ||
+        !path_join(rom_path->path, sizeof(rom_path->path), rom_path->path, "")) {
+        free(rom_path);
+        return;
+    }
+    path_normalize(rom_path->path);
 
     /* Iterate to the end of the list. */
     if (list->path[0] != '\0') {
@@ -126,54 +135,37 @@ rom_check(const char *fn)
     return ret;
 }
 
-void
-rom_get_full_path(char *dest, const char *fn)
+static void
+get_full_path(char *dest, size_t size, const char *fn, const char *prefix, const rom_path_t *paths)
 {
-    char temp[1024] = { 0 };
+    const size_t len = strlen(prefix);
 
-    dest[0] = 0x00;
-
-    if (!strncmp(fn, "roms/", 5)) {
-        /* Relative path */
-        for (rom_path_t *rom_path = &rom_paths; rom_path != NULL; rom_path = rom_path->next) {
-            path_append_filename(temp, rom_path->path, fn + 5);
-
-            if (rom_check(temp)) {
-                strcpy(dest, temp);
-                return;
-            }
-        }
-
+    if (!size)
         return;
-    } else {
-        /* Absolute path */
-        strcpy(dest, fn);
+
+    dest[0] = '\0';
+    if (strncmp(fn, prefix, len)) {
+        path_copy(dest, size, fn);
+        return;
     }
+
+    for (; paths; paths = paths->next) {
+        if (paths->path[0] && path_join(dest, size, paths->path, fn + len) && rom_check(dest))
+            return;
+    }
+    dest[0] = '\0';
 }
 
 void
-asset_get_full_path(char *dest, const char *fn)
+rom_get_full_path(char *dest, size_t size, const char *fn)
 {
-    char temp[1024] = { 0 };
+    get_full_path(dest, size, fn, "roms/", &rom_paths);
+}
 
-    dest[0] = 0x00;
-
-    if (!strncmp(fn, "assets/", 7)) {
-        /* Relative path */
-        for (rom_path_t *asset_path = &asset_paths; asset_path != NULL; asset_path = asset_path->next) {
-            path_append_filename(temp, asset_path->path, fn + 7);
-
-            if (rom_check(temp)) {
-                strcpy(dest, temp);
-                return;
-            }
-        }
-
-        return;
-    } else {
-        /* Absolute path */
-        strcpy(dest, fn);
-    }
+void
+asset_get_full_path(char *dest, size_t size, const char *fn)
+{
+    get_full_path(dest, size, fn, "assets/", &asset_paths);
 }
 
 FILE *
@@ -188,7 +180,8 @@ rom_fopen(const char *fn, char *mode)
     if (!strncmp(fn, "roms/", 5)) {
         /* Relative path */
         for (rom_path_t *rom_path = &rom_paths; rom_path != NULL; rom_path = rom_path->next) {
-            path_append_filename(temp, rom_path->path, fn + 5);
+            if (!path_join(temp, sizeof(temp), rom_path->path, fn + 5))
+                continue;
 
             if ((fp = plat_fopen(temp, mode)) != NULL)
                 return fp;
@@ -213,7 +206,8 @@ asset_fopen(const char *fn, char *mode)
     if (!strncmp(fn, "assets/", 7)) {
         /* Relative path */
         for (rom_path_t *asset_path = &asset_paths; asset_path != NULL; asset_path = asset_path->next) {
-            path_append_filename(temp, asset_path->path, fn + 7);
+            if (!path_join(temp, sizeof(temp), asset_path->path, fn + 7))
+                continue;
 
             if ((fp = plat_fopen(temp, mode)) != NULL)
                 return fp;
@@ -234,23 +228,17 @@ rom_getfile(const char *fn, char *s, int size)
     if (!strncmp(fn, "roms/", 5)) {
         /* Relative path */
         for (rom_path_t *rom_path = &rom_paths; rom_path != NULL; rom_path = rom_path->next) {
-            path_append_filename(temp, rom_path->path, fn + 5);
+            if (!path_join(temp, sizeof(temp), rom_path->path, fn + 5))
+                continue;
 
-            if (plat_file_check(temp)) {
-                strncpy(s, temp, size);
-                return 1;
-            }
+            if (plat_file_check(temp))
+                return (size > 0) && path_copy(s, size, temp);
         }
 
         return 0;
     } else {
         /* Absolute path */
-        if (plat_file_check(fn)) {
-            strncpy(s, fn, size);
-            return 1;
-        }
-
-        return 0;
+        return (size > 0) && plat_file_check(fn) && path_copy(s, size, fn);
     }
 }
 
@@ -262,23 +250,17 @@ asset_getfile(const char *fn, char *s, int size)
     if (!strncmp(fn, "assets/", 7)) {
         /* Relative path */
         for (rom_path_t *asset_path = &asset_paths; asset_path != NULL; asset_path = asset_path->next) {
-            path_append_filename(temp, asset_path->path, fn + 7);
+            if (!path_join(temp, sizeof(temp), asset_path->path, fn + 7))
+                continue;
 
-            if (plat_file_check(temp)) {
-                strncpy(s, temp, size);
-                return 1;
-            }
+            if (plat_file_check(temp))
+                return (size > 0) && path_copy(s, size, temp);
         }
 
         return 0;
     } else {
         /* Absolute path */
-        if (plat_file_check(fn)) {
-            strncpy(s, fn, size);
-            return 1;
-        }
-
-        return 0;
+        return (size > 0) && plat_file_check(fn) && path_copy(s, size, fn);
     }
 }
 
@@ -293,7 +275,8 @@ rom_present(const char *fn)
     if (!strncmp(fn, "roms/", 5)) {
         /* Relative path */
         for (rom_path_t *rom_path = &rom_paths; rom_path != NULL; rom_path = rom_path->next) {
-            path_append_filename(temp, rom_path->path, fn + 5);
+            if (!path_join(temp, sizeof(temp), rom_path->path, fn + 5))
+                continue;
 
             if (plat_file_check(temp))
                 return 1;
@@ -317,7 +300,8 @@ asset_present(const char *fn)
     if (!strncmp(fn, "assets/", 7)) {
         /* Relative path */
         for (rom_path_t *asset_path = &asset_paths; asset_path != NULL; asset_path = asset_path->next) {
-            path_append_filename(temp, asset_path->path, fn + 7);
+            if (!path_join(temp, sizeof(temp), asset_path->path, fn + 7))
+                continue;
 
             if (plat_file_check(temp))
                 return 1;

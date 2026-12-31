@@ -71,6 +71,7 @@ extern "C" {
 #include "qt_settingsfloppycdrom.hpp"
 #include "qt_settingsotherremovable.hpp"
 #include "qt_settingsotherperipherals.hpp"
+#include "qt_settingspcmcia.hpp"
 
 #include "qt_preferences.hpp"
 
@@ -101,6 +102,7 @@ static const QVector<PagedDialog::Page> settingsPages = {
     { "Hard disks",              "hard_disk"               },
     { "Floppy & CD-ROM drives",  "floppy_and_cdrom_drives" },
     { "Other removable devices", "other_removable_devices" },
+    { "PCMCIA",                  "pcmcia"                  },
     { "Other peripherals",       "other_peripherals"       },
 };
 
@@ -123,6 +125,7 @@ Settings::Settings(QWidget *parent)
     harddisks          = nullptr;
     floppyCdrom        = nullptr;
     otherRemovable     = nullptr;
+    pcmcia             = nullptr;
     otherPeripherals   = nullptr;
 
     pageStack()->addWidget(machine);
@@ -139,9 +142,11 @@ void
 Settings::aboutToShowPage(int index)
 {
     ensurePage(index);
+    /* A machine setting can add or take away the PC Card dock. */
+    if (pcmcia != nullptr)
+        pcmcia->refresh();
 }
 
-/* A page takes the place of its placeholder in the stack. */
 void
 Settings::refreshUsbPages(int id)
 {
@@ -153,6 +158,7 @@ Settings::refreshUsbPages(int id)
         storageControllers->onCurrentMachineChanged(id);
 }
 
+/* A page takes the place of its placeholder in the stack. */
 void
 Settings::placePage(int index, QWidget *page)
 {
@@ -347,15 +353,26 @@ Settings::ensurePage(int index)
                 placePage(PAGE_OTHER, otherPeripherals);
                 connect(machine, &SettingsMachine::currentMachineChanged, otherPeripherals,
                         &SettingsOtherPeripherals::onCurrentMachineChanged);
+                if (machineId != ::machine)
+                    otherPeripherals->onCurrentMachineChanged(machineId);
+            }
+            break;
+
+        case PAGE_PCMCIA:
+            if (pcmcia == nullptr) {
+                pcmcia = new SettingsPcmcia(this);
+                placePage(PAGE_PCMCIA, pcmcia);
+                connect(machine, &SettingsMachine::currentMachineChanged, pcmcia,
+                        &SettingsPcmcia::onCurrentMachineChanged);
                 /* A CardBus USB card gives the machine a USB bus too, and the
                    Ports page lists USB devices as well. */
-                connect(otherPeripherals, &SettingsOtherPeripherals::usbBusChanged, this, [this](int id) {
+                connect(pcmcia, &SettingsPcmcia::usbBusChanged, this, [this](int id) {
                     refreshUsbPages(id);
                     if (ports != nullptr)
                         ports->refreshUsbLists();
                 });
                 if (machineId != ::machine)
-                    otherPeripherals->onCurrentMachineChanged(machineId);
+                    pcmcia->onCurrentMachineChanged(machineId);
             }
             break;
 
@@ -434,9 +451,9 @@ Settings::currentLptEnabled(int port) const
 int
 Settings::currentPcmciaCard(int s) const
 {
-    if (otherPeripherals != nullptr)
-        return otherPeripherals->pcmciaCard(s);
-    return pcmcia_enabled ? pcmcia_card_type[s] : 0;
+    if (pcmcia != nullptr)
+        return pcmcia->socketCard(s);
+    return (pcmcia_controller_type != PCMCIA_CONTROLLER_NONE) ? pcmcia_card_type[s] : 0;
 }
 
 void
@@ -454,6 +471,7 @@ Settings::save(int soft)
     harddisks->save(soft);
     floppyCdrom->save(soft);
     otherRemovable->save(soft);
+    pcmcia->save(soft);
     otherPeripherals->save(soft);
 }
 
@@ -495,6 +513,7 @@ Settings::accept()
     changed |= harddisks->changed();
     changed |= floppyCdrom->changed();
     changed |= otherRemovable->changed();
+    changed |= pcmcia->changed();
     changed |= otherPeripherals->changed();
 
     if ((changed & SETTINGS_REQUIRE_HARD_RESET) && confirm_save && !settings_only) {

@@ -1,60 +1,52 @@
-# PC-9801VX device timing and compatibility rollback
+# PC-9801VX firmware and bus timing
 
-Reference target for device timing: the motherboard with an 8 or 10 MHz
-80286. CPU upgrades require a separate bus/cache relationship. This code
-does not establish whole-machine cycle accuracy or hardware equivalence.
+## Firmware
 
-## Stock CPU wait-state restoration
+The VX loads one system ROM set from `machines/pc9801vx/` in the ROM root.
+An explicitly selected, complete four-chip set takes priority. Otherwise
+`pc98_ipl_load()` looks for `ipl.rom` (30000h bytes), then the pair
+`itf.rom` (8000h) and `bios.rom` (18000h), then the first complete chip
+set in the order below.
 
-The earlier wait-state implementation was rolled back after it slowed CPU
-upgrades. In particular, the video wrapper's `is286` flag also covers later
-386/486 cores. The previous CPU/VRAM model is now restored only for the native
-`pc9801vx` machine with the Intel `286` family, `CPU_286`, an 8 or 10 MHz
-catalogue clock, a 1x multiplier and the matching running clock. One production
-selector, `cpu_pc98_vx_bus_active`, gates all restored paths. Faster 286s,
-386/486 upgrades, other families, BX4 and ordinary PC machines retain their
-previous behavior, even if their legacy `is286` flag is set.
+Each chip holds 8000h bytes. The low pair contains the F0000h and E8000h
+banks, the high pair the F8000h bank and ITF. The YLL filenames start
+with `nec_d27c256d-15_cpu_extboard_`.
 
-Restored for those stock configurations:
+| BIOS setting | Low even | Low odd | High even | High odd |
+|---|---|---|---|---|
+| `yll` | `yll01.bin` | `yll03.bin` | `yll02.bin` | `yll04.bin` |
+| `apc_1357` | `apc03.bin` | `apc07.bin` | `apc01.bin` | `apc05.bin` |
+| `apc_2468` | `apc04.bin` | `apc08.bin` | `apc02.bin` | `apc06.bin` |
 
-- External-ROM WAIT extensions for C0000h-DFFFFh: four clocks at 8 MHz or
-  five at 10 MHz per physical 16-bit bus transfer, splitting odd words.
-- I/O WAIT extensions: three clocks at 8 MHz or four at 10 MHz per bus
-  transfer. The generic unhandled-port delay is suppressed on this path.
-- Two interrupt-acknowledge cycles with five WAIT clocks each.
-- Stock prefetch bus costs and a six-byte prefetch queue limit.
-- CPU text/graphics VRAM ownership through the existing GDC arbiter,
-  two-GDC-clock reads/writes and split four-clock charger RMW operations.
-  The write uses values captured at the end of its read phase.
-- The previous graphics page-switch settling interval, cleared by reset
-  or a switch away from the stock CPU configuration.
+In the normalized IPL image offsets 00000h–0FFFFh are erased, 10000h–17FFFh
+hold ITF and 18000h–2FFFFh hold the BIOS. Every layout also requires
+`machines/pc9801/font.rom` (46800h bytes) and `24256c-x01.bin` through
+`24256c-x04.bin` (8000h bytes each) in the same font directory.
 
-The VRAM costs, charger READY behavior and external CPU/display arbitration
-remain model assumptions rather than calibrated VX hardware timings. No new
-onboard DRAM boundary or expansion-board timing rules are inferred. The
-restoration does not establish whole-machine cycle accuracy.
+## 80286 wait states
 
-## Retained behavior
+`cpu_pc98_vx_bus_active()` selects these timings for the VX with an Intel
+80286 at 8 or 10 MHz and a matching bus clock. The core already accounts
+for the base bus cycles.
 
-- Native PC-98 uses the existing precise single-8237 core, including masks,
-  requests, terminal count, EOP, auto-init, demand/block ownership and
-  native page carry. The global XT rewrite is not enabled.
-- DMA RESET leaves all four native channels usable. Channel zero remains
-  available to the PC-9801-27 SASI interface; IBM 5140-specific disabling
-  and refresh behavior are kept separate.
-- Stock 286 DMA occupancy retains conditional S1, S2/S3/S4, board SW and
-  compressed/verify handling. Upgraded CPUs retain their previous occupancy.
-  Physical HOLD/HLDA arbitration is still outside the synchronous API.
-- GDC command/FIFO execution, refresh/display drawing grants, row preparation
-  and DMA request windows retain their device-clock models.
-- Text and graphics clocks use separate accumulators and SW2-8 selection.
-  Integer remainders preserve elapsed time across polling and speed changes.
-- Programmed raster intervals and scanline sampling remain, including the
-  text partition/scroll corrections. VRTC interrupt arming is unchanged.
-- Bus stalls used by DMA advance TSC once. Interpreter retirement avoids
-  charging them twice. Expired timers are processed before calculating the
-  next interpreter period, retaining the reset-path hang fix.
-- Extended memory relocation and the VX memory-size changes remain.
+| Operation | Extra clocks at 8 MHz | Extra clocks at 10 MHz |
+|---|---:|---:|
+| External ROM, C0000h–DFFFFh | 4 | 5 |
+| I/O | 3 | 4 |
+| Interrupt acknowledge, each of two cycles | 5 | 5 |
+
+Memory and I/O waits apply per physical 16-bit transfer. An unaligned word
+takes two transfers. The prefetch queue holds six bytes.
+
+The native 8237 uses four channels. Channel 0 is available for the
+[PC-9801-27 SASI interface](pc98-storage.md). DMA accounts for S1 when
+needed, S2–S4, board waits and compressed or verify cycles. The synchronous
+interface does not model physical HOLD/HLDA arbitration.
+
+The [display controllers](pc98-video.md) arbitrate CPU and display access
+to VRAM. CPU reads and writes take two GDC clocks. A charger read-modify-write
+takes four and uses the data captured at the end of the read phase.
+These costs and the page-switch delay are estimates.
 
 ## Manufacturer references and limits
 
@@ -62,37 +54,10 @@ restoration does not establish whole-machine cycle accuracy.
   clocking, command processing, memory grants, refresh, character-row
   preparation and DMA request windows.
 - NEC/ASCII, [PC-9800 Series Technical Data Book, Hardware, 1993](https://vtda.org/docs/computing/NEC/PC-9800TechnicalDataBookHARDWARE%2BOCR_1993.pdf):
-  printed p.39 gives stock 286 waits; p.71 describes SW2-8; pp.163,
-  175-176, 188 and 191 describe video access, exclusion and charger WAIT;
-  p.330 gives DMA timing; pp.349/351 describe video clocks and raster.
+  printed p.39 gives stock 286 waits, p.71 describes SW2-8, pp.163,
+  175-176, 188 and 191 describe video access, exclusion and charger WAIT,
+  p.330 gives DMA timing and pp.349/351 describe video clocks and raster.
 - Intel, [80286 Hardware Reference Manual, 1987](https://www.bitsavers.org/components/intel/80286/210760-002_80286_Hardware_Reference_Manual_1987.pdf):
   independent bus/execution units and the six-byte prefetch queue.
 - Intel, [8237A data sheet, order 231466](https://read.seas.harvard.edu/~kohler/class/04f-aos/ref/hardware/8237A.pdf):
   service modes, requests, priority, terminal count and conditional S1.
-
-Datasheet cycle totals cannot simply be appended to the interpreter's
-existing instruction accounting. CPU/display fetch ownership, RAM boundary
-rules, actual EGC/GRCG READY edges, CPU locks and upgrade bus/cache timing
-still require measurements and an appropriate bus interface. The published
-normal-mode video clock/dividers remain a model, not crystal measurements.
-
-## Verification
-
-The graphics suite covers functional EGC/GRCG behavior, all ROP truth tables,
-FIFO/work timing and GDC arbitration. The video wrapper regression checks
-normal byte/word/odd-word access, bulk GRCG writes, EGC readback, page switches
-and refresh positions. Stock 8/10 MHz 286 cases must incur waits, while
-faster 286, 386/486, BX4 and ordinary PC cases must incur none. The CPU
-callback tests also reject wrong-family, multiplier and running-clock
-configurations even when legacy CPU flags suggest a 286.
-DMA and CPU suites retain SASI channel-zero reset/transfer checks, native
-occupancy and production timer-queue reset regression coverage.
-
-Standalone projects are `tests/video/pc98`, `tests/machine/pc98`,
-`tests/dma/pc98`, `tests/floppy/pc98` and `tests/cpu/pc98`. Generated builds,
-firmware, disks and diagnostic captures remain outside the source push.
-
-The earlier rollback build reached the FreeCOM date prompt in a disposable
-stock-VX SASI VM. That result predates this restoration. Automated checks
-of the restored model exercise the production wait callbacks and VRAM
-handlers; they do not establish hardware timing accuracy.

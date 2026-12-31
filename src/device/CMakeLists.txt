@@ -23,10 +23,15 @@ add_library(dev OBJECT
     ast_readout.c
     board_led.c
     bugger.c
-    cartridge.c
+    cart_pcjr.c
+    cart_mindset.c
+    cart_media.c
     cassette.c
     clock_ics9xxx.c
+    courier_isa.c
     dell_jumper.c
+    diskonchip.c
+    flash_nand.c
     gal16v8.c
     hasp.c
     hwm.c
@@ -101,6 +106,7 @@ add_library(dev OBJECT
     pc98_rtc.c
     pc98_sdip.c
     pc98_timer.c
+    pcf8573.c
     pci_bridge.c
     postcard.c
     phoenix_486_jumper.c
@@ -143,11 +149,12 @@ add_library(dev OBJECT
     ../pcmcia/pccard_mfc.c
     ../pcmcia/scsi_apa1460.c
     ../pcmcia/pccard_cf.c
+    ../pcmcia/pccard_megahertz.c
 )
 
 add_subdirectory(modem)
 
-if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
+if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC AND NOT WIN32)
     # Not every GCC ships libatomic (NetBSD's has the atomics built in).
     include(CheckCSourceCompiles)
     set(CMAKE_REQUIRED_LIBRARIES atomic)

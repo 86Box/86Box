@@ -26,7 +26,7 @@
 #include <86box/pic.h>
 #include <86box/scsi.h>
 #include <86box/scsi_maynard.h>
-#include <86box/scsi_wd33c93.h>
+#include <86box/scsi_wd33c9x.h>
 
 #ifdef ENABLE_MAYNARD_LOG
 static int maynard_do_log = ENABLE_MAYNARD_LOG;
@@ -57,7 +57,7 @@ maynard_timer(void *priv, double period)
     /* The bus engine asks for pacing, and reports bus free with a zero
        period. That must not stop the DMA pump: bytes may still be sitting
        in the FIFO waiting for the host to program the channel. */
-    if ((period > 0.0) && (dev->wd.state == WD_STATE_TRANSFER) &&
+    if ((period > 0.0) && (dev->wd.state == WD33C9X_STATE_TRANSFER) &&
         !timer_is_enabled(&dev->timer))
         timer_on_auto(&dev->timer, 10.0);
 }
@@ -71,12 +71,12 @@ maynard_callback(void *priv)
 {
     maynard_t *dev = priv;
 
-    wd33c93_service_dma(&dev->wd);
+    wd33c9x_service_dma(&dev->wd);
 
     /* A one-shot timer: keep rearming while the data phase is running and
        stop as soon as it ends, so the completion interrupt is raised from
        here rather than from inside a port access. */
-    if (dev->wd.state == WD_STATE_TRANSFER)
+    if (dev->wd.state == WD33C9X_STATE_TRANSFER)
         timer_on_auto(&dev->timer, 10.0);
     else
         timer_stop(&dev->timer);
@@ -229,7 +229,7 @@ maynard_control(maynard_t *dev, uint8_t val)
         if (!dev->reset_hold) {
             dev->reset_hold = 1;
             dev->dma_half   = 0;
-            wd33c93_reset(&dev->wd);
+            wd33c9x_reset(&dev->wd);
         }
     } else {
         dev->reset_hold = 0;
@@ -246,7 +246,7 @@ maynard_read(uint16_t port, void *priv)
     switch (off) {
         case 0x00:
         case 0x01:
-            ret = wd33c93_port_read(&dev->wd, off);
+            ret = wd33c9x_port_read(&dev->wd, off);
             maynard_log("[MAYNARD] in  %04X -> %02X\n", port, ret);
             return ret;
 
@@ -269,11 +269,11 @@ maynard_write(uint16_t port, uint8_t val, void *priv)
             /* Programming the transfer count starts a new byte stream, so
                any half word left over from the previous one should be dropped,
                otherwise the 16-bit DMA words would be shifted by one byte. */
-            if ((off == 0x01) && (dev->wd.addr == WD_TRANSFER_COUNT_MSB) &&
-                (dev->wd.iface != WD_IFACE_DIRECT))
+            if ((off == 0x01) && (dev->wd.addr == WD33C9X_TRANSFER_COUNT_MSB) &&
+                (dev->wd.iface != WD33C9X_IFACE_DIRECT))
                 dev->dma_half = 0;
 
-            wd33c93_port_write(&dev->wd, off, val);
+            wd33c9x_port_write(&dev->wd, off, val);
             break;
 
         case 0x02:
@@ -322,9 +322,11 @@ maynard_init(const device_t *info)
     maynard_log("[MAYNARD] init: base %04X, IRQ %d, DMA %d, bus %d\n",
                 dev->base, dev->irq, dev->dma, bus);
 
+    wd33c9x_init_model(&dev->wd, WD33C93A, 0);
+
     dev->wd.bus       = bus;
     dev->wd.priv      = dev;
-    dev->wd.iface     = WD_IFACE_INDIRECT;
+    dev->wd.iface     = WD33C9X_IFACE_INDIRECT;
 
     dev->wd.irq_ena   = maynard_irq;
     dev->wd.dma_read  = maynard_dma_read;
@@ -336,7 +338,7 @@ maynard_init(const device_t *info)
 
     timer_add(&dev->timer, maynard_callback, dev, 0);
 
-    wd33c93_reset(&dev->wd);
+    wd33c9x_reset(&dev->wd);
 
     io_sethandler(dev->base, 0x07,
                   maynard_read, NULL, NULL,
@@ -352,6 +354,7 @@ maynard_close(void *priv)
     maynard_t *dev = priv;
 
     timer_disable(&dev->timer);
+    wd33c9x_shutdown(&dev->wd);
 
     if (dev->irq_state)
         picintc(1 << dev->irq);
@@ -369,7 +372,7 @@ maynard_reset(void *priv)
     maynard_t *dev = priv;
 
     dev->dma_half = 0;
-    wd33c93_reset(&dev->wd);
+    wd33c9x_reset(&dev->wd);
 }
 
 // clang-format off

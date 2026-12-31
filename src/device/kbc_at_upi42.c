@@ -53,6 +53,7 @@ typedef struct {
     uint8_t   *rom;
     uint8_t    p1;
     uint8_t    p1_in;
+    uint8_t    p1_sampled;
     uint8_t    p2;
     int        irq;
     uint8_t    irq_state;
@@ -160,7 +161,14 @@ kbc_upi42_p1_in(void *priv)
     kbc_upi42_t *dev = (kbc_upi42_t *) priv;
 
     /* External state of the quasi-bidirectional P1 pins: display type and
-       keyboard lock. The core ANDs this with the output latch. */
+       keyboard lock. The core ANDs this with the output latch. Sampled at the
+       firmware's first read rather than at init: the KBC is set up before the
+       video card, and the display switch follows the card (an MDA or Hercules
+       read as colour made the IBM AT's POST stop on "501-CRT Error"). */
+    if (!dev->p1_sampled) {
+        dev->p1_in      = machine_get_p1(0xff);
+        dev->p1_sampled = 1;
+    }
     return dev->p1_in;
 }
 
@@ -638,7 +646,6 @@ kbc_upi42_init(const device_t *info)
 
     upi42_attach(dev->mcu, &kbc_upi42_hooks, dev);
 
-    dev->p1_in = machine_get_p1(0xff);
     dev->p1    = 0xff;
     dev->p2    = 0xff;
 
@@ -706,6 +713,7 @@ kbc_upi42_reset(void *priv)
 
     upi42_reset(dev->mcu);
 
+    dev->p1_sampled = 0;
     dev->p1 = 0xff;
     dev->p2 = 0xff;
 

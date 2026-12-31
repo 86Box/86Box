@@ -75,6 +75,11 @@ int x2_session_init(x2_session_t *s)
     /* Captured I-modem INFO0 body 11111111101111000, first bit first.
      * This is V.34's 17-bit INFO0, not V.90's extended INFO0d. */
     s->info_body=0x3dff;
+    /* ME_X2_HIGH_POWER=0 withdraws bit 10, the -6 dBm constellation, as the
+     * I-modem's S58=0 does. IBM's 56K PC Card needs that with its TC 1.10.17a,
+     * which announces the bit but lacks that set's data tables. */
+    const char *high=getenv("ME_X2_HIGH_POWER");
+    if(high && atoi(high)==0)s->info_body&=~0x400u;
     x2_info_encode(s->info_body,17,s->info_bits);
     /* V.34 10.1.2.4/Table 17, 24 periods in 160 ms. The captured x2
        digital-server probe (5.01..5.17 s) has RMS 2450, not ordinary
@@ -132,8 +137,10 @@ void x2_session_receive_mp(x2_session_t *s,const x2_mp_t *mp)
     int index=x2_short_record_config_power(mp,s->downstream_rate_mask,s->high_power,&c);
     if(index<0){s->stage=X2_FAILED;return;}
     /* W2 is the V.34 upstream capability mask, independent of PCM N1.
-     * Highest allowed N no greater than N2; bit zero represents N=1. */
-    eligible=s->upstream_rate_mask&mp->words[1]&((1u<<((mp->words[0]>>6)&15))-1);
+     * Highest allowed N no greater than N2; bit zero represents N=1.
+     * V.34 Table 2 has no 33600 (N=14) at our marker's 3200 baud, though a
+     * Megahertz x2 card offers it (MP 0384/3ffe). */
+    eligible=0x1fff&s->upstream_rate_mask&mp->words[1]&((1u<<((mp->words[0]>>6)&15))-1);
     while(eligible){++n;eligible>>=1;}
     if(!n || n>14){s->stage=X2_FAILED;return;}
     s->peer_mp=*mp;s->data_config=c;s->selected_index=(unsigned)index;
@@ -177,8 +184,8 @@ static int record_bit(void *context)
 {
     x2_session_t *s=context;
     if(s->record_position==0 && s->reneg && s->record_ack_built!=s->reneg_ack)build_record(s);
-    unsigned bit=s->record_bits[s->record_position++];
-    if(s->record_position==sizeof(s->record_bits))s->record_position=0;
+    unsigned bit=s->record_position<X2_RECORD_BITS?s->record_bits[s->record_position]:0;
+    if(++s->record_position>=x2_record_length(&s->training_mapper.config))s->record_position=0;
     return (int)bit;
 }
 static int payload_bit(void *context)
@@ -225,7 +232,8 @@ static void stage(x2_session_t *s, x2_session_stage_t next)
          * unlike the Courier's four-word upstream MP. CBB5's data-bank
          * rebuild is not executed in the successful native startup.
          * C9F8 resets source/parity before the 54-sample alignment word.
-         * The 85 protected/framing bits occupy four 24-bit mapper frames;
+         * The 85 protected/framing bits occupy whole mapper frames, four
+         * of 24 bits at MD=5 (x2_record_length);
          * B58B supplies zero fill until the next record starts. Retain the
          * native ACK/expanded/64-state flags; N2 is the upstream rate,
          * independently from the PCM index. Courier B06E tests bit 13 for
@@ -268,7 +276,7 @@ static void info_bit(x2_session_t *s,x2_info_hypothesis_t *h,unsigned bit)
     h->bits[h->count-1]=(uint8_t)bit;
     unsigned length=h->count++;
     uint32_t body;
-    if(!s->client && s->peer_info_valid && length==23 && !x2_info_decode(h->bits,7,&body)) {
+    if(!s->client && s->peer_info_valid && !s->peer_not_client && length==23 && !x2_info_decode(h->bits,7,&body)) {
         unsigned index,high;
         /* At startup we answer; in our retrain the marker comes the other
            way round (69, x2_session_client_retrain). */
@@ -289,7 +297,7 @@ static void info_bit(x2_session_t *s,x2_info_hypothesis_t *h,unsigned bit)
     } else if(s->client) {
         /* Clause 12.2 from the client side: the peer must be the server. */
         if(x2_info_role_select(s->info_body,body)!=X2_ROLE_CLIENT)return;
-    } else if(body&0x1800)return;
+    } else s->peer_not_client=(body&0x1800)!=0;
     unsigned repeated=s->peer_info_valid && s->stage==X2_TONE_A && !s->a_reversals;
     s->peer_capabilities=(uint16_t)body;s->peer_info_valid=1;++s->accepted_frames;
     /* Ie030002 95cb..95d4: ffd9 |= 4, the -6 dBm constellation, when both
@@ -299,11 +307,6 @@ static void info_bit(x2_session_t *s,x2_info_hypothesis_t *h,unsigned bit)
     s->high_power=!s->client && !s->symmetric && (body&0x400) && (s->info_body&0x400);
     {   const char *align=getenv("ME_X2_STARTUP_ALIGN");
         s->startup_align=align && atoi(align)!=0;
-    }
-    {   /* ME_X2_HIGH_POWER=0: a TEST of the old behaviour, the low set
-           whatever the two INFO0s say. */
-        const char *force=getenv("ME_X2_HIGH_POWER");
-        if(force && atoi(force)==0)s->high_power=0;
     }
     /* V.34 Table 14 bit 28 and Courier 8E8B/9120/9141: during error
      * recovery the peer repeats 17-bit INFO0 with ACK, even after the
@@ -449,6 +452,9 @@ static void phase2_b_sample(x2_session_t *s,int16_t sample,uint64_t tx_time)
         if(reference>0 && dot < -0.8*reference && energy>100000) {
             uint64_t age=s->rx_samples-s->b_crossing_sample;
             s->second_a_tx_sample=tx_time+(age<320?320-age:0);
+            /* V.34 11.2.1.1.3: it reversed 40 ms after our reversal reached it. */
+            s->round_trip=tx_time>s->first_a_tx_sample+age+320
+                ? (unsigned)(tx_time-s->first_a_tx_sample-age-320) : 0;
             s->b_reversed=1;
         }
         return;

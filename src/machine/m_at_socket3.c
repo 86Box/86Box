@@ -231,7 +231,7 @@ machine_at_cobalt_init(const machine_t *model)
     machine_at_common_init(model);
 
     device_add(&opti499_device);
-    device_add(machine_get_ide_device(machine));
+    device_add_inst(machine_get_hdc_device(machine), 1);
     device_add(&ide_isa_sec_device);
     device_add_params(&fdc37c6xx_device, (void *) FDC37C665);
 
@@ -503,7 +503,7 @@ machine_at_dvent4xx_init(const machine_t *model)
 
     machine_at_common_init(model);
     device_add(&sis_85c471_device);
-    device_add(machine_get_ide_device(machine));
+    device_add_inst(machine_get_hdc_device(machine), 1);
     device_add_params(&fdc37c6xx_device, (void *) (FDC37C665 | FDC37C6XX_IDE_SEC));
 
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
@@ -564,7 +564,7 @@ machine_at_lpm30_init(const machine_t *model)
     machine_at_common_init(model);
 
     device_add(&sis_85c471_device);
-    device_add(machine_get_ide_device(machine));
+    device_add_inst(machine_get_hdc_device(machine), 1);
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
     device_add_params(&fdc37c6xx_device, (void *) FDC37C665);
     device_add(&intel_flash_bxt_device);

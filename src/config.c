@@ -764,7 +764,7 @@ load_machine(void)
         { .old = "deskpro386_05_1988", .new = "deskpro386", .new_bios = "deskpro386_05_1988" },
         { .old = "mr495", .new = "ami495", .new_bios = "mr495" },
         { .old = "403tg_d", .new = "403tg", .new_bios = "403tg_d" },
-        { .old = "403tg_d_mr", .new = "403tg", .new_bios = "403tg_d_mr" },
+        { .old = "403tg_d_mr", .new = "403tg", .new_bios = "403tg_mr" },
         { .old = "aptiva510", .new = "pc330_6573", .new_bios = "aptiva510" },
         { .old = "ambradp60", .new = "batman", .new_bios = "ambradp60" },
         { .old = "dellxp60", .new = "batman", .new_bios = "dellxp60" },
@@ -873,7 +873,20 @@ load_machine(void)
     }
 
     cpu_f                    = NULL;
-    p                        = ini_section_get_string(cat, "cpu_family", NULL);
+    p = ini_section_get_string(cat, "cpu_family", NULL);
+    if (machines[machine].init == machine_pc9801da_init) {
+        /* Older configurations only stored the core speed. Keep the 16 MHz
+           position for both the stock CPU and the clock-doubled DRx2. */
+        const char *section = machines[machine].device->name;
+        const int   clock   = config_get_int(section, "cpu_clock", 0);
+        if (clock != 8 && clock != 16 && clock != 20) {
+            const int  old_speed = ini_section_get_int(cat, "cpu_speed", 0);
+            const int  low       = old_speed == 16000000 ||
+                                   (p && !strcmp(p, "cx486drx2") && old_speed == 32000000);
+            config_set_int(section, "cpu_clock", low ? 16 : 20);
+        }
+        config_delete_var(section, "skip_timer_checks");
+    }
     if (p) {
         /* Migrate CPU family changes. */
         if ((machines[machine].init == machine_at_deskpro386_init) && !strcmp(p, "i386dx"))
@@ -910,13 +923,23 @@ load_machine(void)
             /* if no exact match was found, use closest matching faster CPU or fastest eligible CPU. */
             cpu = MIN(i, c);
     } else {
-        /* Default, find first eligible family. */
+        /* Default, prefer a family matching the machine's base series. */
         c = 0;
-        while (!cpu_family_is_eligible(&cpu_families[c], machine)) {
-            if (cpu_families[c++].package == 0) {
-                /* End of list. */
-                fatal("Configuration: No eligible CPU families for the selected machine\n");
-                return;
+        while (cpu_families[c].package) {
+            if (cpu_family_is_base(&cpu_families[c], machine) &&
+                cpu_family_is_eligible(&cpu_families[c], machine))
+                break;
+            c++;
+        }
+        if (!cpu_families[c].package) {
+            /* No base family is usable; take the first eligible one. */
+            c = 0;
+            while (!cpu_family_is_eligible(&cpu_families[c], machine)) {
+                if (cpu_families[c++].package == 0) {
+                    /* End of list. */
+                    fatal("Configuration: No eligible CPU families for the selected machine\n");
+                    return;
+                }
             }
         }
         cpu_f = (cpu_family_t *) &cpu_families[c];
@@ -1017,6 +1040,10 @@ load_video(void)
             p = (char *) malloc((strlen("cl_gd5422_boca_isa") + 1) * sizeof(char));
             strcpy(p, "cl_gd5422_boca_isa");
             free_p = 1;
+        } else if (!strcmp(p, "radius_isa")) {
+            p = (char *) malloc((strlen("v7_vram_2_ergo") + 1) * sizeof(char));
+            strcpy(p, "v7_vram_2_ergo");
+            free_p = 1;
         }
         const device_t *gfx_dev = video_get_video_from_old_internal_name(p);
         if (gfx_dev == NULL) {
@@ -1102,6 +1129,8 @@ load_video(void)
         char key[32];
         snprintf(key, sizeof(key), "gfxcard_%d", i + 1);
         p = ini_section_get_string(cat, key, "none");
+        if (!strcmp(p, "radius_isa"))
+            p = "v7_vram_2_ergo";
         const device_t *gfx_dev = video_get_video_from_old_internal_name(p);
         if (gfx_dev == NULL)
             gfxcard[i] = config_known(video_get_video_from_internal_name(p), STRING_UNSUPPORTED_VIDEO, p);
@@ -1579,6 +1608,99 @@ migrate_net_modem(void)
     ini_close(old);
 }
 
+/* One network adapter's link settings, from the keys "<pfx>net_type",
+   "<pfx>host_device" and so on: the Network settings' (pfx "net_01_") and a
+   PC Card socket's (pfx "socket_a_") are the same. */
+static void
+load_net_conf(ini_section_t cat, netcard_conf_t *nc, const char *pfx, int def_type)
+{
+    char  temp[512];
+    char *p;
+
+    snprintf(temp, sizeof(temp), "%snet_type", pfx);
+    p = ini_section_get_string(cat, temp, NULL);
+    if (p != NULL) {
+        if (!strcmp(p, "pcap") || !strcmp(p, "1"))
+            nc->net_type = NET_TYPE_PCAP;
+        else if (!strcmp(p, "slirp") || !strcmp(p, "2"))
+            nc->net_type = NET_TYPE_SLIRP;
+        else if (!strcmp(p, "vde") || !strcmp(p, "3"))
+            nc->net_type = NET_TYPE_VDE;
+        else if (!strcmp(p, "tap") || !strcmp(p, "4"))
+            nc->net_type = NET_TYPE_TAP;
+        else if (!strcmp(p, "nlswitch") || !strcmp(p, "nmswitch") || !strcmp(p, "5"))
+            nc->net_type = NET_TYPE_NLSWITCH;
+        else if (!strcmp(p, "nrswitch") || !strcmp(p, "6"))
+            nc->net_type = NET_TYPE_NRSWITCH;
+        else
+            nc->net_type = NET_TYPE_NONE;
+    } else
+        nc->net_type = def_type;
+
+    snprintf(temp, sizeof(temp), "%shost_device", pfx);
+    p = ini_section_get_string(cat, temp, NULL);
+    if (p != NULL) {
+        if (nc->net_type == NET_TYPE_PCAP) {
+            if ((network_dev_to_id(p) == -1) || (network_ndev == 1)) {
+                if (network_ndev == 1)
+                    ui_msgbox(MBX_ERROR, plat_get_string(STRING_PCAP_ERROR_NO_DEVICES));
+                else if (network_dev_to_id(p) == -1)
+                    ui_msgbox(MBX_ERROR, plat_get_string(STRING_PCAP_ERROR_INVALID_DEVICE));
+                strcpy(nc->host_dev_name, "none");
+            } else
+                strncpy(nc->host_dev_name, p, sizeof(nc->host_dev_name) - 1);
+        } else
+            strncpy(nc->host_dev_name, p, sizeof(nc->host_dev_name) - 1);
+    } else
+        strcpy(nc->host_dev_name, "none");
+
+    nc->slirp_net[0] = '\0';
+    if (nc->net_type == NET_TYPE_SLIRP) {
+        snprintf(temp, sizeof(temp), "%saddr", pfx);
+        p = ini_section_get_string(cat, temp, "");
+        if (p && *p) {
+            struct in_addr addr;
+            if (inet_pton(AF_INET, p, &addr)) {
+                uint8_t *bytes = (uint8_t *) &addr.s_addr;
+                bytes[3]       = 0;
+                sprintf(nc->slirp_net, "%d.%d.%d.0", bytes[0], bytes[1], bytes[2]);
+            }
+        }
+    }
+
+    snprintf(temp, sizeof(temp), "%sslirp_8023_rx", pfx);
+    nc->slirp_8023_rx = (nc->net_type == NET_TYPE_SLIRP) && ini_section_get_int(cat, temp, 0);
+
+    nc->slirp_tftp_path[0] = '\0';
+    nc->slirp_bootfile[0]  = '\0';
+    if (nc->net_type == NET_TYPE_SLIRP) {
+        snprintf(temp, sizeof(temp), "%stftp_path", pfx);
+        p = ini_section_get_string(cat, temp, "");
+        snprintf(nc->slirp_tftp_path, sizeof(nc->slirp_tftp_path), "%s", p ? p : "");
+        snprintf(temp, sizeof(temp), "%sbootfile", pfx);
+        p = ini_section_get_string(cat, temp, "");
+        snprintf(nc->slirp_bootfile, sizeof(nc->slirp_bootfile), "%s", p ? p : "");
+    }
+
+    snprintf(temp, sizeof(temp), "%ssecret", pfx);
+    p = ini_section_get_string(cat, temp, NULL);
+    strncpy(nc->secret, p ? p : "", sizeof(nc->secret) - 1);
+    nc->secret[sizeof(nc->secret) - 1] = '\0';
+
+    snprintf(temp, sizeof(temp), "%spromisc", pfx);
+    nc->promisc_mode = ini_section_get_int(cat, temp, 0);
+
+    snprintf(temp, sizeof(temp), "%snrs_host", pfx);
+    p = ini_section_get_string(cat, temp, NULL);
+    strncpy(nc->nrs_hostname, p ? p : "", sizeof(nc->nrs_hostname) - 1);
+
+    snprintf(temp, sizeof(temp), "%slink", pfx);
+    nc->link_state = ini_section_get_int(cat, temp,
+                                         (NET_LINK_10_HD | NET_LINK_10_FD |
+                                          NET_LINK_100_HD | NET_LINK_100_FD |
+                                          NET_LINK_1000_HD | NET_LINK_1000_FD));
+}
+
 /* Load "Network" section. */
 static void
 load_network(void)
@@ -1652,92 +1774,8 @@ load_network(void)
         else
             nc->device_num = 0;
 
-        sprintf(temp, "net_%02i_net_type", c + 1);
-        p = ini_section_get_string(cat, temp, NULL);
-        if (p != NULL) {
-            if (!strcmp(p, "pcap") || !strcmp(p, "1"))
-                nc->net_type = NET_TYPE_PCAP;
-            else if (!strcmp(p, "slirp") || !strcmp(p, "2"))
-                nc->net_type = NET_TYPE_SLIRP;
-            else if (!strcmp(p, "vde") || !strcmp(p, "3"))
-                nc->net_type = NET_TYPE_VDE;
-            else if (!strcmp(p, "tap") || !strcmp(p, "4"))
-                nc->net_type = NET_TYPE_TAP;
-            else if (!strcmp(p, "nlswitch") || !strcmp(p, "nmswitch") || !strcmp(p, "5"))
-                nc->net_type = NET_TYPE_NLSWITCH;
-            else if (!strcmp(p, "nrswitch") || !strcmp(p, "6"))
-                nc->net_type = NET_TYPE_NRSWITCH;
-            else
-                nc->net_type = NET_TYPE_NONE;
-        } else
-            nc->net_type = NET_TYPE_NONE;
-        sprintf(temp, "net_%02i_host_device", c + 1);
-        p = ini_section_get_string(cat, temp, NULL);
-        if (p != NULL) {
-            if (nc->net_type == NET_TYPE_PCAP) {
-                if ((network_dev_to_id(p) == -1) || (network_ndev == 1)) {
-                    if (network_ndev == 1)
-                        ui_msgbox(MBX_ERROR, plat_get_string(STRING_PCAP_ERROR_NO_DEVICES));
-                    else if (network_dev_to_id(p) == -1)
-                        ui_msgbox(MBX_ERROR, plat_get_string(STRING_PCAP_ERROR_INVALID_DEVICE));
-                    strcpy(nc->host_dev_name, "none");
-                } else
-                    strncpy(nc->host_dev_name, p, sizeof(nc->host_dev_name) - 1);
-            } else
-                strncpy(nc->host_dev_name, p, sizeof(nc->host_dev_name) - 1);
-        } else
-            strcpy(nc->host_dev_name, "none");
-
-        if (nc->net_type == NET_TYPE_SLIRP) {
-            sprintf(temp, "net_%02i_addr", c + 1);
-            p = ini_section_get_string(cat, temp, "");
-            if (p && *p) {
-                struct in_addr addr;
-                if (inet_pton(AF_INET, p, &addr)) {
-                    uint8_t *bytes = (uint8_t *)&addr.s_addr;
-                    bytes[3] = 0;
-                    sprintf(nc->slirp_net, "%d.%d.%d.0", bytes[0], bytes[1], bytes[2]);
-                } else {
-                    nc->slirp_net[0] = '\0';
-                }
-            } else {
-                nc->slirp_net[0] = '\0';
-            }
-        } else {
-            nc->slirp_net[0] = '\0';
-        }
-
-        sprintf(temp, "net_%02i_slirp_8023_rx", c + 1);
-        nc->slirp_8023_rx = (nc->net_type == NET_TYPE_SLIRP) && ini_section_get_int(cat, temp, 0);
-
-        nc->slirp_tftp_path[0] = '\0';
-        nc->slirp_bootfile[0]  = '\0';
-        if (nc->net_type == NET_TYPE_SLIRP) {
-            snprintf(temp, sizeof(temp), "net_%02i_tftp_path", c + 1);
-            p = ini_section_get_string(cat, temp, "");
-            snprintf(nc->slirp_tftp_path, sizeof(nc->slirp_tftp_path), "%s", p ? p : "");
-            snprintf(temp, sizeof(temp), "net_%02i_bootfile", c + 1);
-            p = ini_section_get_string(cat, temp, "");
-            snprintf(nc->slirp_bootfile, sizeof(nc->slirp_bootfile), "%s", p ? p : "");
-        }
-
-        sprintf(temp, "net_%02i_secret", c + 1);
-        p = ini_section_get_string(cat, temp, NULL);
-        strncpy(nc->secret, p ? p : "", sizeof(nc->secret) - 1);
-        nc->secret[sizeof(net_cards_conf[c].secret) - 1] = '\0';
-
-        sprintf(temp, "net_%02i_promisc", c + 1);
-        nc->promisc_mode = ini_section_get_int(cat, temp, 0);
-
-        sprintf(temp, "net_%02i_nrs_host", c + 1);
-        p = ini_section_get_string(cat, temp, NULL);
-        strncpy(nc->nrs_hostname, p ? p : "", sizeof(nc->nrs_hostname) - 1);
-
-        sprintf(temp, "net_%02i_link", c + 1);
-        nc->link_state = ini_section_get_int(cat, temp,
-                                             (NET_LINK_10_HD | NET_LINK_10_FD |
-                                              NET_LINK_100_HD | NET_LINK_100_FD |
-                                              NET_LINK_1000_HD | NET_LINK_1000_FD));
+        sprintf(temp, "net_%02i_", c + 1);
+        load_net_conf(cat, nc, temp, NET_TYPE_NONE);
     }
 }
 
@@ -1855,8 +1893,14 @@ load_ports(void)
 
     p             = ini_section_get_string(cat, "usb_card", "none");
     usb_card_type = usb_card_get_from_internal_name(p);
-    p             = ini_section_get_string(cat, "usb_hub", "none");
-    usb_hub_type  = usb_hub_get_from_internal_name(p);
+    for (int i = 0; i < USB_HUB_MAX; i++) {
+        if (i == 0)
+            snprintf(temp, sizeof(temp), "usb_hub");
+        else
+            snprintf(temp, sizeof(temp), "usb_hub_%d", i + 1);
+        p = ini_section_get_string(cat, temp, "none");
+        usb_hub_type[i] = usb_hub_get_from_internal_name(p);
+    }
     p             = ini_section_get_string(cat, "usb_msd", "none");
     usb_msd_type  = usb_msd_get_from_internal_name(p);
 
@@ -2400,7 +2444,8 @@ load_hard_disks(void)
                 break;
         }
         p                   = ini_section_get_string(cat, temp, tmp2);
-        hdd[c].speed_preset = hdd_preset_get_from_internal_name(p);
+        /* Migrate the old name of the Toshiba MK2101MAN from v6.0. */
+        hdd[c].speed_preset = hdd_preset_get_from_internal_name(!strcmp(p, "HDD2616") ? "MK2101MAN" : p);
 
         /* Audio Profile */
         sprintf(temp, "hdd_%02i_audio", c + 1);
@@ -2736,7 +2781,11 @@ load_floppy_and_cdrom_drives(void)
                                        cdrom[c].bus_type == CDROM_BUS_HITACHI ? "hitachi_1503s" :
                                        cdrom[c].bus_type == CDROM_BUS_MKE ? "cr563" : "86cd");
         /* TODO: Configuration migration, remove when no longer needed. */
-        int cdrom_type = cdrom_get_from_internal_name(!strcmp(p, "goldstar") ? "goldstar_r560b" : p);
+        if (!strcmp(p, "goldstar"))
+            p = "goldstar_r560b";
+        else if (!strcmp(p, "toshiba_6720b"))
+            p = "toshiba_6702b";
+        int cdrom_type = cdrom_get_from_internal_name(p);
         if (cdrom_type == -1) {
             cdrom_type = cdrom_get_from_name(p);
             if (cdrom_type == -1)
@@ -2871,6 +2920,23 @@ load_floppy_and_cdrom_drives(void)
         if (*p != '\0')
             config_log("CD-ROM%d: %s\n", c, cdrom[c].image_path);
 #endif
+
+        if (cdrom_is_nec_changer(&cdrom[c])) {
+            /* Slot zero also accepts the legacy cdrom_NN_image_path key. */
+            for (int slot = 0; slot < NEC_CHANGER_SLOTS; slot++) {
+                sprintf(temp, "cdrom_%02i_changer_slot_%02i", c + 1, slot + 1);
+                p = ini_section_get_string(cat, temp, "");
+                if (p && *p && load_image_file(cdrom[c].changer_images[slot], p, NULL))
+                    fatal("Configuration: changer slot path too long\n");
+            }
+            if (!cdrom[c].changer_images[0][0])
+                snprintf(cdrom[c].changer_images[0], MAX_IMAGE_PATH_LEN,
+                         "%s", cdrom[c].image_path);
+            snprintf(cdrom[c].image_path, sizeof(cdrom[c].image_path),
+                     "%s", cdrom[c].changer_images[0]);
+            cdrom[c].changer_slot = 0;
+            cdrom[c].changer_loaded = 1;
+        }
 
         for (int i = 0; i < MAX_PREV_IMAGES; i++) {
             cdrom[c].image_history[i] = (char *) calloc((MAX_IMAGE_PATH_LEN + 1) << 1, sizeof(char));
@@ -3492,6 +3558,7 @@ load_other_peripherals(void)
     virtio_rng_enabled     = !!ini_section_get_int(cat, "virtio_rng_enabled", 0);
     virtio_balloon_enabled = !!ini_section_get_int(cat, "virtio_balloon_enabled", 0);
     unittester_enabled     = !!ini_section_get_int(cat, "unittester_enabled", 0);
+    courier_isa_enabled    = !!ini_section_get_int(cat, "courier_isa_enabled", 0);
     novell_keycard_enabled = !!ini_section_get_int(cat, "novell_keycard_enabled", 0);
     softpower_enabled      = !!ini_section_get_int(cat, "softpower_enabled", 0);
 
@@ -3509,6 +3576,9 @@ load_other_peripherals(void)
 
     if (!unittester_enabled)
         ini_section_delete_var(cat, "unittester_enabled");
+
+    if (!courier_isa_enabled)
+        ini_section_delete_var(cat, "courier_isa_enabled");
 
     if (!novell_keycard_enabled)
         ini_section_delete_var(cat, "novell_keycard_enabled");
@@ -3574,32 +3644,46 @@ load_other_peripherals(void)
         {
             const int   has_int = machine_get_pcmcia_device(machine) != NULL;
             const char *ctl     = ini_section_get_string(pc, "controller", has_int ? "internal" : "none");
-            pcmcia_enabled         = strcmp(ctl, "none") && strcmp(ctl, "0");
-            pcmcia_controller_type = pcmcia_enabled ? pcmcia_controller_get_from_internal_name(ctl) : 0;
+            if (!strcmp(ctl, "1"))
+                ctl = "pcic_pd6722";
+            pcmcia_controller_type = pcmcia_controller_get_from_internal_name(ctl);
             /* "internal" on a machine without its own controller: none. */
-            if (pcmcia_enabled && pcmcia_controller_is_internal(pcmcia_controller_type) && !has_int)
-                pcmcia_enabled = 0;
+            if ((pcmcia_controller_type == PCMCIA_CONTROLLER_INTERNAL) && !has_int)
+                pcmcia_controller_type = PCMCIA_CONTROLLER_NONE;
         }
         for (int s = 0; s < PCMCIA_SOCKETS; s++) {
             char key[32];
             sprintf(key, "socket_%c", 'a' + s);
             pcmcia_card_type[s] = pcmcia_card_get_from_internal_name(ini_section_get_string(pc, key, "none"));
-            sprintf(key, "socket_%c_net_type", 'a' + s);
-            const char *t      = ini_section_get_string(pc, key, "slirp");
-            pcmcia_net_type[s] = !strcmp(t, "pcap") ? NET_TYPE_PCAP : (!strcmp(t, "none") ? NET_TYPE_NONE : NET_TYPE_SLIRP);
-            sprintf(key, "socket_%c_net_host", 'a' + s);
-            snprintf(pcmcia_net_host[s], sizeof(pcmcia_net_host[s]), "%s", ini_section_get_string(pc, key, ""));
+            sprintf(key, "socket_%c_", 'a' + s);
+            /* The keys from before the link settings matched the Network
+               section's: net_host is host_device and net_link is link. */
+            {
+                char oldkey[48];
+                char newkey[48];
+
+                sprintf(oldkey, "%snet_host", key);
+                sprintf(newkey, "%shost_device", key);
+                if (ini_section_get_string(pc, oldkey, NULL) != NULL) {
+                    if (ini_section_get_string(pc, newkey, NULL) == NULL)
+                        ini_section_set_string(pc, newkey, ini_section_get_string(pc, oldkey, ""));
+                    ini_section_delete_var(pc, oldkey);
+                }
+                sprintf(oldkey, "%snet_link", key);
+                sprintf(newkey, "%slink", key);
+                if (ini_section_get_string(pc, oldkey, NULL) != NULL) {
+                    if (ini_section_get_string(pc, newkey, NULL) == NULL)
+                        ini_section_set_int(pc, newkey, ini_section_get_int(pc, oldkey, 0));
+                    ini_section_delete_var(pc, oldkey);
+                }
+            }
+            load_net_conf(pc, &net_cards_conf[NET_CARD_MAX + s], key, NET_TYPE_SLIRP);
             sprintf(key, "socket_%c_cf_wp", 'a' + s);
             const int wp = ini_section_get_int(pc, key, 0);
             sprintf(key, "socket_%c_cf_image", 'a' + s);
             const char *fn = ini_section_get_string(pc, key, "");
             if (pcmcia_card_is_cf(pcmcia_card_type[s]) && (strlen(fn) < MAX_IMAGE_PATH_LEN))
                 pcmcia_cf_set_image(s, fn, wp);
-            sprintf(key, "socket_%c_net_link", 'a' + s);
-            net_cards_conf[NET_CARD_MAX + s].link_state = ini_section_get_int(pc, key,
-                                                                              (NET_LINK_10_HD | NET_LINK_10_FD |
-                                                                               NET_LINK_100_HD | NET_LINK_100_FD |
-                                                                               NET_LINK_1000_HD | NET_LINK_1000_FD));
         }
         for (int i = 0; i < MAX_PREV_IMAGES; i++) {
             char key[32];
@@ -4478,7 +4562,9 @@ save_machine(void)
     ini_section_set_string(cat, "machine", p);
 
     ini_section_set_string(cat, "cpu_family", cpu_f->internal_name);
-    ini_section_set_uint(cat, "cpu_speed", cpu_f->cpus[cpu].rspeed);
+    ini_section_set_uint(cat, "cpu_speed", cpu_follows_board(machine)
+                                             ? cpu_board_speed(machine, &cpu_f->cpus[cpu])
+                                             : cpu_f->cpus[cpu].rspeed);
     ini_section_set_double(cat, "cpu_multi", cpu_f->cpus[cpu].multi);
     if (cpu_override)
         ini_section_set_int(cat, "cpu_override", cpu_override);
@@ -4885,6 +4971,77 @@ save_sound(void)
     fm_radio_save_ini(config);
 }
 
+/* The counterpart of load_net_conf(); a NULL nc removes the keys. */
+static void
+save_net_conf(ini_section_t cat, const netcard_conf_t *nc, const char *pfx, int def_type)
+{
+    char temp[512];
+
+    snprintf(temp, sizeof(temp), "%snet_type", pfx);
+    if ((nc == NULL) || (nc->net_type == def_type))
+        ini_section_delete_var(cat, temp);
+    else
+        ini_section_set_string(cat, temp, network_type_get_internal_name(nc->net_type));
+
+    snprintf(temp, sizeof(temp), "%shost_device", pfx);
+    if ((nc != NULL) && (nc->host_dev_name[0] != '\0') && strcmp(nc->host_dev_name, "none"))
+        ini_section_set_string(cat, temp, nc->host_dev_name);
+    else
+        ini_section_delete_var(cat, temp);
+
+    snprintf(temp, sizeof(temp), "%slink", pfx);
+    if ((nc == NULL) || (nc->link_state == (NET_LINK_10_HD | NET_LINK_10_FD |
+                                            NET_LINK_100_HD | NET_LINK_100_FD |
+                                            NET_LINK_1000_HD | NET_LINK_1000_FD)))
+        ini_section_delete_var(cat, temp);
+    else
+        ini_section_set_int(cat, temp, nc->link_state);
+
+    const int slirp = (nc != NULL) && (nc->net_type == NET_TYPE_SLIRP);
+
+    snprintf(temp, sizeof(temp), "%saddr", pfx);
+    if (slirp && (nc->slirp_net[0] != '\0'))
+        ini_section_set_string(cat, temp, nc->slirp_net);
+    else
+        ini_section_delete_var(cat, temp);
+
+    snprintf(temp, sizeof(temp), "%sslirp_8023_rx", pfx);
+    if (slirp && nc->slirp_8023_rx)
+        ini_section_set_int(cat, temp, 1);
+    else
+        ini_section_delete_var(cat, temp);
+
+    snprintf(temp, sizeof(temp), "%stftp_path", pfx);
+    if (slirp && (nc->slirp_tftp_path[0] != '\0'))
+        ini_section_set_string(cat, temp, nc->slirp_tftp_path);
+    else
+        ini_section_delete_var(cat, temp);
+
+    snprintf(temp, sizeof(temp), "%sbootfile", pfx);
+    if (slirp && (nc->slirp_tftp_path[0] != '\0') && (nc->slirp_bootfile[0] != '\0'))
+        ini_section_set_string(cat, temp, nc->slirp_bootfile);
+    else
+        ini_section_delete_var(cat, temp);
+
+    snprintf(temp, sizeof(temp), "%ssecret", pfx);
+    if ((nc != NULL) && (nc->secret[0] != '\0'))
+        ini_section_set_string(cat, temp, nc->secret);
+    else
+        ini_section_delete_var(cat, temp);
+
+    snprintf(temp, sizeof(temp), "%spromisc", pfx);
+    if ((nc != NULL) && (nc->promisc_mode != 0))
+        ini_section_set_int(cat, temp, nc->promisc_mode);
+    else
+        ini_section_delete_var(cat, temp);
+
+    snprintf(temp, sizeof(temp), "%snrs_host", pfx);
+    if ((nc != NULL) && (nc->nrs_hostname[0] != '\0'))
+        ini_section_set_string(cat, temp, nc->nrs_hostname);
+    else
+        ini_section_delete_var(cat, temp);
+}
+
 /* Save "Network" section. */
 static void
 save_network(void)
@@ -4906,93 +5063,8 @@ save_network(void)
         else
             ini_section_set_string(cat, temp, network_card_get_internal_name(nc->device_num));
 
-        sprintf(temp, "net_%02i_net_type", c + 1);
-        switch(nc->net_type) {
-            case NET_TYPE_NONE:
-                ini_section_delete_var(cat, temp);
-                break;
-            case NET_TYPE_SLIRP:
-                ini_section_set_string(cat, temp, "slirp");
-                break;
-            case NET_TYPE_PCAP:
-                ini_section_set_string(cat, temp, "pcap");
-                break;
-            case NET_TYPE_VDE:
-                ini_section_set_string(cat, temp, "vde");
-                break;
-            case NET_TYPE_TAP:
-                ini_section_set_string(cat, temp, "tap");
-                break;
-            case NET_TYPE_NLSWITCH:
-                ini_section_set_string(cat, temp, "nlswitch");
-                break;
-            case NET_TYPE_NRSWITCH:
-                ini_section_set_string(cat, temp, "nrswitch");
-                break;
-            default:
-                break;
-        }
-
-        sprintf(temp, "net_%02i_host_device", c + 1);
-        if (nc->host_dev_name[0] != '\0') {
-            if (!strcmp(nc->host_dev_name, "none"))
-                ini_section_delete_var(cat, temp);
-            else
-                ini_section_set_string(cat, temp, nc->host_dev_name);
-        } else
-            ini_section_delete_var(cat, temp);
-
-        sprintf(temp, "net_%02i_link", c + 1);
-        if (nc->link_state == (NET_LINK_10_HD | NET_LINK_10_FD |
-                               NET_LINK_100_HD | NET_LINK_100_FD |
-                               NET_LINK_1000_HD | NET_LINK_1000_FD))
-            ini_section_delete_var(cat, temp);
-        else
-            ini_section_set_int(cat, temp, nc->link_state);
-
-        if (nc->net_type == NET_TYPE_SLIRP && nc->slirp_net[0] != '\0') {
-            sprintf(temp, "net_%02i_addr", c + 1);
-            ini_section_set_string(cat, temp, nc->slirp_net);
-        } else {
-            sprintf(temp, "net_%02i_addr", c + 1);
-            ini_section_delete_var(cat, temp);
-        }
-
-        sprintf(temp, "net_%02i_slirp_8023_rx", c + 1);
-        if (nc->net_type == NET_TYPE_SLIRP && nc->slirp_8023_rx)
-            ini_section_set_int(cat, temp, 1);
-        else
-            ini_section_delete_var(cat, temp);
-
-        snprintf(temp, sizeof(temp), "net_%02i_tftp_path", c + 1);
-        if (nc->net_type == NET_TYPE_SLIRP && nc->slirp_tftp_path[0] != '\0')
-            ini_section_set_string(cat, temp, nc->slirp_tftp_path);
-        else
-            ini_section_delete_var(cat, temp);
-
-        snprintf(temp, sizeof(temp), "net_%02i_bootfile", c + 1);
-        if (nc->net_type == NET_TYPE_SLIRP && nc->slirp_tftp_path[0] != '\0' && nc->slirp_bootfile[0] != '\0')
-            ini_section_set_string(cat, temp, nc->slirp_bootfile);
-        else
-            ini_section_delete_var(cat, temp);
-
-        sprintf(temp, "net_%02i_secret", c + 1);
-        if (nc->secret[0] == '\0')
-            ini_section_delete_var(cat, temp);
-        else
-            ini_section_set_string(cat, temp, net_cards_conf[c].secret);
-
-        sprintf(temp, "net_%02i_promisc", c + 1);
-        if (nc->promisc_mode == 0)
-            ini_section_delete_var(cat, temp);
-        else
-            ini_section_set_int(cat, temp, nc->promisc_mode);
-
-        sprintf(temp, "net_%02i_nrs_host", c + 1);
-        if (nc->nrs_hostname[0] == '\0')
-            ini_section_delete_var(cat, temp);
-        else
-            ini_section_set_string(cat, temp, net_cards_conf[c].nrs_hostname);
+        sprintf(temp, "net_%02i_", c + 1);
+        save_net_conf(cat, nc, temp, NET_TYPE_NONE);
     }
 
     ini_delete_section_if_empty(config, cat);
@@ -5057,10 +5129,16 @@ save_ports(void)
     else
         ini_section_set_string(cat, "usb_card", usb_card_get_internal_name(usb_card_type));
 
-    if (usb_hub_type == 0)
-        ini_section_delete_var(cat, "usb_hub");
-    else
-        ini_section_set_string(cat, "usb_hub", usb_hub_get_internal_name(usb_hub_type));
+    for (int i = 0; i < USB_HUB_MAX; i++) {
+        if (i == 0)
+            snprintf(temp, sizeof(temp), "usb_hub");
+        else
+            snprintf(temp, sizeof(temp), "usb_hub_%d", i + 1);
+        if (usb_hub_type[i] == 0)
+            ini_section_delete_var(cat, temp);
+        else
+            ini_section_set_string(cat, temp, usb_hub_get_internal_name(usb_hub_type[i]));
+    }
 
     if (usb_msd_type == 0)
         ini_section_delete_var(cat, "usb_msd");
@@ -5443,6 +5521,11 @@ save_other_peripherals(void)
     else
         ini_section_set_int(cat, "unittester_enabled", unittester_enabled);
 
+    if (courier_isa_enabled == 0)
+        ini_section_delete_var(cat, "courier_isa_enabled");
+    else
+        ini_section_set_int(cat, "courier_isa_enabled", courier_isa_enabled);
+
     if (novell_keycard_enabled == 0)
         ini_section_delete_var(cat, "novell_keycard_enabled");
     else
@@ -5491,40 +5574,22 @@ save_other_peripherals(void)
 
     {
         ini_section_t pc = ini_find_or_create_section(config, "PCMCIA");
-        if (pcmcia_enabled)
+        if (pcmcia_controller_type != PCMCIA_CONTROLLER_NONE)
             ini_section_set_string(pc, "controller", (char *) pcmcia_controller_get_internal_name(pcmcia_controller_type));
         else if (machine_get_pcmcia_device(machine) != NULL)
             ini_section_set_string(pc, "controller", "none"); /* not the default here */
         else
             ini_section_delete_var(pc, "controller");
         for (int s = 0; s < PCMCIA_SOCKETS; s++) {
-            char           key[32], key_type[32], key_host[32], key_link[32];
-            const uint32_t link = net_cards_conf[NET_CARD_MAX + s].link_state;
+            char key[32];
             sprintf(key, "socket_%c", 'a' + s);
-            sprintf(key_type, "socket_%c_net_type", 'a' + s);
-            sprintf(key_host, "socket_%c_net_host", 'a' + s);
-            sprintf(key_link, "socket_%c_net_link", 'a' + s);
             if (pcmcia_card_type[s] > 0)
                 ini_section_set_string(pc, key, (char *) pcmcia_card_get_internal_name(pcmcia_card_type[s]));
             else
                 ini_section_delete_var(pc, key);
-            if (pcmcia_card_is_network(pcmcia_card_type[s])) {
-                ini_section_set_string(pc, key_type, (pcmcia_net_type[s] == NET_TYPE_PCAP) ? "pcap" :
-                                                     ((pcmcia_net_type[s] == NET_TYPE_NONE) ? "none" : "slirp"));
-                if ((pcmcia_net_type[s] == NET_TYPE_PCAP) && pcmcia_net_host[s][0])
-                    ini_section_set_string(pc, key_host, pcmcia_net_host[s]);
-                else
-                    ini_section_delete_var(pc, key_host);
-                if (link == (NET_LINK_10_HD | NET_LINK_10_FD | NET_LINK_100_HD | NET_LINK_100_FD |
-                             NET_LINK_1000_HD | NET_LINK_1000_FD))
-                    ini_section_delete_var(pc, key_link);
-                else
-                    ini_section_set_int(pc, key_link, link);
-            } else {
-                ini_section_delete_var(pc, key_type);
-                ini_section_delete_var(pc, key_host);
-                ini_section_delete_var(pc, key_link);
-            }
+            sprintf(key, "socket_%c_", 'a' + s);
+            save_net_conf(pc, pcmcia_card_is_network(pcmcia_card_type[s]) ? &net_cards_conf[NET_CARD_MAX + s] : NULL,
+                          key, NET_TYPE_SLIRP);
             char fn[MAX_IMAGE_PATH_LEN];
             int  wp;
             const int have_cf = pcmcia_card_is_cf(pcmcia_card_type[s]) &&
@@ -6008,10 +6073,22 @@ save_floppy_and_cdrom_drives(void)
             ini_section_set_int(cat, temp, cdrom[c].pd_lun_1f_quirk);
 
         sprintf(temp, "cdrom_%02i_image_path", c + 1);
-        if ((cdrom[c].bus_type == 0) || (strlen(cdrom[c].image_path) == 0))
+        if ((cdrom[c].bus_type == 0) ||
+            (cdrom_is_nec_changer(&cdrom[c]) ? !cdrom[c].changer_images[0][0] :
+             !cdrom[c].image_path[0]))
             ini_section_delete_var(cat, temp);
         else
-            save_image_file(cat, temp, cdrom[c].image_path);
+            save_image_file(cat, temp, cdrom_is_nec_changer(&cdrom[c]) ?
+                            cdrom[c].changer_images[0] : cdrom[c].image_path);
+
+        for (int slot = 0; slot < NEC_CHANGER_SLOTS; slot++) {
+            sprintf(temp, "cdrom_%02i_changer_slot_%02i", c + 1, slot + 1);
+            if (!cdrom_is_nec_changer(&cdrom[c]) ||
+                !cdrom[c].changer_images[slot][0])
+                ini_section_delete_var(cat, temp);
+            else
+                save_image_file(cat, temp, cdrom[c].changer_images[slot]);
+        }
 
         save_playlist(cat, "cdrom", MEDIA_CDROM, c, cdrom[c].bus_type != 0);
 

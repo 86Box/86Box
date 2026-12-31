@@ -17,7 +17,7 @@
 #    include "codegen_backend.h"
 #    include "codegen_backend_arm64_defs.h"
 #    include "codegen_backend_arm64_ops.h"
-#    include "codegen_ir_defs.h"
+#    include "codegen_ir.h"
 
 #    define OFFSET19(offset)  (((offset >> 2) << 5) & 0x00ffffe0)
 
@@ -1540,8 +1540,11 @@ codegen_LOAD_SEG(codeblock_t *block, uop_t *uop)
 
     /*seg_load_cache is filled only on the processors far_load_order marks
       as following the Intel Architecture manuals, and only in protected
-      mode outside V86, which the routine checks again*/
-    if ((far_load_order == FAR_LOAD_ORDER_IA) && ((block->status & (CPU_STATUS_PMODE | CPU_STATUS_V86)) == CPU_STATUS_PMODE) &&
+      mode outside V86, which the routine checks again. In the other modes
+      the routine loads all but SS itself, on any processor*/
+    const int pmode = (block->status & (CPU_STATUS_PMODE | CPU_STATUS_V86)) == CPU_STATUS_PMODE;
+
+    if ((pmode ? (far_load_order == FAR_LOAD_ORDER_IA) : (uop->p != &cpu_state.seg_ss)) &&
         ((uop->p == &cpu_state.seg_ds) || (uop->p == &cpu_state.seg_es) || (uop->p == &cpu_state.seg_fs) || (uop->p == &cpu_state.seg_gs) ||
          (uop->p == &cpu_state.seg_ss))) {
         int nr = (uop->p == &cpu_state.seg_ds) ? 0 : (uop->p == &cpu_state.seg_es) ? 1 : (uop->p == &cpu_state.seg_fs) ? 2 : (uop->p == &cpu_state.seg_gs) ? 3 : 4;
@@ -1603,6 +1606,8 @@ typedef struct mem_cold_t {
     uint32_t            *branch;
     void                *ret;
     void                *rout;
+    void                *late;  /*codegen_mem_late_rout, or NULL*/
+    int                  is_hi; /*Looked up in the _hi table*/
     codegen_lazy_list_t *lazy;
     int                  add;
     int                  kind;
@@ -1630,15 +1635,19 @@ mem_inl_table(codeblock_t *block, int reg, const uintptr_t *table)
   writelookup2 (stores: X3, the page number in W2), in the registers the
   routine has them in past its own lookup, where the cold path enters it; and
   a B.EQ to the cold path, taken when there is no entry (-1) or W0 is not
-  aligned to size. Returns the branch.*/
+  aligned to size. is_hi: from readlookup2_hi or writelookup2_hi. Returns the
+  branch.*/
 static uint32_t *
-mem_inl_lookup(codeblock_t *block, int store, int size)
+mem_inl_lookup(codeblock_t *block, int store, int size, int is_hi)
 {
     int page_reg  = store ? REG_W2 : REG_W1;
     int entry_reg = store ? REG_X3 : REG_X1;
 
     host_arm64_MOV_REG_LSR(block, page_reg, REG_W0, 12);
-    mem_inl_table(block, store ? REG_X3 : REG_X2, store ? writelookup2 : readlookup2);
+    if (is_hi)
+        mem_inl_table(block, store ? REG_X3 : REG_X2, store ? writelookup2_hi : readlookup2_hi);
+    else
+        mem_inl_table(block, store ? REG_X3 : REG_X2, store ? writelookup2 : readlookup2);
     host_arm64_LDRX_REG_LSL3(block, entry_reg, store ? REG_X3 : REG_X2, page_reg);
     if (size == 1)
         host_arm64_CMNX_IMM(block, entry_reg, 1);
@@ -1725,29 +1734,56 @@ mem_cold_store_data(codeblock_t *block, const mem_cold_t *cold)
     }
 }
 
-/*The routine call past its lookup and its abort exit, and a load's result
+/*The branch of an access looked up in a _hi table to where it calls the
+  whole routine: its page may have an entry in the other table. NULL for
+  another access*/
+static uint32_t *
+mem_cold_low_page(codeblock_t *block, const mem_cold_t *cold)
+{
+    if (!cold->is_hi)
+        return NULL;
+    host_arm64_TST_IMM(block, REG_W0, ~((LOOKUP_HI_FIRST << 12) - 1));
+    return host_arm64_BEQ_(block);
+}
+
+/*The two branches come here, where the access calls the routine with its
+  limit test, or past the lookup when it makes none*/
+static void
+mem_cold_whole(codeblock_t *block, const mem_cold_t *cold, uint32_t *misaligned, uint32_t *low_page)
+{
+    codegen_alloc(block, 4);
+    if (misaligned)
+        host_arm64_branch_set_offset(misaligned, &block_write_data[block_pos]);
+    if (low_page)
+        host_arm64_branch_set_offset(low_page, &block_write_data[block_pos]);
+    host_arm64_call(block, cold->late ? cold->late : codegen_mem_routine_entry(cold->rout, 0));
+}
+
+/*The routine call (mem_cold_whole) and its abort exit, and a load's result
   moved where the fast path puts it*/
 static void
 mem_cold_body(codeblock_t *block, const mem_cold_t *cold)
 {
     if (cold->store)
         mem_cold_store_data(block, cold);
-    host_arm64_call(block, codegen_mem_routine_entry(cold->rout, 0));
+    mem_cold_whole(block, cold, NULL, NULL);
     mem_cold_abort_exit(block, cold);
     if (!cold->store)
         mem_cold_load_result(block, cold, 0);
 }
 
 /*A store with no entry for an aligned address goes straight to where the
-  routine takes it, a misaligned one to the routine past its lookup; both
-  share the abort exit*/
+  routine takes it, a misaligned one and one on a page the _hi table never
+  holds to mem_cold_whole; both share the abort exit*/
 static void
 mem_cold_store(codeblock_t *block, const mem_cold_t *cold)
 {
     uint32_t *misaligned = NULL;
+    uint32_t *low_page;
     void     *join;
 
     mem_cold_store_data(block, cold);
+    low_page = mem_cold_low_page(block, cold);
     if (mem_inl_size(cold->kind) != 1) {
         host_arm64_TST_IMM(block, REG_W0, mem_inl_size(cold->kind) - 1);
         misaligned = host_arm64_BNE_(block);
@@ -1757,23 +1793,23 @@ mem_cold_store(codeblock_t *block, const mem_cold_t *cold)
     join = &block_write_data[block_pos];
     mem_cold_abort_exit(block, cold);
     host_arm64_jump(block, (uintptr_t) cold->ret);
-    if (misaligned) {
-        codegen_alloc(block, 4);
-        host_arm64_branch_set_offset(misaligned, &block_write_data[block_pos]);
-        host_arm64_call(block, codegen_mem_routine_entry(cold->rout, 0));
+    if (misaligned || low_page) {
+        mem_cold_whole(block, cold, misaligned, low_page);
         host_arm64_jump(block, (uintptr_t) join);
     }
 }
 
 /*A load with no entry for an aligned address calls the C function the
   routine calls there, as the routine does, without the routine's call and
-  tests; a misaligned one goes to the routine past its lookup, and leaves its
-  result where the C function does for the shared abort exit and move*/
+  tests; a misaligned one and one on a page the _hi table never holds go to
+  mem_cold_whole, and leave their result where the C function does for the
+  shared abort exit and move*/
 static void
 mem_cold_load(codeblock_t *block, const mem_cold_t *cold)
 {
     int       size       = mem_inl_size(cold->kind);
     uint32_t *misaligned = NULL;
+    uint32_t *low_page   = mem_cold_low_page(block, cold);
     void     *c_fn;
     void     *join;
 
@@ -1796,10 +1832,8 @@ mem_cold_load(codeblock_t *block, const mem_cold_t *cold)
     mem_cold_abort_exit(block, cold);
     mem_cold_load_result(block, cold, 1);
     host_arm64_jump(block, (uintptr_t) cold->ret);
-    if (misaligned) {
-        codegen_alloc(block, 4);
-        host_arm64_branch_set_offset(misaligned, &block_write_data[block_pos]);
-        host_arm64_call(block, codegen_mem_routine_entry(cold->rout, 0));
+    if (misaligned || low_page) {
+        mem_cold_whole(block, cold, misaligned, low_page);
         if (cold->kind == MEM_INL_SINGLE)
             host_arm64_FMOV_W_S(block, REG_W0, REG_V_TEMP);
         else if (size == 8)
@@ -1818,6 +1852,8 @@ mem_cold_add(codeblock_t *block, uop_t *uop, uint32_t *branch, int kind, int sto
 
     cold->branch = branch;
     cold->rout   = rout;
+    cold->late   = codegen_mem_late_rout(rout, uop);
+    cold->is_hi  = uop->late_limits & LATE_LIMIT_LOW;
     cold->lazy   = codegen_lazy_site;
     cold->add    = uop->imm_data2;
     cold->kind   = kind;
@@ -1860,7 +1896,7 @@ codegen_mem_cold_emit(codeblock_t *block)
 static void
 codegen_mem_load(codeblock_t *block, uop_t *uop, int kind, int dest_reg, void *rout)
 {
-    uint32_t *branch = mem_inl_lookup(block, 0, mem_inl_size(kind));
+    uint32_t *branch = mem_inl_lookup(block, 0, mem_inl_size(kind), uop->late_limits & LATE_LIMIT_LOW);
 
     switch (kind) {
         case MEM_INL_B:
@@ -1893,7 +1929,7 @@ codegen_mem_store(codeblock_t *block, uop_t *uop, int kind, int src_reg, uint32_
     uint32_t *branch;
     int       data_reg = src_reg;
 
-    branch = mem_inl_lookup(block, 1, mem_inl_size(kind));
+    branch = mem_inl_lookup(block, 1, mem_inl_size(kind), uop->late_limits & LATE_LIMIT_LOW);
     if (src_reg < 0) {
         if (imm) {
             host_arm64_mov_imm(block, REG_W2, imm);
@@ -2917,31 +2953,14 @@ codegen_PF2ID(codeblock_t *block, uop_t *uop)
     int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
 
     if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a)) {
-        host_arm64_FCVTZS_V2S(block, dest_reg, src_reg_a);
+        /* FCVTZS converts NaNs to zero. Keeping only the top byte of each
+           NaN gives +/-2^127, which saturates by sign as on the Athlon. */
+        host_arm64_FCMEQ_V2S(block, REG_V_TEMP, src_reg_a, src_reg_a);
+        host_arm64_ORR_IMM_V2S(block, REG_V_TEMP, 0xff, 24);
+        host_arm64_AND_REG_V(block, REG_V_TEMP, src_reg_a, REG_V_TEMP);
+        host_arm64_FCVTZS_V2S(block, dest_reg, REG_V_TEMP);
     } else
         fatal("PF2ID %02x\n", uop->dest_reg_a_real);
-
-    return 0;
-}
-static int
-codegen_PF2IW(codeblock_t *block, uop_t *uop)
-{
-    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
-    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
-    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
-    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
-    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
-    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
-
-    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
-        host_arm64_FCVTZS_V2S(block, REG_V_TEMP, src_reg_b);
-        host_arm64_XTN_V4H_4S(block, REG_V_TEMP, REG_V_TEMP);
-        host_arm64_FMOV_W_S(block, REG_TEMP, REG_V_TEMP);
-        host_arm64_FMOV_D_D(block, dest_reg, src_reg_a);
-        host_arm64_FMOV_S_W(block, REG_V_TEMP, REG_TEMP);
-        host_arm64_INS_S(block, dest_reg, REG_V_TEMP, 0, 0);
-    } else
-        fatal("PF2IW %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
 
     return 0;
 }
@@ -3241,28 +3260,6 @@ codegen_PI2FD(codeblock_t *block, uop_t *uop)
         host_arm64_SCVTF_V2S(block, dest_reg, src_reg_a);
     } else
         fatal("PI2FD %02x\n", uop->dest_reg_a_real);
-
-    return 0;
-}
-static int
-codegen_PI2FW(codeblock_t *block, uop_t *uop)
-{
-    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
-    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
-    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
-    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
-
-    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a)) {
-        host_arm64_FMOV_W_S(block, REG_TEMP, src_reg_a);
-        host_arm64_MOV_REG_ASR(block, REG_TEMP2, REG_TEMP, 16);
-        host_arm64_MOV_REG_ROR(block, REG_TEMP, REG_TEMP, 16);
-        host_arm64_MOV_REG_ASR(block, REG_TEMP, REG_TEMP, 16);
-        host_arm64_FMOV_S_W(block, dest_reg, REG_TEMP);
-        host_arm64_FMOV_S_W(block, REG_V_TEMP, REG_TEMP2);
-        host_arm64_INS_S(block, dest_reg, REG_V_TEMP, 1, 0);
-        host_arm64_SCVTF_V2S(block, dest_reg, dest_reg);
-    } else
-        fatal("PI2FW %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
 
     return 0;
 }
@@ -4898,9 +4895,6 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_PF2ID &
         UOP_MASK]
     = codegen_PF2ID,
-    [UOP_PF2IW &
-        UOP_MASK]
-    = codegen_PF2IW,
     [UOP_PFADD &
         UOP_MASK]
     = codegen_PFADD,
@@ -4946,9 +4940,6 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_PI2FD &
         UOP_MASK]
     = codegen_PI2FD,
-    [UOP_PI2FW &
-        UOP_MASK]
-    = codegen_PI2FW,
 
     [UOP_PMADDWD &
         UOP_MASK]

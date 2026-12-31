@@ -82,14 +82,62 @@ mda_out(uint16_t addr, uint8_t val, void *priv)
         mda->crtcreg = val & 31;
 }
 
+/* The dot being output, for the status register. The timer stays off on the
+   systems which use these registers with a renderer of their own. */
+static bool
+mda_video_dot(mda_t *mda)
+{
+    uint64_t remaining;
+    uint32_t dot;
+    uint32_t addr;
+    uint32_t column;
+    uint32_t cursoraddr;
+    uint8_t  chr;
+    uint8_t  attr;
+    bool     drawcursor;
+    bool     blink;
+    bool     is_fg    = false;
+    int32_t  scanline = mda->scanline;
+
+    if (!mda->dispon || mda->linepos || !mda->dispontime || !(mda->mode & MDA_MODE_VIDEO_ENABLE))
+        return false;
+
+    remaining = timer_get_remaining_u64(&mda->timer);
+    if ((remaining == 0) || (remaining > mda->dispontime))
+        return false;
+
+    dot        = (uint32_t) (((double) (mda->dispontime - remaining) * mda->crtc[MDA_CRTC_HDISP] * 9.0) / (double) mda->dispontime);
+    addr       = mda->memaddr + (dot / 9);
+    column     = dot % 9;
+    chr        = mda->vram[(addr << 1) & 0xfff];
+    attr       = mda->vram[((addr << 1) + 1) & 0xfff];
+    cursoraddr = (mda->crtc[MDA_CRTC_CURSOR_ADDR_LOW] | (mda->crtc[MDA_CRTC_CURSOR_ADDR_HIGH] << 8)) & 0x3fff;
+    drawcursor = (addr == cursoraddr) && mda->cursorvisible && mda->cursoron;
+    blink      = (mda->blink & 16) && (mda->mode & MDA_MODE_BLINK) && (attr & 0x80) && !drawcursor;
+
+    if ((mda->crtc[MDA_CRTC_INTERLACE] & 3) == 3)
+        scanline = (scanline << 1) & 7;
+
+    if ((scanline == 12) && ((attr & 7) == 1)) /* underline */
+        is_fg = true;
+    else if (column < 8)
+        is_fg = !!(fontdatm[chr + mda->fontbase][scanline] & (1 << (column ^ 7)));
+    else if ((chr & ~0x1f) == 0xc0)
+        is_fg = fontdatm[chr + mda->fontbase][scanline] & 1;
+
+    /* 16 is black. */
+    return (mda_attr_to_color_table[attr][blink][is_fg] != 16) != drawcursor;
+}
+
 uint8_t
 mda_in(uint16_t addr, void *priv)
 {
-    const mda_t *mda = (mda_t *) priv;
+    mda_t *mda = (mda_t *) priv;
 
     switch (addr) {
         case MDA_REGISTER_CRT_STATUS:
-            return mda->status | 0xF0;
+            /* Bit 3 is the video signal. There is no vertical sync bit. */
+            return mda->status | (mda_video_dot(mda) ? 0x08 : 0x00) | 0xF0;
         default:
             if (addr < MDA_REGISTER_START
                 || addr > MDA_REGISTER_CRT_STATUS) // Maintain old behaviour for printer registers, just in case
@@ -282,9 +330,6 @@ mda_poll(void *priv)
             video_lightpen_check_trigger_strobe(0, mda->displine, 0, mda->firstline, (1. / (MDACONST / (cpuclock * (double) (1ULL << 32)))) * 9.0, mda->monitor);
         }
         mda->scanline = scanline_old;
-        if (mda->vc == mda->crtc[MDA_CRTC_VSYNC] && !mda->scanline) {
-            mda->status |= 8;
-        }
         mda->displine++;
         if (mda->displine >= 500)
             mda->displine = 0;
@@ -295,12 +340,8 @@ mda_poll(void *priv)
             mda->status &= ~1;
         mda->linepos = 0;
 
-        if (mda->vsynctime) {
+        if (mda->vsynctime)
             mda->vsynctime--;
-            if (!mda->vsynctime) {
-                mda->status &= ~8;
-            }
-        }
         if (mda->scanline == (mda->crtc[MDA_CRTC_CURSOR_END] & 31)
             || ((mda->crtc[MDA_CRTC_INTERLACE] & 3) == 3
                 && mda->scanline == ((mda->crtc[MDA_CRTC_CURSOR_END] & 31) >> 1))) {

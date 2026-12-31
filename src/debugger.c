@@ -742,6 +742,9 @@ debugger_opcode_kind(int map, uint8_t op, int opsize)
     if (!map)
         return ((op == 0xf1) && !is386) ? DEBUGGER_OP_LOCK : DEBUGGER_OP_NORMAL;
 
+    if (t == ops_cx5x86_0f)
+        t = ops_c486_0f;
+
     /* These are only in the tables of the processors that have them; where
        one opcode is different things on different processors, which table
        this is tells. */

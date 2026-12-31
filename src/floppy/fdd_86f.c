@@ -1198,6 +1198,15 @@ d86f_wrong_densel(void *priv)
     return ret;
 }
 
+/* The controller's number for a drive, 0 to 3. A drive that reaches this file is
+   the real one already: the controller has done its drive swap, and undoing it gives
+   the number the guest used. */
+static int
+d86f_ctrl_unit(const fdd_drive_t *drv)
+{
+    return drv->ctrl->real_drive(drv->ctrl_priv, drv->id & 3);
+}
+
 int
 d86f_can_format(void *priv)
 {
@@ -1205,7 +1214,7 @@ d86f_can_format(void *priv)
     int          ret = !drv->writeprot;
 
     ret = ret && !drv->ctrl->get_swwp(drv->ctrl_priv);
-    ret = ret && fdd_can_read_medium(&drives[drv->ctrl->real_drive(drv->ctrl_priv, drv->id)]);
+    ret = ret && fdd_can_read_medium(drv);
     /* Allows proxied formats to add their own extra conditions to formatting. */
     ret = ret && drv->d86f_handler.format_conditions(drv);
     ret = ret && !d86f_wrong_densel(drv);
@@ -1321,7 +1330,7 @@ d86f_get_bitcell_period(void *priv)
         rate /= 2.0;
     size = (size * 250.0) / rate;
     size = (size * 300.0) / rpm;
-    size = (size * fdd_getrpm(&drives[drv->ctrl->real_drive(drv->ctrl_priv, drv->id)])) / 300.0;
+    size = (size * fdd_getrpm(drv)) / 300.0;
 
     return (int) size;
 }
@@ -1332,7 +1341,7 @@ d86f_can_read_address(void *priv)
     fdd_drive_t *drv = (fdd_drive_t *) priv;
     int          ret = (drv->ctrl->get_bitcell_period(drv->ctrl_priv) == d86f_get_bitcell_period(drv));
 
-    ret = ret && fdd_can_read_medium(&drives[drv->ctrl->real_drive(drv->ctrl_priv, drv->id)]);
+    ret = ret && fdd_can_read_medium(drv);
     ret = ret && (drv->ctrl->is_mfm(drv->ctrl_priv) == d86f_is_mfm(drv));
     ret = ret && (d86f_get_encoding(drv) <= 1);
 
@@ -1771,7 +1780,7 @@ d86f_read_sector_id(void *priv, const int side, const int match)
                         if (dev->state == STATE_02_READ_ID) {
                             d86f_track_id(dev);
                         } else if (dev->state == STATE_05_READ_ID || dev->state == STATE_09_READ_ID) {
-                            const int drive = drv->ctrl->real_drive(drv->ctrl_priv, drv->id);
+                            const int drive = d86f_ctrl_unit(drv);
                             const int gap2  = drv->ctrl->get_gap2(drv->ctrl_priv, drive);
                             /* This call already clocks the first bit of GAP2. */
                             dev->data_find.bits_obtained  = 1;
@@ -2174,7 +2183,7 @@ d86f_format_track(void *priv, const int side, int do_write)
     am_len                    = mfm ? 4 : 1;
     gap_sizes[0]              = mfm ? 80 : 40;
     gap_sizes[1]              = mfm ? 50 : 26;
-    gap_sizes[2]              = drv->ctrl->get_gap2(drv->ctrl_priv, drv->ctrl->real_drive(drv->ctrl_priv, drv->id));
+    gap_sizes[2]              = drv->ctrl->get_gap2(drv->ctrl_priv, d86f_ctrl_unit(drv));
     gap_sizes[3]              = drv->ctrl->get_gap(drv->ctrl_priv);
     sync_len                  = mfm ? 12 : 6;
     sc                        = drv->xfer.format_sectors;
@@ -3796,7 +3805,7 @@ d86f_common_format(void *priv, const int side, UNUSED(int rate), const uint8_t f
 
     if (!proxy) {
         dev->side_flags[side] = 0;
-        dev->side_flags[side] |= (fdd_getrpm(&(drives[drv->ctrl->real_drive(drv->ctrl_priv, drv->id)])) == 360) ? 0x20 : 0;
+        dev->side_flags[side] |= (fdd_getrpm(drv) == 360) ? 0x20 : 0;
         dev->side_flags[side] |= drv->ctrl->get_bit_rate(drv->ctrl_priv);
         dev->side_flags[side] |= drv->ctrl->is_mfm(drv->ctrl_priv) ? 8 : 0;
 

@@ -460,7 +460,7 @@ plip_close(void *priv)
 static const device_config_t plip_config[] = {
     {
         .name           = "port",
-        .description    = "Parallel Port",
+        .description    = "Parallel port",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 0,

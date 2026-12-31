@@ -22,8 +22,6 @@ void  timer_stop(UNUSED(pc_timer_t *t)) { }
 void  timer_on_auto(UNUSED(pc_timer_t *t), UNUSED(double p)) { }
 void  lpt_irq(UNUSED(void *p), UNUSED(int r)) { }
 int   device_get_instance(void) { return 1; }
-void  path_append_filename(char *d, UNUSED(const char *a), const char *b) { strcpy(d, b); }
-void  path_slash(UNUSED(char *p)) { }
 int   plat_dir_check(UNUSED(char *p)) { return 1; }
 int   plat_dir_create(UNUSED(char *p)) { return 0; }
 void  plat_tempfile(char *d, UNUSED(char *p), char *s) { strcpy(d, s); }

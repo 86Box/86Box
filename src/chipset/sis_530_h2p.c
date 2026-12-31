@@ -133,6 +133,24 @@ sis_530_shared_framebuffer_recalc(sis_530_host_to_pci_t *dev)
     } else
         mem_mapping_disable(&ram_high_mapping);
 
+    /* The framebuffer is the VGA's, not the processor's: the DRAM controller
+       stops decoding it and the cycles go out on PCI. Only the visible RAM
+       is reported, so PCI memory BARs can land right above it, inside the
+       framebuffer: Windows 98 put the OHCI's at 60 MB on a 64 MB Compaq
+       Mustang-S, and with the range still internal it read 0xFF and the
+       USB root hub never started. The window covers the largest
+       reservation (8 MB), above 1 MB. */
+    if (total_bytes > 0x00100000U) {
+        uint32_t window = (total_bytes > 0x00900000U) ? (total_bytes - 0x00800000U) : 0x00100000U;
+
+        if (visible_bytes > window)
+            mem_set_mem_state_both(window, visible_bytes - window,
+                                   MEM_READ_INTERNAL | MEM_WRITE_INTERNAL);
+        if (total_bytes > visible_bytes)
+            mem_set_mem_state_both(visible_bytes, total_bytes - visible_bytes,
+                                   MEM_READ_EXTERNAL | MEM_WRITE_EXTERNAL);
+    }
+
     sis_530_host_to_pci_log(
         "SiS 530 H2P: shared framebuffer=%u KiB, CPU-visible RAM=%u KiB, installed=%u KiB\n",
         reserve >> 10, visible_bytes >> 10, mem_size);

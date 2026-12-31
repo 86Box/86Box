@@ -721,6 +721,7 @@ bochs_vbe_disable_handlers(bochs_vbe_t *dev)
 
     dev->reset_state->svga.timer       = dev->svga.timer;
     dev->reset_state->svga.timer_8514  = dev->svga.timer_8514;
+    svga_save_attached(&dev->reset_state->svga, &dev->svga);
 }
 
 static void

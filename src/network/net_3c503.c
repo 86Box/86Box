@@ -48,6 +48,7 @@
 #include <wchar.h>
 #include <time.h>
 #define HAVE_STDARG_H
+#include "cpu.h"
 #include <86box/86box.h>
 #include <86box/io.h>
 #include <86box/dma.h>
@@ -61,11 +62,30 @@
 #include <86box/net_dp8390.h>
 #include <86box/plat_unused.h>
 
+/* Bits of the control and status registers. */
+#define CTRL_START  0x80 /* DMA is running */
+#define CTRL_DDIR   0x40 /* its direction: 1 = to the card */
+#define STREG_DPRDY 0x80 /* the data port is ready */
+#define STREG_DTC   0x10 /* terminal count */
+#define STREG_DIP   0x08 /* DMA in progress */
+
+/*
+   About how long a byte takes on the ISA bus, in us, with an 8237 at 4 to 5
+   MHz. Getting the bus takes about as long again: once per burst in demand and
+   block mode, and for every byte in single mode.
+ */
+#define DMA_BYTE_TIME 1
+
 typedef struct threec503_t {
     dp8390_t     *dp8390;
     mem_mapping_t ram_mapping;
     uint32_t      base_address;
-    int           base_irq;
+    int           nic_irq;  /* the DP8390's interrupt output */
+    int           irq_line; /* the ISA IRQ the card is driving, 0 = none */
+    int           irq_out;  /* and what it is driving it to */
+    int           drq_line; /* the ISA DRQ the card is asserting, 0 = none */
+    int           dma_done; /* terminal count ended the transfer */
+    pc_timer_t    dma_timer;
     uint32_t      bios_addr;
     uint8_t       maclocal[6]; /* configured MAC (local) address */
 
@@ -84,8 +104,6 @@ typedef struct threec503_t {
         uint8_t  rfmsb;
         uint8_t  rflsb;
     } regs;
-
-    int dma_channel;
 } threec503_t;
 
 #ifdef ENABLE_3COM503_LOG
@@ -106,36 +124,190 @@ threec503_log(const char *fmt, ...)
 #    define threec503_log(fmt, ...)
 #endif
 
+/*
+   There are no jumpers for the IRQ: the guest picks it in IDCFR, and the card
+   drives only that line, with the DP8390's interrupt and that of the DMA's
+   terminal count, unless GACFR masks them.
+   With none picked, it drives none, and the pull-up on the line it lets go of
+   takes that high. Drivers look for a free IRQ by watching for that edge.
+ */
 static void
-threec503_interrupt(void *priv, int set)
+threec503_update_irq(threec503_t *dev)
 {
-    threec503_t *dev = (threec503_t *) priv;
+    int line = 0;
+    int out  = (dev->nic_irq && !(dev->regs.gacfr & 0x80)) ||
+               ((dev->regs.streg & STREG_DTC) && !(dev->regs.gacfr & 0x40));
 
-    switch (dev->base_irq) {
-        case 2:
-            dev->regs.idcfr = 0x10;
+    switch (dev->regs.idcfr & 0xf0) {
+        case 0x10:
+            line = 2;
             break;
 
-        case 3:
-            dev->regs.idcfr = 0x20;
+        case 0x20:
+            line = 3;
             break;
 
-        case 4:
-            dev->regs.idcfr = 0x40;
+        case 0x40:
+            line = 4;
             break;
 
-        case 5:
-            dev->regs.idcfr = 0x80;
+        case 0x80:
+            line = 5;
             break;
 
         default:
             break;
     }
 
-    if (set)
-        picint(1 << dev->base_irq);
-    else
-        picintc(1 << dev->base_irq);
+    if (dev->irq_line && (dev->irq_line != line) && !dev->irq_out)
+        picint(1 << dev->irq_line);
+
+    if (line && ((dev->irq_line != line) || (dev->irq_out != out))) {
+        if (out)
+            picint(1 << line);
+        else
+            picintc(1 << line);
+    }
+
+    dev->irq_line = line;
+    dev->irq_out  = out;
+}
+
+static void
+threec503_interrupt(void *priv, int set)
+{
+    threec503_t *dev = (threec503_t *) priv;
+
+    dev->nic_irq = set;
+    threec503_update_irq(dev);
+}
+
+/*
+   The gate array's address in the packet buffer steps with every byte, and
+   goes on from the page start register when it gets to the page stop register,
+   like the DP8390's in the receive ring. Drivers count on that to read a frame
+   that wraps in one go.
+ */
+static uint16_t
+threec503_next_addr(threec503_t *dev)
+{
+    const uint16_t addr = dev->regs.da++;
+
+    if (dev->regs.da == (dev->regs.pspr << 8))
+        dev->regs.da = dev->regs.pstr << 8;
+
+    return addr;
+}
+
+/* The DRQ timer has 5 bits. All clear are 32, the highest count in the manual. */
+static int
+threec503_burst_len(const threec503_t *dev)
+{
+    const int bytes = dev->regs.dqtr & 0x1f;
+
+    return bytes ? bytes : 32;
+}
+
+/* How long the next burst takes on the bus, in timer units. */
+static uint64_t
+threec503_burst_time(threec503_t *dev)
+{
+    const int bytes  = threec503_burst_len(dev);
+    const int single = ((dma_mode(dev->drq_line) >> 6) & 3) == 1;
+
+    return (single ? (bytes * 2) : (bytes + 1)) * DMA_BYTE_TIME * TIMER_USEC;
+}
+
+/*
+   While the start bit is set, the card asserts DRQ on the channel picked in
+   IDCFR until terminal count, whether or not the 8237 is set up yet. With no
+   channel picked it asserts none, and only programmed I/O moves data.
+ */
+static void
+threec503_update_drq(threec503_t *dev)
+{
+    int line = 0;
+
+    if ((dev->regs.ctrl & CTRL_START) && !dev->dma_done) {
+        switch (dev->regs.idcfr & 0x0f) {
+            case 0x01:
+                line = 1;
+                break;
+
+            case 0x02:
+                line = 2;
+                break;
+
+            case 0x04:
+                line = 3;
+                break;
+
+            default:
+                break;
+        }
+    }
+
+    if (line == dev->drq_line)
+        return;
+
+    if (dev->drq_line)
+        dma_set_drq(dev->drq_line, 0);
+    dev->drq_line = line;
+
+    if (line) {
+        dma_set_drq(line, 1);
+        timer_set_delay_u64(&dev->dma_timer, threec503_burst_time(dev));
+    } else
+        timer_disable(&dev->dma_timer);
+}
+
+/*
+   One burst of DMA. The register files are not emulated: what comes from the
+   bus is in the packet buffer at once, so there is nothing to flush when the
+   start bit is cleared.
+ */
+static void
+threec503_dma_callback(void *priv)
+{
+    threec503_t *dev  = (threec503_t *) priv;
+    const int    line = dev->drq_line;
+    int          left = threec503_burst_len(dev);
+
+    while ((left > 0) && !dev->dma_done) {
+        int ret;
+
+        if (dev->regs.ctrl & CTRL_DDIR)
+            ret = dma_channel_read(line);
+        else
+            ret = dma_channel_write(line, dp8390_chipmem_read(dev->dp8390, dev->regs.da, 1));
+
+        /* The 8237 is masked, or not set up for this. DRQ stays on. */
+        if (ret == DMA_NODATA)
+            break;
+
+        const uint16_t addr = threec503_next_addr(dev);
+
+        if (dev->regs.ctrl & CTRL_DDIR)
+            dp8390_chipmem_write(dev->dp8390, addr, ret & 0xff, 1);
+
+        if (ret & DMA_OVER) {
+            dev->dma_done = 1;
+            dev->regs.streg |= STREG_DTC;
+            threec503_update_irq(dev);
+        }
+        left--;
+    }
+
+    threec503_update_drq(dev);
+
+    if (dev->drq_line) {
+        if (!left) {
+            /* DRQ goes off between bursts, for other devices to get their turn. */
+            dma_set_drq(line, 0);
+            dma_set_drq(line, 1);
+        }
+        timer_advance_u64(&dev->dma_timer, threec503_burst_time(dev));
+    }
 }
 
 static void
@@ -160,27 +332,6 @@ threec503_ram_read(uint32_t addr, void *priv)
     return dev->dp8390->mem[addr & 0x1fff];
 }
 
-static void
-threec503_set_drq(threec503_t *dev)
-{
-    switch (dev->dma_channel) {
-        case 1:
-            dev->regs.idcfr = 1;
-            break;
-
-        case 2:
-            dev->regs.idcfr = 2;
-            break;
-
-        case 3:
-            dev->regs.idcfr = 4;
-            break;
-
-        default:
-            break;
-    }
-}
-
 /* reset - restore state to power-up, cancelling all i/o */
 static void
 threec503_reset(void *priv)
@@ -196,6 +347,12 @@ threec503_reset(void *priv)
     memset(&dev->regs, 0, sizeof(dev->regs));
 
     dev->regs.ctrl = 0x0a;
+
+    /* GACFR is clear now, so the RAM is not mapped until the driver asks for it. */
+    mem_mapping_disable(&dev->ram_mapping);
+
+    threec503_update_irq(dev);
+    threec503_update_drq(dev);
 }
 
 static uint8_t
@@ -386,6 +543,14 @@ threec503_nic_hi_read(uint16_t addr, void *priv)
             return dev->regs.ctrl;
 
         case 0x07:
+            /* DMA holds the bus, so a driver that polls for its end waits for
+               a byte of it, and then for its own cycle. This is what lets a
+               fixed number of polls, as in 3Com's diagnostics, last long
+               enough on a fast CPU. The 16 is an estimate: with 8 they are
+               over too soon in single mode. */
+            if (dev->drq_line)
+                cycles -= ISA_CYCLES(16);
+
             return dev->regs.streg;
 
         case 0x08:
@@ -411,9 +576,7 @@ threec503_nic_hi_read(uint16_t addr, void *priv)
             if (!(dev->regs.ctrl & 0x80))
                 return 0xff;
 
-            threec503_set_drq(dev);
-
-            return dp8390_chipmem_read(dev->dp8390, dev->regs.da++, 1);
+            return dp8390_chipmem_read(dev->dp8390, threec503_next_addr(dev), 1);
 
         default:
             break;
@@ -460,12 +623,8 @@ threec503_nic_hi_write(uint16_t addr, uint8_t val, void *priv)
                 }
             }
 
-            if (!(val & 0x80))
-                threec503_interrupt(dev, 1);
-            else
-                threec503_interrupt(dev, 0);
-
             dev->regs.gacfr = val;
+            threec503_update_irq(dev);
             break;
 
         case 0x06:
@@ -476,14 +635,25 @@ threec503_nic_hi_write(uint16_t addr, uint8_t val, void *priv)
                 return;
             }
 
-            if ((val & 0x80) != (dev->regs.ctrl & 0x80)) {
-                if (val & 0x80)
-                    dev->regs.streg |= 0x88;
+            if ((val & CTRL_START) != (dev->regs.ctrl & CTRL_START)) {
+                /* These two stay on after terminal count, until the start bit
+                   is cleared: 3Com's diagnostics check that. */
+                if (val & CTRL_START)
+                    dev->regs.streg |= STREG_DPRDY | STREG_DIP;
                 else
-                    dev->regs.streg &= ~0x88;
-                dev->regs.streg &= ~0x10;
+                    dev->regs.streg &= ~(STREG_DPRDY | STREG_DIP);
+                dev->regs.streg &= ~STREG_DTC;
+                dev->dma_done = 0;
             }
             dev->regs.ctrl = val;
+            threec503_update_irq(dev);
+            threec503_update_drq(dev);
+            break;
+
+        case 0x07:
+            /* Any value will do. A transfer that is over stays so. */
+            dev->regs.streg &= ~STREG_DTC;
+            threec503_update_irq(dev);
             break;
 
         case 0x08:
@@ -494,6 +664,7 @@ threec503_nic_hi_write(uint16_t addr, uint8_t val, void *priv)
                 case 0x40:
                 case 0x80:
                     dev->regs.idcfr = (dev->regs.idcfr & 0x0f) | (val & 0xf0);
+                    threec503_update_irq(dev);
                     break;
 
                 default:
@@ -501,21 +672,20 @@ threec503_nic_hi_write(uint16_t addr, uint8_t val, void *priv)
                     break;
             }
 
-            switch (val & 0x0f) {
+            /* Bit 3 is not used. */
+            switch (val & 0x07) {
                 case 0x00:
                 case 0x01:
                 case 0x02:
                 case 0x04:
-                    dev->regs.idcfr = (dev->regs.idcfr & 0xf0) | (val & 0x0f);
-                    break;
-
-                case 0x08:
+                    dev->regs.idcfr = (dev->regs.idcfr & 0xf0) | (val & 0x07);
                     break;
 
                 default:
                     threec503_log("Trying to set multiple DMA channels: %02x\n", val);
                     break;
             }
+            threec503_update_drq(dev);
             break;
 
         case 0x09:
@@ -535,7 +705,7 @@ threec503_nic_hi_write(uint16_t addr, uint8_t val, void *priv)
             break;
 
         case 0x0d:
-            dev->regs.vptr = (val << 4) | (dev->regs.vptr & 0xffff0);
+            dev->regs.vptr = (val >> 4) | (dev->regs.vptr & 0xffff0);
             break;
 
         case 0x0e:
@@ -543,9 +713,7 @@ threec503_nic_hi_write(uint16_t addr, uint8_t val, void *priv)
             if (!(dev->regs.ctrl & 0x80))
                 return;
 
-            threec503_set_drq(dev);
-
-            dp8390_chipmem_write(dev->dp8390, dev->regs.da++, val, 1);
+            dp8390_chipmem_write(dev->dp8390, threec503_next_addr(dev), val, 1);
             break;
 
         default:
@@ -570,6 +738,7 @@ threec503_nic_init(UNUSED(const device_t *info))
 {
     uint32_t     mac;
     threec503_t *dev;
+    uint8_t      prom[16];
 
     dev = calloc(1, sizeof(threec503_t));
     dev->maclocal[0] = 0x02; /* 02:60:8C (3Com OID) */
@@ -577,8 +746,6 @@ threec503_nic_init(UNUSED(const device_t *info))
     dev->maclocal[2] = 0x8C;
 
     dev->base_address = device_get_config_hex16("base");
-    dev->base_irq     = device_get_config_int("irq");
-    dev->dma_channel  = device_get_config_int("dma");
     dev->bios_addr    = device_get_config_hex20("bios_addr");
 
     /* See if we have a local MAC address configured. */
@@ -614,23 +781,26 @@ threec503_nic_init(UNUSED(const device_t *info))
 
     memcpy(dev->dp8390->physaddr, dev->maclocal, sizeof(dev->maclocal));
 
-    threec503_log("I/O=%04x, IRQ=%d, MAC=%02x:%02x:%02x:%02x:%02x:%02x\n",
-                  dev->base_address, dev->base_irq,
+    /* The PROM keeps this address, whatever the guest has the DP8390 use. */
+    memset(prom, 0x57, sizeof(prom));
+    memcpy(prom, dev->maclocal, sizeof(dev->maclocal));
+    dp8390_set_prom(dev->dp8390, prom, sizeof(prom));
+
+    threec503_log("I/O=%04x, MAC=%02x:%02x:%02x:%02x:%02x:%02x\n",
+                  dev->base_address,
                   dev->dp8390->physaddr[0], dev->dp8390->physaddr[1], dev->dp8390->physaddr[2],
                   dev->dp8390->physaddr[3], dev->dp8390->physaddr[4], dev->dp8390->physaddr[5]);
-
-    /* Reset the board. */
-    threec503_reset(dev);
 
     /* Map this system into the memory map. */
     mem_mapping_add(&dev->ram_mapping, dev->bios_addr, 0x4000,
                     threec503_ram_read, NULL, NULL,
                     threec503_ram_write, NULL, NULL,
                     NULL, MEM_MAPPING_EXTERNAL, dev);
-#if 0
-    mem_mapping_disable(&dev->ram_mapping);
-#endif
-    dev->regs.gacfr = 0x09; /* Start with RAM mapping enabled. */
+
+    timer_add(&dev->dma_timer, threec503_dma_callback, dev, 0);
+
+    /* Reset the board. */
+    threec503_reset(dev);
 
     /* Attach ourselves to the network module. */
     dev->dp8390->card = network_attach(dev->dp8390, dev->dp8390->physaddr, dp8390_rx, NULL);
@@ -646,6 +816,10 @@ threec503_nic_close(void *priv)
 #ifdef ENABLE_3COM503_LOG
     threec503_log("3Com503: closed\n");
 #endif
+
+    timer_disable(&dev->dma_timer);
+    if (dev->drq_line)
+        dma_set_drq(dev->drq_line, 0);
 
     free(dev);
 }
@@ -670,39 +844,6 @@ static const device_config_t threec503_config[] = {
             { .description = "0x330", .value = 0x330 },
             { .description = "0x350", .value = 0x350 },
             { .description = "",      .value =     0 }
-        },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "irq",
-        .description    = "IRQ",
-        .type           = CONFIG_SELECTION,
-        .default_string = NULL,
-        .default_int    = 3,
-        .file_filter    = NULL,
-        .spinner        = { 0 },
-        .selection      = {
-            { .description = "IRQ 2", .value = 2 },
-            { .description = "IRQ 3", .value = 3 },
-            { .description = "IRQ 4", .value = 4 },
-            { .description = "IRQ 5", .value = 5 },
-            { .description = "",      .value = 0 }
-        },
-        .bios           = { { 0 } }
-    },
-    {
-        .name           = "dma",
-        .description    = "DMA",
-        .type           = CONFIG_SELECTION,
-        .default_string = "",
-        .default_int    = 3,
-        .file_filter    = "",
-        .spinner        = { 0 },
-        .selection      = {
-            { .description = "DMA 1", .value = 1 },
-            { .description = "DMA 2", .value = 2 },
-            { .description = "DMA 3", .value = 3 },
-            { .description = "",      .value = 0 }
         },
         .bios           = { { 0 } }
     },
@@ -745,7 +886,7 @@ const device_t threec503_device = {
     .local         = 0,
     .init          = threec503_nic_init,
     .close         = threec503_nic_close,
-    .reset         = NULL,
+    .reset         = threec503_reset,
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,

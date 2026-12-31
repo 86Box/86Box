@@ -52,13 +52,14 @@
 #include <86box/fm_radio.h>
 #include <86box/tv_station.h>
 #include <86box/vid_s3_scenic_mx2.h>
+#include <86box/vid_saa7110.h>
 
 /* ---- Global stubs ---- */
 int       dopause = 0;
 uint64_t  tsc = 0, TIMER_USEC = 1000;
 static monitor_t test_monitor;
 monitor_t *video_monitor_pending = &test_monitor;
-int       machines_count = 0, cpu_effective = 0, cpus_in_group = 0;
+int       machines_count = 0, cpus_in_group = 0;
 int      romspresent[256] = { 0 };
 int      pci_switch = 0;
 uint32_t svga_color_key = 0;
@@ -243,6 +244,7 @@ void voodoo_generate_filter_v1(voodoo_t *v) { (void) v; }
 void voodoo_threshold_check(voodoo_t *v) { (void) v; }
 void voodoo_queue_command(voodoo_t *v, uint32_t a, uint32_t d) { (void) v; (void) a; (void) d; }
 void voodoo_flush(voodoo_t *v) { (void) v; }
+void voodoo_cmdfifo_publish(voodoo_t *v) { (void) v; }
 void voodoo_wake_fifo_thread(voodoo_t *v) { (void) v; }
 void voodoo_wake_fifo_threads(voodoo_set_t *s, voodoo_t *v) { (void) s; (void) v; }
 void voodoo_2d_reg_writel(voodoo_t *v, uint32_t a, uint32_t d) { (void) v; (void) a; (void) d; }
@@ -273,6 +275,7 @@ const device_t s3_trio64vplus_vlb_device         = { .name = "Trio64V+ VLB", .in
 
 /* Include real I2C + device implementations */
 #include "../../src/video/vid_voodoo_banshee.c"
+#undef CLAMP
 #undef DECODE_RGB565
 #undef OVERLAY_SAMPLE
 #include "../../src/video/vid_cl54xx.c"
@@ -2267,6 +2270,63 @@ test_diamond_saa7110_lpb(void)
     video_input_shutdown();
 }
 
+static void
+test_saa7110_s3live_rf_mux(void)
+{
+    saa7110_t         dev;
+    void             *gpio = i2c_gpio_init("S3Live");
+    const i2c_pins_t  pins = { .set = mx2_test_lpb_set, .get_sda = mx2_test_lpb_sda, .ctx = gpio };
+
+    saa7110_init(&dev);
+    saa7110_i2c_attach(i2c_gpio_get_bus(gpio), SAA7110_I2C_ADDR, &dev);
+
+    /* RFMK2V.DLL VIDEO1 (Composite 1): R06=00h, R0E bit 0 = 1 -> not RF. */
+    sw_i2c_start(&pins);
+    assert(sw_i2c_write_byte(&pins, 0x9e));
+    assert(sw_i2c_write_byte(&pins, 0x06));
+    assert(sw_i2c_write_byte(&pins, 0x00));
+    sw_i2c_stop(&pins);
+    sw_i2c_start(&pins);
+    assert(sw_i2c_write_byte(&pins, 0x9e));
+    assert(sw_i2c_write_byte(&pins, 0x0e));
+    assert(sw_i2c_write_byte(&pins, 0x19));
+    sw_i2c_stop(&pins);
+    assert(!saa7110_rf_selected(&dev));
+
+    /* RFMK2V.DLL VIDEO2 (TV Tuner): R06=00h, R0E bit 0 = 0 -> RF. */
+    sw_i2c_start(&pins);
+    assert(sw_i2c_write_byte(&pins, 0x9e));
+    assert(sw_i2c_write_byte(&pins, 0x0e));
+    assert(sw_i2c_write_byte(&pins, 0x18));
+    sw_i2c_stop(&pins);
+    assert(saa7110_rf_selected(&dev));
+
+    /* RFMK2V.DLL SVIDEO: R06=80h (leaves R0E unchanged) -> not RF. */
+    sw_i2c_start(&pins);
+    assert(sw_i2c_write_byte(&pins, 0x9e));
+    assert(sw_i2c_write_byte(&pins, 0x06));
+    assert(sw_i2c_write_byte(&pins, 0x80));
+    sw_i2c_stop(&pins);
+    assert(!saa7110_rf_selected(&dev));
+
+    /* Untuned RF snow outputs active frames while keeping HLCK = 1 (unlocked). */
+    saa7110_test_setup(&pins, 0x9e);
+    video_input_standard = VIDEO_INPUT_NTSC;
+    int width = 0;
+    assert(!saa7110_field(&dev, false, false, &width));
+    assert(saa7110_snow_field(&dev, false, &width) && width == 640);
+    assert(!saa7110_locked(&dev) && (saa7110_test_read(&pins, 0x9e) & 0x40));
+    video_input_field_t empty_in = { 0 };
+    uint8_t             snow_a[640 * 2], snow_b[640 * 2];
+    saa7110_render_line(&dev, &empty_in, 10, 640, true, snow_a);
+    assert(saa7110_snow_field(&dev, false, &width) && width == 640);
+    saa7110_render_line(&dev, &empty_in, 10, 640, true, snow_b);
+    assert(memcmp(snow_a, snow_b, sizeof(snow_a)) != 0);
+
+    saa7110_i2c_detach(i2c_gpio_get_bus(gpio), SAA7110_I2C_ADDR, &dev);
+    i2c_gpio_close(gpio);
+}
+
 int
 main(void)
 {
@@ -2277,6 +2337,7 @@ main(void)
 
     test_saa7110_capture();
     test_diamond_saa7110_lpb();
+    test_saa7110_s3live_rf_mux();
     test_voodoo3_3500();
     test_voodoo3_tuner(false);
     test_voodoo3_tuner(true);

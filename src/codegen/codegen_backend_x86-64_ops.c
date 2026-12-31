@@ -223,6 +223,11 @@ host_x86_AND32_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
 {
     emit_rr(block, 0, 0, 0, 1, 0x21, src_reg, dst_reg); /*AND dst_reg, src_reg*/
 }
+void
+host_x86_AND64_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0, 1, 0, 1, 0x21, src_reg, dst_reg); /*AND dst_reg, src_reg (64-bit)*/
+}
 
 void
 host_x86_CALL(codeblock_t *block, void *p)
@@ -679,10 +684,10 @@ host_x86_MOV64_REG_ABS(codeblock_t *block, int dst_reg, void *p)
 }
 
 void
-host_x86_MOV8_REG_ABS_REG_REG_SHIFT(codeblock_t *block, int dst_reg, uint32_t addr, int base_reg, int index_reg, int shift)
+host_x86_MOVZX_REG_ABS_REG_REG_SHIFT_32_8(codeblock_t *block, int dst_reg, uint32_t addr, int base_reg, int index_reg, int shift)
 {
-    /*MOV dst_reg, addr[base_reg + idx_reg << shift]*/
-    emit_mem(block, 0, 0, 1, 1, 0x8a, dst_reg, base_reg, index_reg, shift, addr, (addr < 0x80 || addr >= 0xffffff80) ? DISP_8 : DISP_32, 0, 0);
+    /*MOVZX dst_reg, B[addr + base_reg + idx_reg << shift]*/
+    emit_mem(block, 0, 0, 0, 2, 0x0fb6, dst_reg, base_reg, index_reg, shift, addr, (addr < 0x80 || addr >= 0xffffff80) ? DISP_8 : DISP_32, 0, 0);
 }
 
 void

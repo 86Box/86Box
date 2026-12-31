@@ -766,7 +766,7 @@ x87_legacy_pending(void)
     }
     if (!fpu_ignne) {
         cpu_state.pc = cpu_state.oldpc;
-        x87_ferr_assert();
+        x87_ferr_wait();
         return 1;
     }
     return 0;

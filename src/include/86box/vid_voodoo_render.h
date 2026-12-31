@@ -293,6 +293,18 @@ voodoo_wake_render_thread(voodoo_t *voodoo)
     }
 }
 
+/* Triangles that wait count too: a render thread marks itself busy only once
+   it has woken up. */
+static __inline int
+voodoo_render_busy(const voodoo_t *voodoo)
+{
+    for (int i = 0; i < voodoo->render_threads; i++) {
+        if (!PARAM_EMPTY(i) || RENDER_VOODOO_BUSY(voodoo, i))
+            return 1;
+    }
+    return 0;
+}
+
 static __inline void
 voodoo_wait_for_render_thread_idle(voodoo_t *voodoo)
 {

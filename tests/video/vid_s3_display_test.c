@@ -5,6 +5,7 @@
 #include "../../src/video/vid_s3.c"
 
 double cpuclock = 50000000.0;
+uint64_t  tsc;
 uint32_t *video_15to32, *video_16to32;
 
 /* These RAMDACs are not used by the tested cards. */

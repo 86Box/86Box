@@ -619,6 +619,17 @@ opD3_l_a32(uint32_t fetchdat)
     return 0;
 }
 
+/* A word SHLD or SHRD by 17 to 31 is undefined in the manuals. The 386 goes
+   on with the source again: the source rotated by the rest of the count,
+   flags too but for the undefined AF, as captured from an 80386EX
+   (SingleStepTests/80386, 0F A4, A5, AC and AD). Later processors are left
+   with zeroes. */
+#define SHxD_w_386(orig)                                                                          \
+    if ((count > 16) && ((cpu_s->cpu_type == CPU_386SX) || (cpu_s->cpu_type == CPU_386DX))) {     \
+        orig = cpu_state.regs[cpu_reg].w;                                                         \
+        count -= 16;                                                                              \
+    }
+
 /* The flags are left lazy, as the recompiler leaves them: SHL's for SHLD,
    and for SHRD its own, since the bits it shifts in come from the other
    operand. The destination is read whatever the count: a count of 0
@@ -629,6 +640,7 @@ opD3_l_a32(uint32_t fetchdat)
         uint16_t orig = geteaw();                                         \
         if (cpu_state.abrt)                                               \
             return 1;                                                     \
+        SHxD_w_386(orig)                                                  \
         if (count) {                                                      \
             uint32_t templ = ((uint32_t) orig << 16) | cpu_state.regs[cpu_reg].w; \
             uint16_t tempw;                                               \
@@ -657,20 +669,30 @@ opD3_l_a32(uint32_t fetchdat)
         }                                                                           \
     }
 
-#define SHRD_w()                                                         \
+#define SHRD_w_common(flag_op)                                           \
     {                                                                    \
         uint16_t orig = geteaw();                                        \
         if (cpu_state.abrt)                                              \
             return 1;                                                    \
+        SHxD_w_386(orig)                                                 \
         if (count) {                                                     \
-            uint32_t templ = orig | ((uint32_t) cpu_state.regs[cpu_reg].w << 16); \
+            uint32_t src = cpu_state.regs[cpu_reg].w;                    \
+            /* The Cx5x86 repeats the source word past bit 31. */        \
+            if (((flag_op) == FLAGS_CX5_SHRD16) && (count > 16)) {       \
+                orig = src;                                              \
+                count -= 16;                                             \
+            }                                                            \
+            uint32_t templ = orig | (src << 16);                         \
             uint16_t tempw = templ >> count;                             \
             seteaw(tempw);                                               \
             if (cpu_state.abrt)                                          \
                 return 1;                                                \
-            set_flags_shift(FLAGS_SHRD16, orig, count, tempw);           \
+            set_flags_shift(flag_op, orig, count, tempw);                \
         }                                                                \
     }
+
+#define SHRD_w()        SHRD_w_common(FLAGS_SHRD16)
+#define SHRD_w_cx5x86() SHRD_w_common(FLAGS_CX5_SHRD16)
 
 #define SHRD_l()                                                                    \
     {                                                                               \
@@ -749,4 +771,7 @@ opSHxD(SHLD_w)
 opSHxD(SHLD_l)
 opSHxD(SHRD_w)
 opSHxD(SHRD_l)
-    // clang-format on
+#ifndef OPS_286_386
+opSHxD(SHRD_w_cx5x86)
+#endif
+// clang-format on

@@ -14,6 +14,7 @@
  *          board control / jumper readback registers at indirect 30h / 33h.
  */
 #include <inttypes.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -23,6 +24,7 @@
 #include <86box/86box.h>
 #include <86box/device.h>
 #include <86box/io.h>
+#include <86box/pc98_dma.h>
 #include <86box/mem.h>
 #include <86box/pc98_log.h>
 #include <86box/plat_unused.h>
@@ -31,7 +33,7 @@
 #include <86box/timer.h>
 #include <86box/scsi.h>
 #include <86box/scsi_device.h>
-#include <86box/scsi_wd33c93.h>
+#include <86box/scsi_wd33c9x.h>
 #include <86box/scsi_pc98.h>
 #include <86box/rom.h>
 
@@ -70,8 +72,13 @@ pc98_55_log(const char *fmt, ...)
 #define PC98_55_BUS_RESET       0x02
 #define PC98_55_ROM_BANK        0x40
 
+/* Data moves in bursts of this length, and the first one takes at least the start
+   time, in which the host sets the board up. */
+#define PC98_55_BURST_US 50.0
+#define PC98_55_START_US 10.0
+
 typedef struct pc98_55_t {
-    wd33c93_t  wd;
+    wd33c9x_t  wd;
     pc_timer_t timer;
     uint8_t    board_addr;
     uint8_t    memory_bank;
@@ -156,13 +163,38 @@ pc98_55_dma_write(void *priv, uint8_t val)
     return 0;
 }
 
+/* The bus engine reports the target's delay in scsibus.period, which the pacing
+   below picks up when the data phase starts. */
 static void
-pc98_55_bus_timer(void *priv, double period)
+pc98_55_bus_timer(UNUSED(void *priv), UNUSED(double period))
 {
-    pc98_55_t *dev = (pc98_55_t *) priv;
+}
 
-    if ((period > 0.0) && (dev->wd.state == WD_STATE_TRANSFER) && !timer_is_enabled(&dev->timer))
-        timer_on_auto(&dev->timer, 10.0);
+/* Time per byte in microseconds: the slower of the SCSI bus and the DMA channel. */
+static double
+pc98_55_byte_us(const pc98_55_t *dev)
+{
+    const double bus_us = 1000000.0 / scsi_bus_get_speed(dev->wd.bus);
+
+    return fmax(bus_us, pc98_dma_byte_us(dev->dma_channel));
+}
+
+static int
+pc98_55_transferring(const pc98_55_t *dev)
+{
+    return (dev->wd.state == WD33C9X_STATE_TRANSFER) && (dev->wd.tx_mode != WD33C9X_TX_PIO) && dev->board_dma_status;
+}
+
+/* Start the timer for a new or resumed transfer. */
+static void
+pc98_55_kick(pc98_55_t *dev)
+{
+    if (!pc98_55_transferring(dev) || (dev->wd.pace_started && timer_is_enabled(&dev->timer)))
+        return;
+
+    dev->wd.pace_byte_us = pc98_55_byte_us(dev);
+    timer_stop(&dev->timer);
+    timer_on_auto(&dev->timer, wd33c9x_pace_start(&dev->wd));
 }
 
 static void
@@ -170,10 +202,13 @@ pc98_55_timer_cb(void *priv)
 {
     pc98_55_t *dev = (pc98_55_t *) priv;
 
-    wd33c93_service_dma(&dev->wd);
+    if (pc98_55_transferring(dev)) {
+        wd33c9x_pace_grant(&dev->wd);
+        wd33c9x_service_dma(&dev->wd);
+    }
 
-    if (dev->wd.state == WD_STATE_TRANSFER)
-        timer_on_auto(&dev->timer, 10.0);
+    if (pc98_55_transferring(dev))
+        timer_on_auto(&dev->timer, wd33c9x_pace_next(&dev->wd));
     else
         timer_stop(&dev->timer);
 }
@@ -186,21 +221,21 @@ pc98_55_reset_wd_idle(pc98_55_t *dev, int reset_targets)
             scsi_device_reset(&scsi_devices[dev->wd.bus][id]);
     }
 
-    wd33c93_reset(&dev->wd);
+    wd33c9x_reset(&dev->wd);
     /* Clear the power-on/hard-reset CSR so ASR starts at 0x00 until the
-       guest explicitly issues WD_CMD_RESET. */
-    (void) wd33c93_port_read(&dev->wd, 0);
-    wd33c93_port_write(&dev->wd, 0, WD_SCSI_STATUS);
-    (void) wd33c93_port_read(&dev->wd, 1);
+       guest explicitly issues WD33C9X_CMD_RESET. */
+    (void) wd33c9x_port_read(&dev->wd, 0);
+    wd33c9x_port_write(&dev->wd, 0, WD33C9X_SCSI_STATUS);
+    (void) wd33c9x_port_read(&dev->wd, 1);
 
     dev->wd.addr                = 0;
     dev->board_addr             = 0;
     dev->wd.own_id              = dev->source_id;
     dev->wd.own_id_valid        = 1;
     dev->wd.cdbsize             = (uint8_t) (0x40 | dev->source_id); /* 12-15 MHz clock */
-    dev->wd.regs[WD_OWN_ID]     = dev->wd.cdbsize;
-    dev->wd.regs[WD_SOURCE_ID]  = dev->source_id;
-    dev->wd.regs[WD_SCSI_STATUS] = WD_CSR_RESET;
+    dev->wd.regs[WD33C9X_OWN_ID]     = dev->wd.cdbsize;
+    dev->wd.regs[WD33C9X_SOURCE_ID]  = dev->source_id;
+    dev->wd.regs[WD33C9X_SCSI_STATUS] = WD33C9X_CSR_RESET;
     pc98_55_irq(dev, 0);
 }
 
@@ -246,7 +281,7 @@ pc98_55_in(uint16_t port, void *priv)
 
     switch ((port - dev->io_base) & 0x07) {
         case 0:
-            return wd33c93_port_read(&dev->wd, 0);
+            return wd33c9x_port_read(&dev->wd, 0);
 
         case 2:
             if (dev->board_addr == PC98_55_REG_MEMORY_BANK)
@@ -261,8 +296,8 @@ pc98_55_in(uint16_t port, void *priv)
                                                    : (dev->irq == 9)                    ? 0x18
                                                    : (dev->irq == 12)                   ? 0x20
                                                                                         : 0x28);
-            if (dev->board_addr < WD_REG_COUNT) {
-                const uint8_t val = wd33c93_port_read(&dev->wd, 1);
+            if (dev->board_addr < WD33C9X_REG_COUNT) {
+                const uint8_t val = wd33c9x_port_read(&dev->wd, 1);
                 dev->board_addr   = dev->wd.addr;
                 return val;
             }
@@ -285,8 +320,8 @@ pc98_55_out(uint16_t port, uint8_t value, void *priv)
     switch ((port - dev->io_base) & 0x07) {
         case 0:
             dev->board_addr = value & 0x3f;
-            if (dev->board_addr < WD_REG_COUNT)
-                wd33c93_port_write(&dev->wd, 0, dev->board_addr);
+            if (dev->board_addr < WD33C9X_REG_COUNT)
+                wd33c9x_port_write(&dev->wd, 0, dev->board_addr);
             break;
 
         case 2:
@@ -313,21 +348,17 @@ pc98_55_out(uint16_t port, uint8_t value, void *priv)
                 dev->reg32 = (uint8_t) ~value;
                 return;
             }
-            if (dev->board_addr < WD_REG_COUNT) {
-                wd33c93_port_write(&dev->wd, 1, value);
+            if (dev->board_addr < WD33C9X_REG_COUNT) {
+                wd33c9x_port_write(&dev->wd, 1, value);
                 dev->board_addr = dev->wd.addr;
-                if ((dev->wd.state == WD_STATE_TRANSFER) && dev->board_dma_status &&
-                    !timer_is_enabled(&dev->timer))
-                    timer_on_auto(&dev->timer, 10.0);
+                pc98_55_kick(dev);
             }
             break;
 
         case 4:
             if (value == 0x01) {
                 dev->board_dma_status = 1;
-                wd33c93_service_dma(&dev->wd);
-                if ((dev->wd.state == WD_STATE_TRANSFER) && !timer_is_enabled(&dev->timer))
-                    timer_on_auto(&dev->timer, 10.0);
+                pc98_55_kick(dev);
             } else if (value == 0x02) {
                 dev->board_dma_status = 0;
                 timer_stop(&dev->timer);
@@ -405,7 +436,7 @@ pc98_55_init(const device_t *info)
     dev->da37 = (info->local == PC98_DA37);
     if (dev->da37) {
         base           = 0x0cc0;
-        dev->irq       = 5;
+        dev->irq       = 9; /* INT3, the PC-98 fixed disk interrupt */
         dev->source_id = 7;
         dev->rom_addr  = 0xdc000;
         bios_low       = PC98_DA37_ROM_LOW;
@@ -474,9 +505,11 @@ pc98_55_init(const device_t *info)
         return NULL;
     }
 
+    wd33c9x_init_model(&dev->wd, WD33C93A, 0);
+
     dev->wd.bus                = bus;
     dev->wd.priv               = dev;
-    dev->wd.iface              = WD_IFACE_INDIRECT;
+    dev->wd.iface              = WD33C9X_IFACE_INDIRECT;
     dev->wd.own_id             = dev->source_id;
     dev->wd.own_id_valid       = 1;
     dev->wd.irq_ena            = pc98_55_irq;
@@ -486,6 +519,8 @@ pc98_55_init(const device_t *info)
     dev->wd.scsibus.bus_device = bus;
     dev->wd.scsibus.priv       = dev;
     dev->wd.scsibus.timer      = pc98_55_bus_timer;
+
+    wd33c9x_pace_init(&dev->wd, 0.2, PC98_55_BURST_US, PC98_55_START_US);
 
     timer_add(&dev->timer, pc98_55_timer_cb, dev, 0);
     pc98_55_reset(dev);
@@ -511,6 +546,7 @@ pc98_55_close(void *priv)
     if (dev) {
         pc98_55_log("[PC98-55] closing bus=%u I/O=%04X\n", dev->wd.bus, dev->io_base);
         timer_disable(&dev->timer);
+        wd33c9x_shutdown(&dev->wd);
         if (dev->da37) {
             io_removehandler(0xf0, 1, pc98_da37_in, NULL, NULL, NULL, NULL, NULL, dev);
             io_removehandler(0xf6, 1, NULL, NULL, NULL, pc98_da37_out, NULL, NULL, dev);

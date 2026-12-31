@@ -62,12 +62,6 @@ bool matches_filter(const char *name, const char *const *patterns)
     return false;
 }
 
-void copy_path(std::array<char, 1024> *buffer, const fs::path &path)
-{
-    const std::string path_string = path.generic_string();
-    snprintf(buffer->data(), buffer->size(), "%s", path_string.c_str());
-}
-
 const char *entry_label(const OsdExplorer::Entry &entry)
 {
     switch (entry.kind) {
@@ -122,6 +116,26 @@ OsdExplorer::Open(const OsdExplorerConfig &config)
 
 OsdExplorerResult
 OsdExplorer::Draw()
+{
+    if (!is_open_)
+        return OsdExplorerResult();
+
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+
+    ImGui::SetNextWindowSize(ImVec2(osd_core_scaled(560.0f), osd_core_scaled(380.0f)), ImGuiCond_Always);
+
+    ImGui::Begin(config_.title, nullptr,
+                 ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
+                 ImGuiWindowFlags_NoMove);
+
+    const OsdExplorerResult result = DrawContents();
+    ImGui::End();
+
+    return result;
+}
+
+OsdExplorerResult
+OsdExplorer::DrawContents()
 {
     OsdExplorerResult result;
     if (!is_open_)
@@ -226,16 +240,8 @@ OsdExplorer::Draw()
         QueueFocusSlot(focused_slot_);
     }
 
-    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-
-    ImGui::SetNextWindowSize(ImVec2(osd_core_scaled(560.0f), osd_core_scaled(380.0f)), ImGuiCond_Always);
-
     const bool enter = ImGui::IsKeyPressed(ImGuiKey_Enter, false)
                     || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
-
-    ImGui::Begin(config_.title, nullptr,
-                 ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
-                 ImGuiWindowFlags_NoMove);
 
     ImGui::BeginTable("##inputs", 2, ImGuiTableFlags_SizingStretchSame);
     ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed);
@@ -254,7 +260,6 @@ OsdExplorer::Draw()
     if (ImGui::InputText("##filename", filename_input_.data(), filename_input_.size(), ImGuiInputTextFlags_EnterReturnsTrue)) {
         if (TryHandleFilenameInput(&result)) {
             ImGui::EndTable();
-            ImGui::End();
             return result;
         }
     }
@@ -339,7 +344,6 @@ OsdExplorer::Draw()
                     snprintf(filename_input_.data(), filename_input_.size(), "%s", entry_label(entry));
                     if (ImGui::IsMouseDoubleClicked(0) && activate_entry(entry)) {
                         ImGui::EndChild();
-                        ImGui::End();
                         return result;
                     }
                 }
@@ -375,7 +379,6 @@ OsdExplorer::Draw()
                 directory_entry_selection_ = index;
                 if (ImGui::IsMouseDoubleClicked(0) && activate_entry(entry)) {
                     ImGui::EndChild();
-                    ImGui::End();
                     return result;
                 }
             }
@@ -393,7 +396,6 @@ OsdExplorer::Draw()
             if (focused_slot_ == FocusSlot::DirectoryList) {
                 if (const Entry *entry = SelectedDirectoryEntry()) {
                     if (activate_entry(*entry)) {
-                        ImGui::End();
                         return result;
                     }
                 }
@@ -401,7 +403,6 @@ OsdExplorer::Draw()
             if (focused_slot_ == FocusSlot::FileList) {
                 if (const Entry *entry = SelectedFileEntry()) {
                     if (activate_entry(*entry)) {
-                        ImGui::End();
                         return result;
                     }
                 }
@@ -429,7 +430,6 @@ OsdExplorer::Draw()
                     const bool accepted = TryActivateEntry(entry, &result);
                     if (accepted || entry.kind != EntryKind::File) {
                         ImGui::EndChild();
-                        ImGui::End();
                         return result;
                     }
                 }
@@ -444,7 +444,6 @@ OsdExplorer::Draw()
             const bool accepted = TryActivateEntry(entry, &result);
             if (accepted || entry.kind != EntryKind::File) {
                 ImGui::EndChild();
-                ImGui::End();
                 return result;
             }
         }
@@ -459,16 +458,14 @@ OsdExplorer::Draw()
 
     if (!filename_input_active && enter) {
         if (focused_slot_ == FocusSlot::Accept && can_accept) {
-            copy_path(&result.path, accepted_path);
+            result.path = accepted_path.generic_string();
             result.type = OsdExplorerResultType::Accepted;
             is_open_    = false;
-            ImGui::End();
             return result;
         }
         if (focused_slot_ == FocusSlot::Cancel) {
             result.type = OsdExplorerResultType::Cancelled;
             is_open_    = false;
-            ImGui::End();
             return result;
         }
     }
@@ -478,7 +475,7 @@ OsdExplorer::Draw()
     ImGui::BeginDisabled(!can_accept);
     if (ImGui::Button(config_.accept_label) && can_accept) {
         focused_slot_ = FocusSlot::Accept;
-        copy_path(&result.path, accepted_path);
+        result.path = accepted_path.generic_string();
         result.type = OsdExplorerResultType::Accepted;
         is_open_    = false;
     }
@@ -496,7 +493,6 @@ OsdExplorer::Draw()
     if (!tab && ImGui::IsItemFocused())
         focused_slot_ = FocusSlot::Cancel;
 
-    ImGui::End();
     return result;
 }
 
@@ -695,7 +691,7 @@ OsdExplorer::TryHandleFilenameInput(OsdExplorerResult *result)
     }
 
     if (config_.mode == OsdExplorerMode::File && is_file) {
-        copy_path(&result->path, path);
+        result->path = path.generic_string();
         result->type = OsdExplorerResultType::Accepted;
         is_open_     = false;
         return true;
@@ -717,7 +713,7 @@ OsdExplorer::TryActivateEntry(const Entry &entry, OsdExplorerResult *result)
 
         case EntryKind::File:
             if (config_.mode == OsdExplorerMode::File) {
-                copy_path(&result->path, entry.path);
+                result->path = entry.path.generic_string();
                 result->type = OsdExplorerResultType::Accepted;
                 is_open_     = false;
                 return true;

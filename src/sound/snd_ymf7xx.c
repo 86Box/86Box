@@ -2516,7 +2516,7 @@ ymf7xx_init(const device_t *info)
 
     /* Legacy SB Pro + OPL3 + MPU-401 core. The compat device registers the
        wave output handler but not the FM one, so add that here. */
-    dev->sb = device_add_inst(&sb_pro_compat_device, 1);
+    dev->sb = device_add_inst(&sb_pro_compat_device, -1);
     /* sb_pro_compat_init only adds the FM source when OPL is enabled at
        init, which it never is here, so add it as the CS423x does. */
     dev->sb->src_music = sound_source_add_stream(I_MUSIC, sb_get_music_buffer_sbpro, dev->sb);

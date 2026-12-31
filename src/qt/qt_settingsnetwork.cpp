@@ -13,6 +13,7 @@
  *          Copyright 2021 Joakim L. Gilje
  */
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 
@@ -43,6 +44,8 @@ extern "C" {
 #include "qt_defs.hpp"
 
 #include "qt_settings_completer.hpp"
+#include "qt_settings.hpp"
+#include "qt_settingsports.hpp"
 
 #include "qt_settingsnetwork.hpp"
 #include "ui_qt_settingsnetwork.h"
@@ -599,12 +602,26 @@ SettingsNetwork::initializeHostOptions()
             cbox                      = findChild<QComboBox *>(QString("comboBoxIntf%1").arg(i + 1));
             model                     = cbox->model();
             Models::Batch intfRows(model);
-            for (int c = 0; c < network_ndev; c++) {
-                intfRows.add(tr(network_devs[c].description), c);
-                scDevice[i]->addDevice(nullptr, tr(network_devs[c].description));
-                if (QString(network_devs[c].device) == currentPcapDevice) {
-                    selectedRow = c;
-                }
+
+            // Keep "None" first, then sort host interfaces by their displayed names.
+            // The item data retains the original network_devs index.
+            std::vector<int> interfaceOrder;
+            interfaceOrder.reserve(network_ndev);
+            for (int c = 0; c < network_ndev; ++c)
+                interfaceOrder.push_back(c);
+
+            if (interfaceOrder.size() > 1) {
+                std::stable_sort(interfaceOrder.begin() + 1, interfaceOrder.end(), [](int a, int b) {
+                    return Models::NameLess(tr(network_devs[a].description), tr(network_devs[b].description));
+                });
+            }
+
+            for (const int c : interfaceOrder) {
+                const QString description = tr(network_devs[c].description);
+                const int row = intfRows.add(description, c);
+                scDevice[i]->addDevice(nullptr, description);
+                if (QString(network_devs[c].device) == currentPcapDevice)
+                    selectedRow = row;
             }
             intfRows.commit();
             cbox->setCurrentIndex(selectedRow);
@@ -657,6 +674,8 @@ SettingsNetwork::on_comboIndexChanged(int index)
         return;
 
     enableElements(ui);
+    if (Settings::settings && Settings::settings->ports)
+        Settings::settings->ports->updateDevicePortControls();
 }
 
 void

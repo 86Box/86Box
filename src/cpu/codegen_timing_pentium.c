@@ -1268,6 +1268,7 @@ nopair:
         codegen_instruction(u_pipe_timings, u_pipe_deps, u_pipe_opcode, u_pipe_fetchdat, u_pipe_decode_delay_offset, u_pipe_op_32, agi_stall);
         u_pipe_full      = 0;
         regmask_modified = u_pipe_regmask;
+        agi_stall        = 0; /*Paid by the previous instruction*/
     }
 
     if ((timings[opcode] & PAIR_U) && (decode_delay + decode_delay_offset) <= 0) {

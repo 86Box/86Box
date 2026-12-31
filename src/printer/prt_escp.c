@@ -250,7 +250,7 @@ typedef struct escp_t {
 
     /* internal page data */
     char        fontpath[1024];
-    char        pagepath[1024];
+    char        pagepath[sizeof(usr_path) + sizeof("printer/")];
     psurface_t *page;
     double      curr_x; /* print head position (x, inch) */
     double      curr_y; /* print head position (y, inch) */
@@ -290,6 +290,7 @@ typedef struct escp_t {
     bool auto_lf;
 
     uint8_t  default_quality;
+    uint8_t  draft_font;
     uint16_t skip_bytes; /* data left of a command that is not supported */
     uint16_t user_chars; /* characters left of ESC & */
 
@@ -400,10 +401,10 @@ escp_log(const char *fmt, ...)
 static void
 dump_page(escp_t *dev)
 {
-    char path[1024];
+    char path[sizeof(dev->pagepath) + sizeof(dev->page_fn)];
 
-    strcpy(path, dev->pagepath);
-    strcat(path, dev->page_fn);
+    if (!path_join(path, sizeof(path), dev->pagepath, dev->page_fn))
+        return;
     png_write_rgb(path, dev->page->pixels, dev->page->w, dev->page->h, dev->page->pitch, dev->palcol);
 }
 
@@ -512,10 +513,10 @@ update_font(escp_t *dev)
         FT_Done_Face(dev->fontface);
 
     if (dev->print_quality == QUALITY_DRAFT) {
-        if (dev->font_style & STYLE_ITALICS)
-            fn = FONT_FILE_DOTMATRIX_ITALIC;
+        if (dev->draft_font == 1)
+            fn = (dev->font_style & STYLE_ITALICS) ? FONT_FILE_DOTMATRIX_MONO_ITALIC : FONT_FILE_DOTMATRIX_MONO;
         else
-            fn = FONT_FILE_DOTMATRIX;
+            fn = (dev->font_style & STYLE_ITALICS) ? FONT_FILE_DOTMATRIX_ITALIC : FONT_FILE_DOTMATRIX;
     } else
         switch (dev->lq_typeface) {
             case TYPEFACE_ROMAN:
@@ -541,9 +542,10 @@ update_font(escp_t *dev)
         }
 
     /* Create a full pathname for the ROM file. */
-    strcpy(path, dev->fontpath);
-    path_slash(path);
-    strcat(path, fn);
+    if (!path_join(path, sizeof(path), dev->fontpath, fn)) {
+        dev->fontface = NULL;
+        return;
+    }
 
     escp_log("Temp file=%s\n", path);
 
@@ -2771,7 +2773,7 @@ escp_init(const device_t *info)
 
     dev->lang = device_get_config_int("language");
 
-    rom_get_full_path(dev->fontpath, "roms/printer/fonts/");
+    rom_get_full_path(dev->fontpath, sizeof(dev->fontpath), "roms/printer/fonts/");
 
     /* Create a full pathname for the font files. */
     if (strlen(dev->fontpath) == 0) {
@@ -2781,10 +2783,9 @@ escp_init(const device_t *info)
     }
 
     /* Create the full path for the page images. */
-    path_append_filename(dev->pagepath, usr_path, "printer");
+    path_join(dev->pagepath, sizeof(dev->pagepath), usr_path, "printer");
     if (!plat_dir_check(dev->pagepath))
         plat_dir_create(dev->pagepath);
-    path_slash(dev->pagepath);
 
     dev->paper_size = device_get_config_int("paper_size");
 
@@ -2809,6 +2810,7 @@ escp_init(const device_t *info)
 
     dev->auto_lf         = device_get_config_int("auto_lf");
     dev->default_quality = device_get_config_int("quality");
+    dev->draft_font      = device_get_config_int("draft_font");
 
     dev->dpi           = dev->lang >= LANG_ESCP ? 360 : 240;
 
@@ -2942,6 +2944,21 @@ static const device_config_t lpt_prt_escp_config[] = {
             { .description = "Draft",         .value = QUALITY_DRAFT },
             { .description = "(Near) Letter", .value = QUALITY_LQ    },
             { .description = ""                   }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "draft_font",
+        .description    = "Draft font",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "FX Matrix",       .value = 0 },
+            { .description = "Dot Matrix Mono", .value = 1 },
+            { .description = ""                            }
         },
         .bios           = { { 0 } }
     },

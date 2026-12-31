@@ -727,6 +727,9 @@ MainWindow::MainWindow(QWidget *parent)
                 ui->stackedWidget->setFixedSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
             resizableonce = true;
         }
+        /* Queued by the emulation thread before the switch to full screen. */
+        if (video_fullscreen)
+            return;
         if (!hide_status_bar) {
             statusBar()->hide();
             statusBar()->show();
@@ -2497,7 +2500,7 @@ MainWindow::showMessage_(int flags, const QString &header, const QString &messag
         *done = true;
     }
     if (cpu_thread_run == 0)
-        QApplication::exit(-1);
+        QApplication::exit((flags & MBX_FATAL) ? -1 : 0);
 }
 
 void

@@ -37,6 +37,7 @@
 #include <86box/snd_mpu401.h>
 #include <86box/sound.h>
 #include <86box/plat_unused.h>
+#include "cpu.h"
 
 static uint32_t MPUClockBase[8] = { 48, 72, 96, 120, 144, 168, 192 };
 static uint8_t  cth_data[16]    = { 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 1, 1, 0 };
@@ -353,7 +354,7 @@ MPU401_ReadStatus(mpu_t *mpu)
         ret |= STATUS_INPUT_NOT_READY;
     if (mpu->tx_ready_cb && !mpu->tx_ready_cb(mpu->tx_priv))
         ret |= STATUS_OUTPUT_NOT_READY;
-    if (!mpu->tx_cb && (mpu->tx.count >= mpu->tx_limit))
+    if (!mpu->tx_cb && (mpu->tx.count >= mpu->tx_limit) && !getenv("MPU_NOLIMIT"))
         ret |= STATUS_OUTPUT_NOT_READY;
 
     return ret;
@@ -809,7 +810,7 @@ MPU401_WriteData(mpu_t *mpu, uint8_t val)
     if (!mpu->intelligent || (mpu->mode == M_UART)) {
         if (mpu->tx_cb != NULL) {
             mpu->tx_cb(mpu->tx_priv, val);
-        } else if (mpu->tx.count < mpu->tx_limit) {
+        } else if ((mpu->tx.count < mpu->tx_limit) || getenv("MPU_NOLIMIT")) {
             midi_tx_write(&mpu->tx, val);
         }
         return;
@@ -1333,6 +1334,8 @@ mpu401_write(uint16_t addr, uint8_t val, void *priv)
         return;
     }
 
+    cycles -= io_delay;
+
     /* mpu401_log("MPU401 Write Port %04X, val %x\n", addr, val); */
     switch (addr & 1) {
         case 0: /*Data*/
@@ -1357,6 +1360,8 @@ mpu401_read(uint16_t addr, void *priv)
     if (mpu->uart_read)
         return mpu->uart_read(mpu->uart_priv, addr & 1);
     uint8_t ret = 0;
+
+    cycles -= io_delay;
 
     switch (addr & 1) {
         case 0: /* Read Data */

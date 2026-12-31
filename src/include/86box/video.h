@@ -601,9 +601,7 @@ extern const device_t mystique_device;
 extern const device_t mystique_220_device;
 extern const device_t millennium_ii_device;
 extern const device_t millennium_ii_agp_device;
-#ifdef USE_G100
 extern const device_t productiva_g100_device;
-#endif /* USE_G100 */
 
 /* JEGA */
 extern const device_t if386jega_device;
@@ -714,6 +712,9 @@ extern const device_t tgui9680_pci_device;
 extern const device_t p9100_viper_se_vlb_device; /* Not yet ready */
 extern const device_t p9100_viper_se_pci_device;
 extern const device_t p9100_papilio_pci_device;
+
+/* Number Nine Ticket to Ride */
+extern const device_t number9_revolution3d_pci_device;
 
 /* IBM PS/1 (S)VGA */
 extern const device_t ibm_ps1_2121_device;

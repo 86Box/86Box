@@ -206,9 +206,13 @@ smbus_sis5595_write_data(void *priv, uint8_t val)
                                   dev->data0, dev->data1);
 
                 /* Raise DEV_ERR if no device is at this address, or if the device returned
-                   NAK when starting the transfer. */
+                   NAK when starting the transfer. DEV_ERR is bit 4, as for an unknown
+                   protocol below; bit 5 is a bus collision (Linux i2c-sis5595). The ASUS
+                   ME-99's ACPI SWFS method waits for bit 6 or bit 4, so with bit 5 its
+                   probe of address 77h never ended and Windows 98's ACPI enumeration
+                   hung until Automatic Skip Driver turned ACPI off. */
                 if (!i2c_start(i2c_smbus, smbus_addr, read)) {
-                    dev->next_stat = 0x0020;
+                    dev->next_stat = 0x0010;
                     break;
                 }
 

@@ -497,11 +497,11 @@ MediaMenu::refresh(QMenu *parentMenu)
             menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Browse), tr("&Image…"), [this, i]() { cartridgeSelectImage(i); });
             menu->addSeparator();
             for (int slot = 0; slot < MAX_PREV_IMAGES; slot++) {
-                cartridgeImageHistoryPos[slot] = menu->children().count();
+                cartridgeImageHistoryPos[i][slot] = menu->children().count();
                 menu->addAction(img_icon, tr("Image %1").arg(slot), [this, i, slot]() { cartridgeMenuSelect(i, slot); })->setCheckable(false);
             }
             menu->addSeparator();
-            cartridgeEjectPos = menu->children().count();
+            cartridgeEjectPos[i] = menu->children().count();
             menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Eject), tr("E&ject"), [this, i]() { cartridgeEject(i); });
             cartridgeMenus[i] = menu;
             cartridgeUpdateMenu(i);
@@ -548,6 +548,10 @@ MediaMenu::refresh(QMenu *parentMenu)
     });
 
     cdromMenus.clear();
+    for (auto &slotMenus : cdromChangerSlotMenus)
+        slotMenus.clear();
+    for (auto &ejectActions : cdromChangerEjectActions)
+        ejectActions.clear();
 #ifdef Q_OS_MACOS
     QVector<ioctl_host_drive_t> hostDrives(16);
     hostDrives.resize(ioctl_get_host_drives(hostDrives.data(), hostDrives.size()));
@@ -574,6 +578,86 @@ MediaMenu::refresh(QMenu *parentMenu)
         if (cdrom_is_pd(t))
             menu->addAction(getIconWithIndicator(getMediaIcon(QStringLiteral("pd"), MediaIcon::Image), pixmap_size, QIcon::Normal, New), tr("New &PD cartridge image…"), [this, i]() { cdromNewPd(i); })->setCheckable(false);
         menu->addSeparator();
+        if (cdrom_is_nec_changer(&cdrom[i])) {
+            // One changer icon. Its popup lists all four physical slots directly.
+            for (int slot = 0; slot < NEC_CHANGER_SLOTS; slot++) {
+                QMenu *slotMenu = menu->addMenu(tr("Slot %1").arg(slot + 1));
+                cdromChangerSlotMenus[slot][i] = slotMenu;
+                // Mirror the normal CD-ROM mounting commands for each slot.
+                slotMenu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Browse),
+                                    tr("&Image…"),
+                                    [this, i, slot]() { cdromChangerMount(i, slot, 0, QString()); });
+                slotMenu->addAction(getIconWithIndicator(folder_icon, pixmap_size, QIcon::Normal, Browse),
+                                    tr("Mount &folder…"),
+                                    [this, i, slot]() { cdromChangerMount(i, slot, 1, QString()); });
+                slotMenu->addAction(getIconWithIndicator(folder_icon, pixmap_size, QIcon::Normal, Browse),
+                                    tr("Mount folder (&High Sierra)…"),
+                                    [this, i, slot]() { cdromChangerMount(i, slot, 3, QString()); });
+                slotMenu->addAction(getIconWithIndicator(folder_icon, pixmap_size, QIcon::Normal, Browse),
+                                    tr("Mount folder (&UDF only)…"),
+                                    [this, i, slot]() { cdromChangerMount(i, slot, 4, QString()); });
+
+                // Host CD/DVD drives, using the same list as a regular CD-ROM.
+                bool hostAdded = false;
+                const auto addHost = [this, slotMenu, i, slot, &hostAdded, &host_icon]
+                    (const QString &description, const QString &hostPath, int mode) {
+                    if (!hostAdded) {
+                        slotMenu->addSeparator();
+                        hostAdded = true;
+                    }
+                    slotMenu->addAction(host_icon,
+                        tr("&Host CD/DVD Drive (%1)").arg(description),
+                        [this, i, slot, hostPath, mode]() {
+                            cdromChangerMount(i, slot, mode, hostPath);
+                        });
+                };
+#ifdef Q_OS_WINDOWS
+                uint32_t drives = GetLogicalDrives();
+                int letterIdx = 0;
+                while (drives) {
+                    if (drives & 1) {
+                        const auto letter = driveLetters.at(letterIdx);
+                        const QString drive = QString("%1:\\").arg(letter);
+                        if (GetDriveTypeA(drive.toUtf8().constData()) == DRIVE_CDROM)
+                            addHost(QString(letter).append(':'),
+                                    QString(R"(\\.\%1:)").arg(letter), 2);
+                    }
+                    drives >>= 1;
+                    letterIdx++;
+                }
+#elif defined(Q_OS_LINUX)
+                QDirIterator it("/sys/class/block", QDir::Dirs | QDir::NoDotAndDotDot);
+                while (it.hasNext()) {
+                    const auto dev = it.next();
+                    QFile file(QString("%1/device/type").arg(dev));
+                    if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                        QTextStream ts(&file);
+                        if (ts.readLine() == "5") {
+                            const QString devName = it.fileName();
+                            const QString devPath = QString("/dev/%1").arg(devName);
+                            if (QFile::exists(devPath))
+                                addHost(devName, devPath, 2);
+                        }
+                    }
+                }
+#elif defined(Q_OS_MACOS)
+                for (const auto &drive : hostDrives) {
+                    const QString path = QString::fromUtf8(drive.path);
+                    addHost(QString::fromUtf8(drive.name), path, 5);
+                }
+#endif
+                slotMenu->addSeparator();
+                cdromChangerEjectActions[slot][i] =
+                    slotMenu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Eject),
+                                        tr("E&ject"),
+                                        [this, i, slot]() { cdromChangerEject(i, slot); });
+            }
+            // Each slot now carries the normal mounting, host-drive and eject commands.
+            // Do not append redundant single-disc controls at the changer level.
+            cdromMenus[i] = menu;
+            cdromUpdateMenu(i);
+            return;
+        }
         menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Browse), tr("&Image…"), [this, i]() { cdromMount(i, 0, nullptr); })->setCheckable(false);
         menu->addAction(getIconWithIndicator(folder_icon, pixmap_size, QIcon::Normal, Browse), tr("Mount &folder…"), [this, i]() { cdromMount(i, 1, nullptr); })->setCheckable(false);
         menu->addAction(getIconWithIndicator(folder_icon, pixmap_size, QIcon::Normal, Browse), tr("Mount folder (&High Sierra)…"), [this, i]() { cdromMount(i, 3, nullptr); })->setCheckable(false);
@@ -764,6 +848,8 @@ MediaMenu::refresh(QMenu *parentMenu)
         netDisconnPos = menu->children().count();
         auto *action  = menu->addAction(tr("&Connected"), [this, i] { network_is_connected(i) ? nicDisconnect(i) : nicConnect(i); });
         action->setCheckable(true);
+        /* The automation socket can change the link, too. */
+        connect(menu, &QMenu::aboutToShow, this, [this, i] { nicUpdateMenu(i); });
         netMenus[i] = menu;
         nicUpdateMenu(i);
     });
@@ -899,17 +985,23 @@ MediaMenu::cassetteUpdateMenu()
 void
 MediaMenu::cartridgeMount(int i, const QString &filename)
 {
-    media_mount(MEDIA_CARTRIDGE, i, filename.toUtf8().constData(), 0, nullptr);
+    const QByteArray path = filename.toUtf8();
+    if (media_mount(MEDIA_CARTRIDGE, i, path.constData(), 0, nullptr) == MEDIA_ERR_LOAD)
+        QMessageBox::critical(parentWidget, tr("Unable to load cartridge"),
+                              tr("The cartridge image could not be loaded. Check the file format, ROM checksum, or the matching ROM files are in the same folder."));
 }
 
 void
 MediaMenu::cartridgeSelectImage(int i)
 {
+    const QStringList extensions = machine_is_mindset(machine)
+        ? QStringList({ "bin", "rom" })
+        : QStringList({ "a", "b", "jrc" });
     const auto filename = QFileDialog::getOpenFileName(
         parentWidget,
-        QString(),
+        tr("Select cartridge image"),
         getMediaOpenDirectory(),
-        tr("Cartridge images") % util::DlgFilter({ "a", "b", "jrc" }) % tr("All files") % util::DlgFilter({ "*" }, true));
+        tr("Cartridge images") % util::DlgFilter(extensions) % tr("All files") % util::DlgFilter({ "*" }, true));
 
     if (filename.isEmpty()) {
         return;
@@ -937,12 +1029,20 @@ MediaMenu::cartridgeUpdateMenu(int i)
     QFileInfo     fi(cart_fns[i]);
     auto         *menu      = cartridgeMenus[i];
     auto          childs    = menu->children();
-    auto         *ejectMenu = dynamic_cast<QAction *>(childs[cartridgeEjectPos]);
+    auto         *ejectMenu = dynamic_cast<QAction *>(childs[cartridgeEjectPos[i]]);
     ejectMenu->setEnabled(!name.isEmpty());
     ejectMenu->setText(name.isEmpty() ? tr("E&ject") : tr("E&ject %1").arg(fi.fileName()));
     menu->setIcon(submenuIcon(QStringLiteral("cartridge"), name.isEmpty()));
-    menu->setTitle(tr("Car&tridge %1: %2").arg(QString::number(i + 1), name.isEmpty() ? tr("(empty)") : name));
-    menu->setToolTip(tr("Cartridge %1: %2").arg(QString::number(i + 1), name.isEmpty() ? tr("(empty)") : name));
+    const QString shown     = name.isEmpty() ? tr("(empty)") : name;
+    const QString slot_name = !machine_is_mindset(machine) ? QString()
+                                                          : ((i == 0) ? tr("Hard Disk ROM") : tr("Video Titler ROM"));
+    if (slot_name.isEmpty()) {
+        menu->setTitle(tr("Car&tridge %1: %2").arg(QString::number(i + 1), shown));
+        menu->setToolTip(tr("Cartridge %1: %2").arg(QString::number(i + 1), shown));
+    } else {
+        menu->setTitle(tr("Car&tridge %1 (%2): %3").arg(QString::number(i + 1), slot_name, shown));
+        menu->setToolTip(tr("Cartridge %1 (%2): %3").arg(QString::number(i + 1), slot_name, shown));
+    }
 
     for (int slot = 0; slot < MAX_PREV_IMAGES; slot++) {
         updateImageHistory(i, slot, ui::MediaType::Cartridge);
@@ -1076,6 +1176,68 @@ MediaMenu::cdromMute(int i)
     config_save();
     cdromUpdateMenu(i);
     sound_cd_thread_reset();
+}
+
+/* Mount media in a particular NEC changer slot without changing which physical
+ * slot the guest is accessing. The next guest slot selection loads its image.
+ */
+void
+MediaMenu::cdromChangerMount(int i, int slot, int dir, const QString &arg)
+{
+    QString filename;
+
+    if (dir == 2)
+        filename = QString::asprintf(R"(ioctl://%s)", arg.toUtf8().data());
+    else if (dir == 5)
+        filename = arg; /* macOS host path already includes ioctl://. */
+    else if ((dir == 1) || (dir == 3) || (dir == 4)) {
+        QFileDialog::Options options = QFileDialog::ShowDirsOnly;
+#ifdef Q_OS_LINUX
+        options |= QFileDialog::DontUseNativeDialog;
+#endif
+        filename = QFileDialog::getExistingDirectory(parentWidget, QString(),
+                                                      getMediaOpenDirectory(), options);
+        if (!filename.isEmpty()) {
+            if (dir == 3)
+                filename = QStringLiteral("hsf://") + filename;
+            else if (dir == 4)
+                filename = QStringLiteral("udf://") + filename;
+        }
+    } else {
+        const QString filter = tr("CD-ROM images") %
+            util::DlgFilter(QStringList({ "iso", "cue", "toc", "ccd", "mds", "mdx",
+                                         "b5t", "b6t", "nrg", "aaruf", "aaruformat", "aif", "chd" })) %
+            tr("All files") % util::DlgFilter({ "*" }, true);
+        filename = QFileDialog::getOpenFileName(parentWidget, QString(),
+                                                getMediaOpenDirectory(), filter);
+    }
+
+    if (filename.isEmpty())
+        return;
+
+    runctl_sync_pause();
+    const int result = cdrom_changer_set_image(i, slot, filename.toUtf8().constData());
+    runctl_sync_resume();
+    if (result != 0) {
+        QMessageBox::warning(parentWidget, tr("Unable to mount disc"),
+                             tr("The selected image or path could not be assigned to slot %1.")
+                                 .arg(slot + 1));
+        return;
+    }
+    config_save();
+    cdromUpdateMenu(i);
+}
+
+void
+MediaMenu::cdromChangerEject(int i, int slot)
+{
+    runctl_sync_pause();
+    const int result = cdrom_changer_set_image(i, slot, "");
+    runctl_sync_resume();
+    if (result != 0)
+        return;
+    config_save();
+    cdromUpdateMenu(i);
 }
 
 void
@@ -1286,7 +1448,7 @@ MediaMenu::updateImageHistory(int index, int slot, ui::MediaType type)
                 return;
             menu                  = cartridgeMenus[index];
             children              = menu->children();
-            imageHistoryUpdatePos = dynamic_cast<QAction *>(children[cartridgeImageHistoryPos[slot]]);
+            imageHistoryUpdatePos = dynamic_cast<QAction *>(children[cartridgeImageHistoryPos[index][slot]]);
             fi.setFile(fn);
             menu_item_name = fi.fileName().isEmpty() ? tr("Reload previous image") : fn;
             break;
@@ -1323,7 +1485,7 @@ MediaMenu::updateImageHistory(int index, int slot, ui::MediaType type)
             break;
         }
         case ui::MediaType::Optical: {
-            if (!cdromMenus.contains(index))
+            if (!cdromMenus.contains(index) || cdrom_is_nec_changer(&cdrom[index]))
                 return;
             const QString icon_name = opticalIconName(cdrom[index].type);
             menu                  = cdromMenus[index];
@@ -1486,6 +1648,57 @@ MediaMenu::cdromUpdateMenu(int i)
     muteMenu->setIcon((cdrom[i].sound_on == 0) ? getMediaIcon(icon_name, MediaIcon::Unmute)
                                                : QIcon(":/settings/qt/icons/cdrom_mute.ico"));
     muteMenu->setText((cdrom[i].sound_on == 0) ? tr("&Unmute") : tr("&Mute"));
+
+    if (cdrom_is_nec_changer(&cdrom[i])) {
+        bool anyDisc = false;
+        for (int slot = 0; slot < NEC_CHANGER_SLOTS; slot++) {
+            QMenu *slotMenu = cdromChangerSlotMenus[slot].value(i, nullptr);
+            if (!slotMenu)
+                continue;
+            const QString path = QString::fromUtf8(cdrom[i].changer_images[slot]);
+            const bool occupied = !path.isEmpty();
+            const bool active = cdrom[i].changer_loaded && cdrom[i].changer_slot == slot;
+            anyDisc |= occupied;
+
+            // Display a short name; retain the full path in the tooltip.
+            QString basename;
+            if (path.startsWith(QStringLiteral("ioctl://"))) {
+#ifdef Q_OS_WINDOWS
+                basename = tr("Host CD/DVD Drive (%1)").arg(path.right(2));
+#elif defined(Q_OS_MACOS)
+                basename = tr("Host CD/DVD Drive (%1)").arg(hostDriveName(path));
+#else
+                basename = tr("Host CD/DVD Drive (%1)").arg(path.mid(8));
+#endif
+            } else {
+                QString actual = path;
+                if (actual.startsWith(QStringLiteral("hsf://")) ||
+                    actual.startsWith(QStringLiteral("udf://")))
+                    actual = actual.mid(6);
+                basename = occupied ? QFileInfo(actual).fileName() : tr("(empty)");
+            }
+            const QString shortName = slotMenu->fontMetrics().elidedText(basename, Qt::ElideMiddle, 280);
+            slotMenu->setTitle(tr("Slot %1: %2%3")
+                                   .arg(slot + 1)
+                                   .arg(shortName)
+                                   .arg(active ? tr(" [active]") : QString()));
+            slotMenu->setToolTip(occupied ? path : tr("No image in this slot"));
+            slotMenu->setIcon(getMediaIcon(icon_name,
+                                          occupied ? MediaIcon::Image : MediaIcon::Drive));
+            if (QAction *ejectAction = cdromChangerEjectActions[slot].value(i, nullptr)) {
+                ejectAction->setEnabled(occupied);
+                ejectAction->setText(occupied ? tr("E&ject %1").arg(basename) : tr("E&ject"));
+                ejectAction->setIcon(getIconWithIndicator(
+                    getMediaIcon(icon_name, occupied ? MediaIcon::Image : MediaIcon::Drive),
+                    pixmap_size, QIcon::Normal, Eject));
+            }
+        }
+        menu->setIcon(submenuIcon(icon_name, !anyDisc));
+        const int speed = cdrom_get_speed(cdrom[i].type);
+        menu->setTitle(tr("&CD-ROM %1 (NEC MultiSpin %2X4)").arg(i + 1).arg(speed));
+        menu->setToolTip(tr("CD-ROM %1 (ATAPI NEC MultiSpin %2X4)").arg(i + 1).arg(speed));
+        return;
+    }
 
     auto *ejectMenu = dynamic_cast<QAction *>(childs[cdromEjectPos[i]]);
     ejectMenu->setEnabled(!name.isEmpty());
@@ -1954,7 +2167,7 @@ MediaMenu::nicUpdateMenu(int i)
     const int  socket = i - NET_CARD_MAX;
 
     QString netType;
-    switch (pccard ? pcmcia_net_type[socket] : net_cards_conf[i].net_type) {
+    switch (net_cards_conf[i].net_type) {
         default:
             netType = tr("Null Driver");
             break;
@@ -2003,6 +2216,17 @@ MediaMenu::usbToggle(int slot)
     config_save();
 }
 
+static QString
+usbSlotName(int slot, const device_t *dev)
+{
+    const char *own  = usb_slot_name(slot);
+    QString     name = (own != nullptr) ? MediaMenu::tr(own) : DeviceConfig::DeviceName(dev, dev->internal_name, 0);
+
+    if (usb_slot_is_hub(slot))
+        name = MediaMenu::tr("%1 %2").arg(name).arg(slot + 1);
+    return name;
+}
+
 void
 MediaMenu::usbUpdateMenu(int slot)
 {
@@ -2018,10 +2242,8 @@ MediaMenu::usbUpdateMenu(int slot)
     if (connectedAction != nullptr)
         connectedAction->setChecked(usb_slot_requested(slot));
 
-    /* The name the port titles use, so the hub is "USB Hub" everywhere. */
-    const char   *own  = usb_slot_name(slot);
-    const QString name = (own != nullptr) ? QString::fromUtf8(own) : DeviceConfig::DeviceName(dev, dev->internal_name, 0);
-    menu->setIcon(QIcon(QStringLiteral(":/settings/qt/icons/%1.ico").arg(usb_slot_internal_name(slot))));
+    const QString name = usbSlotName(slot, dev);
+    menu->setIcon(QIcon(QStringLiteral(":/settings/qt/icons/%1.ico").arg(usb_slot_is_hub(slot) ? "usb_hub_4port" : usb_slot_internal_name(slot))));
     menu->setTitle(name);
     menu->setToolTip(name);
 }
@@ -2038,7 +2260,7 @@ MediaMenu::usbPortTitle(const usb_port_info_t &p)
                 what = tr("%1 (write-protected)").arg(what);
             break;
         case USB_PORT_DEVICE:
-            what = QString::fromUtf8(p.name);
+            what = tr(p.name);
             break;
         case USB_PORT_OFF:
             what = tr("(not available)");
@@ -2112,9 +2334,10 @@ MediaMenu::usbPortUpdateMenu(int port)
     }
 
     if (p.state == USB_PORT_DEVICE) {
-        const int  slot = p.slot;
-        const bool hub  = (slot >= 0) && usb_slot_is_hub(slot);
-        QAction   *a    = menu->addAction(tr("&Unplug %1").arg(QString::fromUtf8(p.name)), [slot] {
+        const int     slot = p.slot;
+        const bool    hub  = (slot >= 0) && usb_slot_is_hub(slot);
+        const QString name = tr(p.name);
+        QAction      *a    = menu->addAction(tr("&Unplug %1").arg(name), [slot] {
             usb_slot_want(slot, 0);
             config_save();
         });
@@ -2122,7 +2345,7 @@ MediaMenu::usbPortUpdateMenu(int port)
 
         /* Every other working port is listed; one in use is grayed out with
            what is in it. The hub goes on root ports only. */
-        auto *move = menu->addMenu(tr("&Move %1 to").arg(QString::fromUtf8(p.name)));
+        auto *move = menu->addMenu(tr("&Move %1 to").arg(name));
         move->setEnabled(slot >= 0);
         for (int k = 0; (k < n) && (slot >= 0); k++) {
             const usb_port_info_t &q = ports[k];
@@ -2134,7 +2357,7 @@ MediaMenu::usbPortUpdateMenu(int port)
                 usb_slot_move(slot, to.toUtf8().constData());
                 config_save();
             });
-            t->setEnabled(q.state == USB_PORT_EMPTY);
+            t->setEnabled((q.state == USB_PORT_EMPTY) && (!hub || !usb_hub_port_reserved(slot, q.label)));
         }
         return;
     }
@@ -2166,12 +2389,11 @@ MediaMenu::usbPortUpdateMenu(int port)
                 if ((ports[k].state == USB_PORT_DEVICE) && (ports[k].slot == slot))
                     now = tr("now in port %1").arg(QString::fromUtf8(ports[k].label));
             }
-            const char   *own  = usb_slot_name(slot);
-            const QString name = (own != nullptr) ? QString::fromUtf8(own) : DeviceConfig::DeviceName(dev, dev->internal_name, 0);
-            menu->addAction(tr("Plug in %1 (%2)").arg(name, now), [slot, label] {
+            auto *action = menu->addAction(tr("Plug in %1 (%2)").arg(usbSlotName(slot, dev), now), [slot, label] {
                 usb_slot_move(slot, label.toUtf8().constData());
                 config_save();
             });
+            action->setEnabled(!usb_slot_is_hub(slot) || !usb_hub_port_reserved(slot, p.label));
             any = true;
         }
         if (any)

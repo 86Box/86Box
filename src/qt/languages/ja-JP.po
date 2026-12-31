@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-20 11:47+0000\n"
+"PO-Revision-Date: 2026-12-29 07:15+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Japanese <https://weblate.86box.net/projects/86box/86box/ja/>"
 "\n"
@@ -206,13 +206,13 @@ msgid "RF channel:"
 msgstr "RFチャンネル："
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
-msgstr ""
+msgstr "TV局が設定されていない場合に、その規格の地域のRFモジュレーターが出力するのと同様に、TVチューナーがビデオ入力を受信するチャンネル。"
 
 msgid "Aspect ratio:"
 msgstr "アスペクト比："
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
-msgstr ""
+msgstr "画像、ビデオファイル、ストリームの映像を4:3のビデオフレームに収める方法。"
 
 msgid "Letterbox"
 msgstr "レターボックス"
@@ -224,97 +224,97 @@ msgid "Stretch to 16:9 with letterbox"
 msgstr "16:9に引き伸ばしてレターボックス表示"
 
 msgid "Image file:"
-msgstr ""
+msgstr "画像ファイル:"
 
 msgid "Video file:"
-msgstr ""
+msgstr "ビデオファイル:"
 
 msgid "Stream URL:"
-msgstr ""
+msgstr "ストリームURL:"
 
 msgid "TV stations:"
-msgstr ""
+msgstr "TV局:"
 
 msgid "TV Stations…"
-msgstr ""
+msgstr "TV局…"
 
 msgid "Test pattern"
-msgstr ""
+msgstr "テストパターン"
 
 msgid "Image"
-msgstr ""
+msgstr "画像"
 
 msgid "Local video"
-msgstr ""
+msgstr "ローカルビデオ"
 
 msgid "Raw YUYV file"
-msgstr ""
+msgstr "Raw YUYVファイル"
 
 msgid "NTSC-Japan (NTSC-M-JP)"
 msgstr "NTSC-日本 (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
-msgstr ""
+msgstr "%1 (%L2 フィールド/秒)"
 
 msgid "Images"
-msgstr ""
+msgstr "画像"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
-msgstr ""
+msgstr "エミュレートされたTVチューナー(3dfx Voodoo3 3500 TVや\nBt848カード上のものなど)が受信する仮想TV局。"
 
 msgid "Raw YUYV video"
-msgstr ""
+msgstr "Raw YUYVビデオ"
 
 msgid "Video files"
-msgstr ""
+msgstr "ビデオファイル"
 
 msgid "Channel %1"
-msgstr ""
+msgstr "チャンネル %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "ケーブル %1"
 
 msgid "TV Stations"
-msgstr ""
+msgstr "TV局"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
-msgstr ""
+msgstr "ビデオ入力設定で指定したビデオ規格のチャンネルで、このマシンのエミュレートされたTVチューナーに放送される局。ビデオファイルとネットワークストリームはFFmpegでデコードされます。局がない場合、ビデオ入力はそのRFチャンネルで放送されます。"
 
 msgid "%1 (not in this standard)"
-msgstr ""
+msgstr "%1 (この規格にはありません)"
 
 msgid "Video file"
-msgstr ""
+msgstr "ビデオファイル"
 
 msgid "Image file"
-msgstr ""
+msgstr "画像ファイル"
 
 msgid "Color bars, or #RRGGBB for a plain color"
-msgstr ""
+msgstr "カラーバー、または単色の場合は #RRGGBB"
 
 msgid "The video input set in the display settings"
-msgstr ""
+msgstr "ディスプレイ設定で指定したビデオ入力"
 
 msgid "Select image"
-msgstr ""
+msgstr "画像を選択"
 
 msgid "Select video file"
-msgstr ""
+msgstr "ビデオファイルを選択"
 
 msgid "Two stations are on %1. Give each station its own channel."
-msgstr ""
+msgstr "2つの局が %1 にあります。各局に別々のチャンネルを割り当ててください。"
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
-msgstr ""
+msgstr "%1 と %2 が同じ周波数です。各局に別々の周波数を割り当ててください。"
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
-msgstr ""
+msgstr "%1 の局には放送する内容がありません。ファイル、ストリーム、または画像を選択してください。"
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
-msgstr ""
+msgstr "%1 のテストパターンには #RRGGBB 形式の色を指定します。指定なしの場合はカラーバーになります。"
 
 msgid "The station on %1: %2"
-msgstr ""
+msgstr "%1 の局: %2"
 
 msgid "&Media"
 msgstr "メディア(&M)"
@@ -365,28 +365,28 @@ msgid "Sound &gain…"
 msgstr "ゲイン調整(&G)…"
 
 msgid "M&IDI output device"
-msgstr ""
+msgstr "MIDI出力デバイス(&I)"
 
 msgid "Restart &device"
-msgstr ""
+msgstr "デバイスを再起動(&D)"
 
 msgid "Send MIDI &command"
-msgstr ""
+msgstr "MIDIコマンドを送信(&C)"
 
 msgid "&GM System On"
-msgstr ""
+msgstr "GM System On(&G)"
 
 msgid "G&S Reset"
-msgstr ""
+msgstr "GS Reset(&S)"
 
 msgid "&XG System On"
-msgstr ""
+msgstr "XG System On(&X)"
 
 msgid "&MT-32 Reset"
-msgstr ""
+msgstr "MT-32 Reset(&M)"
 
 msgid "All &notes off"
-msgstr ""
+msgstr "All notes off(&N)"
 
 msgid "Show MIDI &LCD"
 msgstr "MIDI LCDを表示(&L)"
@@ -395,7 +395,7 @@ msgid "MIDI LCD"
 msgstr "MIDI LCD"
 
 msgid "Always on &top"
-msgstr ""
+msgstr "常に手前に表示(&T)"
 
 msgid "&Close"
 msgstr "閉じる(&C)"
@@ -446,16 +446,16 @@ msgid "E&xport to 86F…"
 msgstr "86Fイメージにエクスポート(&X)…"
 
 msgid "Nex&t disk"
-msgstr ""
+msgstr "次のディスク(&T)"
 
 msgid "Nex&t disc"
-msgstr ""
+msgstr "次のディスク(&T)"
 
 msgid "Pre&vious disk"
-msgstr ""
+msgstr "前のディスク(&V)"
 
 msgid "Pre&vious disc"
-msgstr ""
+msgstr "前のディスク(&V)"
 
 msgid "&Mute"
 msgstr "ミュート(&M)"
@@ -467,10 +467,10 @@ msgid "Mount &folder…"
 msgstr "フォルダをマウント(&F)…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "フォルダーをマウント (High Sierra)(&H)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "フォルダーをマウント (UDFのみ)(&U)…"
 
 msgid "Preferences"
 msgstr "環境設定"
@@ -482,10 +482,10 @@ msgid "New Image"
 msgstr "新規のイメージ"
 
 msgid "Removable disk type:"
-msgstr ""
+msgstr "リムーバブルディスクの種類:"
 
 msgid "MO type:"
-msgstr ""
+msgstr "MOの種類:"
 
 msgid "Settings"
 msgstr "設定"
@@ -554,16 +554,16 @@ msgid "CPU type:"
 msgstr "CPUタイプ:"
 
 msgid "Frequency:"
-msgstr "頻度:"
+msgstr "クロック周波数:"
 
 msgid "Underclocked"
-msgstr ""
+msgstr "アンダークロック"
 
 msgid "Overclocked"
-msgstr ""
+msgstr "オーバークロック"
 
 msgid "Engineering Sample"
-msgstr ""
+msgstr "エンジニアリングサンプル"
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -572,10 +572,10 @@ msgid "FPU:"
 msgstr "FPU:"
 
 msgid "Weitek WTL 3167/4167 coprocessor"
-msgstr ""
+msgstr "Weitek WTL 3167/4167 コプロセッサ"
 
 msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
-msgstr ""
+msgstr "互換性のある386/486ソフトウェア向けの、C0000000hにあるメモリマップド浮動小数点コプロセッサ。"
 
 msgid "Internal"
 msgstr "内部"
@@ -623,7 +623,7 @@ msgid "(currently %1)"
 msgstr "(現在 %1)"
 
 msgid "Always use the year:"
-msgstr ""
+msgstr "常に次の年を使用:"
 
 msgid "Do not synchronize the date"
 msgstr "日付を同期しない"
@@ -641,7 +641,7 @@ msgid "Dynamic recompiler is inactive"
 msgstr "動的再コンパイルは無効です"
 
 msgid "Debug registers on 486 and later processors"
-msgstr ""
+msgstr "486以降のプロセッサのデバッグレジスタ"
 
 msgid "Video:"
 msgstr "ビデオカード:"
@@ -683,10 +683,10 @@ msgid "Keyboard:"
 msgstr "キーボード:"
 
 msgid "Key repeat:"
-msgstr ""
+msgstr "キーリピート:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
-msgstr ""
+msgstr "押し続けたキーを、エミュレートされたキーボードのリピート(エミュレート時間基準)に従ってリピートさせるか、ホストのキーリピートに従ってリピートさせるか。"
 
 msgid "Emulated keyboard"
 msgstr "仮想キーボード"
@@ -761,7 +761,7 @@ msgid "FM synth driver:"
 msgstr "FMシンセドライバー:"
 
 msgid "C/MS synth driver:"
-msgstr ""
+msgstr "C/MSシンセドライバー:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked(高精度化)"
@@ -770,76 +770,76 @@ msgid "YMFM (faster)"
 msgstr "YMFM(より速く)"
 
 msgid "SAASound (more accurate)"
-msgstr ""
+msgstr "SAASound (より正確)"
 
 msgid "Legacy"
-msgstr ""
+msgstr "レガシー"
 
 msgid "FM Radio Stations"
-msgstr ""
+msgstr "FMラジオ局"
 
 msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
-msgstr ""
+msgstr "このマシンのエミュレートされたFMチューナーに放送される局。オーディオファイルとネットワークストリームはFFmpeg (ビデオ入力設定で指定) でデコードされます。"
 
 msgid "Frequency (MHz)"
-msgstr ""
+msgstr "周波数 (MHz)"
 
 msgid "Program"
-msgstr ""
+msgstr "プログラム"
 
 msgid "Stereo"
-msgstr ""
+msgstr "ステレオ"
 
 msgid "Stereo Sound Module"
-msgstr ""
+msgstr "ステレオサウンドモジュール"
 
 msgid "&Add"
-msgstr ""
+msgstr "追加(&A)"
 
 msgid "Audio file"
-msgstr ""
+msgstr "オーディオファイル"
 
 msgid "Audio and video files"
-msgstr ""
+msgstr "オーディオおよびビデオファイル"
 
 msgid "Network stream"
-msgstr ""
+msgstr "ネットワークストリーム"
 
 msgid "Video input audio"
-msgstr ""
+msgstr "ビデオ入力の音声"
 
 msgid "Test tone"
-msgstr ""
+msgstr "テストトーン"
 
 msgid "Audio or video file"
-msgstr ""
+msgstr "オーディオまたはビデオファイル"
 
 msgid "Stream URL (http://, https://, rtp://…)"
-msgstr ""
+msgstr "ストリームURL (http://, https://, rtp://…)"
 
 msgid "Audio of the video input set in the display settings"
-msgstr ""
+msgstr "ディスプレイ設定で指定したビデオ入力の音声"
 
 msgid "Tone frequency in Hz (1000 if empty)"
-msgstr ""
+msgstr "トーン周波数 (Hz) (空の場合は1000)"
 
 msgid "Select audio file"
-msgstr ""
+msgstr "オーディオファイルを選択"
 
 msgid "Two stations are on %1 MHz. Give each station its own frequency."
-msgstr ""
+msgstr "2つの局が %1 MHz にあります。各局に別々の周波数を割り当ててください。"
 
 msgid "The station on %1 MHz has no file or stream to play."
-msgstr ""
+msgstr "%1 MHz の局には再生するファイルまたはストリームがありません。"
 
 msgid "FM radio stations:"
-msgstr ""
+msgstr "FMラジオ局:"
 
 msgid "FM Radio…"
-msgstr ""
+msgstr "FMラジオ…"
 
 msgid "Virtual FM radio stations received by emulated FM tuners,\nsuch as the one on the 3dfx Voodoo3 3500 TV (NTSC)."
-msgstr ""
+msgstr "エミュレートされたFMチューナー (3dfx Voodoo3 3500 TV (NTSC)\n上のものなど) が受信する仮想FMラジオ局。"
 
 msgid "Internal LPT ECP DMA:"
 msgstr "内部LPTのECPのDMA:"
@@ -847,8 +847,20 @@ msgstr "内部LPTのECPのDMA:"
 msgid "Floppy disk controller:"
 msgstr "FDDコントローラー:"
 
+msgid "Floppy disk controller"
+msgstr "フロッピーディスクコントローラー"
+
 msgid "CD-ROM controller:"
 msgstr "CD-ROMコントローラー:"
+
+msgid "CD-ROM interface"
+msgstr "CD-ROMインターフェース"
+
+msgid "CD-ROM interface address"
+msgstr "CD-ROMインターフェースのアドレス"
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr "Creative CD-ROMインターフェース (MKE) を有効にする"
 
 msgid "Mitsumi interface"
 msgstr "Mitsumi インターフェース"
@@ -917,10 +929,10 @@ msgid "Cassette"
 msgstr "カセット"
 
 msgid "Turbo IDE"
-msgstr ""
+msgstr "高速 IDE"
 
 msgid "Removes the IDE transfer mode speed limit. Hard disk and CD-ROM drive timings still apply."
-msgstr ""
+msgstr "IDE転送モードの速度制限を解除します。ハードディスクとCD-ROMドライブのタイミングは引き続き適用されます。"
 
 msgid "DSP Version"
 msgstr "DSP バージョン"
@@ -932,7 +944,7 @@ msgid "Add &existing…"
 msgstr "既存のディスクを追加(&E)…"
 
 msgid "&Add…"
-msgstr ""
+msgstr "追加(&A)…"
 
 msgid "&Remove"
 msgstr "削除(&R)"
@@ -947,7 +959,7 @@ msgid "%1 (Onboard)"
 msgstr "%1 (内蔵)"
 
 msgid "(none)"
-msgstr ""
+msgstr "(なし)"
 
 msgid "Onboard"
 msgstr "内蔵"
@@ -955,29 +967,38 @@ msgstr "内蔵"
 msgid "Onboard %1"
 msgstr "内蔵%1"
 
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr "内蔵 S3 86C928 (1 MB, An/U8W)"
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr "WSN-V MPEG ボード (MELCO MBO-D, S3 Scenic/MX2)"
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr "WSN-V FM 音源ボード (MELCO SRO-F, YMF288)"
+
 msgid "Onboard controller"
 msgstr "内蔵コントローラー"
 
 msgid "No controller"
-msgstr ""
+msgstr "コントローラーなし"
 
 msgid "Size"
 msgstr "サイズ"
 
 msgid "%1: no free channels"
-msgstr ""
+msgstr "%1: 空きチャンネルがありません"
 
 msgid "%1: channels %2 in use"
-msgstr ""
+msgstr "%1: チャンネル %2 が使用中"
 
 msgid "IDE Conflict"
-msgstr ""
+msgstr "IDEの競合"
 
 msgid "These IDE controllers need channels that another device already has, and will not work:"
-msgstr ""
+msgstr "次のIDEコントローラーは、他のデバイスが既に使用しているチャンネルを必要とするため、動作しません:"
 
 msgid "Do you want to save the configuration anyway?"
-msgstr ""
+msgstr "それでも構成を保存しますか?"
 
 msgid "Sectors:"
 msgstr "セクター:"
@@ -987,6 +1008,21 @@ msgstr "ヘッド:"
 
 msgid "Cylinders:"
 msgstr "シリンダー:"
+
+msgid "Sector size:"
+msgstr "セクターサイズ:"
+
+msgid "Sector size in bytes"
+msgstr "セクターサイズ (バイト)"
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr "256バイトセクターのイメージはPC-98マシンでのみ利用できます"
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr "PC-9801-27はSASIハードディスクに256バイトセクターを使用します"
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr "このインターフェースでのイメージ作成には512バイトセクターを使用します"
 
 msgid "Size (MB):"
 msgstr "サイズ(MB):"
@@ -998,10 +1034,10 @@ msgid "Image Format:"
 msgstr "イメージ形式:"
 
 msgid "Allocation:"
-msgstr ""
+msgstr "割り当て:"
 
 msgid "Cluster size:"
-msgstr ""
+msgstr "クラスターサイズ:"
 
 msgid "Block Size:"
 msgstr "ブロックサイズ:"
@@ -1057,11 +1093,14 @@ msgstr "CD-ROM:"
 msgid "MO drives"
 msgstr "光磁気ドライブ"
 
-msgid "MD DATA drives"
-msgstr ""
-
 msgid "MO:"
 msgstr "光磁気:"
+
+msgid "MD DATA drives"
+msgstr "MD DATAドライブ"
+
+msgid "MD DATA:"
+msgstr "MD DATA:"
 
 msgid "Removable disk drives"
 msgstr "取り外し可能なディスクドライブ"
@@ -1100,25 +1139,25 @@ msgid "Generic ISA ROM Board"
 msgstr "汎用ISA ROMボード"
 
 msgid "No devices found. Make sure VT-d or IOMMU is enabled on your system."
-msgstr ""
+msgstr "デバイスが見つかりません。お使いのシステムでVT-dまたはIOMMUが有効になっていることを確認してください。"
 
 msgid "Custom ROM:"
-msgstr ""
+msgstr "カスタムROM:"
 
 msgid "Group"
-msgstr ""
+msgstr "グループ"
 
 msgid "Location"
-msgstr ""
+msgstr "場所"
 
 msgid "Name"
-msgstr ""
+msgstr "名前"
 
 msgid "ROM images"
 msgstr "ROMイメージ"
 
 msgid "Unknown device"
-msgstr ""
+msgstr "不明なデバイス"
 
 msgid "Generic Dual ISA ROM Board"
 msgstr "汎用デュアルISA ROMボード"
@@ -1172,7 +1211,7 @@ msgid "(empty)"
 msgstr "(空)"
 
 msgid "(not available)"
-msgstr ""
+msgstr "(利用不可)"
 
 msgid "All files"
 msgstr "すべてのファイル"
@@ -1220,25 +1259,25 @@ msgid "Sound"
 msgstr "サウンド"
 
 msgid "%1 (not detected)"
-msgstr ""
+msgstr "%1 (未検出)"
 
 msgid "Network"
 msgstr "ネットワーク"
 
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
-msgstr ""
+msgstr "IPv4とARPを802.3 LLC/SNAPとして受信する"
 
 msgid "Subnet:"
-msgstr ""
+msgstr "サブネット:"
 
 msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
-msgstr ""
+msgstr "このSLiRPアダプター用のカスタム/24サブネット。ここでは最初の3オクテットのみ指定します。既定値を使用する場合は空のままにしてください。"
 
 msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
-msgstr ""
+msgstr "ループバック (127.0.0.0/8)、クラスD/E (224.0.0.0/3)、およびこのネットワーク (0.0.0.0/24) のプレフィックスは使用できません。"
 
 msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
-msgstr ""
+msgstr "このプレフィックスはプライベート範囲 (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) の外にあります。  インターネットアクセスに支障が出る場合があります。"
 
 msgid "Ports (COM & LPT)"
 msgstr "ポート (COM/LPT)"
@@ -1254,6 +1293,18 @@ msgstr "シリアルポート"
 
 msgid "Serial ports:"
 msgstr "シリアルポート:"
+
+msgid "Adapters"
+msgstr "アダプター"
+
+msgid "Primary (COM1, COM2)"
+msgstr "プライマリ (COM1, COM2)"
+
+msgid "Secondary (COM3, COM4)"
+msgstr "セカンダリ (COM3, COM4)"
+
+msgid "Both"
+msgstr "両方"
 
 msgid "COM1:"
 msgstr "COM1:"
@@ -1310,67 +1361,67 @@ msgid "Other peripherals"
 msgstr "他の周辺デバイス"
 
 msgid "CompactFlash: %1 (write-protected)"
-msgstr ""
+msgstr "CompactFlash: %1 (書き込み禁止)"
 
 msgid "CompactFlash: %1"
-msgstr ""
+msgstr "CompactFlash: %1"
 
 msgid "Empty (take the card out)"
-msgstr ""
+msgstr "空 (カードを取り出す)"
 
 msgid "CompactFlash"
-msgstr ""
+msgstr "CompactFlash"
 
 msgid "&New CompactFlash card…"
-msgstr ""
+msgstr "新しいCompactFlashカード(&N)…"
 
 msgid "New CompactFlash card"
-msgstr ""
+msgstr "新しいCompactFlashカード"
 
 msgid "Insert CompactFlash card"
-msgstr ""
+msgstr "CompactFlashカードを挿入"
 
 msgid "&Remove CompactFlash card"
-msgstr ""
+msgstr "CompactFlashカードを取り外す(&R)"
 
 msgid "Could not use %1 as a CompactFlash image."
-msgstr ""
+msgstr "%1 をCompactFlashイメージとして使用できませんでした。"
 
-msgid "PCMCIA"
-msgstr ""
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
 
 msgid "PC Card bridge:"
-msgstr ""
+msgstr "PCカードブリッジ:"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
-msgstr ""
+msgstr "ノートPCやPCカードアダプターカードに搭載されている、Intel 82365SL互換のPCカードコントローラー。"
 
 msgid "Network:"
-msgstr ""
+msgstr "ネットワーク:"
 
 msgid "Socket %1"
-msgstr ""
+msgstr "ソケット %1"
 
 msgid "Socket %1: %2"
-msgstr ""
+msgstr "ソケット %1: %2"
 
 msgid "PC Cards"
-msgstr ""
+msgstr "PCカード"
 
 msgid "PC Card &%1 (%2) %3"
-msgstr ""
+msgstr "PCカード &%1 (%2) %3"
 
 msgid "PC Card %1 (%2) %3"
-msgstr ""
+msgstr "PCカード %1 (%2) %3"
 
 msgid "Interrupt wiring"
-msgstr ""
+msgstr "割り込み配線"
 
 msgid "ISA IRQs (laptop)"
-msgstr ""
+msgstr "ISA IRQ (ノートPC)"
 
 msgid "PCI INTA# (add-in card)"
-msgstr ""
+msgstr "PCI INTA# (アドインカード)"
 
 msgid "Other devices"
 msgstr "他のデバイス"
@@ -1379,19 +1430,19 @@ msgid "Click to capture mouse"
 msgstr "左クリックでマウスをキャプチャします"
 
 msgid "Click to capture input"
-msgstr ""
+msgstr "クリックして入力をキャプチャ"
 
 msgid "Press %1 to release mouse"
 msgstr "%1キーでマウスを解放します"
 
 msgid "Press %1 to release input"
-msgstr ""
+msgstr "%1 を押すと入力を解放します"
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "%1キーまたは中クリックでマウスを解放します"
 
 msgid "Press %1 or side button to release mouse"
-msgstr ""
+msgstr "%1 またはサイドボタンを押すとマウスを解放します"
 
 msgid "File"
 msgstr "ファイル"
@@ -1508,6 +1559,9 @@ msgstr "なし"
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 MB (CHS値: %2、%3、%4)"
 
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB、CHS値: %2、%3、%4)"
+
 msgid "Floppy %1 (%2): %3"
 msgstr "フロッピー %1 (%2): %3"
 
@@ -1542,40 +1596,43 @@ msgid "MO images"
 msgstr "光磁気イメージ"
 
 msgid "MD DATA images"
-msgstr ""
+msgstr "MD DATAイメージ"
 
 msgid "&MD DATA %1 (%2): %3"
-msgstr ""
+msgstr "&MD DATA %1 (%2): %3"
 
 msgid "MD DATA %1 (%2): %3"
-msgstr ""
+msgstr "MD DATA %1 (%2): %3"
 
 msgid "Welcome to 86Box!"
 msgstr "86Boxへようこそ！"
+
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr "<html><head/><body><h1>86Boxへようこそ!</h1><p>始めるには、<a href=\"#newmachine\">新しいマシンを作成</a>してください。</p></body></html>"
 
 msgid "Internal device"
 msgstr "内蔵デバイス"
 
 msgid "Do not touch unless you know what you're doing."
-msgstr ""
+msgstr "内容を理解している場合を除き、変更しないでください。"
 
 msgid "Clear a switch to use the corresponding datasheet behavior."
-msgstr ""
+msgstr "スイッチをオフにすると、対応するデータシートどおりの動作になります。"
 
 msgid "I know what I'm doing"
-msgstr ""
+msgstr "内容を理解しています"
 
 msgid "Driver compatibility"
-msgstr ""
+msgstr "ドライバーの互換性"
 
 msgid "Advanced settings differ from their defaults."
-msgstr ""
+msgstr "詳細設定が既定値と異なっています。"
 
 msgid "NEC PC-9872 mouse"
 msgstr "NEC PC-9872 マウス"
 
 msgid "External"
-msgstr ""
+msgstr "外部"
 
 msgid "&File"
 msgstr "ファイル(&F)"
@@ -1599,94 +1656,94 @@ msgid "No ROMs found"
 msgstr "ROMが見つかりません"
 
 msgid "Unsupported Hardware"
-msgstr ""
+msgstr "サポートされていないハードウェア"
 
 msgid "Hardware in this machine profile is not supported by this current build of 86Box."
-msgstr ""
+msgstr "このマシンプロファイルのハードウェアは、現在のビルドの86Boxではサポートされていません。"
 
 msgid "(and %i others)"
-msgstr ""
+msgstr "(ほか %i 件)"
 
 msgid "Loading the configuration anyway will replace the machine and overwrite the existing configuration."
-msgstr ""
+msgstr "それでも構成を読み込むと、マシンが置き換えられ、既存の構成が上書きされます。"
 
 msgid "Loading the configuration anyway will remove these components and overwrite the existing configuration."
-msgstr ""
+msgstr "それでも構成を読み込むと、これらのコンポーネントが削除され、既存の構成が上書きされます。"
 
 msgid "Loading the configuration anyway will replace the machine, remove the other components and overwrite the existing configuration."
-msgstr ""
+msgstr "それでも構成を読み込むと、マシンが置き換えられ、その他のコンポーネントが削除され、既存の構成が上書きされます。"
 
 msgid "Do you want to continue?"
-msgstr ""
+msgstr "続行しますか?"
 
 msgid "Machine type \"%s\""
-msgstr ""
+msgstr "マシンタイプ \"%s\""
 
 msgid "Video card \"%s\""
-msgstr ""
+msgstr "ビデオカード \"%s\""
 
 msgid "Keyboard \"%s\""
-msgstr ""
+msgstr "キーボード \"%s\""
 
 msgid "Mouse \"%s\""
-msgstr ""
+msgstr "マウス \"%s\""
 
 msgid "Tablet \"%s\""
-msgstr ""
+msgstr "タブレット \"%s\""
 
 msgid "Joystick \"%s\""
-msgstr ""
+msgstr "ジョイスティック \"%s\""
 
 msgid "Sound card \"%s\""
-msgstr ""
+msgstr "サウンドカード \"%s\""
 
 msgid "MIDI output device \"%s\""
-msgstr ""
+msgstr "MIDI出力デバイス \"%s\""
 
 msgid "MIDI input device \"%s\""
-msgstr ""
+msgstr "MIDI入力デバイス \"%s\""
 
 msgid "Network card \"%s\""
-msgstr ""
+msgstr "ネットワークカード \"%s\""
 
 msgid "Serial port device \"%s\""
-msgstr ""
+msgstr "シリアルポートデバイス \"%s\""
 
 msgid "Parallel port device \"%s\""
-msgstr ""
+msgstr "パラレルポートデバイス \"%s\""
 
 msgid "Game port \"%s\""
-msgstr ""
+msgstr "ゲームポート \"%s\""
 
 msgid "SCSI card \"%s\""
-msgstr ""
+msgstr "SCSIカード \"%s\""
 
 msgid "Floppy controller \"%s\""
-msgstr ""
+msgstr "フロッピーコントローラー \"%s\""
 
 msgid "Disk controller \"%s\""
-msgstr ""
+msgstr "ディスクコントローラー \"%s\""
 
 msgid "CD-ROM interface \"%s\""
-msgstr ""
+msgstr "CD-ROMインターフェース \"%s\""
 
 msgid "Memory expansion card \"%s\""
-msgstr ""
+msgstr "メモリ拡張カード \"%s\""
 
 msgid "ROM expansion card \"%s\""
-msgstr ""
+msgstr "ROM拡張カード \"%s\""
 
 msgid "RTC card \"%s\""
-msgstr ""
+msgstr "RTCカード \"%s\""
 
 msgid "The image \"%s\" exceeds the maximum capacity of this drive and will be ignored."
-msgstr ""
+msgstr "イメージ \"%s\" はこのドライブの最大容量を超えているため、無視されます。"
 
 msgid "%s was not connected: every USB port of this machine is in use."
-msgstr ""
+msgstr "%s は接続されませんでした: このマシンのUSBポートがすべて使用中です。"
 
 msgid "%s was not connected: this machine has no USB controller that can take devices."
-msgstr ""
+msgstr "%s は接続されませんでした: このマシンにはデバイスを接続できるUSBコントローラーがありません。"
 
 msgid "Do you want to save the settings?"
 msgstr "設定を保存しますか？"
@@ -1725,10 +1782,10 @@ msgid "Raw DVD-RAM images"
 msgstr "Raw形式のDVD-RAMイメージ"
 
 msgid "PD cartridge image"
-msgstr ""
+msgstr "PDカートリッジイメージ"
 
 msgid "PD cartridge images"
-msgstr ""
+msgstr "PDカートリッジイメージ"
 
 msgid "&New CD-R image…"
 msgstr "新規CD-Rイメージ(&N)…"
@@ -1740,7 +1797,7 @@ msgid "New &DVD-RAM image…"
 msgstr "新規DVD-RAMイメージ(&D)…"
 
 msgid "New &PD cartridge image…"
-msgstr ""
+msgstr "新しいPDカートリッジイメージ(&P)…"
 
 msgid "CD-RW image"
 msgstr "CD-RWイメージ"
@@ -1752,13 +1809,13 @@ msgid "Aaru images"
 msgstr "Aaruイメージ"
 
 msgid "Unable to create image"
-msgstr ""
+msgstr "イメージを作成できません"
 
 msgid "The DVD-RAM image could not be created:\n%1"
-msgstr ""
+msgstr "DVD-RAMイメージを作成できませんでした:\n%1"
 
 msgid "The PD cartridge image could not be created:\n%1"
-msgstr ""
+msgstr "PDカートリッジイメージを作成できませんでした:\n%1"
 
 msgid "%1 Device Configuration"
 msgstr "%1 のデバイス設定"
@@ -1770,37 +1827,37 @@ msgid "Compatibility"
 msgstr "互換性"
 
 msgid "Host keyboard mapping"
-msgstr ""
+msgstr "ホストキーボードのマッピング"
 
 msgid "PC-98 key positions"
-msgstr ""
+msgstr "PC-98のキー位置"
 
 msgid "US ANSI symbols (PC-98 keymap)"
-msgstr ""
+msgstr "US ANSI記号 (PC-98キーマップ)"
 
 msgid "US ANSI symbols (Plamo Linux)"
-msgstr ""
+msgstr "US ANSI記号 (Plamo Linux)"
 
 msgid "Initialize memory switch on boot (SW3)"
-msgstr ""
+msgstr "起動時にメモリスイッチを初期化 (SW3)"
 
 msgid "Onboard FM sound (SW7)"
 msgstr "内蔵音源を使用する (SW7)"
 
 msgid "Floppy port switching (SW3-1)"
-msgstr ""
+msgstr "フロッピーポート切り替え (SW3-1)"
 
 msgid "Automatic port exchange"
-msgstr ""
+msgstr "ポートの自動入れ替え"
 
 msgid "Fixed port range"
-msgstr ""
+msgstr "固定ポート範囲"
 
 msgid "Floppy density preference (SW3-2)"
-msgstr ""
+msgstr "フロッピー密度の優先設定 (SW3-2)"
 
 msgid "From configured drives"
-msgstr ""
+msgstr "構成済みドライブから"
 
 msgid "1 MB (2HD)"
 msgstr "1 MB (2HD)"
@@ -1808,8 +1865,8 @@ msgstr "1 MB (2HD)"
 msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
-msgid "Skip BIOS timer checks (CPU upgrades)"
-msgstr ""
+msgid "CPU mode"
+msgstr "CPUモード"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 5インチ固定ディスクインタフェースボード"
@@ -1818,67 +1875,67 @@ msgid "I/O base"
 msgstr "I/Oベースアドレス"
 
 msgid "FreeDOS(98) boot compatibility"
-msgstr ""
+msgstr "FreeDOS(98) 起動互換性"
 
 msgid "Unit 0 drive type switches"
-msgstr ""
+msgstr "ユニット0 ドライブタイプスイッチ"
 
 msgid "Automatic from image"
-msgstr ""
+msgstr "イメージから自動"
 
 msgid "Disconnected"
 msgstr "未接続"
 
 msgid "Unit 1 drive type switches"
-msgstr ""
+msgstr "ユニット1 ドライブタイプスイッチ"
 
 msgid "BIOS ROM address switches"
-msgstr ""
+msgstr "BIOS ROMアドレススイッチ"
 
 msgid "IRQ 13 (PC-98 mouse clock)"
-msgstr ""
+msgstr "IRQ 13 (PC-98マウスクロック)"
 
 msgid "Host SCSI ID"
 msgstr "ホストSCSI ID"
 
 msgid "DMA channel"
-msgstr ""
+msgstr "DMAチャンネル"
 
 msgid "Channel 0"
-msgstr ""
+msgstr "チャンネル 0"
 
 msgid "Channel 2"
-msgstr ""
+msgstr "チャンネル 2"
 
 msgid "Channel 3"
-msgstr ""
+msgstr "チャンネル 3"
 
 msgid "Port base (JP6A4)"
-msgstr ""
+msgstr "ポートベース (JP6A4)"
 
 msgid "Interrupt level (JP6A1/JP6A3)"
-msgstr ""
+msgstr "割り込みレベル (JP6A1/JP6A3)"
 
 msgid "Sound BIOS address (JP6A2)"
-msgstr ""
+msgstr "サウンドBIOSアドレス (JP6A2)"
 
 msgid "Port base (SW1)"
-msgstr ""
+msgstr "ポートベース (SW1)"
 
 msgid "Interrupt level (SW3/SW4)"
-msgstr ""
+msgstr "割り込みレベル (SW3/SW4)"
 
 msgid "Chibi-oto ADPCM memory (256 KiB)"
 msgstr "ちびおと ADPCMメモリ（256 KiB）"
 
 msgid "Sound BIOS at CC000H (SW2)"
-msgstr ""
+msgstr "CC000HのサウンドBIOS (SW2)"
 
 msgid "Port base"
-msgstr ""
+msgstr "ポートベース"
 
 msgid "Interrupt level"
-msgstr ""
+msgstr "割り込みレベル"
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8ヘッド)"
@@ -1982,7 +2039,7 @@ msgstr[0] "%n 実行中"
 
 msgid "%n paused"
 msgid_plural "%n paused"
-msgstr[0] "%n 停止した"
+msgstr[0] "一時停止中 %n 台"
 
 msgid "%n waiting"
 msgid_plural "%n waiting"
@@ -2019,33 +2076,33 @@ msgid "Delete virtual machines to Recycle Bin"
 msgstr "仮想マシンをごみ箱へ移動"
 
 msgid "Discord"
-msgstr ""
+msgstr "Discord"
 
 msgid "Show running machines in my Discord status"
-msgstr ""
+msgstr "実行中のマシンをDiscordのステータスに表示する"
 
 msgid "Details shown:"
-msgstr ""
+msgstr "表示する詳細:"
 
 msgid "Machine name and hardware"
-msgstr ""
+msgstr "マシン名とハードウェア"
 
 msgid "Hardware only"
-msgstr ""
+msgstr "ハードウェアのみ"
 
 msgid "No details"
-msgstr ""
+msgstr "詳細なし"
 
 msgid "Using %1"
-msgstr ""
+msgstr "%1 を使用中"
 
 msgid "%n machine(s) active"
 msgid_plural "%n machines active"
-msgstr[0] ""
+msgstr[0] "%n 台のマシンがアクティブ"
 
 msgid " (+%n more)"
 msgid_plural " (+%n more)"
-msgstr[0] ""
+msgstr[0] " (さらに +%n 台)"
 
 msgid "%n machine(s) are currently active. Are you sure you want to exit the VM manager anyway?"
 msgid_plural "%n machines are currently active. Are you sure you want to exit the VM manager anyway?"
@@ -2145,10 +2202,10 @@ msgid "Select an icon"
 msgstr "アイコンを選択してください"
 
 msgid "Use a custom icon:"
-msgstr ""
+msgstr "カスタムアイコンを使用:"
 
 msgid "Could not open the icon file."
-msgstr ""
+msgstr "アイコンファイルを開けませんでした。"
 
 msgid "C&lone…"
 msgstr "クローン(&L)…"
@@ -2265,10 +2322,10 @@ msgid "Power &off"
 msgstr "電源を切る(&O)"
 
 msgid "Suspen&d"
-msgstr ""
+msgstr "サスペンド(&D)"
 
 msgid "Suspend"
-msgstr ""
+msgstr "サスペンド"
 
 msgid "Powering off the emulated machine may cause data loss. Are you sure you want to continue?"
 msgstr "エミュレート中のマシンの電源を切ると、データが失われる可能性があります。続行"
@@ -2278,10 +2335,10 @@ msgid "Hard disk (%1)"
 msgstr "ハードディスク (%1)"
 
 msgid "Board LED"
-msgstr ""
+msgstr "ボードLED"
 
 msgid "Board LED %1"
-msgstr ""
+msgstr "ボードLED %1"
 
 msgid "Custom…"
 msgstr "カスタム…"
@@ -2351,11 +2408,11 @@ msgstr "ブロックデバイスのサイズが大きすぎるため、ハード
 msgid "Block device detected"
 msgstr "ブロックデバイスが検出されました"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "検出されたブロックデバイス: %1\n"
 "サイズ: %2 MB\n"
-"構成: %3 シリンダ、%4 ヘッド、%5 セクタ"
+"構成 (CHS): %3、%4、%5"
 
 msgid "Failed to write the disk image."
 msgstr "ディスクイメージの書き込みに失敗しました。"
@@ -2376,7 +2433,7 @@ msgid "HDX image"
 msgstr "HDXイメージ"
 
 msgid "Dynamic VHD images"
-msgstr ""
+msgstr "動的VHDイメージ"
 
 msgid "Fixed-size VHD"
 msgstr "VHD (容量固定)"
@@ -2394,7 +2451,7 @@ msgid "QCOW2 images"
 msgstr "QCOW2イメージ"
 
 msgid "Differencing QCOW2 image"
-msgstr ""
+msgstr "差分QCOW2イメージ"
 
 msgid "(N/A)"
 msgstr "(該当なし)"
@@ -2418,16 +2475,16 @@ msgid "Differencing VHD (.vhd)"
 msgstr "VHD (差分) (.vhd)"
 
 msgid "QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "QCOW2イメージ (.qcow2)"
 
 msgid "Differencing QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "差分QCOW2イメージ (.qcow2)"
 
 msgid "Safe writes (QCOW2): order every write on the host disk; slower"
-msgstr ""
+msgstr "安全な書き込み (QCOW2): ホストディスクへのすべての書き込みの順序を保証します。低速になります"
 
 msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
-msgstr ""
+msgstr "ホストがクラッシュしたり電源が失われたりしてもイメージの整合性を保ち、ゲストのキャッシュフラッシュをデータがホストディスクに書き込まれるまで待機させます。"
 
 msgid "Large blocks (2 MB)"
 msgstr "大きなブロック (2 MB)"
@@ -2535,7 +2592,7 @@ msgid "2% below perfect RPM"
 msgstr "2%低いRPM"
 
 msgid "Creating image…"
-msgstr "画像を作成中…"
+msgstr "ディスクイメージを作成中…"
 
 msgid "(System Default)"
 msgstr "(システム既定値)"
@@ -2583,19 +2640,22 @@ msgid "Joystick configuration"
 msgstr "ジョイスティックの構成"
 
 msgid "GamePad model"
-msgstr ""
+msgstr "ゲームパッドのモデル"
 
 msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
-msgstr ""
+msgstr "スロット3と4はスロット1と2の後ろにチェーン接続されます。GamePad-Iにはチェーン接続されたコントローラーを接続できません。"
 
 msgid "GamePad configuration"
-msgstr ""
+msgstr "ゲームパッドの構成"
 
 msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
-msgstr ""
+msgstr "スロット %1 のGamePad-Iにはチェーン接続されたコントローラーを接続できません。スロット %2 のコントローラーは使用できません。"
 
 msgid "Device"
 msgstr "デバイス"
+
+msgid "Triggers (combined)"
+msgstr "トリガー (結合)"
 
 msgid "%1 (X axis)"
 msgstr "%1（X軸）"
@@ -2604,25 +2664,25 @@ msgid "%1 (Y axis)"
 msgstr "%1（Y軸）"
 
 msgid "No devices."
-msgstr ""
+msgstr "デバイスなし。"
 
 msgid "Expansion bus devices"
-msgstr ""
+msgstr "拡張バスデバイス"
 
 msgid "&Expansion bus devices…"
-msgstr ""
+msgstr "拡張バスデバイス(&E)…"
 
 msgid "Download file"
-msgstr ""
+msgstr "ファイルをダウンロード"
 
 msgid "Main window monitor"
-msgstr ""
+msgstr "メインウィンドウのモニター"
 
 msgid "Show non-&primary monitors"
 msgstr "プライマリーモニター以外のモニターを表示する(&P)"
 
 msgid "Non-primary monitors"
-msgstr ""
+msgstr "プライマリ以外のモニター"
 
 msgid "Open screenshots &folder…"
 msgstr "スクリーンショットフォルダを開く(&F)…"
@@ -2925,10 +2985,10 @@ msgid "Host CD/DVD Drive (%1)"
 msgstr "ホスト CD/DVD ドライブ (%1)"
 
 msgid "The drive is in use by another application. Close it and select the drive again."
-msgstr ""
+msgstr "このドライブは別のアプリケーションで使用中です。そのアプリケーションを閉じてから、もう一度ドライブを選択してください。"
 
 msgid "The drive cannot be opened. See the log for more information."
-msgstr ""
+msgstr "ドライブを開けません。詳細はログを参照してください。"
 
 msgid "Unknown Bus"
 msgstr "不明なバス"
@@ -3060,7 +3120,7 @@ msgid "PS/55 Keyboard"
 msgstr "PS/55 キーボード"
 
 msgid "USB Keyboard"
-msgstr ""
+msgstr "USBキーボード"
 
 msgid "Keys"
 msgstr "キー"
@@ -3093,13 +3153,13 @@ msgid "PS/2 QuickPort Mouse"
 msgstr "PS/2 QuickPortマウス"
 
 msgid "USB Mouse"
-msgstr ""
+msgstr "USBマウス"
 
 msgid "3M MicroTouch (Serial)"
 msgstr "3Mマイクロタッチ（シリアル）"
 
 msgid "USB Tablet"
-msgstr ""
+msgstr "USBタブレット"
 
 msgid "Default Baud rate"
 msgstr "デフォルトのボーレート"
@@ -3126,13 +3186,13 @@ msgid "System MIDI"
 msgstr "システムMIDI"
 
 msgid "USB Speaker"
-msgstr ""
+msgstr "USBスピーカー"
 
 msgid "MIDI Input Device"
 msgstr "MIDI入力デバイス"
 
 msgid "Emulate MIDI cable delay"
-msgstr ""
+msgstr "MIDIケーブルの遅延をエミュレートする"
 
 msgid "BIOS file"
 msgstr "BIOSファイル"
@@ -3216,7 +3276,7 @@ msgid "IBM Cassette Basic"
 msgstr "IBM カセット BASIC"
 
 msgid "Translate 26 -> 17"
-msgstr "26→17を翻訳"
+msgstr "トラックあたりのセクター数を26から17に変換する"
 
 msgid "Language"
 msgstr "言語"
@@ -3279,13 +3339,13 @@ msgid "Output Gain"
 msgstr "出力ゲイン"
 
 msgid "ROM folder"
-msgstr ""
+msgstr "ROMフォルダー"
 
 msgid "Chorus"
 msgstr "コーラス"
 
 msgid "Chorus Voices"
-msgstr "コーラスの声"
+msgstr "コーラスのボイス数"
 
 msgid "Chorus Level"
 msgstr "コーラスレベル"
@@ -3327,7 +3387,7 @@ msgid "Reversed stereo"
 msgstr "逆ステレオ"
 
 msgid "Nice ramp"
-msgstr "ナイススロープ"
+msgstr "音量変化を滑らかにする"
 
 msgid "Hz"
 msgstr "ヘルツ"
@@ -3423,25 +3483,25 @@ msgid "SB Address"
 msgstr "SBアドレス"
 
 msgid "SB Address (SW1-3)"
-msgstr ""
+msgstr "SBアドレス (SW1-3)"
 
 msgid "SB IRQ (SW4-5)"
-msgstr ""
+msgstr "SB IRQ (SW4-5)"
 
 msgid "Initial DMA"
-msgstr ""
+msgstr "初期DMA"
 
 msgid "Enable OPN (SW6, JP4/JP5)"
-msgstr ""
+msgstr "OPNを有効にする (SW6, JP4/JP5)"
 
 msgid "OPN Address (SW7)"
-msgstr ""
+msgstr "OPNアドレス (SW7)"
 
 msgid "OPN IRQ (SW8-9)"
-msgstr ""
+msgstr "OPN IRQ (SW8-9)"
 
 msgid "Enable ASP (JP2/JP3)"
-msgstr ""
+msgstr "ASPを有効にする (JP2/JP3)"
 
 msgid "Adlib Address"
 msgstr "Adlibアドレス"
@@ -3451,6 +3511,9 @@ msgstr "EEPROMの設定を使用する"
 
 msgid "RTC IRQ"
 msgstr "RTCのIRQ"
+
+msgid "GLaTICK BIOS extension"
+msgstr "GLaTICK BIOS拡張"
 
 msgid "RTC Port Address"
 msgstr "RTCのポートアドレス"
@@ -3480,7 +3543,7 @@ msgid "High DMA"
 msgstr "ハイDMA"
 
 msgid "Control PC speaker"
-msgstr "コントロールPCスピーカー"
+msgstr "PCスピーカーを制御する"
 
 msgid "Control MIDI volume"
 msgstr "MIDI音量を制御する"
@@ -3495,10 +3558,10 @@ msgid "Codec"
 msgstr "コーデック"
 
 msgid "Enable legacy audio at power-on"
-msgstr ""
+msgstr "電源投入時にレガシーオーディオを有効にする"
 
 msgid "Connect SB-Link cable with supported boards"
-msgstr ""
+msgstr "対応ボードとSB-Linkケーブルを接続する"
 
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "コマンド 0x04 「86Boxを終了する」を有効にする"
@@ -3519,7 +3582,7 @@ msgid "Snow emulation"
 msgstr "スノーエミュレーション"
 
 msgid "Display Enhancement Board (GO329)"
-msgstr ""
+msgstr "Display Enhancement Board (GO329)"
 
 msgid "Monitor type"
 msgstr "モニタータイプ"
@@ -3576,7 +3639,7 @@ msgid "Start Address"
 msgstr "開始アドレス"
 
 msgid "Allow RAM up to the system ROM"
-msgstr ""
+msgstr "システムROMまでRAMを許可する"
 
 msgid "Contiguous Size"
 msgstr "連続サイズ"
@@ -3609,109 +3672,118 @@ msgid "EMS 2 Memory Size"
 msgstr "EMS 2メモリ容量"
 
 msgid "Range 1 start address (KB)"
-msgstr ""
+msgstr "範囲1の開始アドレス (KB)"
 
 msgid "Range 1 size (KB, 0 = none)"
-msgstr ""
+msgstr "範囲1のサイズ (KB, 0 = なし)"
 
 msgid "Range 2 start address (KB)"
-msgstr ""
+msgstr "範囲2の開始アドレス (KB)"
 
 msgid "Range 2 size (KB, 0 = none)"
-msgstr ""
+msgstr "範囲2のサイズ (KB, 0 = なし)"
 
 msgid "EMS Fast Mode (16-bit EMS)"
-msgstr ""
+msgstr "EMS高速モード (16ビットEMS)"
 
 msgid "Off (8-bit)"
-msgstr ""
+msgstr "オフ (8ビット)"
 
 msgid "On (16-bit)"
-msgstr ""
+msgstr "オン (16ビット)"
 
 msgid "Dual Page Mode"
-msgstr ""
+msgstr "デュアルページモード"
 
 msgid "Conventional Memory Starting Address"
-msgstr ""
+msgstr "コンベンショナルメモリの開始アドレス"
 
 msgid "Memory used for Base 640K"
-msgstr ""
+msgstr "ベース640Kに使用するメモリ"
 
 msgid "Up to 256K"
-msgstr ""
+msgstr "最大256K"
 
 msgid "Up to 512K"
-msgstr ""
+msgstr "最大512K"
 
 msgid "Up to 768K"
-msgstr ""
+msgstr "最大768K"
 
 msgid "Conventional Memory"
-msgstr ""
+msgstr "コンベンショナルメモリ"
 
 msgid "260H (default)"
-msgstr ""
+msgstr "260H (既定)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
-msgstr ""
+msgstr "ベースメモリを埋める開始位置 (KB, 0 = 埋めない)"
+
+msgid "Fill base memory from (KB)"
+msgstr "ベースメモリを埋める開始位置 (KB)"
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr "コンベンショナルメモリ開始位置 KB (640 = なし)"
+
+msgid "Conventional fill"
+msgstr "コンベンショナルメモリの埋め込み"
 
 msgid "Extended memory start (KB)"
-msgstr ""
+msgstr "拡張メモリの開始位置 (KB)"
 
 msgid "Extended memory size (KB)"
-msgstr ""
+msgstr "拡張メモリのサイズ (KB)"
 
 msgid "EMS transfer width"
-msgstr ""
+msgstr "EMS転送幅"
 
 msgid "Board control address"
-msgstr ""
+msgstr "ボード制御アドレス"
 
 msgid "I/O address (switches)"
-msgstr ""
+msgstr "I/Oアドレス (スイッチ)"
 
 msgid "I/O address (new EEPROM)"
-msgstr ""
+msgstr "I/Oアドレス (新EEPROM)"
 
 msgid "268H (factory)"
-msgstr ""
+msgstr "268H (出荷時)"
 
 msgid "Bus (PC selection plug)"
-msgstr ""
+msgstr "バス (PC選択プラグ)"
 
 msgid "8-bit (plug fitted)"
-msgstr ""
+msgstr "8ビット (プラグ装着)"
 
 msgid "16-bit (no plug)"
-msgstr ""
+msgstr "16ビット (プラグなし)"
 
 msgid "Conventional fill (new EEPROM)"
-msgstr ""
+msgstr "コンベンショナルメモリの埋め込み (新EEPROM)"
 
 msgid "Extended memory start KB (new EEPROM, 0 = none)"
-msgstr ""
+msgstr "拡張メモリ開始位置 KB (新EEPROM, 0 = なし)"
 
 msgid "Extended memory size KB (new EEPROM)"
-msgstr ""
+msgstr "拡張メモリサイズ KB (新EEPROM)"
 
 msgid "ASIC revision"
-msgstr ""
+msgstr "ASICリビジョン"
 
 msgid "Rev 1 (512K extended granularity)"
-msgstr ""
+msgstr "Rev 1 (512K拡張グラニュラリティ)"
 
 msgid "Rev 2 (128K extended granularity)"
-msgstr ""
+msgstr "Rev 2 (128K拡張グラニュラリティ)"
 
 msgid "6MB Piggyback Option"
-msgstr ""
+msgstr "6MBピギーバックオプション"
 
 msgid "Board number (jumper E9-E12)"
-msgstr ""
+msgstr "ボード番号 (ジャンパー E9-E12)"
 
 msgid "Address for > 2 MB"
-msgstr "2MB以上のアドレス"
+msgstr "2MBを超える分のI/Oアドレス"
 
 msgid "Frame Address"
 msgstr "フレームアドレス"
@@ -4290,7 +4362,7 @@ msgid "Key bindings"
 msgstr "キーバインド"
 
 msgid "VM Manager"
-msgstr ""
+msgstr "VMマネージャー"
 
 msgid "Action"
 msgstr "アクション"
@@ -4338,10 +4410,10 @@ msgid "Toggle mute"
 msgstr "ミュートを切り替える"
 
 msgid "Toggle on-screen display"
-msgstr ""
+msgstr "オンスクリーンディスプレイを切り替え"
 
 msgid "Toggle &on-screen display"
-msgstr ""
+msgstr "オンスクリーンディスプレイを切り替え(&O)"
 
 msgid "Text files"
 msgstr "テキストファイル"
@@ -4477,10 +4549,10 @@ msgid "Hue"
 msgstr "色相"
 
 msgid "Saturation"
-msgstr "飽和"
+msgstr "彩度"
 
 msgid "Contrast"
-msgstr "対比"
+msgstr "コントラスト"
 
 msgid "Brightness"
 msgstr "明るさ"
@@ -4498,7 +4570,7 @@ msgid "Monitor EDID"
 msgstr "モニターのEDID"
 
 msgid "VGA Interrupt"
-msgstr ""
+msgstr "VGA割り込み"
 
 msgid "Export…"
 msgstr "エクスポート…"
@@ -4531,13 +4603,13 @@ msgid "Style:"
 msgstr "様式："
 
 msgid "Windows Native"
-msgstr ""
+msgstr "Windowsネイティブ"
 
 msgid "Windows Classic"
-msgstr ""
+msgstr "Windowsクラシック"
 
 msgid "Force interpretation"
-msgstr "解釈を強制する"
+msgstr "インタープリターでの実行を強制する"
 
 msgid "Allow recompilation"
 msgstr "再コンパイルを許可する"
@@ -4576,16 +4648,16 @@ msgid "System Default"
 msgstr "システム既定値"
 
 msgid "Resampler:"
-msgstr ""
+msgstr "リサンプラー:"
 
 msgid "fastest, lowest quality"
-msgstr ""
+msgstr "最速・最低品質"
 
 msgid "slowest, best quality"
-msgstr ""
+msgstr "最遅・最高品質"
 
 msgid "Unable to open image or folder \"%s\"."
-msgstr "画像またはフォルダ「%s」を開けません。"
+msgstr "ディスクイメージまたはフォルダー「%s」を開けません。"
 
 msgid "Unable to open cue sheet \"%s\"."
 msgstr "キューシート「%s」を開けません。"
@@ -4641,7 +4713,7 @@ msgstr "右チャンネル"
 msgid "Allow Flash BIOS Updates"
 msgstr "フラッシュ経由でのBIOSの更新を許可する"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "パラレルポート"
 
 msgid "Paper Size"
@@ -4651,28 +4723,31 @@ msgid "Letter"
 msgstr "Letter"
 
 msgid "Legal (sideways)"
-msgstr "Legal (横書き)"
+msgstr "Legal (横向き)"
 
 msgid "B4 (sideways)"
-msgstr "B4 (横書き)"
+msgstr "B4 (横向き)"
 
 msgid "A4 (sideways)"
-msgstr "A4 (横書き)"
+msgstr "A4 (横向き)"
 
 msgid "Continuous, 10 x 11 inches"
-msgstr ""
+msgstr "連続紙、10 x 11インチ"
 
 msgid "Continuous, 15 x 11 inches"
-msgstr ""
+msgstr "連続紙、15 x 11インチ"
 
 msgid "Quality"
-msgstr "品質"
+msgstr "印字品質"
 
 msgid "Draft"
-msgstr "草案"
+msgstr "ドラフト印字"
 
 msgid "(Near) Letter"
-msgstr "(ほぼ) 手紙"
+msgstr "高品位印字（LQ／NLQ）"
+
+msgid "Draft font"
+msgstr "草案フォント"
 
 msgid "Auto LF"
 msgstr "自動改行"
@@ -4771,7 +4846,7 @@ msgid "Audio input sample rate:"
 msgstr "音声入力サンプリング周波数:"
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
-msgstr ""
+msgstr "ホストの入力キャプチャデバイスを開くときのレート。\n\n44100は、SB16/AWE32のレート44.1/22/11 kHzで割り切れます。"
 
 msgid "CGA lightpen"
 msgstr "CGA ライトペン"
@@ -4780,280 +4855,280 @@ msgid "Luminance threshold (%)"
 msgstr "輝度しきい値 (%)"
 
 msgid "VFIO: Could not open /dev/vfio/vfio: %s. Make sure the vfio-pci module is loaded."
-msgstr ""
+msgstr "VFIO: /dev/vfio/vfio を開けませんでした: %s。vfio-pciモジュールが読み込まれていることを確認してください。"
 
 msgid "VFIO %s: Invalid device location."
-msgstr ""
+msgstr "VFIO %s: デバイスの場所が無効です。"
 
 msgid "VFIO %s: Device not found."
-msgstr ""
+msgstr "VFIO %s: デバイスが見つかりません。"
 
 msgid "VFIO %s: Device has no IOMMU group. Make sure VT-d or IOMMU is enabled on your system."
-msgstr ""
+msgstr "VFIO %s: デバイスにIOMMUグループがありません。お使いのシステムでVT-dまたはIOMMUが有効になっていることを確認してください。"
 
 msgid "VFIO %s: Device is not bound to vfio-pci."
-msgstr ""
+msgstr "VFIO %s: デバイスがvfio-pciにバインドされていません。"
 
 msgid "VFIO %s: Could not open IOMMU group %d: %s"
-msgstr ""
+msgstr "VFIO %s: IOMMUグループ %d を開けませんでした: %s"
 
 msgid "VFIO %s: IOMMU group %d is not viable. All devices in the group must be bound to vfio-pci."
-msgstr ""
+msgstr "VFIO %s: IOMMUグループ %d は使用できません。グループ内のすべてのデバイスをvfio-pciにバインドする必要があります。"
 
 msgid "VFIO: Could not map guest memory for DMA: %s. The locked memory limit (ulimit -l) may be too low."
-msgstr ""
+msgstr "VFIO: DMA用にゲストメモリをマップできませんでした: %s。ロックメモリの上限 (ulimit -l) が低すぎる可能性があります。"
 
 msgid "VFIO %s: Could not read ROM file \"%s\"; using the device's own ROM."
-msgstr ""
+msgstr "VFIO %s: ROMファイル \"%s\" を読み込めませんでした。デバイス自身のROMを使用します。"
 
 msgid "VFIO %s: Could not read ROM file \"%s\"; the ROM is disabled."
-msgstr ""
+msgstr "VFIO %s: ROMファイル \"%s\" を読み込めませんでした。ROMは無効になります。"
 
 msgid "VFIO %s: The ROM looks invalid. A custom ROM can be loaded through the VFIO settings."
-msgstr ""
+msgstr "VFIO %s: ROMが無効のようです。カスタムROMはVFIO設定から読み込めます。"
 
 msgid "VFIO: These devices must be bound to vfio-pci, which requires administrator rights:\n\n%s\nBind them now?"
-msgstr ""
+msgstr "VFIO: これらのデバイスはvfio-pciにバインドする必要があり、管理者権限が必要です:\n\n%s\n今すぐバインドしますか?"
 
 msgid "VFIO: Administrator rights are required to give 86Box access to the passed-through devices. Continue?"
-msgstr ""
+msgstr "VFIO: パススルーされたデバイスに86Boxがアクセスできるようにするには、管理者権限が必要です。続行しますか?"
 
 msgid "These devices were not selected, but share an IOMMU group with a selected device, so they will be bound as well:"
-msgstr ""
+msgstr "これらのデバイスは選択されていませんが、選択されたデバイスとIOMMUグループを共有しているため、同様にバインドされます:"
 
 msgid "VFIO %s: IOMMU group %d also contains %s, which the host needs. The group will not be bound to vfio-pci."
-msgstr ""
+msgstr "VFIO %s: IOMMUグループ %d にはホストが必要とする %s も含まれています。このグループはvfio-pciにバインドされません。"
 
 msgid "VFIO: Could not prepare the devices for passthrough:\n%s"
-msgstr ""
+msgstr "VFIO: パススルー用にデバイスを準備できませんでした:\n%s"
 
 msgid "VFIO: Administrator rights could not be requested. To prepare the devices for passthrough, run this command, then hard reset:\n\n%s"
-msgstr ""
+msgstr "VFIO: 管理者権限を要求できませんでした。パススルー用にデバイスを準備するには、次のコマンドを実行してからハードリセットしてください:\n\n%s"
 
 msgid "Prepare PCI devices for VFIO passthrough"
-msgstr ""
+msgstr "VFIOパススルー用にPCIデバイスを準備"
 
 msgid "Authentication is required to prepare PCI devices for passthrough to 86Box."
-msgstr ""
+msgstr "86BoxへのパススルーのためにPCIデバイスを準備するには、認証が必要です。"
 
 msgid "Disabled"
-msgstr ""
+msgstr "無効"
 
 msgid "Unlimited capacity"
-msgstr ""
+msgstr "容量無制限"
 
 msgid "CD speed:"
-msgstr ""
+msgstr "CD速度:"
 
 msgid "DVD speed:"
-msgstr ""
+msgstr "DVD速度:"
 
 msgid "HD/BD speed:"
-msgstr ""
+msgstr "HD/BD速度:"
 
 msgid "Software-initiated poweroff device (IBM 5140)"
-msgstr ""
+msgstr "ソフトウェア起動の電源オフデバイス (IBM 5140)"
 
 msgid "Memory &viewer"
-msgstr ""
+msgstr "メモリビューアー(&V)"
 
 msgid "The emulator is busy; the memory view was not updated."
-msgstr ""
+msgstr "エミュレーターがビジー状態のため、メモリ表示は更新されませんでした。"
 
 msgid "The match is not on mapped memory; the selection and the view did not move."
-msgstr ""
+msgstr "一致位置がマップされたメモリ上にないため、選択範囲と表示は移動しませんでした。"
 
 msgid "Only RAM and video memory can be written."
-msgstr ""
+msgstr "書き込めるのはRAMとビデオメモリのみです。"
 
 msgid "not written (not writable RAM or video memory, or the emulator is busy)."
-msgstr ""
+msgstr "書き込まれませんでした (書き込み可能なRAMやビデオメモリではないか、エミュレーターがビジー状態です)。"
 
 msgid "The emulator is busy; try again."
-msgstr ""
+msgstr "エミュレーターがビジー状態です。もう一度お試しください。"
 
 msgid "Copied %1 bytes from %2 to the clipboard"
-msgstr ""
+msgstr "%2 から %1 バイトをクリップボードにコピーしました"
 
 msgid " (%1 could not be read)"
-msgstr ""
+msgstr " (%1 は読み取れませんでした)"
 
 msgid " of a %1 byte selection"
-msgstr ""
+msgstr " (選択範囲 %1 バイト中)"
 
 msgid "There is no mapped memory to search."
-msgstr ""
+msgstr "検索できるマップ済みメモリがありません。"
 
 msgid "There is no mapped memory in the requested range."
-msgstr ""
+msgstr "指定された範囲にマップ済みメモリがありません。"
 
 msgid "The search is limited to %1 bytes."
-msgstr ""
+msgstr "検索は %1 バイトまでに制限されています。"
 
 msgid "Searching memory…"
-msgstr ""
+msgstr "メモリを検索中…"
 
 msgid "The search was cancelled. The selection did not move."
-msgstr ""
+msgstr "検索はキャンセルされました。選択範囲は移動しませんでした。"
 
 msgid "Found at %1."
-msgstr ""
+msgstr "%1 で見つかりました。"
 
 msgid "Not found. The selection did not move."
-msgstr ""
+msgstr "見つかりませんでした。選択範囲は移動しませんでした。"
 
 msgid "Fill selection"
-msgstr ""
+msgstr "選択範囲を埋める"
 
 msgid "Fill %1 bytes from %2 with (hex):"
-msgstr ""
+msgstr "%2 からの %1 バイトを次の値で埋める (16進):"
 
 msgid "Enter a hex byte from 00 to FF."
-msgstr ""
+msgstr "00～FFの16進バイトを入力してください。"
 
 msgid "Filled %1 of %2 bytes with %3 (%4 were not writable RAM or video memory)."
-msgstr ""
+msgstr "%2 バイト中 %1 バイトを %3 で埋めました (%4 は書き込み可能なRAMやビデオメモリではありませんでした)。"
 
 msgid " Selected: %1 bytes (%2 were skipped)."
-msgstr ""
+msgstr " 選択: %1 バイト (%2 はスキップされました)。"
 
 msgid "Edit byte"
-msgstr ""
+msgstr "バイトを編集"
 
 msgid "Copy selection (hex)"
-msgstr ""
+msgstr "選択範囲をコピー (16進)"
 
 msgid "Copy selection (ASCII)"
-msgstr ""
+msgstr "選択範囲をコピー (ASCII)"
 
 msgid "Fill selection…"
-msgstr ""
+msgstr "選択範囲を埋める…"
 
 msgid "Copy address"
-msgstr ""
+msgstr "アドレスをコピー"
 
 msgid "Disassemble here"
-msgstr ""
+msgstr "ここを逆アセンブル"
 
 msgid "Dump memory from here…"
-msgstr ""
+msgstr "ここからメモリをダンプ…"
 
 msgid "Memory viewer"
-msgstr ""
+msgstr "メモリビューアー"
 
 msgid "Pause / Resume"
 msgstr "一時停止 / 再開"
 
 msgid "Step"
-msgstr ""
+msgstr "ステップ"
 
 msgid "Run the given number of instructions (F11)"
-msgstr ""
+msgstr "指定した数の命令を実行 (F11)"
 
 msgid "Instructions per step"
-msgstr ""
+msgstr "ステップあたりの命令数"
 
 msgid "Physical"
-msgstr ""
+msgstr "物理"
 
 msgid "Address, register or seg:off"
-msgstr ""
+msgstr "アドレス、レジスタ、または seg:off"
 
 msgid "Go"
 msgstr "移動"
 
 msgid "Live update"
-msgstr ""
+msgstr "ライブ更新"
 
 msgid "Dump…"
-msgstr ""
+msgstr "ダンプ…"
 
 msgid "Commands"
-msgstr ""
+msgstr "コマンド"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr ""
+msgid "Show or hide debugger commands (%1)"
+msgstr "デバッガーコマンドの表示/非表示 (%1)"
 
 msgid "Hex bytes"
-msgstr ""
+msgstr "16進バイト"
 
 msgid "ASCII text"
 msgstr "ASCIIテキスト"
 
 msgid "Value, byte"
-msgstr ""
+msgstr "値 (バイト)"
 
 msgid "Value, word"
-msgstr ""
+msgstr "値 (ワード)"
 
 msgid "Value, dword"
-msgstr ""
+msgstr "値 (ダブルワード)"
 
 msgid "What to look for: raw hex bytes, text, or a hex value stored little-endian, as in the hex view."
-msgstr ""
+msgstr "検索対象: 生の16進バイト、テキスト、または16進表示と同様にリトルエンディアンで格納された16進値。"
 
 msgid "Memory search"
-msgstr ""
+msgstr "メモリ検索"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
-msgstr ""
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
+msgstr "%1でこのボックスにフォーカスします。EnterまたはF3で次の一致、%2で前の一致を検索します。"
 
 msgid "Find previous"
-msgstr ""
+msgstr "前を検索"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr ""
+msgid "Search upwards from the selection (%1)"
+msgstr "選択範囲から上方向に検索 (%1)"
 
 msgid "Find next"
-msgstr ""
+msgstr "次を検索"
 
 msgid "Search downwards from the selection (F3)"
-msgstr ""
+msgstr "選択範囲から下方向に検索 (F3)"
 
 msgid "Range…"
-msgstr ""
+msgstr "範囲…"
 
 msgid "Search within an address range instead of all memory"
-msgstr ""
+msgstr "すべてのメモリではなくアドレス範囲内を検索"
 
 msgid "From"
-msgstr ""
+msgstr "開始"
 
 msgid "Where the search starts (hex, register or seg:off; empty means the first mapped byte; . means the selection start)."
-msgstr ""
+msgstr "検索の開始位置 (16進、レジスタ、または seg:off。空の場合は最初のマップ済みバイト、. は選択範囲の先頭)。"
 
 msgid "To (inclusive)"
-msgstr ""
+msgstr "終了 (含む)"
 
 msgid "Where the search ends, that address included (hex, register or seg:off; empty means the last mapped byte; . means the selection end)."
-msgstr ""
+msgstr "検索の終了位置 (そのアドレスを含む) (16進、レジスタ、または seg:off。空の場合は最後のマップ済みバイト、. は選択範囲の末尾)。"
 
 msgid "Range from"
-msgstr ""
+msgstr "範囲の開始"
 
 msgid "to"
-msgstr ""
+msgstr "～"
 
 msgid "RAM"
-msgstr ""
+msgstr "RAM"
 
 msgid "Mapped, not RAM"
-msgstr ""
+msgstr "マップ済み (RAM以外)"
 
 msgid "Unmapped"
-msgstr ""
+msgstr "未マップ"
 
 msgid "Inaccessible"
-msgstr ""
+msgstr "アクセス不可"
 
 msgid "Inaccessible: only device handlers answer there (reading would have side effects), or the linear page is not present."
-msgstr ""
+msgstr "アクセス不可: デバイスハンドラーのみが応答する (読み取りに副作用がある) か、リニアページが存在しません。"
 
 msgid "Linear address, register or seg:off"
-msgstr ""
+msgstr "リニアアドレス、レジスタ、または seg:off"
 
 msgid "Follow CS:IP"
-msgstr ""
+msgstr "CS:IPに追従"
 
 msgid "Bytes"
 msgstr "バイト"
@@ -5062,1238 +5137,1256 @@ msgid "Instruction"
 msgstr "命令"
 
 msgid "Note"
-msgstr ""
+msgstr "メモ"
 
 msgid "Double-click a line to set or clear a breakpoint there"
-msgstr ""
+msgstr "行をダブルクリックすると、その位置のブレークポイントを設定/解除します"
 
 msgid "Disassembly"
-msgstr ""
+msgstr "逆アセンブル"
 
 msgid "Disassembly (not available in this build)"
-msgstr ""
+msgstr "逆アセンブル (このビルドでは利用できません)"
 
 msgid "Viewer message"
-msgstr ""
+msgstr "ビューアーのメッセージ"
 
 msgid "Selected range"
-msgstr ""
+msgstr "選択範囲"
 
 msgid "Debugger commands"
-msgstr ""
+msgstr "デバッガーコマンド"
 
 msgid "Debugger command output"
-msgstr ""
+msgstr "デバッガーコマンドの出力"
 
 msgid "Debugger command"
-msgstr ""
+msgstr "デバッガーコマンド"
 
 msgid "help — commands; Up/Down — history; . — selected address"
-msgstr ""
+msgstr "help — コマンド一覧、上/下 — 履歴、. — 選択中のアドレス"
 
 msgid "Commands share the memory viewer's address space and selection. Type help for commands."
-msgstr ""
+msgstr "コマンドはメモリビューアーのアドレス空間と選択範囲を共有します。コマンド一覧は help と入力してください。"
 
 msgid "Let the processor run (F5)"
-msgstr ""
+msgstr "プロセッサを実行 (F5)"
 
 msgid "Stop the processor at the next instruction (F5)"
-msgstr ""
+msgstr "次の命令でプロセッサを停止 (F5)"
 
 msgid "Too many breakpoints."
-msgstr ""
+msgstr "ブレークポイントが多すぎます。"
 
 msgid "Stopped: %1"
-msgstr ""
+msgstr "停止: %1"
 
 msgid "The emulator is busy; the view was not updated."
-msgstr ""
+msgstr "エミュレーターがビジー状態のため、表示は更新されませんでした。"
 
 msgid "Stopped at a breakpoint."
-msgstr ""
+msgstr "ブレークポイントで停止しました。"
 
 msgid "Stopped after stepping."
-msgstr ""
+msgstr "ステップ実行後に停止しました。"
 
 msgid "Stopped."
-msgstr ""
+msgstr "停止しました。"
 
 msgid "Stepping…"
-msgstr ""
+msgstr "ステップ実行中…"
 
 msgid "Running."
-msgstr ""
+msgstr "実行中。"
 
 msgid "The emulator is paused; resume it to run or step."
-msgstr ""
+msgstr "エミュレーターは一時停止中です。実行またはステップ実行するには再開してください。"
 
 msgid "The dynamic recompiler is off while this window is open."
-msgstr ""
+msgstr "このウィンドウを開いている間、ダイナミックリコンパイラはオフになります。"
 
 msgid "Enter an address."
-msgstr ""
+msgstr "アドレスを入力してください。"
 
 msgid "The selector cannot be looked up."
-msgstr ""
+msgstr "セレクタを参照できません。"
 
 msgid "Unknown segment \"%1\"."
-msgstr ""
+msgstr "不明なセグメント \"%1\"。"
 
 msgid "Unknown offset \"%1\"."
-msgstr ""
+msgstr "不明なオフセット \"%1\"。"
 
 msgid "The linear address is not mapped to physical memory."
-msgstr ""
+msgstr "リニアアドレスは物理メモリにマップされていません。"
 
 msgid "\"%1\" is not an address or a register."
-msgstr ""
+msgstr "\"%1\" はアドレスでもレジスタでもありません。"
 
 msgid "Usage: %1"
-msgstr ""
+msgstr "使用法: %1"
 
 msgid "The selection is physical; use a linear address or switch to linear space."
-msgstr ""
+msgstr "選択範囲は物理アドレスです。リニアアドレスを使用するか、リニア空間に切り替えてください。"
 
 msgid "r name [hex-value]: read or edit a register supported by the current processor.\nEAX ECX EDX EBX ESP EBP ESI EDI; AX CX DX BX SP BP SI DI; AL CL DL BL AH CH DH BH\nIP EIP FLAGS EFLAGS; CS SS DS ES FS GS; MSW CR0 CR2 CR3 CR4; DR0..DR7\nGDTR.base GDTR.limit IDTR.base IDTR.limit LDTR TR\nCS/SS/DS/ES/FS/GS/LDTR/TR: .base .limit .access .flags (hidden descriptor cache)\nSelectors load descriptors without executing guest instructions; cache fields are literal edits.\nWrites require pause at a complete instruction boundary. NEC 8080-mode register edits are unavailable."
-msgstr ""
+msgstr "r name [hex-value]: 現在のプロセッサがサポートするレジスタを読み取りまたは編集します。\nEAX ECX EDX EBX ESP EBP ESI EDI; AX CX DX BX SP BP SI DI; AL CL DL BL AH CH DH BH\nIP EIP FLAGS EFLAGS; CS SS DS ES FS GS; MSW CR0 CR2 CR3 CR4; DR0..DR7\nGDTR.base GDTR.limit IDTR.base IDTR.limit LDTR TR\nCS/SS/DS/ES/FS/GS/LDTR/TR: .base .limit .access .flags (隠れたディスクリプタキャッシュ)\nセレクタはゲスト命令を実行せずにディスクリプタを読み込みます。キャッシュフィールドは指定どおりに書き換えられます。\n書き込みには、命令境界で完全に一時停止している必要があります。NEC 8080モードのレジスタ編集は利用できません。"
 
 msgid "Numbers are hexadecimal; step counts are decimal. Addresses accept registers and seg:off.\n. means the hex selection; omitted memory addresses use it.\nhelp | clear | refresh | regs\nrun | pause | step [count]\nspace physical|linear | goto address | db [address [length]] (max 1000 hex bytes)\nwrite address byte [byte ...] | dump (opens selection export)\ndbio [address [length]] | writeio address byte [byte ...] (device side effects; requires pause)\nu address (linear disassembly) | follow on|off\nbp address | bc address|all | bl (linear breakpoints)\nr [register [value]] (read/set; values are hex); help registers lists names\npeek port [b|w|d] | poke port value [b|w|d]\nRegister/memory writes and I/O require pause. I/O invokes device handlers, including read side effects."
-msgstr ""
+msgstr "数値は16進数、ステップ数は10進数です。アドレスにはレジスタと seg:off を指定できます。\n. は16進選択範囲を意味し、メモリアドレスを省略するとこれが使われます。\nhelp | clear | refresh | regs\nrun | pause | step [count]\nspace physical|linear | goto address | db [address [length]] (最大1000 16進バイト)\nwrite address byte [byte ...] | dump (選択範囲のエクスポートを開く)\ndbio [address [length]] | writeio address byte [byte ...] (デバイスの副作用あり。一時停止が必要)\nu address (リニア逆アセンブル) | follow on|off\nbp address | bc address|all | bl (リニアブレークポイント)\nr [register [value]] (読み取り/設定。値は16進)。help registers で名前の一覧を表示\npeek port [b|w|d] | poke port value [b|w|d]\nレジスタ/メモリの書き込みとI/Oには一時停止が必要です。I/Oはデバイスハンドラーを呼び出し、読み取りの副作用も発生します。"
 
 msgid "Register unavailable, value invalid, or processor not paused at a complete instruction boundary."
-msgstr ""
+msgstr "レジスタが利用できないか、値が無効か、プロセッサが命令境界で完全に一時停止していません。"
 
 msgid "Pause the processor before side-effecting memory access."
-msgstr ""
+msgstr "副作用のあるメモリアクセスの前にプロセッサを一時停止してください。"
 
 msgid "Write exceeds 4096 bytes or wraps the address space."
-msgstr ""
+msgstr "書き込みが4096バイトを超えるか、アドレス空間を折り返します。"
 
 msgid "Pause the processor before writing memory."
-msgstr ""
+msgstr "メモリへ書き込む前にプロセッサを一時停止してください。"
 
 msgid "Issued %1 of %2 byte writes; devices may ignore writes. Untranslated addresses are skipped."
-msgstr ""
+msgstr "%2 バイト中 %1 バイトの書き込みを発行しました。デバイスが書き込みを無視する場合があります。変換できないアドレスはスキップされます。"
 
 msgid "Wrote %1 of %2 bytes; read-only or inaccessible bytes are skipped."
-msgstr ""
+msgstr "%2 バイト中 %1 バイトを書き込みました。読み取り専用またはアクセス不可のバイトはスキップされます。"
 
 msgid "Disassembly is not available in this build."
-msgstr ""
+msgstr "このビルドでは逆アセンブルは利用できません。"
 
 msgid "Breakpoint %1 at %2."
-msgstr ""
+msgstr "ブレークポイント %1 が %2 に。"
 
 msgid "set"
-msgstr ""
+msgstr "設定"
 
 msgid "cleared"
-msgstr ""
+msgstr "解除"
 
 msgid "%n breakpoint(s), linear addresses:"
 msgid_plural "%n breakpoints, linear addresses:"
-msgstr[0] ""
+msgstr[0] "%n ブレークポイント、線形アドレス:"
 
 msgid "Pause the processor before accessing I/O ports."
-msgstr ""
+msgstr "I/Oポートにアクセスする前にプロセッサを一時停止してください。"
 
 msgid "Unknown command or invalid arguments. Type help for syntax."
-msgstr ""
+msgstr "不明なコマンドか、引数が無効です。構文は help と入力してください。"
 
 msgid "Dump memory"
-msgstr ""
+msgstr "メモリをダンプ"
 
 msgid "Start (hex, register or seg:off):"
-msgstr ""
+msgstr "開始 (16進、レジスタ、または seg:off):"
 
 msgid "Address space:"
-msgstr ""
+msgstr "アドレス空間:"
 
 msgid "Fill byte for memory that cannot be read:"
-msgstr ""
+msgstr "読み取れないメモリの埋めバイト:"
 
 msgid "File:"
-msgstr ""
+msgstr "ファイル:"
 
 msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessible bytes are not read; the fill byte is written in their place."
-msgstr ""
+msgstr "読み取られるのはRAMとその他の直接マップされたメモリのみです。未マップおよびアクセス不可のバイトは読み取られず、代わりに埋めバイトが書き込まれます。"
 
 msgid "Binary files"
-msgstr ""
+msgstr "バイナリファイル"
 
 msgid "The fill byte must be a hex number from 00 to FF."
-msgstr ""
+msgstr "埋めバイトは00～FFの16進数でなければなりません。"
 
 msgid "Could not open %1 for writing."
-msgstr ""
+msgstr "書き込み用に %1 を開けませんでした。"
 
 msgid "Dumping memory…"
-msgstr ""
+msgstr "メモリをダンプ中…"
 
 msgid "Could not write to %1."
-msgstr ""
+msgstr "%1 に書き込めませんでした。"
 
 msgid "Dumped %1 bytes from %2 to %3 (%4 bytes could not be read and were filled)."
-msgstr ""
+msgstr "%2 から %3 へ %1 バイトをダンプしました (%4 バイトは読み取れず、埋められました)。"
 
 msgid "Enter hex bytes in pairs, e.g. \"8B 44 24 08\"."
-msgstr ""
+msgstr "16進バイトを2桁ずつ入力してください (例: \"8B 44 24 08\")。"
 
 msgid "\"%1\" is not made of hex bytes."
-msgstr ""
+msgstr "\"%1\" は16進バイトではありません。"
 
 msgid "Enter a hex value from 0 to %1."
-msgstr ""
+msgstr "0～%1 の16進値を入力してください。"
 
 msgid "The value is too large for %1 bytes."
-msgstr ""
+msgstr "この値は %1 バイトには大きすぎます。"
 
 msgid "Enter something to search for."
-msgstr ""
+msgstr "検索する内容を入力してください。"
 
 msgid "The range ends before it starts."
-msgstr ""
+msgstr "範囲の終了が開始より前になっています。"
 
 msgid "Serial Plug and Play"
-msgstr ""
+msgstr "シリアルPlug and Play"
 
 msgid "Standard 9600 bps modem (PNPC100)"
-msgstr ""
+msgstr "標準 9600 bps モデム (PNPC100)"
 
 msgid "Standard 14400 bps modem (PNPC101)"
-msgstr ""
+msgstr "標準 14400 bps モデム (PNPC101)"
 
 msgid "Standard 28800 bps modem (PNPC102)"
-msgstr ""
+msgstr "標準 28800 bps モデム (PNPC102)"
 
 msgid "Standard modem (PNPC103)"
-msgstr ""
+msgstr "標準モデム (PNPC103)"
 
 msgid "Enhanced 9600 bps modem (PNPC104)"
-msgstr ""
+msgstr "拡張 9600 bps モデム (PNPC104)"
 
 msgid "Enhanced 14400 bps modem (PNPC105)"
-msgstr ""
+msgstr "拡張 14400 bps モデム (PNPC105)"
 
 msgid "Enhanced 28800 bps modem (PNPC106)"
-msgstr ""
+msgstr "拡張 28800 bps モデム (PNPC106)"
 
 msgid "Enhanced modem (PNPC107)"
-msgstr ""
+msgstr "拡張モデム (PNPC107)"
 
 msgid "Telephone Tone Region"
-msgstr ""
+msgstr "電話トーンの地域"
 
 msgid "Automatic (system language)"
-msgstr ""
+msgstr "自動 (システムの言語)"
 
 msgid "Automatic (emulator language)"
-msgstr ""
+msgstr "自動 (エミュレーターの言語)"
 
 msgid "North America"
-msgstr ""
+msgstr "北米"
 
 msgid "United Kingdom"
-msgstr ""
+msgstr "英国"
 
 msgid "Continental Europe"
-msgstr ""
+msgstr "欧州大陸"
 
 msgid "Italy"
-msgstr ""
+msgstr "イタリア"
 
 msgid "Greece / former Yugoslavia"
-msgstr ""
+msgstr "ギリシャ / 旧ユーゴスラビア"
 
 msgid "Czech Republic / Slovakia"
-msgstr ""
+msgstr "チェコ / スロバキア"
 
 msgid "Nordic / Latin America"
-msgstr ""
+msgstr "北欧 / ラテンアメリカ"
 
 msgid "France / francophone Africa"
-msgstr ""
+msgstr "フランス / フランス語圏アフリカ"
 
 msgid "Russia / CIS"
-msgstr ""
+msgstr "ロシア / CIS"
 
 msgid "China"
-msgstr ""
+msgstr "中国"
 
 msgid "Hong Kong"
-msgstr ""
+msgstr "香港"
 
 msgid "Korea"
-msgstr ""
+msgstr "韓国"
 
 msgid "Australia / Southeast Asia"
-msgstr ""
+msgstr "オーストラリア / 東南アジア"
 
 msgid "New Zealand / Pacific"
-msgstr ""
+msgstr "ニュージーランド / 太平洋"
 
 msgid "Southern Africa / India"
-msgstr ""
+msgstr "南部アフリカ / インド"
 
 msgid "Japan"
-msgstr ""
+msgstr "日本"
 
 msgid "Handshake Modem Standard"
-msgstr ""
+msgstr "ハンドシェイクのモデム規格"
+
+msgid "Modem Standard"
+msgstr "モデム規格"
+
+msgid "V.8bis negotiation"
+msgstr "V.8bisネゴシエーション"
 
 msgid "Automatic (from DTE speed)"
-msgstr ""
+msgstr "自動 (DTE速度から)"
 
 msgid "Connection Type"
-msgstr ""
+msgstr "接続タイプ"
 
 msgid "Username"
-msgstr ""
+msgstr "ユーザー名"
 
 msgid "Password"
-msgstr ""
+msgstr "パスワード"
+
+msgid "PPP and SLIP"
+msgstr "PPPとSLIP"
 
 msgid "PPP Compression and Encryption"
-msgstr ""
+msgstr "PPPの圧縮と暗号化"
 
 msgid "Automatic"
-msgstr ""
+msgstr "自動"
 
 msgid "Require MPPE"
-msgstr ""
+msgstr "MPPEを必須にする"
 
 msgid "PPP Multilink Group (same on each link)"
-msgstr ""
+msgstr "PPPマルチリンクグループ (各リンクで同じ値)"
 
 msgid "PPP Primary DNS Server"
-msgstr ""
+msgstr "PPPプライマリDNSサーバー"
 
 msgid "PPP Secondary DNS Server"
-msgstr ""
+msgstr "PPPセカンダリDNSサーバー"
 
 msgid "CCP Directional Negotiation"
-msgstr ""
+msgstr "CCP方向ネゴシエーション"
 
 msgid "Bidirectional"
-msgstr ""
+msgstr "双方向"
 
 msgid "Transmit-Only"
-msgstr ""
+msgstr "送信のみ"
 
 msgid "Receive-Only"
-msgstr ""
+msgstr "受信のみ"
 
 msgid "Asymmetric Preferred"
-msgstr ""
+msgstr "非対称を優先"
 
 msgid "PPP Callback (Microsoft CBCP)"
-msgstr ""
+msgstr "PPPコールバック (Microsoft CBCP)"
 
 msgid "Offered (caller may decline)"
-msgstr ""
+msgstr "提示する (発信側は拒否可能)"
 
 msgid "Required (caller must accept)"
-msgstr ""
+msgstr "必須 (発信側は承諾が必要)"
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
-msgstr ""
+msgstr "PPPキープアライブ間隔 (秒, 0 = オフ)"
+
+msgid "Calls"
+msgstr "通話"
 
 msgid "Report received DTMF to the host (<DLE>digit)"
-msgstr ""
+msgstr "受信したDTMFをホストに通知する (<DLE>digit)"
 
 msgid "Off (only with +VDR=1)"
-msgstr ""
+msgstr "オフ (+VDR=1 の場合のみ)"
 
 msgid "Caller ID between emulator instances (enable on both)"
-msgstr ""
+msgstr "エミュレーターのインスタンス間の発信者番号通知 (両方で有効にする)"
 
 msgid "Caller ID sent when dialing (number,name)"
-msgstr ""
+msgstr "発信時に送る発信者番号 (番号,名前)"
 
 msgid "Network to guest queue limit (back-pressure)"
-msgstr ""
+msgstr "ネットワークからゲストへのキュー上限 (バックプレッシャー)"
 
 msgid "Unlimited (legacy)"
-msgstr ""
+msgstr "無制限 (レガシー)"
 
 msgid "250 ms of line time"
-msgstr ""
+msgstr "回線時間 250 ms"
 
 msgid "500 ms of line time"
-msgstr ""
+msgstr "回線時間 500 ms"
 
 msgid "1 s of line time"
-msgstr ""
+msgstr "回線時間 1 秒"
 
 msgid "2 s of line time"
-msgstr ""
+msgstr "回線時間 2 秒"
 
 msgid "TCP send timeout"
-msgstr ""
+msgstr "TCP送信タイムアウト"
 
 msgid "Card:"
-msgstr ""
+msgstr "カード:"
 
-msgid "Hub:"
-msgstr ""
+msgid "Hub 1:"
+msgstr "ハブ 1:"
+
+msgid "Hub 2:"
+msgstr "ハブ 2:"
 
 msgid "Mass storage:"
-msgstr ""
+msgstr "マスストレージ:"
 
 msgid "Its drives are hard disks, CD-ROM drives and other removable devices set up on their own pages, on bus SCSI, in the channels named \"USB Mass Storage\". Each drive is one logical unit, in channel order."
-msgstr ""
+msgstr "そのドライブは、それぞれのページで設定するハードディスク、CD-ROMドライブ、その他のリムーバブルデバイスで、バスSCSI上の \"USB Mass Storage\" という名前のチャンネルにあります。各ドライブは1つの論理ユニットで、チャンネル順に並びます。"
 
 msgid "Hard disks…"
-msgstr ""
+msgstr "ハードディスク…"
 
 msgid "CD-ROM drives…"
-msgstr ""
+msgstr "CD-ROMドライブ…"
 
 msgid "Other removable devices…"
-msgstr ""
+msgstr "その他のリムーバブルデバイス…"
 
 msgid "4-port USB 1.1 hub"
-msgstr ""
+msgstr "4ポートUSB 1.1ハブ"
 
 msgid "USB Mass Storage"
-msgstr ""
+msgstr "USB Mass Storage"
+
+msgid "USB Hub"
+msgstr "USBハブ"
 
 msgid "Mount folder as a temporary floppy"
-msgstr ""
+msgstr "フォルダーを一時フロッピーとしてマウント"
 
 msgid "The selected drive does not support folder mounting."
-msgstr ""
+msgstr "選択したドライブはフォルダーのマウントをサポートしていません。"
 
 msgid "The contents exceed the capacity of the configured floppy drive."
-msgstr ""
+msgstr "内容が構成済みフロッピードライブの容量を超えています。"
 
 msgid "Mount folder as a temporary removable disk"
-msgstr ""
+msgstr "フォルダーを一時リムーバブルディスクとしてマウント"
 
 msgid "Unable to mount folder or archive"
-msgstr ""
+msgstr "フォルダーまたはアーカイブをマウントできません"
 
 msgid "The contents don't fit on any medium the drive takes, or a file is 4 GB or larger."
-msgstr ""
+msgstr "内容がドライブで使用できるどのメディアにも収まらないか、4 GB以上のファイルがあります。"
 
 msgid "There are too many files in the top folder for the root directory of the medium."
-msgstr ""
+msgstr "最上位フォルダー内のファイルが多すぎて、メディアのルートディレクトリに収まりません。"
 
 msgid "The temporary image could not be written."
-msgstr ""
+msgstr "一時イメージを書き込めませんでした。"
 
 msgid "There is not enough memory to build the image."
-msgstr ""
+msgstr "イメージを作成するためのメモリが不足しています。"
 
 msgid "The folder or archive could not be read."
-msgstr ""
+msgstr "フォルダーまたはアーカイブを読み取れませんでした。"
 
 msgid "Archives"
-msgstr ""
+msgstr "アーカイブ"
 
 msgid "Playlists"
-msgstr ""
+msgstr "プレイリスト"
 
 msgid "The playlist could not be read, or it lists no images."
-msgstr ""
+msgstr "プレイリストを読み取れないか、イメージが含まれていません。"
 
 msgid "New USB flash drive"
-msgstr ""
+msgstr "新しいUSBフラッシュドライブ"
 
 msgid "&New USB flash drive…"
-msgstr ""
+msgstr "新しいUSBフラッシュドライブ(&N)…"
 
 msgid "unplugged"
-msgstr ""
+msgstr "取り外し済み"
 
 msgid "&Unplug"
-msgstr ""
+msgstr "取り外す(&U)"
 
 msgid "&Unplug %1"
-msgstr ""
+msgstr "%1 を取り外す(&U)"
 
 msgid "Plug in %1 (%2)"
-msgstr ""
+msgstr "%1 (%2) を接続"
 
 msgid "&Move %1 to"
-msgstr ""
+msgstr "%1 の移動先(&M)"
 
 msgid "Size:"
-msgstr ""
+msgstr "サイズ:"
 
 msgid "Custom size:"
-msgstr ""
+msgstr "カスタムサイズ:"
 
 msgid "None (blank)"
-msgstr ""
+msgstr "なし (空白)"
 
 msgid "Format:"
-msgstr ""
+msgstr "フォーマット:"
 
 msgid "Could not create %1."
-msgstr ""
+msgstr "%1 を作成できませんでした。"
 
 msgid "%1 already exists. Replace it?"
-msgstr ""
+msgstr "%1 は既に存在します。置き換えますか?"
 
 msgid "USB port %1 (%2)"
-msgstr ""
+msgstr "USBポート %1 (%2)"
 
 msgid "USB port"
-msgstr ""
+msgstr "USBポート"
 
 msgid "%1 (write-protected)"
-msgstr ""
+msgstr "%1 (書き込み禁止)"
 
 msgid "USB flash drive"
-msgstr ""
+msgstr "USBフラッシュドライブ"
 
 msgid "%1 is not a disk image."
-msgstr ""
+msgstr "%1 はディスクイメージではありません。"
 
 msgid "Flash drive images"
-msgstr ""
+msgstr "フラッシュドライブイメージ"
 
 msgid "PCI card"
-msgstr ""
+msgstr "PCIカード"
 
 msgid "hub"
-msgstr ""
+msgstr "ハブ"
 
 msgid "board"
-msgstr ""
+msgstr "ボード"
 
 msgid "now in port %1"
-msgstr ""
+msgstr "現在ポート %1"
 
 msgid "Accurate"
-msgstr ""
+msgstr "正確"
 
 msgid "Accuracy"
-msgstr ""
+msgstr "正確性"
 
 msgid "These settings are only needed by software that depends on very specific hardware behavior. They can greatly reduce performance."
-msgstr ""
+msgstr "これらの設定は、非常に特殊なハードウェア動作に依存するソフトウェアにのみ必要です。パフォーマンスが大幅に低下する場合があります。"
 
 msgid "Track FPU instruction and data pointers"
-msgstr ""
+msgstr "FPUの命令ポインタとデータポインタを追跡する"
 
 msgid "Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the cycle-exact XTCE ones. Faster and less accurate."
-msgstr ""
+msgstr "8088、8086、V20、V30を、サイクル精度のXTCEコアではなく従来の86Boxコアで実行します。高速ですが精度は低下します。"
 
 msgid "Use the legacy 8088/8086/V20/V30 cores"
-msgstr ""
+msgstr "従来の8088/8086/V20/V30コアを使用する"
 
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
-msgstr ""
+msgstr "エミュレートされるプログラマブルインターバルタイマー (PIT) の動作方式。\n一部のソフトウェアは正確なタイミングのためにそのカウンターを読み取ります。\n\n自動: 選択したマシンに推奨されるモードを選びます。\n正確: 実際のチップと同様に毎ティックでカウンターを進めますが、低速です。\n高速: 必要なときだけカウンターを更新します。タイミングに敏感なソフトウェアが動作しなくなる場合があります。"
 
 msgid "Translates guest code into host code in blocks instead of interpreting it one instruction at a time. Much faster, and required by the fastest processors."
-msgstr ""
+msgstr "ゲストコードを1命令ずつ解釈する代わりに、ブロック単位でホストコードに変換します。大幅に高速で、最速クラスのプロセッサに必要です。"
 
 msgid "Runs these processors on the faster interpreter used for the 486 instead of their own, more accurate one. Has no effect while the dynamic recompiler is on."
-msgstr ""
+msgstr "これらのプロセッサを、独自のより正確なインタープリターではなく、486用の高速なインタープリターで実行します。ダイナミックリコンパイラがオンの間は効果がありません。"
 
 msgid "Emulates the FPU's 80-bit arithmetic, rounding and exceptions exactly, instead of the faster but less precise 64-bit approximation."
-msgstr ""
+msgstr "高速だが精度の低い64ビット近似ではなく、FPUの80ビット演算、丸め、例外を正確にエミュレートします。"
 
 msgid "Keeps the FPU's last instruction and operand pointers, as saved by FNSTENV and FNSAVE, up to date in recompiled code. Some FPU exception handlers and diagnostics need them."
-msgstr ""
+msgstr "FNSTENVやFNSAVEで保存されるFPUの最後の命令ポインタとオペランドポインタを、リコンパイルされたコードでも最新の状態に保ちます。一部のFPU例外ハンドラーや診断ツールで必要です。"
 
 msgid "Makes breakpoints set in the debug registers (DR0 to DR7) trigger on 486 and later processors. Only needed by debuggers and software that relies on them."
-msgstr ""
+msgstr "デバッグレジスタ (DR0～DR7) に設定したブレークポイントを、486以降のプロセッサで動作させます。デバッガーやそれらに依存するソフトウェアでのみ必要です。"
 
 msgid "Invalid disk image header or unsupported sector size."
-msgstr ""
+msgstr "ディスクイメージのヘッダーが無効か、サポートされていないセクターサイズです。"
 
 msgid "&Use Host Floppy Drive"
-msgstr ""
+msgstr "ホストのフロッピードライブを使用(&U)"
 
 msgid "Drive not empty"
-msgstr ""
+msgstr "ドライブが空ではありません"
 
 msgid "The drive must be empty to add a blank disc."
-msgstr ""
+msgstr "空のディスクを追加するには、ドライブが空である必要があります。"
 
 msgid "Length (hex bytes, up to 4 GiB):"
-msgstr ""
+msgstr "長さ (16進バイト、最大4 GiB):"
 
 msgid "The length must be a hex number from 1 to 100000000."
-msgstr ""
+msgstr "長さは1～100000000の16進数でなければなりません。"
 
 msgid "Tape type:"
-msgstr ""
+msgstr "テープの種類:"
 
 msgid "FFmpeg executable:"
-msgstr ""
+msgstr "FFmpeg実行ファイル:"
 
 msgid "Leave blank to find FFmpeg on the system PATH."
-msgstr ""
+msgstr "空白のままにすると、システムのPATHからFFmpegを探します。"
 
 msgid "Executables"
-msgstr ""
+msgstr "実行ファイル"
 
 msgid "Host bridge"
-msgstr ""
+msgstr "ホストブリッジ"
 
 msgid "Second host bridge"
-msgstr ""
+msgstr "第2ホストブリッジ"
 
 msgid "AGP bridge"
-msgstr ""
+msgstr "AGPブリッジ"
 
 msgid "ISA/LPC bridge"
-msgstr ""
+msgstr "ISA/LPCブリッジ"
 
 msgid "Power management"
-msgstr ""
+msgstr "電源管理"
 
 msgid "USB controller"
-msgstr ""
+msgstr "USBコントローラー"
 
 msgid "HID version"
-msgstr ""
+msgstr "HIDバージョン"
 
 msgid "Keyboard type"
-msgstr ""
+msgstr "キーボードの種類"
 
 msgid "AGP card"
-msgstr ""
+msgstr "AGPカード"
 
 msgid "Add-in card"
-msgstr ""
+msgstr "アドインカード"
 
 msgid "Video card"
-msgstr ""
+msgstr "ビデオカード"
 
 msgid "Hangul card"
-msgstr ""
+msgstr "ハングルカード"
 
 msgid "IDE card"
-msgstr ""
+msgstr "IDEカード"
 
 msgid "SCSI card"
-msgstr ""
+msgstr "SCSIカード"
 
 msgid "Sound card"
-msgstr ""
+msgstr "サウンドカード"
 
 msgid "Modem"
-msgstr ""
+msgstr "モデム"
 
 msgid "Network card"
-msgstr ""
+msgstr "ネットワークカード"
 
 msgid "Serial card"
-msgstr ""
+msgstr "シリアルカード"
 
 msgid "USB card"
-msgstr ""
+msgstr "USBカード"
 
 msgid "PCI bridge"
-msgstr ""
+msgstr "PCIブリッジ"
 
 msgid "Unknown"
-msgstr ""
+msgstr "不明"
 
 msgid "Select an image file."
-msgstr ""
+msgstr "画像ファイルを選択してください。"
 
 msgid "Image file was not found."
-msgstr ""
+msgstr "画像ファイルが見つかりません。"
 
 msgid "Cannot decode image: %1"
-msgstr ""
+msgstr "画像をデコードできません: %1"
 
 msgid "FFmpeg executable was not found. Set its path in Preferences under Emulator."
-msgstr ""
+msgstr "FFmpeg実行ファイルが見つかりません。環境設定のエミュレーターでパスを設定してください。"
 
 msgid "Enter a valid stream URL."
-msgstr ""
+msgstr "有効なストリームURLを入力してください。"
 
 msgid "Video file was not found."
-msgstr ""
+msgstr "ビデオファイルが見つかりません。"
 
 msgid "Unsupported video input mode."
-msgstr ""
+msgstr "サポートされていないビデオ入力モードです。"
 
 msgid "Port Forwarding…"
-msgstr ""
+msgstr "ポート転送…"
 
 msgid "SLiRP Port Forwarding (Adapter %1)"
-msgstr ""
+msgstr "SLiRPポート転送 (アダプター %1)"
 
 msgid "Protocol"
-msgstr ""
+msgstr "プロトコル"
 
 msgid "External port"
-msgstr ""
+msgstr "外部ポート"
 
 msgid "Internal port"
-msgstr ""
+msgstr "内部ポート"
 
 msgid "Master"
-msgstr ""
+msgstr "マスター"
 
 msgid "&Continue"
-msgstr ""
+msgstr "続行(&C)"
 
 msgid "Slang shaders"
-msgstr ""
+msgstr "Slangシェーダー"
 
 msgid "Slang Error"
-msgstr ""
+msgstr "Slangエラー"
 
 msgid "Vérité Debug"
-msgstr ""
+msgstr "Vérité デバッグ"
 
 msgid "Dynarec Settings…"
-msgstr ""
+msgstr "Dynarec設定…"
 
 msgid "Vérité Dynarec Settings"
-msgstr ""
+msgstr "Vérité Dynarec設定"
 
 msgid "Force interpreter"
-msgstr ""
+msgstr "インタープリターを強制"
 
 msgid "Direct block chaining"
-msgstr ""
+msgstr "コードブロックを直接連結する"
 
 msgid "Compile self-loops"
-msgstr ""
+msgstr "自己ループをコンパイル"
 
 msgid "Optimize intermediate code"
-msgstr ""
+msgstr "中間コードを最適化"
 
 msgid "Maximum instructions per block"
-msgstr ""
+msgstr "ブロックあたりの最大命令数"
 
 msgid "Allow one depth step in multipass blending"
-msgstr ""
+msgstr "マルチパスブレンドで1段階の深度ステップを許可"
 
 msgid "Clock Overrides…"
-msgstr ""
+msgstr "クロックのオーバーライド…"
 
 msgid "Vérité Clock Overrides"
-msgstr ""
+msgstr "Vérité クロックのオーバーライド"
 
 msgid "Guest PLL"
-msgstr ""
+msgstr "ゲストPLL"
 
 msgid "RISC clock (SClk)"
-msgstr ""
+msgstr "RISCクロック (SClk)"
 
 msgid "Memory clock (MClk)"
-msgstr ""
+msgstr "メモリクロック (MClk)"
 
 msgid "Native pixel clock (PClk)"
-msgstr ""
+msgstr "ネイティブピクセルクロック (PClk)"
 
 msgid "Log Dynarec Statistics"
-msgstr ""
+msgstr "Dynarec統計をログに記録"
 
 msgid "Disable APIC"
-msgstr ""
+msgstr "APICを無効にする"
 
 msgid "Base memory"
-msgstr ""
+msgstr "ベースメモリ"
 
 msgid "Clock 1"
-msgstr ""
+msgstr "クロック 1"
 
 msgid "Clock 2"
-msgstr ""
+msgstr "クロック 2"
 
 msgid "Chain address"
-msgstr ""
+msgstr "チェーンアドレス"
 
 msgid "Unit 0"
-msgstr ""
+msgstr "ユニット 0"
 
 msgid "Unit 1"
-msgstr ""
+msgstr "ユニット 1"
 
 msgid "Unit 2"
-msgstr ""
+msgstr "ユニット 2"
 
 msgid "Unit 3"
-msgstr ""
+msgstr "ユニット 3"
 
 msgid "Power-off delay (ms)"
-msgstr ""
+msgstr "電源オフ遅延 (ms)"
 
 msgid "Raise system suspend NMI when enabled"
-msgstr ""
+msgstr "有効時にシステムサスペンドNMIを発生させる"
 
 msgid "Plug and Play"
-msgstr ""
+msgstr "Plug and Play"
 
 msgid "ISA Plug and Play"
-msgstr ""
+msgstr "ISA Plug and Play"
 
 msgid "Default/legacy address"
-msgstr ""
+msgstr "既定/レガシーアドレス"
 
 msgid "Default/legacy IRQ"
-msgstr ""
+msgstr "既定/レガシーIRQ"
 
 msgid "IRQ (jumper)"
-msgstr ""
+msgstr "IRQ (ジャンパー)"
 
 msgid "Address (jumper)"
-msgstr ""
+msgstr "アドレス (ジャンパー)"
 
 msgid "DMA (jumper)"
-msgstr ""
+msgstr "DMA (ジャンパー)"
 
 msgid "Chipset register address (JP3)"
-msgstr ""
+msgstr "チップセットレジスタアドレス (JP3)"
 
 msgid "IDE channel (JP4)"
-msgstr ""
+msgstr "IDEチャンネル (JP4)"
 
 msgid "Primary"
-msgstr ""
+msgstr "プライマリ"
 
 msgid "Secondary"
-msgstr ""
+msgstr "セカンダリ"
 
 msgid "Channel IRQ (JP15)"
-msgstr ""
+msgstr "チャンネルIRQ (JP15)"
 
 msgid "Enable secondary controller"
-msgstr ""
+msgstr "セカンダリコントローラーを有効にする"
 
 msgid "Secondary controller IRQ"
-msgstr ""
+msgstr "セカンダリコントローラーのIRQ"
 
 msgid "Secondary controller DMA"
-msgstr ""
+msgstr "セカンダリコントローラーのDMA"
 
 msgid "Floppy controller enabled (jumper)"
-msgstr ""
+msgstr "フロッピーコントローラー有効 (ジャンパー)"
 
 msgid "DMA 2 (Fixed IRQ 6)"
-msgstr ""
+msgstr "DMA 2 (IRQ 6固定)"
 
 msgid "1.2MB Spindle Speed"
-msgstr ""
+msgstr "1.2MBスピンドル速度"
 
 msgid "Single Speed"
-msgstr ""
+msgstr "単速"
 
 msgid "Dual Speed"
-msgstr ""
+msgstr "二速"
 
 msgid "Drive Position 0 Type"
-msgstr ""
+msgstr "ドライブ位置0のタイプ"
 
 msgid "No Drive / Other (720KB, 8 inch)"
-msgstr ""
+msgstr "ドライブなし / その他 (720KB、8インチ)"
 
 msgid "360KB or 1.2MB"
-msgstr ""
+msgstr "360KBまたは1.2MB"
 
 msgid "Drive Position 1 Type"
-msgstr ""
+msgstr "ドライブ位置1のタイプ"
 
 msgid "Drive Position 2 Type"
-msgstr ""
+msgstr "ドライブ位置2のタイプ"
 
 msgid "Drive Position 3 Type"
-msgstr ""
+msgstr "ドライブ位置3のタイプ"
 
 msgid "Zero wait state"
-msgstr ""
+msgstr "ゼロウェイトステート"
 
 msgid "Write to the file immediately"
-msgstr ""
+msgstr "ファイルへ即時に書き込む"
 
 msgid "Connection handshake sounds"
-msgstr ""
+msgstr "接続ハンドシェイク音"
 
 msgid "Simple"
-msgstr ""
+msgstr "シンプル"
 
 msgid "Full (answer tone, negotiation and training)"
-msgstr ""
+msgstr "完全 (応答トーン、ネゴシエーション、トレーニング)"
 
 msgid "Fax and voice AT class support"
-msgstr ""
+msgstr "FAXおよび音声ATクラスのサポート"
 
 msgid "Class 0"
-msgstr ""
+msgstr "クラス 0"
 
 msgid "Class 1"
-msgstr ""
+msgstr "クラス 1"
 
 msgid "Class 0 + Class 1"
-msgstr ""
+msgstr "クラス 0 + クラス 1"
 
 msgid "Class 8 (voice)"
-msgstr ""
+msgstr "クラス 8 (音声)"
 
 msgid "Class 0 + Class 8"
-msgstr ""
+msgstr "クラス 0 + クラス 8"
 
 msgid "Class 0 + Class 1 + Class 8"
-msgstr ""
+msgstr "クラス 0 + クラス 1 + クラス 8"
 
 msgid "PPP authentication"
-msgstr ""
+msgstr "PPP認証"
 
 msgid "MPPE key strength policy"
-msgstr ""
+msgstr "MPPE鍵強度ポリシー"
 
 msgid "Required (strongest offered)"
-msgstr ""
+msgstr "必須 (提示された最強のもの)"
 
 msgid "40+56-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+56ビット (40ビット必須)"
 
 msgid "40+128-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+128ビット (40ビット必須)"
 
 msgid "56+128-Bit (require 56-Bit)"
-msgstr ""
+msgstr "56+128ビット (56ビット必須)"
 
 msgid "40+56+128-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+56+128ビット (40ビット必須)"
 
 msgid "PPP payload compression"
-msgstr ""
+msgstr "PPPペイロード圧縮"
 
 msgid "Prefer Stac LZS Extended to MPPC"
-msgstr ""
+msgstr "MPPCよりStac LZS Extendedを優先"
 
 msgid "Prefer MPPC to Stac LZS Extended"
-msgstr ""
+msgstr "Stac LZS ExtendedよりMPPCを優先"
 
 msgid "Prefer Predictor Type 1 to Stac LZS Extended / MPPC"
-msgstr ""
+msgstr "Stac LZS Extended / MPPCよりPredictor Type 1を優先"
 
 msgid "CCP negotiation mode"
-msgstr ""
+msgstr "CCPネゴシエーションモード"
 
 msgid "Disabled (skip CCP phase entirely)"
-msgstr ""
+msgstr "無効 (CCPフェーズを完全にスキップ)"
 
 msgid "Passive (respond to peer requests only)"
-msgstr ""
+msgstr "パッシブ (ピアの要求にのみ応答)"
 
 msgid "IPCP header compression"
-msgstr ""
+msgstr "IPCPヘッダー圧縮"
 
 msgid "Allow VJ TCP/IP header compression (slot IDs compression allowed)"
-msgstr ""
+msgstr "VJ TCP/IPヘッダー圧縮を許可 (スロットID圧縮を許可)"
 
 msgid "Require VJ TCP/IP header compression (compress slot IDs disabled)"
-msgstr ""
+msgstr "VJ TCP/IPヘッダー圧縮を必須にする (スロットID圧縮は無効)"
 
 msgid "MPPE key state mode"
-msgstr ""
+msgstr "MPPE鍵状態モード"
 
 msgid "Offer stateless"
-msgstr ""
+msgstr "ステートレスを提示"
 
 msgid "Offer stateful"
-msgstr ""
+msgstr "ステートフルを提示"
 
 msgid "Require stateless"
-msgstr ""
+msgstr "ステートレスを必須にする"
 
 msgid "Require stateful"
-msgstr ""
+msgstr "ステートフルを必須にする"
 
 msgid "Auto-negotiate (stateless preferred, stateful fallback)"
-msgstr ""
+msgstr "自動ネゴシエーション (ステートレス優先、ステートフルにフォールバック)"
 
 msgid "Auto-negotiate (stateful preferred, stateless fallback)"
-msgstr ""
+msgstr "自動ネゴシエーション (ステートフル優先、ステートレスにフォールバック)"
 
 msgid "MPPE specification format"
-msgstr ""
+msgstr "MPPE仕様フォーマット"
 
 msgid "Standard MS-MPPE (RFC 3078 / Type 18)"
-msgstr ""
+msgstr "標準MS-MPPE (RFC 3078 / Type 18)"
 
 msgid "Legacy draft MPPE (40/128-bit only, tolerate obsolete D bit)"
-msgstr ""
+msgstr "レガシードラフトMPPE (40/128ビットのみ、廃止されたDビットを許容)"
 
 msgid "LCP address/control field compression (ACFC)"
-msgstr ""
+msgstr "LCPアドレス/制御フィールド圧縮 (ACFC)"
 
 msgid "Disabled (always send 2-byte header 0xFF03)"
-msgstr ""
+msgstr "無効 (常に2バイトヘッダー 0xFF03 を送信)"
 
 msgid "Offer ACFC"
-msgstr ""
+msgstr "ACFCを提示"
 
 msgid "Require ACFC"
-msgstr ""
+msgstr "ACFCを必須にする"
 
 msgid "LCP protocol field compression (PFC)"
-msgstr ""
+msgstr "LCPプロトコルフィールド圧縮 (PFC)"
 
 msgid "Disabled (always send 2-byte protocol ID)"
-msgstr ""
+msgstr "無効 (常に2バイトのプロトコルIDを送信)"
 
 msgid "Offer PFC (compress 0x0021 to 0x21)"
-msgstr ""
+msgstr "PFCを提示 (0x0021 を 0x21 に圧縮)"
 
 msgid "Require PFC"
-msgstr ""
+msgstr "PFCを必須にする"
 
 msgid "IPCP DNS/WINS information delivery"
-msgstr ""
+msgstr "IPCP DNS/WINS情報の配信"
 
 msgid "Don't supply name servers"
-msgstr ""
+msgstr "ネームサーバーを提供しない"
 
 msgid "Offer primary/secondary DNS & WINS"
-msgstr ""
+msgstr "プライマリ/セカンダリのDNSとWINSを提示"
 
 msgid "Require client to accept primary/secondary DNS & WINS"
-msgstr ""
+msgstr "クライアントにプライマリ/セカンダリのDNSとWINSの受け入れを必須にする"
 
 msgid "PPP Numbered-Mode (RFC 1663 reliable link)"
-msgstr ""
+msgstr "PPP Numbered-Mode (RFC 1663 信頼性リンク)"
 
 msgid "Automatic (when the peer asks)"
-msgstr ""
+msgstr "自動 (ピアが要求したとき)"
 
 msgid "Enabled (request and accept)"
-msgstr ""
+msgstr "有効 (要求して受け入れる)"
 
 msgid "PPP Numbered-Mode window"
-msgstr ""
+msgstr "PPP Numbered-Modeウィンドウ"
 
 msgid "1 frame (modulo 8)"
-msgstr ""
+msgstr "1フレーム (modulo 8)"
 
 msgid "3 frames (modulo 8)"
-msgstr ""
+msgstr "3フレーム (modulo 8)"
 
 msgid "7 frames (modulo 8)"
-msgstr ""
+msgstr "7フレーム (modulo 8)"
 
 msgid "PPP Self-Describing-Pad (RFC 1570)"
-msgstr ""
+msgstr "PPP Self-Describing-Pad (RFC 1570)"
 
 msgid "Pad when the peer asks"
-msgstr ""
+msgstr "ピアが要求したときにパディング"
 
 msgid "Request and pad when asked"
-msgstr ""
+msgstr "要求し、要求されたときにパディング"
 
 msgid "PPP Callback delay"
-msgstr ""
+msgstr "PPPコールバック遅延"
 
 msgid "2 seconds"
-msgstr ""
+msgstr "2秒"
 
 msgid "5 seconds"
-msgstr ""
+msgstr "5秒"
 
 msgid "PPP Link Quality Monitoring (RFC 1989)"
-msgstr ""
+msgstr "PPPリンク品質モニタリング (RFC 1989)"
 
 msgid "Report when the peer asks"
-msgstr ""
+msgstr "ピアが要求したときに報告"
 
 msgid "Request and report"
-msgstr ""
+msgstr "要求して報告"
 
 msgid "PPP FCS-Alternatives (32-bit FCS)"
-msgstr ""
+msgstr "PPP FCS-Alternatives (32ビットFCS)"
 
 msgid "Disabled (16-bit FCS)"
-msgstr ""
+msgstr "無効 (16ビットFCS)"
 
 msgid "Accept when the peer asks"
-msgstr ""
+msgstr "ピアが要求したときに受け入れる"
 
 msgid "Offer 32-bit FCS"
-msgstr ""
+msgstr "32ビットFCSを提示"
 
 msgid "PPP Compound-Frames (RFC 1570, receive)"
-msgstr ""
+msgstr "PPP Compound-Frames (RFC 1570、受信)"
 
 msgid "Accept (also enables Self-Describing-Pad)"
-msgstr ""
+msgstr "受け入れる (Self-Describing-Padも有効化)"
 
 msgid "Raw SPP with handshaking"
-msgstr ""
+msgstr "ハンドシェイク付きRaw SPP"
 
 msgid "Command set (DS1-1,2)"
-msgstr ""
+msgstr "コマンドセット (DS1-1,2)"
 
 msgid "Data format (DS1-3)"
-msgstr ""
+msgstr "データ形式 (DS1-3)"
 
 msgid "Command set default"
-msgstr ""
+msgstr "コマンドセットの既定値"
 
 msgid "Binary"
-msgstr ""
+msgstr "バイナリ"
 
 msgid "Operation mode (DS1-4,5)"
-msgstr ""
+msgstr "動作モード (DS1-4,5)"
 
 msgid "Point"
-msgstr ""
+msgstr "ポイント"
 
 msgid "Suppressed"
-msgstr ""
+msgstr "抑制"
 
 msgid "Switch stream"
-msgstr ""
+msgstr "スイッチストリーム"
 
 msgid "Stream"
-msgstr ""
+msgstr "ストリーム"
 
 msgid "Remote request"
-msgstr ""
+msgstr "リモートリクエスト"
 
 msgid "Origin type (DS1-6)"
-msgstr ""
+msgstr "原点タイプ (DS1-6)"
 
 msgid "Absolute"
-msgstr ""
+msgstr "絶対"
 
 msgid "Relative"
-msgstr ""
+msgstr "相対"
 
 msgid "Unit of measure (DS1-7)"
-msgstr ""
+msgstr "測定単位 (DS1-7)"
 
 msgid "Inches"
-msgstr ""
+msgstr "インチ"
 
 msgid "Millimeters"
-msgstr ""
+msgstr "ミリメートル"
 
 msgid "Always transmit (DS1-8)"
-msgstr ""
+msgstr "常に送信 (DS1-8)"
 
 msgid "Baud rate (DS2-1..3)"
-msgstr ""
+msgstr "ボーレート (DS2-1..3)"
 
 msgid "Parity (DS2-4,5)"
-msgstr ""
+msgstr "パリティ (DS2-4,5)"
 
 msgid "Odd"
-msgstr ""
+msgstr "奇数"
 
 msgid "Even"
-msgstr ""
+msgstr "偶数"
 
 msgid "Stop bits (DS2-6)"
-msgstr ""
+msgstr "ストップビット (DS2-6)"
 
 msgid "DSR monitor (DS2-7)"
-msgstr ""
+msgstr "DSRモニター (DS2-7)"
 
 msgid "Data length (DS2-8)"
-msgstr ""
+msgstr "データ長 (DS2-8)"
 
 msgid "7 bits"
-msgstr ""
+msgstr "7ビット"
 
 msgid "8 bits"
-msgstr ""
+msgstr "8ビット"
 
 msgid "Transfer rate (DS3-1..3)"
-msgstr ""
+msgstr "転送レート (DS3-1..3)"
 
 msgid "Maximum"
-msgstr ""
+msgstr "最大"
 
 msgid "Origin location (DS3-4)"
-msgstr ""
+msgstr "原点位置 (DS3-4)"
 
 msgid "Upper left"
-msgstr ""
+msgstr "左上"
 
 msgid "Lower left"
-msgstr ""
+msgstr "左下"
 
 msgid "Data terminator (DS3-6,7)"
-msgstr ""
+msgstr "データターミネーター (DS3-6,7)"
 
 msgid "Resolution (Bit Pad Two / MM)"
-msgstr ""
+msgstr "解像度 (Bit Pad Two / MM)"
 
 msgid "Cursor output code (Bit Pad Two)"
-msgstr ""
+msgstr "カーソル出力コード (Bit Pad Two)"
 
 msgid "Output A"
-msgstr ""
+msgstr "出力 A"
 
 msgid "Output B"
-msgstr ""
+msgstr "出力 B"
 
 msgid "JP1: Manufacturing mode"
-msgstr ""
+msgstr "JP1: 製造モード"
 
 msgid "JP2: Redirect console to COM2"
-msgstr ""
+msgstr "JP2: コンソールをCOM2にリダイレクト"
 
 msgid "JP3: Enable flash write"
-msgstr ""
+msgstr "JP3: フラッシュ書き込みを有効にする"
 
 msgid "JP4: Reduced clock rate"
-msgstr ""
+msgstr "JP4: クロックレートを下げる"
 
 msgid "JP5: User jumper"
-msgstr ""
+msgstr "JP5: ユーザージャンパー"
 
 msgid "Initialize EISA configuration store"
-msgstr ""
+msgstr "EISA構成ストアを初期化"
 
 msgid "External cache"
-msgstr ""
+msgstr "外部キャッシュ"
 
 msgid "Boot logo"
-msgstr ""
+msgstr "起動ロゴ"
 
 msgid "Logo 2"
-msgstr ""
+msgstr "ロゴ 2"
 
 msgid "Logo 3"
-msgstr ""
+msgstr "ロゴ 3"
 
 msgid "Memory card inserted"
-msgstr ""
+msgstr "メモリカード挿入済み"
 
 msgid "Backlit LCD"
-msgstr ""
+msgstr "バックライト付きLCD"
 
 msgid "Improved-contrast LCD"
-msgstr ""
+msgstr "コントラスト改善LCD"
 
 msgid "IBM 5144 monochrome CRT"
-msgstr ""
+msgstr "IBM 5144 モノクロCRT"
 
 msgid "IBM 5145 color CRT"
-msgstr ""
+msgstr "IBM 5145 カラーCRT"
 
 msgid "TV connector 8285989 (composite)"
-msgstr ""
+msgstr "TVコネクター 8285989 (コンポジット)"
 
 msgid "Composite model"
-msgstr ""
+msgstr "コンポジットモデル"
 
 msgid "Old CGA"
-msgstr ""
+msgstr "旧CGA"
 
 msgid "New CGA"
-msgstr ""
+msgstr "新CGA"
 
 msgid "Serial/parallel adapter"
-msgstr ""
+msgstr "シリアル/パラレルアダプター"
 
 msgid "Clock option"
-msgstr ""
+msgstr "クロックオプション"
 
 msgid "Japanese (Font 16)"
 msgstr "日本語（フォント16）"
@@ -6317,7 +6410,7 @@ msgid "EISA slot"
 msgstr "EISAスロット"
 
 msgid "EISA configuration ID type"
-msgstr ""
+msgstr "EISA構成IDタイプ"
 
 msgid "Slot 1"
 msgstr "スロット1"
@@ -6335,274 +6428,277 @@ msgid "Boot ROM"
 msgstr "ブートROM"
 
 msgid "Memory Address"
-msgstr ""
+msgstr "メモリアドレス"
 
 msgid "Remote boot (SW6)"
-msgstr ""
+msgstr "リモートブート (SW6)"
 
 msgid "Remote boot timeout (SW7)"
-msgstr ""
+msgstr "リモートブートのタイムアウト (SW7)"
 
 msgid "30 seconds"
-msgstr ""
+msgstr "30秒"
 
 msgid "150 seconds"
-msgstr ""
+msgstr "150秒"
 
 msgid "Boot ROM image"
-msgstr ""
+msgstr "ブートROMイメージ"
 
 msgid "Duplex (EEPROM)"
-msgstr ""
+msgstr "デュプレックス (EEPROM)"
 
 msgid "Half duplex"
-msgstr ""
+msgstr "半二重"
 
 msgid "Full duplex (10BASE-T)"
-msgstr ""
+msgstr "全二重 (10BASE-T)"
 
 msgid "Full duplex (10BASE-T and AUI)"
-msgstr ""
+msgstr "全二重 (10BASE-TおよびAUI)"
 
 msgid "Enable SCSI BIOS"
 msgstr "SCSI BIOSを有効にする"
 
 msgid "Daughter card address"
-msgstr ""
+msgstr "ドーターカードのアドレス"
 
 msgid "Daughter card IRQ"
-msgstr ""
+msgstr "ドーターカードのIRQ"
 
 msgid "Daughter card DMA"
-msgstr ""
+msgstr "ドーターカードのDMA"
 
 msgid "Enable IDE (secondary channel)"
-msgstr ""
+msgstr "IDEを有効にする (セカンダリチャンネル)"
 
 msgid "Enable MPU-401"
-msgstr ""
+msgstr "MPU-401を有効にする"
 
 msgid "Chip revision"
-msgstr ""
+msgstr "チップリビジョン"
 
 msgid "Pass MIDI to external output"
-msgstr ""
+msgstr "MIDIを外部出力に渡す"
 
 msgid "Enable SCSI"
-msgstr ""
+msgstr "SCSIを有効にする"
 
 msgid "Wave port"
-msgstr ""
+msgstr "ウェーブポート"
 
 msgid "Mix rear channels into the stereo output"
-msgstr ""
+msgstr "リアチャンネルをステレオ出力にミックスする"
 
 msgid "Game port"
-msgstr ""
+msgstr "ゲームポート"
 
 msgid "Write diagnostic log"
-msgstr ""
+msgstr "診断ログを書き込む"
 
 msgid "Write register trace (Warning: Very large!)"
-msgstr ""
+msgstr "レジスタトレースを書き込む (警告: 非常に大きくなります!)"
 
 msgid "16-bit recording daughter card"
-msgstr ""
+msgstr "16ビット録音ドーターカード"
 
 msgid "IBM 5272 color"
-msgstr ""
+msgstr "IBM 5272 カラー"
 
 msgid "IBM 5151 monochrome"
-msgstr ""
+msgstr "IBM 5151 モノクロ"
 
 msgid "Monochrome display type"
-msgstr ""
+msgstr "モノクロディスプレイの種類"
 
 msgid "White"
 msgstr "白"
 
 msgid "All Points Addressable board"
-msgstr ""
+msgstr "All Points Addressableボード"
 
 msgid "Bus width"
-msgstr ""
+msgstr "バス幅"
 
 msgid "Assigned by the BIOS"
-msgstr ""
+msgstr "BIOSによる割り当て"
 
 msgid "Coprocessor bus I/O width (JU1)"
-msgstr ""
+msgstr "コプロセッサバスのI/O幅 (JU1)"
 
 msgid "8-bit (top pins closed - required for XT-class 8-bit slots)"
-msgstr ""
+msgstr "8ビット (上側のピンをショート - XTクラスの8ビットスロットに必要)"
 
 msgid "GPU raster backend (uses 1 render thread)"
-msgstr ""
+msgstr "GPUラスターバックエンド (レンダースレッドを1つ使用)"
 
 msgid "Off (CPU renderer)"
-msgstr ""
+msgstr "オフ (CPUレンダラー)"
 
 msgid "Video capture"
-msgstr ""
+msgstr "ビデオキャプチャ"
+
+msgid "Video capture:"
+msgstr "ビデオキャプチャ:"
 
 msgid "Direct V-Port input"
-msgstr ""
+msgstr "ダイレクトV-Port入力"
 
 msgid "Memory option"
-msgstr ""
+msgstr "メモリオプション"
 
 msgid "None (GB1024)"
-msgstr ""
+msgstr "なし (GB1024)"
 
 msgid "Onboard LCD bus"
-msgstr ""
+msgstr "オンボードLCDバス"
 
 msgid "Wiring"
-msgstr ""
+msgstr "配線"
 
 msgid "4-bit"
-msgstr ""
+msgstr "4ビット"
 
 msgid "Columns"
-msgstr ""
+msgstr "列"
 
 msgid "Rows"
-msgstr ""
+msgstr "行"
 
 msgid "Blue"
-msgstr ""
+msgstr "青"
 
 msgid "Dot spacing"
-msgstr ""
+msgstr "ドット間隔"
 
 msgid "Panel"
-msgstr ""
+msgstr "パネル"
 
 msgid "Dark background, bright text"
-msgstr ""
+msgstr "暗い背景、明るい文字"
 
 msgid "Bright background, dark text"
-msgstr ""
+msgstr "明るい背景、暗い文字"
 
 msgid "Power Graphic window"
-msgstr ""
+msgstr "Power Graphicウィンドウ"
 
 msgid "PCB revision"
-msgstr ""
+msgstr "PCBリビジョン"
 
 msgid "Product ID low bits strap"
-msgstr ""
+msgstr "製品ID下位ビットのストラップ"
 
 msgid "Diagnostic log"
-msgstr ""
+msgstr "診断ログ"
 
 msgid "Summary"
-msgstr ""
+msgstr "概要"
 
 msgid "Registers"
-msgstr ""
+msgstr "レジスタ"
 
 msgid "Everything (slow)"
-msgstr ""
+msgstr "すべて (低速)"
 
 msgid "Video BIOS"
-msgstr ""
+msgstr "ビデオBIOS"
 
 msgid "Board"
-msgstr ""
+msgstr "ボード"
 
 msgid "Chip"
-msgstr ""
+msgstr "チップ"
 
 msgid "PCX2 REVISION register"
-msgstr ""
+msgstr "PCX2 REVISIONレジスタ"
 
 msgid "PCI revision ID"
-msgstr ""
+msgstr "PCIリビジョンID"
 
 msgid "Subsystem vendor ID"
-msgstr ""
+msgstr "サブシステムベンダーID"
 
 msgid "Subsystem ID"
-msgstr ""
+msgstr "サブシステムID"
 
 msgid "Interrupt acknowledge"
-msgstr ""
+msgstr "割り込み確認応答"
 
 msgid "Reading INTSTATUS clears it (measured)"
-msgstr ""
+msgstr "INTSTATUSの読み取りでクリアされる (実測)"
 
 msgid "Writing 1 to INTSTATUS"
-msgstr ""
+msgstr "INTSTATUSに1を書き込む"
 
 msgid "SOFTRESET clears it"
-msgstr ""
+msgstr "SOFTRESETでクリアされる"
 
 msgid "Render time (microseconds)"
-msgstr ""
+msgstr "レンダリング時間 (マイクロ秒)"
 
 msgid "Debug: draw a marker tile at the frame origin"
-msgstr ""
+msgstr "デバッグ: フレームの原点にマーカータイルを描画"
 
 msgid "Logging"
-msgstr ""
+msgstr "ログ記録"
 
 msgid "Summary and speed every 100 frames"
-msgstr ""
+msgstr "100フレームごとに概要と速度"
 
 msgid "Every render and interrupt"
-msgstr ""
+msgstr "すべてのレンダリングと割り込み"
 
 msgid "Every register access"
-msgstr ""
+msgstr "すべてのレジスタアクセス"
 
 msgid "Dump N frames to powervr_dumps"
-msgstr ""
+msgstr "N フレームを powervr_dumps にダンプ"
 
 msgid "Start dumping at frame"
-msgstr ""
+msgstr "ダンプを開始するフレーム"
 
 msgid "S3 Scenic/MX2 MPEG decoder"
-msgstr ""
+msgstr "S3 Scenic/MX2 MPEGデコーダー"
 
 msgid "Scenic/MX2 video digitizer"
-msgstr ""
+msgstr "Scenic/MX2 ビデオデジタイザー"
 
 msgid "Direct LPB input"
-msgstr ""
+msgstr "ダイレクトLPB入力"
 
 msgid "Video input digitizer"
-msgstr ""
+msgstr "ビデオ入力デジタイザー"
 
 msgid "Graphics Card"
-msgstr ""
+msgstr "グラフィックスカード"
 
 msgid "Graphics Adapter"
-msgstr ""
+msgstr "グラフィックスアダプター"
 
 msgid "Color Graphics Option"
-msgstr ""
+msgstr "カラーグラフィックスオプション"
 
 msgid "Video input decoder"
-msgstr ""
+msgstr "ビデオ入力デコーダー"
 
 msgid "Model shared VRAM timing"
-msgstr ""
+msgstr "共有VRAMのタイミングをモデル化"
 
 msgid "Model native RISC cache timing"
-msgstr ""
+msgstr "ネイティブRISCキャッシュのタイミングをモデル化"
 
 msgid "Keep DMA enabled across card soft reset"
-msgstr ""
+msgstr "カードのソフトリセット後もDMAを有効に保つ"
 
 msgid "Allow packed RGB palette reads"
-msgstr ""
+msgstr "パックドRGBパレットの読み取りを許可"
 
 msgid "Enable VPX 3225D video pixel decoder"
-msgstr ""
+msgstr "VPX 3225D ビデオピクセルデコーダーを有効にする"
 
 msgid "16-bit (bottom pins closed - AT-class 16-bit slots only)"
-msgstr ""
+msgstr "16ビット (下側のピンをショート - ATクラスの16ビットスロット専用)"
 
 msgid "A00 (Japanese)"
 msgstr "A00 (日本語)"
@@ -6611,31 +6707,34 @@ msgid "A02 (European)"
 msgstr "A02 (欧州)"
 
 msgid "FM radio"
-msgstr ""
+msgstr "FMラジオ"
 
 msgid "Odd raster brightness (200-line mode)"
+msgstr "奇数ラスターの明るさ (200ラインモード)"
+
+msgid "Use GDC microcode"
 msgstr ""
 
 msgid "Linear interpolation (200-line graphics)"
-msgstr ""
+msgstr "線形補間 (200ライングラフィックス)"
 
 msgid "0% (black)"
-msgstr ""
+msgstr "0% (黒)"
 
 msgid "Hardware Monitor"
-msgstr ""
+msgstr "ハードウェアモニター"
 
 msgid "Generic"
 msgstr "汎用"
 
 msgid "RS-MIDI Sound Module"
-msgstr ""
+msgstr "RS-MIDIサウンドモジュール"
 
 msgid "Computer interface"
-msgstr ""
+msgstr "コンピューターインターフェース"
 
 msgid "Any bit rate"
-msgstr ""
+msgstr "任意のビットレート"
 
 msgid "PC-1 (31250 bps, NEC PC-9800)"
 msgstr "PC-1 (31250 bps, NEC PC-9800シリーズ)"
@@ -6647,16 +6746,16 @@ msgid "NEC PC-9861K RS-232C Expansion Board"
 msgstr "PC-9861/K RS-232C拡張インターフェースボード"
 
 msgid "Channel 2 (COM2) interrupt"
-msgstr ""
+msgstr "チャンネル2 (COM2) の割り込み"
 
 msgid "Channel 2 (COM2) bit rate (bps)"
-msgstr ""
+msgstr "チャンネル2 (COM2) のビットレート (bps)"
 
 msgid "Channel 3 (COM3) interrupt"
-msgstr ""
+msgstr "チャンネル3 (COM3) の割り込み"
 
 msgid "Channel 3 (COM3) bit rate (bps)"
-msgstr ""
+msgstr "チャンネル3 (COM3) のビットレート (bps)"
 
 msgid "PC-98 Window Accelerator Board"
 msgstr "PC-98ウィンドウアクセラレータボード"
@@ -6674,205 +6773,202 @@ msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr "B3 VRAMウィンドウアドレス（SW1-1、SW1-2）"
 
 msgid "TFTP folder:"
-msgstr ""
+msgstr "TFTPフォルダー:"
 
 msgid "Boot file:"
-msgstr ""
+msgstr "ブートファイル:"
 
 msgid "Select TFTP folder"
-msgstr ""
+msgstr "TFTPフォルダーを選択"
 
 msgid "Select boot file"
-msgstr ""
+msgstr "ブートファイルを選択"
 
 msgid "Display output"
-msgstr ""
+msgstr "ディスプレイ出力"
 
 msgid "VGA passthrough"
-msgstr ""
+msgstr "VGAパススルー"
 
 msgid "Separate monitor"
-msgstr ""
+msgstr "別モニター"
 
 msgid "Send &underscore"
-msgstr ""
+msgstr "アンダースコアを送信(&U)"
 
 msgid "Type an underscore (Shift+RO)"
-msgstr ""
+msgstr "アンダースコアを入力 (Shift+RO)"
 
 msgid "%1x"
-msgstr ""
+msgstr "%1x"
 
 msgid "&Properties"
-msgstr ""
+msgstr "プロパティ(&P)"
 
 msgid "Data file: %1"
-msgstr ""
+msgstr "データファイル: %1"
 
 msgid "Parent: %1"
-msgstr ""
+msgstr "親: %1"
 
 msgid "Host disk"
-msgstr ""
+msgstr "ホストディスク"
 
 msgid "%1 RPM"
-msgstr ""
+msgstr "%1 RPM"
 
 msgid "File path: %1"
-msgstr ""
+msgstr "ファイルパス: %1"
 
 msgid "Model: %1"
-msgstr ""
+msgstr "モデル: %1"
 
 msgid "Speed: %1"
-msgstr ""
+msgstr "速度: %1"
 
 msgid "Image format: %1"
-msgstr ""
+msgstr "イメージ形式: %1"
 
 msgid "Media"
-msgstr ""
+msgstr "メディア"
 
 msgid "unlimited read"
-msgstr ""
+msgstr "読み取り無制限"
 
 msgid "read"
-msgstr ""
+msgstr "読み取り"
 
 msgid "%1x read"
-msgstr ""
+msgstr "%1x 読み取り"
 
 msgid "%1x write"
-msgstr ""
+msgstr "%1x 書き込み"
 
 msgid "write"
-msgstr ""
+msgstr "書き込み"
 
 msgid "read/write"
-msgstr ""
+msgstr "読み取り/書き込み"
 
 msgid "unlimited read/write"
-msgstr ""
+msgstr "読み取り/書き込み無制限"
 
 msgid "%1x read/write"
-msgstr ""
+msgstr "%1x 読み取り/書き込み"
 
 msgid "CD-ROM drive properties"
-msgstr ""
+msgstr "CD-ROMドライブのプロパティ"
 
 msgid "Floppy drive properties"
-msgstr ""
+msgstr "フロッピードライブのプロパティ"
 
 msgid "Hard disk properties"
-msgstr ""
+msgstr "ハードディスクのプロパティ"
 
 msgid "MD DATA drive properties"
-msgstr ""
+msgstr "MD DATAドライブのプロパティ"
 
 msgid "Magneto-optical drive properties"
-msgstr ""
+msgstr "光磁気ドライブのプロパティ"
 
 msgid "Removable disk drive properties"
-msgstr ""
+msgstr "リムーバブルディスクドライブのプロパティ"
 
 msgid "Tape drive properties"
-msgstr ""
+msgstr "テープドライブのプロパティ"
 
 msgid "FDC %1"
-msgstr ""
+msgstr "FDC %1"
 
 msgid "Add a new CD-ROM drive"
-msgstr ""
+msgstr "新しいCD-ROMドライブを追加"
 
 msgid "Add a new MD DATA drive"
-msgstr ""
+msgstr "新しいMD DATAドライブを追加"
 
 msgid "Add a new floppy drive"
-msgstr ""
+msgstr "新しいフロッピードライブを追加"
 
 msgid "Add a new magneto-optical drive"
-msgstr ""
+msgstr "新しい光磁気ドライブを追加"
 
 msgid "Add a new removable disk drive"
-msgstr ""
+msgstr "新しいリムーバブルディスクドライブを追加"
 
 msgid "Add a new tape drive"
-msgstr ""
+msgstr "新しいテープドライブを追加"
 
 msgid "No drives"
-msgstr ""
+msgstr "ドライブなし"
 
 msgid "No free channels"
-msgstr ""
-
-msgid "Parallel port"
-msgstr ""
+msgstr "空きチャンネルなし"
 
 msgid "Mitsumi interface (hosted)"
-msgstr ""
+msgstr "Mitsumiインターフェース (ホスト型)"
 
 msgid "Mitsumi interface (Tandy VIS)"
-msgstr ""
+msgstr "Mitsumiインターフェース (Tandy VIS)"
 
 msgid "SONY CDU31A interface"
-msgstr ""
+msgstr "SONY CDU31Aインターフェース"
 
 msgid "SONY/Creative interface"
-msgstr ""
+msgstr "SONY/Creativeインターフェース"
 
 msgid "TEAC CD-55A interface (8-bit)"
-msgstr ""
+msgstr "TEAC CD-55Aインターフェース (8ビット)"
 
 msgid "TEAC CD-55A interface (16-bit)"
-msgstr ""
+msgstr "TEAC CD-55Aインターフェース (16ビット)"
 
 msgid "Packet RAM"
-msgstr ""
+msgstr "パケットRAM"
 
 msgid "When \"None\" is selected, the network card will not be used."
-msgstr ""
+msgstr "\"なし\" を選択すると、ネットワークカードは使用されません。"
 
 msgid "ECC"
-msgstr ""
+msgstr "ECC"
 
 msgid "Correctable error rate:"
-msgstr ""
+msgstr "訂正可能エラー率:"
 
 msgid " per hour"
-msgstr ""
+msgstr " /時間"
 
 msgid "Reported by the chipset; memory contents are not changed."
-msgstr ""
+msgstr "チップセットによって報告されます。メモリの内容は変更されません。"
 
 msgid "Software &keyboard"
-msgstr ""
+msgstr "ソフトウェアキーボード(&K)"
 
 msgid "Software Keyboard"
-msgstr ""
+msgstr "ソフトウェアキーボード"
 
 msgid "Layout:"
-msgstr ""
+msgstr "レイアウト:"
 
 msgid "Auto (match machine)"
-msgstr ""
+msgstr "自動 (マシンに合わせる)"
 
 msgid "Release All"
-msgstr ""
+msgstr "すべて解放"
 
 msgid "Hold \"%1\" down"
-msgstr ""
+msgstr "\"%1\" を押したままにする"
 
 msgid "&Layout"
-msgstr ""
+msgstr "レイアウト(&L)"
 
 msgid "&Release all held keys"
-msgstr ""
+msgstr "押されているキーをすべて解放(&R)"
 
 msgid "PC-9801 (Classic / Katakana)"
-msgstr ""
+msgstr "PC-9801 (クラシック / カタカナ)"
 
 msgid "PC-9801-119 (Extended / Hiragana)"
-msgstr ""
+msgstr "PC-9801-119 (拡張 / ひらがな)"
 
 msgid "Plug and Play (SW1)"
 msgstr "PnPモード（SW1）"
@@ -6923,52 +7019,73 @@ msgid "Not applicable (machine group)"
 msgstr "対象外（パソコン本体①・③）"
 
 msgid "Sparse"
-msgstr ""
+msgstr "スパース"
 
 msgid "Preallocated"
-msgstr ""
+msgstr "事前割り当て"
 
 msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
-msgstr ""
+msgstr "イメージを即座に作成します。データが書き込まれた分だけディスク容量を消費します。スパースファイルをサポートするファイルシステムが必要です。"
 
 msgid "Reserve all of the disk space now without writing it. Where the file system cannot, the image is written with zeros."
-msgstr ""
+msgstr "書き込みを行わずに、ディスク容量をすべて今すぐ確保します。ファイルシステムが対応していない場合は、イメージをゼロで埋めて書き込みます。"
 
 msgid "Write the whole image with zeros."
-msgstr ""
+msgstr "イメージ全体をゼロで書き込みます。"
 
 msgid "Parent image not found"
-msgstr ""
+msgstr "親イメージが見つかりません"
 
 msgid "Select the parent image"
-msgstr ""
+msgstr "親イメージを選択"
 
 msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
-msgstr ""
+msgstr "このQCOW2イメージの親イメージが見つかりませんでした:\n%1\n\n場所を指定しますか?"
 
 msgid "Could not change the parent image."
-msgstr ""
+msgstr "親イメージを変更できませんでした。"
 
 msgid "QCOW2, VHD and raw images"
-msgstr ""
+msgstr "QCOW2、VHD、Rawイメージ"
 
 msgid "Unsupported parent image"
-msgstr ""
+msgstr "サポートされていない親イメージ"
 
 msgid "A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."
-msgstr ""
+msgstr "差分QCOW2イメージには、QCOW2、VHD、またはRawの親イメージが必要です。"
 
 msgid "Failed to read the parent image."
-msgstr ""
+msgstr "親イメージの読み取りに失敗しました。"
 
 msgid "The parent image of this disk image cannot be read."
-msgstr ""
+msgstr "このディスクイメージの親イメージを読み取れません。"
 
 msgid "SB IRQ"
-msgstr ""
+msgstr "SB IRQ"
 
 msgid "SCSI address"
-msgstr ""
+msgstr "SCSIアドレス"
 
 msgid "SCSI IRQ"
+msgstr "SCSI IRQ"
+
+msgid "Drive type"
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
 msgstr ""

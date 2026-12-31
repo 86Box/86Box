@@ -24,6 +24,7 @@
 #include "sdl_osd.h"
 #include "sdl_shader.h"
 #ifdef USE_SDL_IMGUI_UI
+#    include "sdl_hotkey.h"
 #    include "sdl_ui.h"
 #    include "sdl_ui_modal.h"
 #    include "sdl_ui_sbar.h"
@@ -798,6 +799,10 @@ update_mouse_msg(void)
     char       *cp;
     const int   release_buttons = mouse_get_release_buttons();
     const char *release_msg;
+#ifdef USE_SDL_IMGUI_UI
+    const char *keys = sdl_hotkey_text("release_mouse");
+    char        release_text[112];
+#endif
 
     if (release_buttons & MOUSE_RELEASE_MIDDLE)
         release_msg = "Press CTRL-SHIFT-G or middle button to release mouse";
@@ -805,6 +810,17 @@ update_mouse_msg(void)
         release_msg = "Press CTRL-SHIFT-G or side button to release mouse";
     else
         release_msg = "Press CTRL-SHIFT-G to release mouse";
+
+#ifdef USE_SDL_IMGUI_UI
+    /* The keys can be changed there. This becomes part of a format string. */
+    if ((keys != NULL) && (strchr(keys, '%') != NULL))
+        keys = NULL;
+    snprintf(release_text, sizeof(release_text), "Press %s%s%s to release mouse", (keys != NULL) ? keys : "",
+             ((keys != NULL) && release_buttons) ? " or " : "",
+             (release_buttons & MOUSE_RELEASE_MIDDLE) ? "middle button" :
+             (release_buttons & MOUSE_RELEASE_THUMB)  ? "side button" : "");
+    release_msg = ((keys != NULL) || release_buttons) ? release_text : "Mouse captured";
+#endif
 
     if (!cpu_override)
         strncpy(cpufamily, cpu_f->name, sizeof(cpufamily) - 1);

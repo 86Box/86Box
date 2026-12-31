@@ -220,6 +220,7 @@ static const SOUND_CARD sound_cards[] = {
     { &ess_488_device               },
     { &ess_1488_device              },
     { &imfc_device                  },
+    { &imfc_hle_device              },
     { &ibm_speech_device            },
     { &ssi2001_device               },
     { &thunderboard_device          },
@@ -1452,7 +1453,10 @@ sound_reset(void)
 void
 sound_card_reset(void)
 {
-    device_add(IS_ARCH(machine, MACHINE_PC98) ? &speaker_pc98_device : &speaker_device);
+    if (strcmp(machine_get_internal_name(), "mindset") == 0)
+        device_add(&speaker_mindset_device);
+    else
+        device_add(IS_ARCH(machine, MACHINE_PC98) ? &speaker_pc98_device : &speaker_device);
 
     sound_card_init();
 

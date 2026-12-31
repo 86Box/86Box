@@ -752,6 +752,7 @@ video_update_timing(void)
     video_timing_generation++;
     if (!video_timing_generation)
         video_timing_generation = 1;
+    vga_window_drop();
 }
 
 int

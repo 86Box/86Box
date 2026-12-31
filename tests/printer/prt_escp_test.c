@@ -50,9 +50,7 @@ int         device_get_config_int(const char *n) { return strcmp(n, "language") 
 const char *device_get_config_string(UNUSED(const char *n)) { return NULL; }
 int         device_get_instance(void) { return 1; }
 int         rom_present(UNUSED(const char *fn)) { return 0; }
-void        rom_get_full_path(char *d, const char *fn) { strcpy(d, fn); }
-void        path_append_filename(char *d, UNUSED(const char *a), const char *b) { strcpy(d, b); }
-void        path_slash(UNUSED(char *p)) { }
+void        rom_get_full_path(char *d, size_t size, const char *fn) { snprintf(d, size, "%s", fn); }
 int         plat_dir_check(UNUSED(char *p)) { return 1; }
 int         plat_dir_create(UNUSED(char *p)) { return 0; }
 void        plat_tempfile(char *d, UNUSED(char *p), char *s) { strcpy(d, s); }

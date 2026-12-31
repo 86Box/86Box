@@ -789,7 +789,7 @@ kprt_find_font(kprt_page_t *page, int face)
     for (size_t i = 0; i < (sizeof(extensions) / sizeof(extensions[0])); i++) {
         snprintf(fn, sizeof(fn), "roms/printer/fonts/%s.%s", names[face], extensions[i]);
         if (rom_present(fn)) {
-            rom_get_full_path(path, fn);
+            rom_get_full_path(path, sizeof(path), fn);
             if (kprt_load_font(page, face, path))
                 return;
         }
@@ -862,6 +862,9 @@ kprt_init(kprt_t *prt, const kprt_callbacks_t *cb, void *priv)
     };
     int paper = device_get_config_int("paper_size");
 
+    if (!path_join(prt->pagepath, sizeof(prt->pagepath), usr_path, "printer/"))
+        return false;
+
     if (!ft_lib && FT_Init_FreeType(&ft_lib)) {
         pclog("Printer: FT_Init_FreeType failed\n");
         ft_lib = NULL;
@@ -885,10 +888,8 @@ kprt_init(kprt_t *prt, const kprt_callbacks_t *cb, void *priv)
 
     kprt_page_init(&prt->page);
 
-    path_append_filename(prt->pagepath, usr_path, "printer");
     if (!plat_dir_check(prt->pagepath))
         plat_dir_create(prt->pagepath);
-    path_slash(prt->pagepath);
 
     timer_add(&prt->pulse_timer, kprt_pulse_timer, prt, 0);
     timer_add(&prt->timeout_timer, kprt_timeout_timer, prt, 0);

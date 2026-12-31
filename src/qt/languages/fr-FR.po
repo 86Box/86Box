@@ -25,10 +25,10 @@ msgid "&Hard reset"
 msgstr "&Réinitialisation complète"
 
 msgid "Hard reset into &Setup (hold HELP)"
-msgstr ""
+msgstr "Réinitialisation complète vers la &Configuration (maintenir HELP)"
 
 msgid "Hard reset holding the HELP key, to enter the setup menu"
-msgstr ""
+msgstr "Réinitialisation complète en maintenant la touche HELP, pour entrer dans le menu de configuration"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Suppr"
@@ -55,7 +55,7 @@ msgid "&Hide status bar"
 msgstr "Masquer &la barre de status"
 
 msgid "Show US&B activity"
-msgstr ""
+msgstr "Afficher l'activité US&B"
 
 msgid "Hide &toolbar"
 msgstr "Masquer la &barre d'outils"
@@ -91,7 +91,7 @@ msgid "Force &4:3 display ratio"
 msgstr "Forcer le ratio &4:3"
 
 msgid "Force &machine display ratio"
-msgstr ""
+msgstr "Forcer le ratio d'affichage de la &machine"
 
 msgid "Force &%1:%2 display ratio"
 msgstr "Forcer le ratio &%1:%2"
@@ -139,13 +139,13 @@ msgid "4:&3 Integer scale"
 msgstr "Échelle entière 4:&3"
 
 msgid "&Center"
-msgstr ""
+msgstr "&Centré"
 
 msgid "4:3 Cen&ter"
-msgstr ""
+msgstr "4:3 Cen&tré"
 
 msgid "4:3 Integer scale (&vertical)"
-msgstr ""
+msgstr "Échelle entière 4:3 (&vertical)"
 
 msgid "Inverted VGA monitor"
 msgstr "Moniteur VGA inversé"
@@ -187,133 +187,133 @@ msgid "Change contrast for monochrome display"
 msgstr "Modifier le contraste de l'affichage monochrome"
 
 msgid "Disable pixel and line doubling"
-msgstr ""
+msgstr "Désactiver le doublement des pixels et des lignes"
 
 msgid "Video capture card:"
-msgstr ""
+msgstr "Carte de capture vidéo :"
 
 msgid "Video input"
-msgstr ""
+msgstr "Entrée vidéo"
 
 msgid "Source:"
-msgstr ""
+msgstr "Source :"
 
 msgid "Field standard:"
-msgstr ""
+msgstr "Norme de trame :"
 
 msgid "RF channel:"
-msgstr ""
+msgstr "Canal RF :"
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
-msgstr ""
+msgstr "Le canal sur lequel les tuners TV reçoivent l'entrée vidéo, comme le produirait un modulateur RF de la région de la norme, lorsqu'aucune chaîne TV n'est configurée."
 
 msgid "Aspect ratio:"
-msgstr ""
+msgstr "Rapport d'aspect :"
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
-msgstr ""
+msgstr "Manière dont les images, fichiers vidéo et flux sont ajustés dans le cadre vidéo 4:3."
 
 msgid "Letterbox"
-msgstr ""
+msgstr "Bandes noires"
 
 msgid "Stretch to 4:3"
-msgstr ""
+msgstr "Étirer en 4:3"
 
 msgid "Stretch to 16:9 with letterbox"
-msgstr ""
+msgstr "Étirer en 16:9 avec bandes noires"
 
 msgid "Image file:"
-msgstr ""
+msgstr "Fichier image :"
 
 msgid "Video file:"
-msgstr ""
+msgstr "Fichier vidéo :"
 
 msgid "Stream URL:"
-msgstr ""
+msgstr "URL du flux :"
 
 msgid "TV stations:"
-msgstr ""
+msgstr "Chaînes TV :"
 
 msgid "TV Stations…"
-msgstr ""
+msgstr "Chaînes TV…"
 
 msgid "Test pattern"
-msgstr ""
+msgstr "Mire de test"
 
 msgid "Image"
-msgstr ""
+msgstr "Image"
 
 msgid "Local video"
-msgstr ""
+msgstr "Vidéo locale"
 
 msgid "Raw YUYV file"
-msgstr ""
+msgstr "Fichier YUYV brut"
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Japan (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
-msgstr ""
+msgstr "%1 (%L2 trames/s)"
 
 msgid "Images"
-msgstr ""
+msgstr "Images"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
-msgstr ""
+msgstr "Chaînes TV virtuelles reçues par les tuners TV émulés,\ncomme ceux des cartes 3dfx Voodoo3 3500 TV et Bt848."
 
 msgid "Raw YUYV video"
-msgstr ""
+msgstr "Vidéo YUYV brute"
 
 msgid "Video files"
-msgstr ""
+msgstr "Fichiers vidéo"
 
 msgid "Channel %1"
-msgstr ""
+msgstr "Canal %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "Câble %1"
 
 msgid "TV Stations"
-msgstr ""
+msgstr "Chaînes TV"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
-msgstr ""
+msgstr "Chaînes diffusées vers les tuners TV émulés de cette machine, sur les canaux de la norme vidéo définie dans les réglages d'entrée vidéo. Les fichiers vidéo et flux réseau sont décodés avec FFmpeg. Sans chaîne, l'entrée vidéo est diffusée sur son canal RF."
 
 msgid "%1 (not in this standard)"
-msgstr ""
+msgstr "%1 (absent de cette norme)"
 
 msgid "Video file"
-msgstr ""
+msgstr "Fichier vidéo"
 
 msgid "Image file"
-msgstr ""
+msgstr "Fichier image"
 
 msgid "Color bars, or #RRGGBB for a plain color"
-msgstr ""
+msgstr "Barres de couleur, ou #RRGGBB pour une couleur unie"
 
 msgid "The video input set in the display settings"
-msgstr ""
+msgstr "L'entrée vidéo définie dans les réglages d'affichage"
 
 msgid "Select image"
-msgstr ""
+msgstr "Sélectionner une image"
 
 msgid "Select video file"
-msgstr ""
+msgstr "Sélectionner un fichier vidéo"
 
 msgid "Two stations are on %1. Give each station its own channel."
-msgstr ""
+msgstr "Deux chaînes sont sur %1. Donnez à chaque chaîne son propre canal."
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
-msgstr ""
+msgstr "%1 et %2 sont sur la même fréquence. Donnez à chaque chaîne sa propre fréquence."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
-msgstr ""
+msgstr "La chaîne sur %1 n'a rien à diffuser. Choisissez son fichier, flux ou image."
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
-msgstr ""
+msgstr "La mire de test sur %1 prend une couleur au format #RRGGBB, ou rien pour des barres de couleur."
 
 msgid "The station on %1: %2"
-msgstr ""
+msgstr "La chaîne sur %1 : %2"
 
 msgid "&Media"
 msgstr "&Média"
@@ -364,40 +364,40 @@ msgid "Sound &gain…"
 msgstr "&Gain son…"
 
 msgid "M&IDI output device"
-msgstr ""
+msgstr "Périphérique de sortie M&IDI"
 
 msgid "Restart &device"
-msgstr ""
+msgstr "Redémarrer le &périphérique"
 
 msgid "Send MIDI &command"
-msgstr ""
+msgstr "Envoyer une &commande MIDI"
 
 msgid "&GM System On"
-msgstr ""
+msgstr "&GM System On"
 
 msgid "G&S Reset"
-msgstr ""
+msgstr "G&S Reset"
 
 msgid "&XG System On"
-msgstr ""
+msgstr "&XG System On"
 
 msgid "&MT-32 Reset"
-msgstr ""
+msgstr "&MT-32 Reset"
 
 msgid "All &notes off"
-msgstr ""
+msgstr "Toutes les &notes coupées"
 
 msgid "Show MIDI &LCD"
-msgstr ""
+msgstr "Afficher l'&écran LCD MIDI"
 
 msgid "MIDI LCD"
-msgstr ""
+msgstr "Écran LCD MIDI"
 
 msgid "Always on &top"
-msgstr ""
+msgstr "Toujours au premier &plan"
 
 msgid "&Close"
-msgstr ""
+msgstr "&Fermer"
 
 msgid "Begin trace"
 msgstr "Démarrer traces"
@@ -445,16 +445,16 @@ msgid "E&xport to 86F…"
 msgstr "E&xport vers 86F…"
 
 msgid "Nex&t disk"
-msgstr ""
+msgstr "Disque suiva&nt"
 
 msgid "Nex&t disc"
-msgstr ""
+msgstr "Disque suiva&nt"
 
 msgid "Pre&vious disk"
-msgstr ""
+msgstr "Disque pré&cédent"
 
 msgid "Pre&vious disc"
-msgstr ""
+msgstr "Disque pré&cédent"
 
 msgid "&Mute"
 msgstr "&Couper"
@@ -466,10 +466,10 @@ msgid "Mount &folder…"
 msgstr "Monter un &dossier…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "Monter un dossier (&High Sierra)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "Monter un dossier (&UDF uniquement)…"
 
 msgid "Preferences"
 msgstr "Préférences"
@@ -481,10 +481,10 @@ msgid "New Image"
 msgstr "Nouvelle image"
 
 msgid "Removable disk type:"
-msgstr ""
+msgstr "Type de disque amovible :"
 
 msgid "MO type:"
-msgstr ""
+msgstr "Type de MO :"
 
 msgid "Settings"
 msgstr "Réglages"
@@ -556,13 +556,13 @@ msgid "Frequency:"
 msgstr "Fréquence :"
 
 msgid "Underclocked"
-msgstr ""
+msgstr "Sous-cadencé"
 
 msgid "Overclocked"
-msgstr ""
+msgstr "Surcadencé"
 
 msgid "Engineering Sample"
-msgstr ""
+msgstr "Échantillon d'ingénierie"
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -571,10 +571,10 @@ msgid "FPU:"
 msgstr "FPU :"
 
 msgid "Weitek WTL 3167/4167 coprocessor"
-msgstr ""
+msgstr "Coprocesseur Weitek WTL 3167/4167"
 
 msgid "Memory-mapped floating-point coprocessor at C0000000h for compatible 386/486 software."
-msgstr ""
+msgstr "Coprocesseur à virgule flottante mappé en mémoire à C0000000h pour les logiciels 386/486 compatibles."
 
 msgid "Internal"
 msgstr "Intégré"
@@ -586,46 +586,46 @@ msgid "MB"
 msgstr "Mo"
 
 msgid "GB"
-msgstr ""
+msgstr "Go"
 
 msgid "%1 MB"
-msgstr ""
+msgstr "%1 Mo"
 
 msgid "%1 GB"
-msgstr ""
+msgstr "%1 Go"
 
 msgid "Memory:"
 msgstr "Mémoire :"
 
 msgid "Synchronize with host clock"
-msgstr ""
+msgstr "Synchroniser avec l'horloge de l'hôte"
 
 msgid "Time zone:"
-msgstr ""
+msgstr "Fuseau horaire :"
 
 msgid "Local"
-msgstr ""
+msgstr "Local"
 
 msgid "UTC"
-msgstr ""
+msgstr "UTC"
 
 msgid "Date:"
-msgstr ""
+msgstr "Date :"
 
 msgid "Match the host"
-msgstr ""
+msgstr "Identique à l'hôte"
 
 msgid "Offset the year by:"
-msgstr ""
+msgstr "Décaler l'année de :"
 
 msgid "(currently %1)"
-msgstr ""
+msgstr "(actuellement %1)"
 
 msgid "Always use the year:"
-msgstr ""
+msgstr "Toujours utiliser l'année :"
 
 msgid "Do not synchronize the date"
-msgstr ""
+msgstr "Ne pas synchroniser la date"
 
 msgid "Use the 486 interpreter for 286 and 386 processors"
 msgstr "Employer l'interprète 486 pour les processeurs 286 et 386"
@@ -634,13 +634,13 @@ msgid "Dynamic recompiler"
 msgstr "Recompilateur dynamique"
 
 msgid "Dynamic recompiler is active"
-msgstr ""
+msgstr "Le recompilateur dynamique est actif"
 
 msgid "Dynamic recompiler is inactive"
-msgstr ""
+msgstr "Le recompilateur dynamique est inactif"
 
 msgid "Debug registers on 486 and later processors"
-msgstr ""
+msgstr "Registres de débogage sur processeurs 486 et ultérieurs"
 
 msgid "Video:"
 msgstr "Vidéo :"
@@ -670,7 +670,7 @@ msgid "IBM PS/55 Display Adapter Graphics"
 msgstr "Graphique de l'adaptateur IBM PS/55"
 
 msgid "PowerVR PCX1/PCX2 Graphics"
-msgstr ""
+msgstr "PowerVR PCX1/PCX2 Graphics"
 
 msgid "SCSI:"
 msgstr "SCSI :"
@@ -682,13 +682,13 @@ msgid "Keyboard:"
 msgstr "Clavier :"
 
 msgid "Key repeat:"
-msgstr ""
+msgstr "Répétition des touches :"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
-msgstr ""
+msgstr "Indique si les touches maintenues se répètent comme le fait le clavier émulé, selon le temps émulé, ou comme l'envoie la répétition des touches de l'hôte."
 
 msgid "Emulated keyboard"
-msgstr ""
+msgstr "Clavier émulé"
 
 msgid "Keyboard"
 msgstr "Clavier"
@@ -703,16 +703,16 @@ msgid "&Mouse"
 msgstr "&Souris"
 
 msgid "Tablet:"
-msgstr ""
+msgstr "Tablette :"
 
 msgid "Tablet"
-msgstr ""
+msgstr "Tablette"
 
 msgid "&Tablet"
-msgstr ""
+msgstr "&Tablette"
 
 msgid "Tablet (&Crosshair)"
-msgstr ""
+msgstr "Tablette (&réticule)"
 
 msgid "Joystick:"
 msgstr "Manette :"
@@ -760,7 +760,7 @@ msgid "FM synth driver:"
 msgstr "Pilote de synthétiseur FM :"
 
 msgid "C/MS synth driver:"
-msgstr ""
+msgstr "Pilote du synthétiseur C/MS :"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (plus précis)"
@@ -769,76 +769,76 @@ msgid "YMFM (faster)"
 msgstr "YMFM (plus rapide)"
 
 msgid "SAASound (more accurate)"
-msgstr ""
+msgstr "SAASound (plus précis)"
 
 msgid "Legacy"
-msgstr ""
+msgstr "Hérité"
 
 msgid "FM Radio Stations"
-msgstr ""
+msgstr "Stations de radio FM"
 
 msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
-msgstr ""
+msgstr "Stations diffusées vers les tuners FM émulés de cette machine. Les fichiers audio et flux réseau sont décodés avec FFmpeg (défini dans les réglages d'entrée vidéo)."
 
 msgid "Frequency (MHz)"
-msgstr ""
+msgstr "Fréquence (MHz)"
 
 msgid "Program"
-msgstr ""
+msgstr "Programme"
 
 msgid "Stereo"
-msgstr ""
+msgstr "Stéréo"
 
 msgid "Stereo Sound Module"
-msgstr ""
+msgstr "Module sonore stéréo"
 
 msgid "&Add"
-msgstr ""
+msgstr "&Ajouter"
 
 msgid "Audio file"
-msgstr ""
+msgstr "Fichier audio"
 
 msgid "Audio and video files"
-msgstr ""
+msgstr "Fichiers audio et vidéo"
 
 msgid "Network stream"
-msgstr ""
+msgstr "Flux réseau"
 
 msgid "Video input audio"
-msgstr ""
+msgstr "Audio de l'entrée vidéo"
 
 msgid "Test tone"
-msgstr ""
+msgstr "Tonalité de test"
 
 msgid "Audio or video file"
-msgstr ""
+msgstr "Fichier audio ou vidéo"
 
 msgid "Stream URL (http://, https://, rtp://…)"
-msgstr ""
+msgstr "URL du flux (http://, https://, rtp://…)"
 
 msgid "Audio of the video input set in the display settings"
-msgstr ""
+msgstr "Audio de l'entrée vidéo définie dans les réglages d'affichage"
 
 msgid "Tone frequency in Hz (1000 if empty)"
-msgstr ""
+msgstr "Fréquence de la tonalité en Hz (1000 si vide)"
 
 msgid "Select audio file"
-msgstr ""
+msgstr "Sélectionner un fichier audio"
 
 msgid "Two stations are on %1 MHz. Give each station its own frequency."
-msgstr ""
+msgstr "Deux stations sont sur %1 MHz. Donnez à chaque station sa propre fréquence."
 
 msgid "The station on %1 MHz has no file or stream to play."
-msgstr ""
+msgstr "La station sur %1 MHz n'a aucun fichier ou flux à lire."
 
 msgid "FM radio stations:"
-msgstr ""
+msgstr "Stations de radio FM :"
 
 msgid "FM Radio…"
-msgstr ""
+msgstr "Radio FM…"
 
 msgid "Virtual FM radio stations received by emulated FM tuners,\nsuch as the one on the 3dfx Voodoo3 3500 TV (NTSC)."
-msgstr ""
+msgstr "Stations de radio FM virtuelles reçues par les tuners FM émulés,\ncomme celui de la 3dfx Voodoo3 3500 TV (NTSC)."
 
 msgid "Internal LPT ECP DMA:"
 msgstr "DMA de l'ECP du LPT interne :"
@@ -846,8 +846,20 @@ msgstr "DMA de l'ECP du LPT interne :"
 msgid "Floppy disk controller:"
 msgstr "Contrôleur de disquette :"
 
+msgid "Floppy disk controller"
+msgstr "Contrôleur de disquette"
+
 msgid "CD-ROM controller:"
 msgstr "Contrôleur CD-ROM :"
+
+msgid "CD-ROM interface"
+msgstr "Interface CD-ROM"
+
+msgid "CD-ROM interface address"
+msgstr "Adresse de l'interface CD-ROM"
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr "Activer l'interface CD-ROM Creative (MKE)"
 
 msgid "Mitsumi interface"
 msgstr "Interface Mitsumi"
@@ -916,24 +928,22 @@ msgid "Cassette"
 msgstr "Cassette"
 
 msgid "Turbo IDE"
-msgstr ""
+msgstr "Turbo IDE"
 
 msgid "Removes the IDE transfer mode speed limit. Hard disk and CD-ROM drive timings still apply."
-msgstr ""
+msgstr "Supprime la limite de vitesse du mode de transfert IDE. Les temporisations des disques durs et lecteurs CD-ROM s'appliquent toujours."
 
 msgid "DSP Version"
 msgstr "Version du DSP"
 
-#, fuzzy
 msgid "&Add new…"
-msgstr "&Nouveau…"
+msgstr "&Ajouter nouveau…"
 
-#, fuzzy
 msgid "Add &existing…"
-msgstr "&Existant…"
+msgstr "Ajouter &existant…"
 
 msgid "&Add…"
-msgstr ""
+msgstr "&Ajouter…"
 
 msgid "&Remove"
 msgstr "&Supprimer"
@@ -945,40 +955,49 @@ msgid "Channel:"
 msgstr "Canal :"
 
 msgid "%1 (Onboard)"
-msgstr ""
+msgstr "%1 (intégré)"
 
 msgid "(none)"
-msgstr ""
+msgstr "(aucun)"
 
 msgid "Onboard"
-msgstr ""
+msgstr "Intégré"
 
 msgid "Onboard %1"
-msgstr ""
+msgstr "%1 intégré"
+
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr "S3 86C928 intégré (1 Mo, An/U8W)"
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr "Carte MPEG WSN-V (MELCO MBO-D, S3 Scenic/MX2)"
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr "Carte son FM WSN-V (MELCO SRO-F, YMF288)"
 
 msgid "Onboard controller"
-msgstr ""
+msgstr "Contrôleur intégré"
 
 msgid "No controller"
-msgstr ""
+msgstr "Aucun contrôleur"
 
 msgid "Size"
 msgstr "Taille"
 
 msgid "%1: no free channels"
-msgstr ""
+msgstr "%1 : aucun canal libre"
 
 msgid "%1: channels %2 in use"
-msgstr ""
+msgstr "%1 : canaux %2 utilisés"
 
 msgid "IDE Conflict"
-msgstr ""
+msgstr "Conflit IDE"
 
 msgid "These IDE controllers need channels that another device already has, and will not work:"
-msgstr ""
+msgstr "Ces contrôleurs IDE ont besoin de canaux déjà occupés par un autre périphérique et ne fonctionneront pas :"
 
 msgid "Do you want to save the configuration anyway?"
-msgstr ""
+msgstr "Voulez-vous quand même enregistrer la configuration ?"
 
 msgid "Sectors:"
 msgstr "Secteurs :"
@@ -988,6 +1007,21 @@ msgstr "Têtes :"
 
 msgid "Cylinders:"
 msgstr "Cylindres :"
+
+msgid "Sector size:"
+msgstr "Taille de secteur :"
+
+msgid "Sector size in bytes"
+msgstr "Taille de secteur en octets"
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr "Les images à secteurs de 256 octets ne sont proposées que sur les machines PC-98"
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr "Le PC-9801-27 utilise des secteurs de 256 octets pour les disques durs SASI"
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr "La création d'images sur cette interface utilise des secteurs de 512 octets"
 
 msgid "Size (MB):"
 msgstr "Taille (Mo) :"
@@ -999,10 +1033,10 @@ msgid "Image Format:"
 msgstr "Format image :"
 
 msgid "Allocation:"
-msgstr ""
+msgstr "Allocation :"
 
 msgid "Cluster size:"
-msgstr ""
+msgstr "Taille de cluster :"
 
 msgid "Block Size:"
 msgstr "Taille du bloc :"
@@ -1058,11 +1092,14 @@ msgstr "CD-ROM :"
 msgid "MO drives"
 msgstr "Lecteurs magnéto-optiques"
 
-msgid "MD DATA drives"
-msgstr ""
-
 msgid "MO:"
 msgstr "Magnéto-optiques :"
+
+msgid "MD DATA drives"
+msgstr "Lecteurs MD DATA"
+
+msgid "MD DATA:"
+msgstr "MD DATA :"
 
 msgid "Removable disk drives"
 msgstr "Lecteurs de disques amovibles"
@@ -1101,25 +1138,25 @@ msgid "Generic ISA ROM Board"
 msgstr "Carte ROM ISA générique"
 
 msgid "No devices found. Make sure VT-d or IOMMU is enabled on your system."
-msgstr ""
+msgstr "Aucun périphérique trouvé. Assurez-vous que VT-d ou IOMMU est activé sur votre système."
 
 msgid "Custom ROM:"
-msgstr ""
+msgstr "ROM personnalisée :"
 
 msgid "Group"
-msgstr ""
+msgstr "Groupe"
 
 msgid "Location"
-msgstr ""
+msgstr "Emplacement"
 
 msgid "Name"
-msgstr ""
+msgstr "Nom"
 
 msgid "ROM images"
-msgstr ""
+msgstr "Images ROM"
 
 msgid "Unknown device"
-msgstr ""
+msgstr "Périphérique inconnu"
 
 msgid "Generic Dual ISA ROM Board"
 msgstr "Carte ROM ISA double générique"
@@ -1177,7 +1214,7 @@ msgid "(empty)"
 msgstr "(vide)"
 
 msgid "(not available)"
-msgstr ""
+msgstr "(non disponible)"
 
 msgid "All files"
 msgstr "Tous les fichiers"
@@ -1219,37 +1256,37 @@ msgid "Input devices"
 msgstr "Dispositifs d'entrée"
 
 msgid "Input &device"
-msgstr ""
+msgstr "&Périphérique d'entrée"
 
 msgid "Sound"
 msgstr "Son"
 
 msgid "%1 (not detected)"
-msgstr ""
+msgstr "%1 (non détecté)"
 
 msgid "Network"
 msgstr "Réseau"
 
 msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
-msgstr ""
+msgstr "Recevoir IPv4 et ARP en 802.3 LLC/SNAP"
 
 msgid "Subnet:"
-msgstr ""
+msgstr "Sous-réseau :"
 
 msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
-msgstr ""
+msgstr "Sous-réseau /24 personnalisé pour cet adaptateur SLiRP ; seuls les trois premiers octets sont indiqués ici. Laissez vide pour la valeur par défaut."
 
 msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
-msgstr ""
+msgstr "Les préfixes de bouclage (127.0.0.0/8), de classe D/E (224.0.0.0/3) et de ce réseau (0.0.0.0/24) ne sont pas autorisés."
 
 msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
-msgstr ""
+msgstr "Ce préfixe est en dehors des plages privées (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  L'accès à Internet peut être altéré."
 
 msgid "Ports (COM & LPT)"
 msgstr "Ports (COM et LPT)"
 
 msgid "Port"
-msgstr ""
+msgstr "Port"
 
 msgid "Ports"
 msgstr "Ports"
@@ -1259,6 +1296,18 @@ msgstr "Ports série"
 
 msgid "Serial ports:"
 msgstr "Ports série :"
+
+msgid "Adapters"
+msgstr "Adaptateurs"
+
+msgid "Primary (COM1, COM2)"
+msgstr "Primaire (COM1, COM2)"
+
+msgid "Secondary (COM3, COM4)"
+msgstr "Secondaire (COM3, COM4)"
+
+msgid "Both"
+msgstr "Les deux"
 
 msgid "COM1:"
 msgstr "COM1 :"
@@ -1315,67 +1364,67 @@ msgid "Other peripherals"
 msgstr "Autres périphériques"
 
 msgid "CompactFlash: %1 (write-protected)"
-msgstr ""
+msgstr "CompactFlash : %1 (protégé en écriture)"
 
 msgid "CompactFlash: %1"
-msgstr ""
+msgstr "CompactFlash : %1"
 
 msgid "Empty (take the card out)"
-msgstr ""
+msgstr "Vide (retirer la carte)"
 
 msgid "CompactFlash"
-msgstr ""
+msgstr "CompactFlash"
 
 msgid "&New CompactFlash card…"
-msgstr ""
+msgstr "&Nouvelle carte CompactFlash…"
 
 msgid "New CompactFlash card"
-msgstr ""
+msgstr "Nouvelle carte CompactFlash"
 
 msgid "Insert CompactFlash card"
-msgstr ""
+msgstr "Insérer une carte CompactFlash"
 
 msgid "&Remove CompactFlash card"
-msgstr ""
+msgstr "&Retirer la carte CompactFlash"
 
 msgid "Could not use %1 as a CompactFlash image."
-msgstr ""
+msgstr "Impossible d'utiliser %1 comme image CompactFlash."
 
-msgid "PCMCIA"
-msgstr ""
+msgid "PCMCIA:"
+msgstr "PCMCIA :"
 
 msgid "PC Card bridge:"
-msgstr ""
+msgstr "Pont PC Card :"
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
-msgstr ""
+msgstr "Contrôleurs PC Card compatibles Intel 82365SL, tels qu'on en trouve dans les ordinateurs portables et sur les cartes adaptateurs PC Card."
 
 msgid "Network:"
-msgstr ""
+msgstr "Réseau :"
 
 msgid "Socket %1"
-msgstr ""
+msgstr "Emplacement %1"
 
 msgid "Socket %1: %2"
-msgstr ""
+msgstr "Emplacement %1 : %2"
 
 msgid "PC Cards"
-msgstr ""
+msgstr "PC Cards"
 
 msgid "PC Card &%1 (%2) %3"
-msgstr ""
+msgstr "PC Card &%1 (%2) %3"
 
 msgid "PC Card %1 (%2) %3"
-msgstr ""
+msgstr "PC Card %1 (%2) %3"
 
 msgid "Interrupt wiring"
-msgstr ""
+msgstr "Câblage des interruptions"
 
 msgid "ISA IRQs (laptop)"
-msgstr ""
+msgstr "IRQ ISA (portable)"
 
 msgid "PCI INTA# (add-in card)"
-msgstr ""
+msgstr "PCI INTA# (carte d'extension)"
 
 msgid "Other devices"
 msgstr "Autres dispositifs"
@@ -1384,19 +1433,19 @@ msgid "Click to capture mouse"
 msgstr "Cliquer pour capturer la souris"
 
 msgid "Click to capture input"
-msgstr ""
+msgstr "Cliquez pour capturer les entrées"
 
 msgid "Press %1 to release mouse"
 msgstr "Appuyer sur %1 pour libérer la souris"
 
 msgid "Press %1 to release input"
-msgstr ""
+msgstr "Appuyez sur %1 pour libérer les entrées"
 
 msgid "Press %1 or middle button to release mouse"
 msgstr "Appuyer sur %1 ou le bouton central pour libérer la souris"
 
 msgid "Press %1 or side button to release mouse"
-msgstr ""
+msgstr "Appuyez sur %1 ou sur le bouton latéral pour libérer la souris"
 
 msgid "File"
 msgstr "Fichier"
@@ -1514,6 +1563,9 @@ msgstr "Aucun"
 msgid "%1 MB (CHS: %2, %3, %4)"
 msgstr "%1 Mo (CTS : %2, %3, %4)"
 
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 Mo, CTS : %2, %3, %4)"
+
 msgid "Floppy %1 (%2): %3"
 msgstr "Disquette %1 (%2) : %3"
 
@@ -1548,40 +1600,43 @@ msgid "MO images"
 msgstr "Images magnéto-optiques"
 
 msgid "MD DATA images"
-msgstr ""
+msgstr "Images MD DATA"
 
 msgid "&MD DATA %1 (%2): %3"
-msgstr ""
+msgstr "&MD DATA %1 (%2) : %3"
 
 msgid "MD DATA %1 (%2): %3"
-msgstr ""
+msgstr "MD DATA %1 (%2) : %3"
 
 msgid "Welcome to 86Box!"
 msgstr "Bienvenue dans 86Box !"
+
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr "<html><head/><body><h1>Bienvenue dans 86Box !</h1><p>Pour commencer, <a href=\"#newmachine\">créez une nouvelle machine</a>.</p></body></html>"
 
 msgid "Internal device"
 msgstr "Dispositif interne"
 
 msgid "Do not touch unless you know what you're doing."
-msgstr ""
+msgstr "Ne pas toucher sauf si vous savez ce que vous faites."
 
 msgid "Clear a switch to use the corresponding datasheet behavior."
-msgstr ""
+msgstr "Décochez un commutateur pour utiliser le comportement correspondant de la fiche technique."
 
 msgid "I know what I'm doing"
-msgstr ""
+msgstr "Je sais ce que je fais"
 
 msgid "Driver compatibility"
-msgstr ""
+msgstr "Compatibilité des pilotes"
 
 msgid "Advanced settings differ from their defaults."
-msgstr ""
+msgstr "Les réglages avancés diffèrent de leurs valeurs par défaut."
 
 msgid "NEC PC-9872 mouse"
-msgstr ""
+msgstr "Souris NEC PC-9872"
 
 msgid "External"
-msgstr ""
+msgstr "Externe"
 
 msgid "&File"
 msgstr "&Fichier"
@@ -1605,94 +1660,94 @@ msgid "No ROMs found"
 msgstr "Pas de ROMs trouvées"
 
 msgid "Unsupported Hardware"
-msgstr ""
+msgstr "Matériel non pris en charge"
 
 msgid "Hardware in this machine profile is not supported by this current build of 86Box."
-msgstr ""
+msgstr "Du matériel de ce profil de machine n'est pas pris en charge par cette version de 86Box."
 
 msgid "(and %i others)"
-msgstr ""
+msgstr "(et %i autres)"
 
 msgid "Loading the configuration anyway will replace the machine and overwrite the existing configuration."
-msgstr ""
+msgstr "Charger quand même la configuration remplacera la machine et écrasera la configuration existante."
 
 msgid "Loading the configuration anyway will remove these components and overwrite the existing configuration."
-msgstr ""
+msgstr "Charger quand même la configuration supprimera ces composants et écrasera la configuration existante."
 
 msgid "Loading the configuration anyway will replace the machine, remove the other components and overwrite the existing configuration."
-msgstr ""
+msgstr "Charger quand même la configuration remplacera la machine, supprimera les autres composants et écrasera la configuration existante."
 
 msgid "Do you want to continue?"
-msgstr ""
+msgstr "Voulez-vous continuer ?"
 
 msgid "Machine type \"%s\""
-msgstr ""
+msgstr "Type de machine « %s »"
 
 msgid "Video card \"%s\""
-msgstr ""
+msgstr "Carte vidéo « %s »"
 
 msgid "Keyboard \"%s\""
-msgstr ""
+msgstr "Clavier « %s »"
 
 msgid "Mouse \"%s\""
-msgstr ""
+msgstr "Souris « %s »"
 
 msgid "Tablet \"%s\""
-msgstr ""
+msgstr "Tablette « %s »"
 
 msgid "Joystick \"%s\""
-msgstr ""
+msgstr "Joystick « %s »"
 
 msgid "Sound card \"%s\""
-msgstr ""
+msgstr "Carte son « %s »"
 
 msgid "MIDI output device \"%s\""
-msgstr ""
+msgstr "Périphérique de sortie MIDI « %s »"
 
 msgid "MIDI input device \"%s\""
-msgstr ""
+msgstr "Périphérique d'entrée MIDI « %s »"
 
 msgid "Network card \"%s\""
-msgstr ""
+msgstr "Carte réseau « %s »"
 
 msgid "Serial port device \"%s\""
-msgstr ""
+msgstr "Périphérique de port série « %s »"
 
 msgid "Parallel port device \"%s\""
-msgstr ""
+msgstr "Périphérique de port parallèle « %s »"
 
 msgid "Game port \"%s\""
-msgstr ""
+msgstr "Port de jeu « %s »"
 
 msgid "SCSI card \"%s\""
-msgstr ""
+msgstr "Carte SCSI « %s »"
 
 msgid "Floppy controller \"%s\""
-msgstr ""
+msgstr "Contrôleur de disquette « %s »"
 
 msgid "Disk controller \"%s\""
-msgstr ""
+msgstr "Contrôleur de disque « %s »"
 
 msgid "CD-ROM interface \"%s\""
-msgstr ""
+msgstr "Interface CD-ROM « %s »"
 
 msgid "Memory expansion card \"%s\""
-msgstr ""
+msgstr "Carte d'extension mémoire « %s »"
 
 msgid "ROM expansion card \"%s\""
-msgstr ""
+msgstr "Carte d'extension ROM « %s »"
 
 msgid "RTC card \"%s\""
-msgstr ""
+msgstr "Carte RTC « %s »"
 
 msgid "The image \"%s\" exceeds the maximum capacity of this drive and will be ignored."
-msgstr ""
+msgstr "L'image « %s » dépasse la capacité maximale de ce lecteur et sera ignorée."
 
 msgid "%s was not connected: every USB port of this machine is in use."
-msgstr ""
+msgstr "%s n'a pas été connecté : tous les ports USB de cette machine sont utilisés."
 
 msgid "%s was not connected: this machine has no USB controller that can take devices."
-msgstr ""
+msgstr "%s n'a pas été connecté : cette machine n'a aucun contrôleur USB pouvant accueillir des périphériques."
 
 msgid "Do you want to save the settings?"
 msgstr "Voulez-vous sauvegarder les paramètres ?"
@@ -1735,193 +1790,193 @@ msgid "CD-ROM images"
 msgstr "Images CD-ROM"
 
 msgid "DVD-RAM images"
-msgstr ""
+msgstr "Images DVD-RAM"
 
 msgid "DVD-RAM image"
-msgstr ""
+msgstr "Image DVD-RAM"
 
 msgid "ISO DVD-RAM images"
-msgstr ""
+msgstr "Images ISO DVD-RAM"
 
 msgid "Raw DVD-RAM images"
-msgstr ""
+msgstr "Images DVD-RAM brutes"
 
 msgid "PD cartridge image"
-msgstr ""
+msgstr "Image de cartouche PD"
 
 msgid "PD cartridge images"
-msgstr ""
+msgstr "Images de cartouche PD"
 
 msgid "&New CD-R image…"
-msgstr ""
+msgstr "&Nouvelle image CD-R…"
 
 msgid "New CD-R&W image…"
-msgstr ""
+msgstr "Nouvelle image CD-R&W…"
 
 msgid "New &DVD-RAM image…"
-msgstr ""
+msgstr "Nouvelle image &DVD-RAM…"
 
 msgid "New &PD cartridge image…"
-msgstr ""
+msgstr "Nouvelle image de cartouche &PD…"
 
 msgid "CD-RW image"
-msgstr ""
+msgstr "Image CD-RW"
 
 msgid "CD-R image"
-msgstr ""
+msgstr "Image CD-R"
 
 msgid "Aaru images"
-msgstr ""
+msgstr "Images Aaru"
 
 msgid "Unable to create image"
-msgstr ""
+msgstr "Impossible de créer l'image"
 
 msgid "The DVD-RAM image could not be created:\n%1"
-msgstr ""
+msgstr "L'image DVD-RAM n'a pas pu être créée :\n%1"
 
 msgid "The PD cartridge image could not be created:\n%1"
-msgstr ""
+msgstr "L'image de cartouche PD n'a pas pu être créée :\n%1"
 
 msgid "%1 Device Configuration"
 msgstr "Configuration du dispositif %1"
 
 msgid "Advanced"
-msgstr ""
+msgstr "Avancé"
 
 msgid "Compatibility"
-msgstr ""
+msgstr "Compatibilité"
 
 msgid "Host keyboard mapping"
-msgstr ""
+msgstr "Mappage du clavier hôte"
 
 msgid "PC-98 key positions"
-msgstr ""
+msgstr "Positions des touches PC-98"
 
 msgid "US ANSI symbols (PC-98 keymap)"
-msgstr ""
+msgstr "Symboles US ANSI (disposition PC-98)"
 
 msgid "US ANSI symbols (Plamo Linux)"
-msgstr ""
+msgstr "Symboles US ANSI (Plamo Linux)"
 
 msgid "Initialize memory switch on boot (SW3)"
-msgstr ""
+msgstr "Initialiser le commutateur mémoire au démarrage (SW3)"
 
 msgid "Onboard FM sound (SW7)"
-msgstr ""
+msgstr "Son FM intégré (SW7)"
 
 msgid "Floppy port switching (SW3-1)"
-msgstr ""
+msgstr "Commutation du port de disquette (SW3-1)"
 
 msgid "Automatic port exchange"
-msgstr ""
+msgstr "Échange automatique des ports"
 
 msgid "Fixed port range"
-msgstr ""
+msgstr "Plage de ports fixe"
 
 msgid "Floppy density preference (SW3-2)"
-msgstr ""
+msgstr "Densité de disquette préférée (SW3-2)"
 
 msgid "From configured drives"
-msgstr ""
+msgstr "Selon les lecteurs configurés"
 
 msgid "1 MB (2HD)"
-msgstr ""
+msgstr "1 Mo (2HD)"
 
 msgid "640 KB (2DD)"
-msgstr ""
+msgstr "640 Ko (2DD)"
 
-msgid "Skip BIOS timer checks (CPU upgrades)"
+msgid "CPU mode"
 msgstr ""
 
 msgid "NEC PC-9801-27 SASI interface"
-msgstr ""
+msgstr "Interface SASI NEC PC-9801-27"
 
 msgid "I/O base"
-msgstr ""
+msgstr "Base E/S"
 
 msgid "FreeDOS(98) boot compatibility"
-msgstr ""
+msgstr "Compatibilité de démarrage FreeDOS(98)"
 
 msgid "Unit 0 drive type switches"
-msgstr ""
+msgstr "Commutateurs de type de lecteur de l'unité 0"
 
 msgid "Automatic from image"
-msgstr ""
+msgstr "Automatique selon l'image"
 
 msgid "Disconnected"
-msgstr ""
+msgstr "Déconnecté"
 
 msgid "Unit 1 drive type switches"
-msgstr ""
+msgstr "Commutateurs de type de lecteur de l'unité 1"
 
 msgid "BIOS ROM address switches"
-msgstr ""
+msgstr "Commutateurs d'adresse de la ROM BIOS"
 
 msgid "IRQ 13 (PC-98 mouse clock)"
-msgstr ""
+msgstr "IRQ 13 (horloge souris PC-98)"
 
 msgid "Host SCSI ID"
-msgstr ""
+msgstr "ID SCSI de l'hôte"
 
 msgid "DMA channel"
-msgstr ""
+msgstr "Canal DMA"
 
 msgid "Channel 0"
-msgstr ""
+msgstr "Canal 0"
 
 msgid "Channel 2"
-msgstr ""
+msgstr "Canal 2"
 
 msgid "Channel 3"
-msgstr ""
+msgstr "Canal 3"
 
 msgid "Port base (JP6A4)"
-msgstr ""
+msgstr "Base du port (JP6A4)"
 
 msgid "Interrupt level (JP6A1/JP6A3)"
-msgstr ""
+msgstr "Niveau d'interruption (JP6A1/JP6A3)"
 
 msgid "Sound BIOS address (JP6A2)"
-msgstr ""
+msgstr "Adresse du BIOS son (JP6A2)"
 
 msgid "Port base (SW1)"
-msgstr ""
+msgstr "Base du port (SW1)"
 
 msgid "Interrupt level (SW3/SW4)"
-msgstr ""
+msgstr "Niveau d'interruption (SW3/SW4)"
 
 msgid "Chibi-oto ADPCM memory (256 KiB)"
-msgstr ""
+msgstr "Mémoire ADPCM Chibi-oto (256 Kio)"
 
 msgid "Sound BIOS at CC000H (SW2)"
-msgstr ""
+msgstr "BIOS son à CC000H (SW2)"
 
 msgid "Port base"
-msgstr ""
+msgstr "Base du port"
 
 msgid "Interrupt level"
-msgstr ""
+msgstr "Niveau d'interruption"
 
 msgid "20 MB (8-head)"
-msgstr ""
+msgstr "20 Mo (8 têtes)"
 
 msgid "20 MB (4-head)"
-msgstr ""
+msgstr "20 Mo (4 têtes)"
 
 msgid "Graphics GDC clock (SW2-8)"
-msgstr ""
+msgstr "Horloge GDC graphique (SW2-8)"
 
 msgid "2.5 MHz"
-msgstr ""
+msgstr "2,5 MHz"
 
 msgid "5 MHz"
-msgstr ""
+msgstr "5 MHz"
 
 msgid "Monitor in sleep mode"
 msgstr "Moniteur en mode veille"
 
 msgid "No signal"
-msgstr ""
+msgstr "Aucun signal"
 
 msgid "GLSL shaders"
 msgstr "Shaders GLSL"
@@ -2041,36 +2096,38 @@ msgid "Use regular expressions in search box"
 msgstr "Utilisez des expressions régulières dans le champ de recherche"
 
 msgid "Delete virtual machines to Recycle Bin"
-msgstr ""
+msgstr "Supprimer les machines virtuelles vers la Corbeille"
 
 msgid "Discord"
-msgstr ""
+msgstr "Discord"
 
 msgid "Show running machines in my Discord status"
-msgstr ""
+msgstr "Afficher les machines en cours d'exécution dans mon statut Discord"
 
 msgid "Details shown:"
-msgstr ""
+msgstr "Détails affichés :"
 
 msgid "Machine name and hardware"
-msgstr ""
+msgstr "Nom de la machine et matériel"
 
 msgid "Hardware only"
-msgstr ""
+msgstr "Matériel uniquement"
 
 msgid "No details"
-msgstr ""
+msgstr "Aucun détail"
 
 msgid "Using %1"
-msgstr ""
+msgstr "Utilisation de %1"
 
 msgid "%n machine(s) active"
 msgid_plural "%n machines active"
-msgstr[0] ""
+msgstr[0] "%n machine active"
+msgstr[1] "%n machines actives"
 
 msgid " (+%n more)"
 msgid_plural " (+%n more)"
-msgstr[0] ""
+msgstr[0] " (+%n autre)"
+msgstr[1] " (+%n autres)"
 
 msgid "%n machine(s) are currently active. Are you sure you want to exit the VM manager anyway?"
 msgid_plural "%n machines are currently active. Are you sure you want to exit the VM manager anyway?"
@@ -2171,10 +2228,10 @@ msgid "Select an icon"
 msgstr "Sélectionnez une icône"
 
 msgid "Use a custom icon:"
-msgstr ""
+msgstr "Utiliser une icône personnalisée :"
 
 msgid "Could not open the icon file."
-msgstr ""
+msgstr "Impossible d'ouvrir le fichier d'icône."
 
 msgid "C&lone…"
 msgstr "C&loner…"
@@ -2285,28 +2342,28 @@ msgid "&ACPI shutdown"
 msgstr "Arrêt &ACPI"
 
 msgid "Power off"
-msgstr ""
+msgstr "Éteindre"
 
 msgid "Power &off"
-msgstr ""
+msgstr "&Éteindre"
 
 msgid "Suspen&d"
-msgstr ""
+msgstr "Suspen&dre"
 
 msgid "Suspend"
-msgstr ""
+msgstr "Suspendre"
 
 msgid "Powering off the emulated machine may cause data loss. Are you sure you want to continue?"
-msgstr ""
+msgstr "Éteindre la machine émulée peut entraîner une perte de données. Voulez-vous vraiment continuer ?"
 
 msgid "Hard disk (%1)"
 msgstr "Disque dur (%1)"
 
 msgid "Board LED"
-msgstr ""
+msgstr "LED de la carte"
 
 msgid "Board LED %1"
-msgstr ""
+msgstr "LED %1 de la carte"
 
 msgid "Custom…"
 msgstr "Personnalisé…"
@@ -2378,11 +2435,11 @@ msgstr ""
 msgid "Block device detected"
 msgstr "Dispositif de blocs detecté"
 
-msgid "Detected block device: %1\nSize: %2 MB\nGeometry: %3 cylinders, %4 heads, %5 sectors"
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
 msgstr ""
 "Dispositif de blocs detecté : %1\n"
-"Taille : %2 MB\n"
-"Géométrie : %3 cylindres, %4 têtes, %5 secteurs"
+"Taille : %2 Mo\n"
+"Géométrie (CTS) : %3, %4, %5"
 
 msgid "Failed to write the disk image."
 msgstr "Ne faut pas possible écrire l'image disque."
@@ -2403,7 +2460,7 @@ msgid "HDX image"
 msgstr "Image HDX"
 
 msgid "Dynamic VHD images"
-msgstr ""
+msgstr "Images VHD dynamiques"
 
 msgid "Fixed-size VHD"
 msgstr "VHD de taille fixe"
@@ -2415,13 +2472,13 @@ msgid "Differencing VHD"
 msgstr "VHD différentiel"
 
 msgid "QCOW2 image"
-msgstr ""
+msgstr "Image QCOW2"
 
 msgid "QCOW2 images"
-msgstr ""
+msgstr "Images QCOW2"
 
 msgid "Differencing QCOW2 image"
-msgstr ""
+msgstr "Image QCOW2 différentielle"
 
 msgid "(N/A)"
 msgstr "(N.D.)"
@@ -2445,16 +2502,16 @@ msgid "Differencing VHD (.vhd)"
 msgstr "VHD différentiel (.vhd)"
 
 msgid "QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "Image QCOW2 (.qcow2)"
 
 msgid "Differencing QCOW2 image (.qcow2)"
-msgstr ""
+msgstr "Image QCOW2 différentielle (.qcow2)"
 
 msgid "Safe writes (QCOW2): order every write on the host disk; slower"
-msgstr ""
+msgstr "Écritures sécurisées (QCOW2) : ordonner chaque écriture sur le disque hôte ; plus lent"
 
 msgid "Keeps the image consistent if the host crashes or loses power, and makes the guest's cache flushes wait until its data is on the host disk."
-msgstr ""
+msgstr "Garde l'image cohérente si l'hôte plante ou perd l'alimentation, et fait attendre les vidages de cache de l'invité jusqu'à ce que ses données soient sur le disque hôte."
 
 msgid "Large blocks (2 MB)"
 msgstr "Grands blocs (2 Mo)"
@@ -2589,7 +2646,7 @@ msgid "Auto-pause on focus loss"
 msgstr "Pause automatique à perte de focus"
 
 msgid "Auto-pause on dialog boxes"
-msgstr ""
+msgstr "Pause automatique sur les boîtes de dialogue"
 
 msgid "WinBox is no longer supported"
 msgstr "WinBox n'est plus pris en charge"
@@ -2610,19 +2667,22 @@ msgid "Joystick configuration"
 msgstr "Configuration de manette"
 
 msgid "GamePad model"
-msgstr ""
+msgstr "Modèle de GamePad"
 
 msgid "Slots 3 and 4 are chained behind slots 1 and 2. A GamePad-I cannot host a chained controller."
-msgstr ""
+msgstr "Les emplacements 3 et 4 sont chaînés derrière les emplacements 1 et 2. Un GamePad-I ne peut pas accueillir de contrôleur chaîné."
 
 msgid "GamePad configuration"
-msgstr ""
+msgstr "Configuration du GamePad"
 
 msgid "GamePad-I in slot %1 cannot host a chained controller. The controller in slot %2 will not be available."
-msgstr ""
+msgstr "Le GamePad-I de l'emplacement %1 ne peut pas accueillir de contrôleur chaîné. Le contrôleur de l'emplacement %2 ne sera pas disponible."
 
 msgid "Device"
 msgstr "Dispositif"
+
+msgid "Triggers (combined)"
+msgstr "Gâchettes (combinées)"
 
 msgid "%1 (X axis)"
 msgstr "%1 (axe X)"
@@ -2631,25 +2691,25 @@ msgid "%1 (Y axis)"
 msgstr "%1 (axe Y)"
 
 msgid "No devices."
-msgstr ""
+msgstr "Aucun périphérique."
 
 msgid "Expansion bus devices"
-msgstr ""
+msgstr "Périphériques du bus d'extension"
 
 msgid "&Expansion bus devices…"
-msgstr ""
+msgstr "Périphériques du bus d'&extension…"
 
 msgid "Download file"
-msgstr ""
+msgstr "Télécharger le fichier"
 
 msgid "Main window monitor"
-msgstr ""
+msgstr "Moniteur de la fenêtre principale"
 
 msgid "Show non-&primary monitors"
 msgstr "Afficher les moniteurs non pr&imaires"
 
 msgid "Non-primary monitors"
-msgstr ""
+msgstr "Moniteurs non principaux"
 
 msgid "Open screenshots &folder…"
 msgstr "Ouvrir le do&ssier des captures d'écran…"
@@ -2952,10 +3012,10 @@ msgid "Host CD/DVD Drive (%1)"
 msgstr "Lecteur CD/DVD hôte (%1)"
 
 msgid "The drive is in use by another application. Close it and select the drive again."
-msgstr ""
+msgstr "Le lecteur est utilisé par une autre application. Fermez-la et sélectionnez à nouveau le lecteur."
 
 msgid "The drive cannot be opened. See the log for more information."
-msgstr ""
+msgstr "Le lecteur ne peut pas être ouvert. Consultez le journal pour plus d'informations."
 
 msgid "Unknown Bus"
 msgstr "Bus inconnu"
@@ -3087,7 +3147,7 @@ msgid "PS/55 Keyboard"
 msgstr "Clavier PS/55"
 
 msgid "USB Keyboard"
-msgstr ""
+msgstr "Clavier USB"
 
 msgid "Keys"
 msgstr "Touches"
@@ -3120,13 +3180,13 @@ msgid "PS/2 QuickPort Mouse"
 msgstr "Souris PS/2 QuickPort"
 
 msgid "USB Mouse"
-msgstr ""
+msgstr "Souris USB"
 
 msgid "3M MicroTouch (Serial)"
 msgstr "3M MicroTouch (série)"
 
 msgid "USB Tablet"
-msgstr ""
+msgstr "Tablette USB"
 
 msgid "Default Baud rate"
 msgstr "Vitesse de transmission par défaut"
@@ -3153,13 +3213,13 @@ msgid "System MIDI"
 msgstr "Système MIDI"
 
 msgid "USB Speaker"
-msgstr ""
+msgstr "Haut-parleur USB"
 
 msgid "MIDI Input Device"
 msgstr "Dispositif d'entrée MIDI"
 
 msgid "Emulate MIDI cable delay"
-msgstr ""
+msgstr "Émuler le délai du câble MIDI"
 
 msgid "BIOS file"
 msgstr "Fichier BIOS"
@@ -3306,7 +3366,7 @@ msgid "Output Gain"
 msgstr "Gain sortie"
 
 msgid "ROM folder"
-msgstr ""
+msgstr "Dossier ROM"
 
 msgid "Chorus"
 msgstr "Chœur"
@@ -3414,7 +3474,7 @@ msgid "Host ID"
 msgstr "ID de l'hôte"
 
 msgid "Host"
-msgstr ""
+msgstr "Hôte"
 
 msgid "FDC Address"
 msgstr "Adresse FDC"
@@ -3450,25 +3510,25 @@ msgid "SB Address"
 msgstr "Adresse SB"
 
 msgid "SB Address (SW1-3)"
-msgstr ""
+msgstr "Adresse SB (SW1-3)"
 
 msgid "SB IRQ (SW4-5)"
-msgstr ""
+msgstr "IRQ SB (SW4-5)"
 
 msgid "Initial DMA"
-msgstr ""
+msgstr "DMA initial"
 
 msgid "Enable OPN (SW6, JP4/JP5)"
-msgstr ""
+msgstr "Activer OPN (SW6, JP4/JP5)"
 
 msgid "OPN Address (SW7)"
-msgstr ""
+msgstr "Adresse OPN (SW7)"
 
 msgid "OPN IRQ (SW8-9)"
-msgstr ""
+msgstr "IRQ OPN (SW8-9)"
 
 msgid "Enable ASP (JP2/JP3)"
-msgstr ""
+msgstr "Activer ASP (JP2/JP3)"
 
 msgid "Adlib Address"
 msgstr "Adresse Adlib"
@@ -3478,6 +3538,9 @@ msgstr "Utilisez le paramètre de l'EEPROM"
 
 msgid "RTC IRQ"
 msgstr "IRQ du horloge en temps réel"
+
+msgid "GLaTICK BIOS extension"
+msgstr "Extension BIOS GLaTICK"
 
 msgid "RTC Port Address"
 msgstr "Addresse du port du horloge en temps réel"
@@ -3510,7 +3573,7 @@ msgid "Control PC speaker"
 msgstr "Contrôler le haut-parleur du PC"
 
 msgid "Control MIDI volume"
-msgstr ""
+msgstr "Contrôler le volume MIDI"
 
 msgid "Memory size"
 msgstr "Taille mémoire"
@@ -3522,10 +3585,10 @@ msgid "Codec"
 msgstr "Codec"
 
 msgid "Enable legacy audio at power-on"
-msgstr ""
+msgstr "Activer l'audio hérité à la mise sous tension"
 
 msgid "Connect SB-Link cable with supported boards"
-msgstr ""
+msgstr "Connecter le câble SB-Link avec les cartes prises en charge"
 
 msgid "Enable 0x04 \"Exit 86Box\" command"
 msgstr "Activer la commande 0x04 « Sortir de 86Box »"
@@ -3546,7 +3609,7 @@ msgid "Snow emulation"
 msgstr "Émulation de neige"
 
 msgid "Display Enhancement Board (GO329)"
-msgstr ""
+msgstr "Display Enhancement Board (GO329)"
 
 msgid "Monitor type"
 msgstr "Type de moniteur"
@@ -3603,7 +3666,7 @@ msgid "Start Address"
 msgstr "Adresse de départ"
 
 msgid "Allow RAM up to the system ROM"
-msgstr ""
+msgstr "Autoriser la RAM jusqu'à la ROM système"
 
 msgid "Contiguous Size"
 msgstr "Taille contiguë"
@@ -3636,106 +3699,115 @@ msgid "EMS 2 Memory Size"
 msgstr "Taille de la mémoire EMS 2"
 
 msgid "Range 1 start address (KB)"
-msgstr ""
+msgstr "Adresse de début de la plage 1 (Ko)"
 
 msgid "Range 1 size (KB, 0 = none)"
-msgstr ""
+msgstr "Taille de la plage 1 (Ko, 0 = aucune)"
 
 msgid "Range 2 start address (KB)"
-msgstr ""
+msgstr "Adresse de début de la plage 2 (Ko)"
 
 msgid "Range 2 size (KB, 0 = none)"
-msgstr ""
+msgstr "Taille de la plage 2 (Ko, 0 = aucune)"
 
 msgid "EMS Fast Mode (16-bit EMS)"
-msgstr ""
+msgstr "Mode rapide EMS (EMS 16 bits)"
 
 msgid "Off (8-bit)"
-msgstr ""
+msgstr "Désactivé (8 bits)"
 
 msgid "On (16-bit)"
-msgstr ""
+msgstr "Activé (16 bits)"
 
 msgid "Dual Page Mode"
-msgstr ""
+msgstr "Mode double page"
 
 msgid "Conventional Memory Starting Address"
-msgstr ""
+msgstr "Adresse de début de la mémoire conventionnelle"
 
 msgid "Memory used for Base 640K"
-msgstr ""
+msgstr "Mémoire utilisée pour les 640 Ko de base"
 
 msgid "Up to 256K"
-msgstr ""
+msgstr "Jusqu'à 256 Ko"
 
 msgid "Up to 512K"
-msgstr ""
+msgstr "Jusqu'à 512 Ko"
 
 msgid "Up to 768K"
-msgstr ""
+msgstr "Jusqu'à 768 Ko"
 
 msgid "Conventional Memory"
-msgstr ""
+msgstr "Mémoire conventionnelle"
 
 msgid "260H (default)"
-msgstr ""
+msgstr "260H (par défaut)"
 
 msgid "Fill base memory from (KB, 0 = no fill)"
-msgstr ""
+msgstr "Remplir la mémoire de base à partir de (Ko, 0 = aucun remplissage)"
+
+msgid "Fill base memory from (KB)"
+msgstr "Remplir la mémoire de base à partir de (Ko)"
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr "Début de la mémoire conventionnelle en Ko (640 = aucune)"
+
+msgid "Conventional fill"
+msgstr "Remplissage conventionnel"
 
 msgid "Extended memory start (KB)"
-msgstr ""
+msgstr "Début de la mémoire étendue (Ko)"
 
 msgid "Extended memory size (KB)"
-msgstr ""
+msgstr "Taille de la mémoire étendue (Ko)"
 
 msgid "EMS transfer width"
-msgstr ""
+msgstr "Largeur de transfert EMS"
 
 msgid "Board control address"
-msgstr ""
+msgstr "Adresse de contrôle de la carte"
 
 msgid "I/O address (switches)"
-msgstr ""
+msgstr "Adresse E/S (commutateurs)"
 
 msgid "I/O address (new EEPROM)"
-msgstr ""
+msgstr "Adresse E/S (nouvelle EEPROM)"
 
 msgid "268H (factory)"
-msgstr ""
+msgstr "268H (usine)"
 
 msgid "Bus (PC selection plug)"
-msgstr ""
+msgstr "Bus (cavalier de sélection PC)"
 
 msgid "8-bit (plug fitted)"
-msgstr ""
+msgstr "8 bits (cavalier posé)"
 
 msgid "16-bit (no plug)"
-msgstr ""
+msgstr "16 bits (sans cavalier)"
 
 msgid "Conventional fill (new EEPROM)"
-msgstr ""
+msgstr "Remplissage conventionnel (nouvelle EEPROM)"
 
 msgid "Extended memory start KB (new EEPROM, 0 = none)"
-msgstr ""
+msgstr "Début de la mémoire étendue en Ko (nouvelle EEPROM, 0 = aucune)"
 
 msgid "Extended memory size KB (new EEPROM)"
-msgstr ""
+msgstr "Taille de la mémoire étendue en Ko (nouvelle EEPROM)"
 
 msgid "ASIC revision"
-msgstr ""
+msgstr "Révision de l'ASIC"
 
 msgid "Rev 1 (512K extended granularity)"
-msgstr ""
+msgstr "Rév. 1 (granularité étendue de 512 Ko)"
 
 msgid "Rev 2 (128K extended granularity)"
-msgstr ""
+msgstr "Rév. 2 (granularité étendue de 128 Ko)"
 
 msgid "6MB Piggyback Option"
-msgstr ""
+msgstr "Option Piggyback 6 Mo"
 
 msgid "Board number (jumper E9-E12)"
-msgstr ""
+msgstr "Numéro de carte (cavalier E9-E12)"
 
 msgid "Address for > 2 MB"
 msgstr "Adresse pour > 2 MB"
@@ -4148,9 +4220,8 @@ msgstr "É&jecter %1"
 msgid "&Unmute"
 msgstr "&Réactiver son"
 
-#, fuzzy
 msgid "Exact 80-bit FPU arithmetic (SoftFloat)"
-msgstr "FPU Softfloat"
+msgstr "Arithmétique FPU précise sur 80 bits (SoftFloat)"
 
 msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[Générique] Disque RAM (vitesse maximale)"
@@ -4231,7 +4302,7 @@ msgid "Ask for confirmation before quitting"
 msgstr "Demander confirmation avant de quitter"
 
 msgid "Precache CHD files into memory"
-msgstr ""
+msgstr "Précharger les fichiers CHD en mémoire"
 
 msgid "Options"
 msgstr "Options"
@@ -4243,34 +4314,34 @@ msgid "Model:"
 msgstr "Modèle :"
 
 msgid "Brand:"
-msgstr ""
+msgstr "Marque :"
 
 msgid "Revision:"
-msgstr ""
+msgstr "Révision :"
 
 msgid "[Generic HDD] Device Configuration"
-msgstr ""
+msgstr "[HDD générique] Configuration du périphérique"
 
 msgid "Failed to initialize Vulkan renderer."
 msgstr "Impossible d’initialiser le moteur de rendu Vulkan."
 
 msgid "Failed to create Vulkan 1.3 instance."
-msgstr ""
+msgstr "Échec de la création de l'instance Vulkan 1.3."
 
 msgid "No usable Vulkan physical devices found."
-msgstr ""
+msgstr "Aucun périphérique physique Vulkan utilisable trouvé."
 
 msgid "No Vulkan-capable physical devices found."
-msgstr ""
+msgstr "Aucun périphérique physique compatible Vulkan trouvé."
 
 msgid "librashader not found. Shaders will not be available."
-msgstr ""
+msgstr "librashader introuvable. Les shaders ne seront pas disponibles."
 
 msgid "Vulkan device lost."
-msgstr ""
+msgstr "Périphérique Vulkan perdu."
 
 msgid "Vulkan surface lost."
-msgstr ""
+msgstr "Surface Vulkan perdue."
 
 msgid "GLSL Error"
 msgstr "Erreur GLSL"
@@ -4318,7 +4389,7 @@ msgid "Key bindings"
 msgstr "Raccourcis clavier"
 
 msgid "VM Manager"
-msgstr ""
+msgstr "Gestionnaire de VM"
 
 msgid "Action"
 msgstr "Action"
@@ -4366,10 +4437,10 @@ msgid "Toggle mute"
 msgstr "Activer/désactiver le mode silencieux"
 
 msgid "Toggle on-screen display"
-msgstr ""
+msgstr "Basculer l'affichage à l'écran"
 
 msgid "Toggle &on-screen display"
-msgstr ""
+msgstr "Basculer l'affichage à l'&écran"
 
 msgid "Text files"
 msgstr "Fichiers texte"
@@ -4527,7 +4598,7 @@ msgid "Monitor EDID"
 msgstr "Écran EDID"
 
 msgid "VGA Interrupt"
-msgstr ""
+msgstr "Interruption VGA"
 
 msgid "Export…"
 msgstr "Exporter…"
@@ -4536,7 +4607,7 @@ msgid "Export EDID"
 msgstr "Exporter l'EDID"
 
 msgid "EDID file \"%s\" is invalid."
-msgstr ""
+msgstr "Le fichier EDID « %s » est invalide."
 
 msgid "EDID file \"%s\" is too large."
 msgstr "Le fichier EDID « %s » est trop volumineux."
@@ -4557,13 +4628,13 @@ msgid "Dark"
 msgstr "Sombre"
 
 msgid "Style:"
-msgstr ""
+msgstr "Style :"
 
 msgid "Windows Native"
-msgstr ""
+msgstr "Windows natif"
 
 msgid "Windows Classic"
-msgstr ""
+msgstr "Windows classique"
 
 msgid "Force interpretation"
 msgstr "Forcer l'interprétation"
@@ -4584,10 +4655,10 @@ msgid "Fast forward"
 msgstr "Avance rapide"
 
 msgid "&Non-maskable interrupt"
-msgstr ""
+msgstr "Interruption &non masquable"
 
 msgid "Non-maskable interrupt"
-msgstr ""
+msgstr "Interruption non masquable"
 
 msgid "To change the system directory, stop all running machines."
 msgstr "Pour modifier le répertoire système, arrêtez toutes les machines en cours d'exécution."
@@ -4605,13 +4676,13 @@ msgid "System Default"
 msgstr "Défaut du système"
 
 msgid "Resampler:"
-msgstr ""
+msgstr "Rééchantillonneur :"
 
 msgid "fastest, lowest quality"
-msgstr ""
+msgstr "le plus rapide, qualité la plus basse"
 
 msgid "slowest, best quality"
-msgstr ""
+msgstr "le plus lent, meilleure qualité"
 
 msgid "Unable to open image or folder \"%s\"."
 msgstr "Impossible d'ouvrir l'image / le dossier \"%s\"."
@@ -4632,7 +4703,7 @@ msgstr ""
 "de Daemon Tools."
 
 msgid "Unable to load image \"%s\": %1 is missing, which is required for Aaru format image support."
-msgstr ""
+msgstr "Impossible de charger l'image « %s » : %1 est manquant, ce qui est requis pour la prise en charge des images au format Aaru."
 
 msgid "The DVD image \"%s\" has been inserted into a drive that does not support DVD media and will be ignored."
 msgstr ""
@@ -4672,7 +4743,7 @@ msgstr "Canal droit"
 msgid "Allow Flash BIOS Updates"
 msgstr "Permettre la mise à jour du BIOS via Flash"
 
-msgid "Parallel Port"
+msgid "Parallel port"
 msgstr "Port parallèle"
 
 msgid "Paper Size"
@@ -4688,13 +4759,13 @@ msgid "B4 (sideways)"
 msgstr "B4 (de côté)"
 
 msgid "A4 (sideways)"
-msgstr ""
+msgstr "A4 (paysage)"
 
 msgid "Continuous, 10 x 11 inches"
-msgstr ""
+msgstr "Continu, 10 x 11 pouces"
 
 msgid "Continuous, 15 x 11 inches"
-msgstr ""
+msgstr "Continu, 15 x 11 pouces"
 
 msgid "Quality"
 msgstr "Qualité"
@@ -4705,17 +4776,20 @@ msgstr "Brouillon"
 msgid "(Near) Letter"
 msgstr "(Presque) Lettre"
 
+msgid "Draft font"
+msgstr "Police du brouillon"
+
 msgid "Auto LF"
 msgstr "Saut de ligne automatique"
 
 msgid "Mincho font"
-msgstr ""
+msgstr "Police Mincho"
 
 msgid "Gothic font"
-msgstr ""
+msgstr "Police Gothic"
 
 msgid "ESC/P (Japanese)"
-msgstr ""
+msgstr "ESC/P (japonais)"
 
 msgid "Tandy PSSJ Clone"
 msgstr "Clone du PSSJ Tandy"
@@ -4793,2214 +4867,2256 @@ msgid "938 (Traditional Chinese)"
 msgstr "938 (chinois traditionnel)"
 
 msgid "Enable audio input (mic/line-in)"
-msgstr ""
+msgstr "Activer l'entrée audio (micro/ligne)"
 
 msgid "Audio input device:"
-msgstr ""
+msgstr "Périphérique d'entrée audio :"
 
 msgid "Audio input sample rate:"
-msgstr ""
+msgstr "Fréquence d'échantillonnage de l'entrée audio :"
 
 msgid "Rate the host input capture device is opened at.\n\n44100 divides evenly by SB16/AWE32 rates of 44.1/22/11 kHz."
-msgstr ""
+msgstr "Fréquence à laquelle le périphérique de capture d'entrée de l'hôte est ouvert.\n\n44100 se divise exactement par les fréquences SB16/AWE32 de 44,1/22/11 kHz."
 
 msgid "CGA lightpen"
-msgstr ""
+msgstr "Crayon optique CGA"
 
 msgid "Luminance threshold (%)"
-msgstr ""
+msgstr "Seuil de luminance (%)"
 
 msgid "VFIO: Could not open /dev/vfio/vfio: %s. Make sure the vfio-pci module is loaded."
-msgstr ""
+msgstr "VFIO : impossible d'ouvrir /dev/vfio/vfio : %s. Assurez-vous que le module vfio-pci est chargé."
 
 msgid "VFIO %s: Invalid device location."
-msgstr ""
+msgstr "VFIO %s : emplacement de périphérique invalide."
 
 msgid "VFIO %s: Device not found."
-msgstr ""
+msgstr "VFIO %s : périphérique introuvable."
 
 msgid "VFIO %s: Device has no IOMMU group. Make sure VT-d or IOMMU is enabled on your system."
-msgstr ""
+msgstr "VFIO %s : le périphérique n'a pas de groupe IOMMU. Assurez-vous que VT-d ou IOMMU est activé sur votre système."
 
 msgid "VFIO %s: Device is not bound to vfio-pci."
-msgstr ""
+msgstr "VFIO %s : le périphérique n'est pas lié à vfio-pci."
 
 msgid "VFIO %s: Could not open IOMMU group %d: %s"
-msgstr ""
+msgstr "VFIO %s : impossible d'ouvrir le groupe IOMMU %d : %s"
 
 msgid "VFIO %s: IOMMU group %d is not viable. All devices in the group must be bound to vfio-pci."
-msgstr ""
+msgstr "VFIO %s : le groupe IOMMU %d n'est pas viable. Tous les périphériques du groupe doivent être liés à vfio-pci."
 
 msgid "VFIO: Could not map guest memory for DMA: %s. The locked memory limit (ulimit -l) may be too low."
-msgstr ""
+msgstr "VFIO : impossible de mapper la mémoire invitée pour le DMA : %s. La limite de mémoire verrouillée (ulimit -l) est peut-être trop basse."
 
 msgid "VFIO %s: Could not read ROM file \"%s\"; using the device's own ROM."
-msgstr ""
+msgstr "VFIO %s : impossible de lire le fichier ROM « %s » ; utilisation de la ROM propre au périphérique."
 
 msgid "VFIO %s: Could not read ROM file \"%s\"; the ROM is disabled."
-msgstr ""
+msgstr "VFIO %s : impossible de lire le fichier ROM « %s » ; la ROM est désactivée."
 
 msgid "VFIO %s: The ROM looks invalid. A custom ROM can be loaded through the VFIO settings."
-msgstr ""
+msgstr "VFIO %s : la ROM semble invalide. Une ROM personnalisée peut être chargée via les réglages VFIO."
 
 msgid "VFIO: These devices must be bound to vfio-pci, which requires administrator rights:\n\n%s\nBind them now?"
-msgstr ""
+msgstr "VFIO : ces périphériques doivent être liés à vfio-pci, ce qui nécessite des droits d'administrateur :\n\n%s\nLes lier maintenant ?"
 
 msgid "VFIO: Administrator rights are required to give 86Box access to the passed-through devices. Continue?"
-msgstr ""
+msgstr "VFIO : des droits d'administrateur sont requis pour donner à 86Box l'accès aux périphériques en passthrough. Continuer ?"
 
 msgid "These devices were not selected, but share an IOMMU group with a selected device, so they will be bound as well:"
-msgstr ""
+msgstr "Ces périphériques n'ont pas été sélectionnés, mais partagent un groupe IOMMU avec un périphérique sélectionné ; ils seront donc également liés :"
 
 msgid "VFIO %s: IOMMU group %d also contains %s, which the host needs. The group will not be bound to vfio-pci."
-msgstr ""
+msgstr "VFIO %s : le groupe IOMMU %d contient aussi %s, dont l'hôte a besoin. Le groupe ne sera pas lié à vfio-pci."
 
 msgid "VFIO: Could not prepare the devices for passthrough:\n%s"
-msgstr ""
+msgstr "VFIO : impossible de préparer les périphériques pour le passthrough :\n%s"
 
 msgid "VFIO: Administrator rights could not be requested. To prepare the devices for passthrough, run this command, then hard reset:\n\n%s"
-msgstr ""
+msgstr "VFIO : les droits d'administrateur n'ont pas pu être demandés. Pour préparer les périphériques pour le passthrough, exécutez cette commande, puis effectuez une réinitialisation matérielle :\n\n%s"
 
 msgid "Prepare PCI devices for VFIO passthrough"
-msgstr ""
+msgstr "Préparer les périphériques PCI pour le passthrough VFIO"
 
 msgid "Authentication is required to prepare PCI devices for passthrough to 86Box."
-msgstr ""
+msgstr "Une authentification est requise pour préparer les périphériques PCI pour le passthrough vers 86Box."
 
 msgid "Disabled"
-msgstr ""
+msgstr "Désactivé"
 
 msgid "Unlimited capacity"
-msgstr ""
+msgstr "Capacité illimitée"
 
 msgid "CD speed:"
-msgstr ""
+msgstr "Vitesse CD :"
 
 msgid "DVD speed:"
-msgstr ""
+msgstr "Vitesse DVD :"
 
 msgid "HD/BD speed:"
-msgstr ""
+msgstr "Vitesse HD/BD :"
 
 msgid "Software-initiated poweroff device (IBM 5140)"
-msgstr ""
+msgstr "Périphérique d'extinction commandé par logiciel (IBM 5140)"
 
 msgid "Memory &viewer"
-msgstr ""
+msgstr "&Visionneuse de mémoire"
 
 msgid "The emulator is busy; the memory view was not updated."
-msgstr ""
+msgstr "L'émulateur est occupé ; la vue mémoire n'a pas été mise à jour."
 
 msgid "The match is not on mapped memory; the selection and the view did not move."
-msgstr ""
+msgstr "La correspondance n'est pas dans la mémoire mappée ; la sélection et la vue n'ont pas bougé."
 
 msgid "Only RAM and video memory can be written."
-msgstr ""
+msgstr "Seules la RAM et la mémoire vidéo peuvent être écrites."
 
 msgid "not written (not writable RAM or video memory, or the emulator is busy)."
-msgstr ""
+msgstr "non écrit (ni RAM ni mémoire vidéo inscriptible, ou l'émulateur est occupé)."
 
 msgid "The emulator is busy; try again."
-msgstr ""
+msgstr "L'émulateur est occupé ; réessayez."
 
 msgid "Copied %1 bytes from %2 to the clipboard"
-msgstr ""
+msgstr "%1 octets copiés depuis %2 vers le presse-papiers"
 
 msgid " (%1 could not be read)"
-msgstr ""
+msgstr " (%1 n'ont pas pu être lus)"
 
 msgid " of a %1 byte selection"
-msgstr ""
+msgstr " d'une sélection de %1 octets"
 
 msgid "There is no mapped memory to search."
-msgstr ""
+msgstr "Aucune mémoire mappée à rechercher."
 
 msgid "There is no mapped memory in the requested range."
-msgstr ""
+msgstr "Aucune mémoire mappée dans la plage demandée."
 
 msgid "The search is limited to %1 bytes."
-msgstr ""
+msgstr "La recherche est limitée à %1 octets."
 
 msgid "Searching memory…"
-msgstr ""
+msgstr "Recherche dans la mémoire…"
 
 msgid "The search was cancelled. The selection did not move."
-msgstr ""
+msgstr "La recherche a été annulée. La sélection n'a pas bougé."
 
 msgid "Found at %1."
-msgstr ""
+msgstr "Trouvé à %1."
 
 msgid "Not found. The selection did not move."
-msgstr ""
+msgstr "Introuvable. La sélection n'a pas bougé."
 
 msgid "Fill selection"
-msgstr ""
+msgstr "Remplir la sélection"
 
 msgid "Fill %1 bytes from %2 with (hex):"
-msgstr ""
+msgstr "Remplir %1 octets à partir de %2 avec (hex) :"
 
 msgid "Enter a hex byte from 00 to FF."
-msgstr ""
+msgstr "Saisissez un octet hexadécimal de 00 à FF."
 
 msgid "Filled %1 of %2 bytes with %3 (%4 were not writable RAM or video memory)."
-msgstr ""
+msgstr "%1 octets sur %2 remplis avec %3 (%4 n'étaient ni de la RAM ni de la mémoire vidéo inscriptible)."
 
 msgid " Selected: %1 bytes (%2 were skipped)."
-msgstr ""
+msgstr " Sélection : %1 octets (%2 ignorés)."
 
 msgid "Edit byte"
-msgstr ""
+msgstr "Modifier l'octet"
 
 msgid "Copy selection (hex)"
-msgstr ""
+msgstr "Copier la sélection (hex)"
 
 msgid "Copy selection (ASCII)"
-msgstr ""
+msgstr "Copier la sélection (ASCII)"
 
 msgid "Fill selection…"
-msgstr ""
+msgstr "Remplir la sélection…"
 
 msgid "Copy address"
-msgstr ""
+msgstr "Copier l'adresse"
 
 msgid "Disassemble here"
-msgstr ""
+msgstr "Désassembler ici"
 
 msgid "Dump memory from here…"
-msgstr ""
+msgstr "Vider la mémoire à partir d'ici…"
 
 msgid "Memory viewer"
-msgstr ""
+msgstr "Visionneuse de mémoire"
 
 msgid "Pause / Resume"
-msgstr ""
+msgstr "Pause / Reprendre"
 
 msgid "Step"
-msgstr ""
+msgstr "Pas"
 
 msgid "Run the given number of instructions (F11)"
-msgstr ""
+msgstr "Exécuter le nombre d'instructions donné (F11)"
 
 msgid "Instructions per step"
-msgstr ""
+msgstr "Instructions par pas"
 
 msgid "Physical"
-msgstr ""
+msgstr "Physique"
 
 msgid "Address, register or seg:off"
-msgstr ""
+msgstr "Adresse, registre ou seg:off"
 
 msgid "Go"
-msgstr ""
+msgstr "Aller"
 
 msgid "Live update"
-msgstr ""
+msgstr "Mise à jour en direct"
 
 msgid "Dump…"
-msgstr ""
+msgstr "Vider…"
 
 msgid "Commands"
-msgstr ""
+msgstr "Commandes"
 
-msgid "Show or hide debugger commands (Ctrl+D)"
-msgstr ""
+msgid "Show or hide debugger commands (%1)"
+msgstr "Afficher ou masquer les commandes du débogueur (%1)"
 
 msgid "Hex bytes"
-msgstr ""
+msgstr "Octets hex"
 
 msgid "ASCII text"
-msgstr ""
+msgstr "Texte ASCII"
 
 msgid "Value, byte"
-msgstr ""
+msgstr "Valeur, octet"
 
 msgid "Value, word"
-msgstr ""
+msgstr "Valeur, mot"
 
 msgid "Value, dword"
-msgstr ""
+msgstr "Valeur, dword"
 
 msgid "What to look for: raw hex bytes, text, or a hex value stored little-endian, as in the hex view."
-msgstr ""
+msgstr "Ce qu'il faut chercher : des octets hexadécimaux bruts, du texte, ou une valeur hexadécimale stockée en little-endian, comme dans la vue hexadécimale."
 
 msgid "Memory search"
-msgstr ""
+msgstr "Recherche en mémoire"
 
-msgid "Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."
-msgstr ""
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
+msgstr "%1 place le focus sur ce champ ; Entrée ou F3 trouve la correspondance suivante, %2 la précédente."
 
 msgid "Find previous"
-msgstr ""
+msgstr "Rechercher le précédent"
 
-msgid "Search upwards from the selection (Shift+F3)"
-msgstr ""
+msgid "Search upwards from the selection (%1)"
+msgstr "Rechercher vers le haut à partir de la sélection (%1)"
 
 msgid "Find next"
-msgstr ""
+msgstr "Rechercher le suivant"
 
 msgid "Search downwards from the selection (F3)"
-msgstr ""
+msgstr "Rechercher vers le bas à partir de la sélection (F3)"
 
 msgid "Range…"
-msgstr ""
+msgstr "Plage…"
 
 msgid "Search within an address range instead of all memory"
-msgstr ""
+msgstr "Rechercher dans une plage d'adresses plutôt que dans toute la mémoire"
 
 msgid "From"
-msgstr ""
+msgstr "De"
 
 msgid "Where the search starts (hex, register or seg:off; empty means the first mapped byte; . means the selection start)."
-msgstr ""
+msgstr "Début de la recherche (hex, registre ou seg:off ; vide signifie le premier octet mappé ; . signifie le début de la sélection)."
 
 msgid "To (inclusive)"
-msgstr ""
+msgstr "À (inclus)"
 
 msgid "Where the search ends, that address included (hex, register or seg:off; empty means the last mapped byte; . means the selection end)."
-msgstr ""
+msgstr "Fin de la recherche, cette adresse incluse (hex, registre ou seg:off ; vide signifie le dernier octet mappé ; . signifie la fin de la sélection)."
 
 msgid "Range from"
-msgstr ""
+msgstr "Plage de"
 
 msgid "to"
-msgstr ""
+msgstr "à"
 
 msgid "RAM"
-msgstr ""
+msgstr "RAM"
 
 msgid "Mapped, not RAM"
-msgstr ""
+msgstr "Mappé, pas de la RAM"
 
 msgid "Unmapped"
-msgstr ""
+msgstr "Non mappé"
 
 msgid "Inaccessible"
-msgstr ""
+msgstr "Inaccessible"
 
 msgid "Inaccessible: only device handlers answer there (reading would have side effects), or the linear page is not present."
-msgstr ""
+msgstr "Inaccessible : seuls les gestionnaires de périphériques répondent à cet endroit (la lecture aurait des effets de bord), ou la page linéaire n'est pas présente."
 
 msgid "Linear address, register or seg:off"
-msgstr ""
+msgstr "Adresse linéaire, registre ou seg:off"
 
 msgid "Follow CS:IP"
-msgstr ""
+msgstr "Suivre CS:IP"
 
 msgid "Bytes"
-msgstr ""
+msgstr "Octets"
 
 msgid "Instruction"
-msgstr ""
+msgstr "Instruction"
 
 msgid "Note"
-msgstr ""
+msgstr "Note"
 
 msgid "Double-click a line to set or clear a breakpoint there"
-msgstr ""
+msgstr "Double-cliquez sur une ligne pour y définir ou supprimer un point d'arrêt"
 
 msgid "Disassembly"
-msgstr ""
+msgstr "Désassemblage"
 
 msgid "Disassembly (not available in this build)"
-msgstr ""
+msgstr "Désassemblage (non disponible dans cette version)"
 
 msgid "Viewer message"
-msgstr ""
+msgstr "Message de la visionneuse"
 
 msgid "Selected range"
-msgstr ""
+msgstr "Plage sélectionnée"
 
 msgid "Debugger commands"
-msgstr ""
+msgstr "Commandes du débogueur"
 
 msgid "Debugger command output"
-msgstr ""
+msgstr "Sortie des commandes du débogueur"
 
 msgid "Debugger command"
-msgstr ""
+msgstr "Commande du débogueur"
 
 msgid "help — commands; Up/Down — history; . — selected address"
-msgstr ""
+msgstr "help — commandes ; Haut/Bas — historique ; . — adresse sélectionnée"
 
 msgid "Commands share the memory viewer's address space and selection. Type help for commands."
-msgstr ""
+msgstr "Les commandes partagent l'espace d'adressage et la sélection de la visionneuse de mémoire. Tapez help pour les commandes."
 
 msgid "Let the processor run (F5)"
-msgstr ""
+msgstr "Laisser le processeur s'exécuter (F5)"
 
 msgid "Stop the processor at the next instruction (F5)"
-msgstr ""
+msgstr "Arrêter le processeur à la prochaine instruction (F5)"
 
 msgid "Too many breakpoints."
-msgstr ""
+msgstr "Trop de points d'arrêt."
 
 msgid "Stopped: %1"
-msgstr ""
+msgstr "Arrêté : %1"
 
 msgid "The emulator is busy; the view was not updated."
-msgstr ""
+msgstr "L'émulateur est occupé ; la vue n'a pas été mise à jour."
 
 msgid "Stopped at a breakpoint."
-msgstr ""
+msgstr "Arrêté à un point d'arrêt."
 
 msgid "Stopped after stepping."
-msgstr ""
+msgstr "Arrêté après l'exécution pas à pas."
 
 msgid "Stopped."
-msgstr ""
+msgstr "Arrêté."
 
 msgid "Stepping…"
-msgstr ""
+msgstr "Exécution pas à pas…"
 
 msgid "Running."
-msgstr ""
+msgstr "En cours d'exécution."
 
 msgid "The emulator is paused; resume it to run or step."
-msgstr ""
+msgstr "L'émulateur est en pause ; reprenez-le pour exécuter ou avancer pas à pas."
 
 msgid "The dynamic recompiler is off while this window is open."
-msgstr ""
+msgstr "Le recompilateur dynamique est désactivé tant que cette fenêtre est ouverte."
 
 msgid "Enter an address."
-msgstr ""
+msgstr "Saisissez une adresse."
 
 msgid "The selector cannot be looked up."
-msgstr ""
+msgstr "Le sélecteur ne peut pas être résolu."
 
 msgid "Unknown segment \"%1\"."
-msgstr ""
+msgstr "Segment inconnu « %1 »."
 
 msgid "Unknown offset \"%1\"."
-msgstr ""
+msgstr "Décalage inconnu « %1 »."
 
 msgid "The linear address is not mapped to physical memory."
-msgstr ""
+msgstr "L'adresse linéaire n'est pas mappée à la mémoire physique."
 
 msgid "\"%1\" is not an address or a register."
-msgstr ""
+msgstr "« %1 » n'est ni une adresse ni un registre."
 
 msgid "Usage: %1"
-msgstr ""
+msgstr "Utilisation : %1"
 
 msgid "The selection is physical; use a linear address or switch to linear space."
-msgstr ""
+msgstr "La sélection est physique ; utilisez une adresse linéaire ou passez à l'espace linéaire."
 
 msgid "r name [hex-value]: read or edit a register supported by the current processor.\nEAX ECX EDX EBX ESP EBP ESI EDI; AX CX DX BX SP BP SI DI; AL CL DL BL AH CH DH BH\nIP EIP FLAGS EFLAGS; CS SS DS ES FS GS; MSW CR0 CR2 CR3 CR4; DR0..DR7\nGDTR.base GDTR.limit IDTR.base IDTR.limit LDTR TR\nCS/SS/DS/ES/FS/GS/LDTR/TR: .base .limit .access .flags (hidden descriptor cache)\nSelectors load descriptors without executing guest instructions; cache fields are literal edits.\nWrites require pause at a complete instruction boundary. NEC 8080-mode register edits are unavailable."
-msgstr ""
+msgstr "r nom [valeur-hex] : lire ou modifier un registre pris en charge par le processeur actuel.\nEAX ECX EDX EBX ESP EBP ESI EDI ; AX CX DX BX SP BP SI DI ; AL CL DL BL AH CH DH BH\nIP EIP FLAGS EFLAGS ; CS SS DS ES FS GS ; MSW CR0 CR2 CR3 CR4 ; DR0..DR7\nGDTR.base GDTR.limit IDTR.base IDTR.limit LDTR TR\nCS/SS/DS/ES/FS/GS/LDTR/TR : .base .limit .access .flags (cache de descripteur masqué)\nLes sélecteurs chargent les descripteurs sans exécuter d'instructions invitées ; les champs du cache sont des modifications littérales.\nLes écritures nécessitent une pause à une limite d'instruction complète. La modification des registres du mode 8080 NEC est indisponible."
 
 msgid "Numbers are hexadecimal; step counts are decimal. Addresses accept registers and seg:off.\n. means the hex selection; omitted memory addresses use it.\nhelp | clear | refresh | regs\nrun | pause | step [count]\nspace physical|linear | goto address | db [address [length]] (max 1000 hex bytes)\nwrite address byte [byte ...] | dump (opens selection export)\ndbio [address [length]] | writeio address byte [byte ...] (device side effects; requires pause)\nu address (linear disassembly) | follow on|off\nbp address | bc address|all | bl (linear breakpoints)\nr [register [value]] (read/set; values are hex); help registers lists names\npeek port [b|w|d] | poke port value [b|w|d]\nRegister/memory writes and I/O require pause. I/O invokes device handlers, including read side effects."
-msgstr ""
+msgstr "Les nombres sont hexadécimaux ; les nombres de pas sont décimaux. Les adresses acceptent les registres et seg:off.\n. désigne la sélection hex ; les adresses mémoire omises l'utilisent.\nhelp | clear | refresh | regs\nrun | pause | step [count]\nspace physical|linear | goto address | db [address [length]] (max 1000 octets hex)\nwrite address byte [byte ...] | dump (ouvre l'export de la sélection)\ndbio [address [length]] | writeio address byte [byte ...] (effets de bord sur les périphériques ; nécessite une pause)\nu address (désassemblage linéaire) | follow on|off\nbp address | bc address|all | bl (points d'arrêt linéaires)\nr [register [value]] (lecture/écriture ; valeurs hex) ; help registers liste les noms\npeek port [b|w|d] | poke port value [b|w|d]\nLes écritures registre/mémoire et les E/S nécessitent une pause. Les E/S invoquent les gestionnaires de périphériques, y compris les effets de bord en lecture."
 
 msgid "Register unavailable, value invalid, or processor not paused at a complete instruction boundary."
-msgstr ""
+msgstr "Registre indisponible, valeur invalide, ou processeur non en pause à une limite d'instruction complète."
 
 msgid "Pause the processor before side-effecting memory access."
-msgstr ""
+msgstr "Mettez le processeur en pause avant un accès mémoire à effets de bord."
 
 msgid "Write exceeds 4096 bytes or wraps the address space."
-msgstr ""
+msgstr "L'écriture dépasse 4096 octets ou déborde de l'espace d'adressage."
 
 msgid "Pause the processor before writing memory."
-msgstr ""
+msgstr "Mettez le processeur en pause avant d'écrire en mémoire."
 
 msgid "Issued %1 of %2 byte writes; devices may ignore writes. Untranslated addresses are skipped."
-msgstr ""
+msgstr "%1 écritures d'octets sur %2 émises ; les périphériques peuvent ignorer les écritures. Les adresses non traduites sont ignorées."
 
 msgid "Wrote %1 of %2 bytes; read-only or inaccessible bytes are skipped."
-msgstr ""
+msgstr "%1 octets sur %2 écrits ; les octets en lecture seule ou inaccessibles sont ignorés."
 
 msgid "Disassembly is not available in this build."
-msgstr ""
+msgstr "Le désassemblage n'est pas disponible dans cette version."
 
 msgid "Breakpoint %1 at %2."
-msgstr ""
+msgstr "Point d'arrêt %1 à %2."
 
 msgid "set"
-msgstr ""
+msgstr "défini"
 
 msgid "cleared"
-msgstr ""
+msgstr "supprimé"
 
 msgid "%n breakpoint(s), linear addresses:"
 msgid_plural "%n breakpoints, linear addresses:"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "%n point d'arrêt, adresses linéaires :"
+msgstr[1] "%n points d'arrêt, adresses linéaires :"
 
 msgid "Pause the processor before accessing I/O ports."
-msgstr ""
+msgstr "Mettez le processeur en pause avant d'accéder aux ports d'E/S."
 
 msgid "Unknown command or invalid arguments. Type help for syntax."
-msgstr ""
+msgstr "Commande inconnue ou arguments invalides. Tapez help pour la syntaxe."
 
 msgid "Dump memory"
-msgstr ""
+msgstr "Vider la mémoire"
 
 msgid "Start (hex, register or seg:off):"
-msgstr ""
+msgstr "Début (hex, registre ou seg:off) :"
 
 msgid "Address space:"
-msgstr ""
+msgstr "Espace d'adressage :"
 
 msgid "Fill byte for memory that cannot be read:"
-msgstr ""
+msgstr "Octet de remplissage pour la mémoire illisible :"
 
 msgid "File:"
-msgstr ""
+msgstr "Fichier :"
 
 msgid "Only RAM and other directly mapped memory is read. Unmapped and inaccessible bytes are not read; the fill byte is written in their place."
-msgstr ""
+msgstr "Seules la RAM et les autres mémoires directement mappées sont lues. Les octets non mappés et inaccessibles ne sont pas lus ; l'octet de remplissage est écrit à leur place."
 
 msgid "Binary files"
-msgstr ""
+msgstr "Fichiers binaires"
 
 msgid "The fill byte must be a hex number from 00 to FF."
-msgstr ""
+msgstr "L'octet de remplissage doit être un nombre hexadécimal de 00 à FF."
 
 msgid "Could not open %1 for writing."
-msgstr ""
+msgstr "Impossible d'ouvrir %1 en écriture."
 
 msgid "Dumping memory…"
-msgstr ""
+msgstr "Vidage de la mémoire…"
 
 msgid "Could not write to %1."
-msgstr ""
+msgstr "Impossible d'écrire dans %1."
 
 msgid "Dumped %1 bytes from %2 to %3 (%4 bytes could not be read and were filled)."
-msgstr ""
+msgstr "%1 octets vidés de %2 vers %3 (%4 octets n'ont pas pu être lus et ont été remplis)."
 
 msgid "Enter hex bytes in pairs, e.g. \"8B 44 24 08\"."
-msgstr ""
+msgstr "Saisissez des octets hexadécimaux par paires, p. ex. « 8B 44 24 08 »."
 
 msgid "\"%1\" is not made of hex bytes."
-msgstr ""
+msgstr "« %1 » n'est pas composé d'octets hexadécimaux."
 
 msgid "Enter a hex value from 0 to %1."
-msgstr ""
+msgstr "Saisissez une valeur hexadécimale de 0 à %1."
 
 msgid "The value is too large for %1 bytes."
-msgstr ""
+msgstr "La valeur est trop grande pour %1 octets."
 
 msgid "Enter something to search for."
-msgstr ""
+msgstr "Saisissez quelque chose à rechercher."
 
 msgid "The range ends before it starts."
-msgstr ""
+msgstr "La plage se termine avant de commencer."
 
 msgid "Serial Plug and Play"
-msgstr ""
+msgstr "Plug and Play série"
 
 msgid "Standard 9600 bps modem (PNPC100)"
-msgstr ""
+msgstr "Modem standard 9600 bps (PNPC100)"
 
 msgid "Standard 14400 bps modem (PNPC101)"
-msgstr ""
+msgstr "Modem standard 14400 bps (PNPC101)"
 
 msgid "Standard 28800 bps modem (PNPC102)"
-msgstr ""
+msgstr "Modem standard 28800 bps (PNPC102)"
 
 msgid "Standard modem (PNPC103)"
-msgstr ""
+msgstr "Modem standard (PNPC103)"
 
 msgid "Enhanced 9600 bps modem (PNPC104)"
-msgstr ""
+msgstr "Modem amélioré 9600 bps (PNPC104)"
 
 msgid "Enhanced 14400 bps modem (PNPC105)"
-msgstr ""
+msgstr "Modem amélioré 14400 bps (PNPC105)"
 
 msgid "Enhanced 28800 bps modem (PNPC106)"
-msgstr ""
+msgstr "Modem amélioré 28800 bps (PNPC106)"
 
 msgid "Enhanced modem (PNPC107)"
-msgstr ""
+msgstr "Modem amélioré (PNPC107)"
 
 msgid "Telephone Tone Region"
-msgstr ""
+msgstr "Région des tonalités téléphoniques"
 
 msgid "Automatic (system language)"
-msgstr ""
+msgstr "Automatique (langue du système)"
 
 msgid "Automatic (emulator language)"
-msgstr ""
+msgstr "Automatique (langue de l'émulateur)"
 
 msgid "North America"
-msgstr ""
+msgstr "Amérique du Nord"
 
 msgid "United Kingdom"
-msgstr ""
+msgstr "Royaume-Uni"
 
 msgid "Continental Europe"
-msgstr ""
+msgstr "Europe continentale"
 
 msgid "Italy"
-msgstr ""
+msgstr "Italie"
 
 msgid "Greece / former Yugoslavia"
-msgstr ""
+msgstr "Grèce / ex-Yougoslavie"
 
 msgid "Czech Republic / Slovakia"
-msgstr ""
+msgstr "République tchèque / Slovaquie"
 
 msgid "Nordic / Latin America"
-msgstr ""
+msgstr "Pays nordiques / Amérique latine"
 
 msgid "France / francophone Africa"
-msgstr ""
+msgstr "France / Afrique francophone"
 
 msgid "Russia / CIS"
-msgstr ""
+msgstr "Russie / CEI"
 
 msgid "China"
-msgstr ""
+msgstr "Chine"
 
 msgid "Hong Kong"
-msgstr ""
+msgstr "Hong Kong"
 
 msgid "Korea"
-msgstr ""
+msgstr "Corée"
 
 msgid "Australia / Southeast Asia"
-msgstr ""
+msgstr "Australie / Asie du Sud-Est"
 
 msgid "New Zealand / Pacific"
-msgstr ""
+msgstr "Nouvelle-Zélande / Pacifique"
 
 msgid "Southern Africa / India"
-msgstr ""
+msgstr "Afrique australe / Inde"
 
 msgid "Japan"
-msgstr ""
+msgstr "Japon"
 
 msgid "Handshake Modem Standard"
-msgstr ""
+msgstr "Norme de handshake du modem"
+
+msgid "Modem Standard"
+msgstr "Norme du modem"
+
+msgid "V.8bis negotiation"
+msgstr "Négociation V.8bis"
 
 msgid "Automatic (from DTE speed)"
-msgstr ""
+msgstr "Automatique (selon la vitesse DTE)"
 
 msgid "Connection Type"
-msgstr ""
+msgstr "Type de connexion"
 
 msgid "Username"
-msgstr ""
+msgstr "Nom d'utilisateur"
 
 msgid "Password"
-msgstr ""
+msgstr "Mot de passe"
+
+msgid "PPP and SLIP"
+msgstr "PPP et SLIP"
 
 msgid "PPP Compression and Encryption"
-msgstr ""
+msgstr "Compression et chiffrement PPP"
 
 msgid "Automatic"
-msgstr ""
+msgstr "Automatique"
 
 msgid "Require MPPE"
-msgstr ""
+msgstr "Exiger MPPE"
 
 msgid "PPP Multilink Group (same on each link)"
-msgstr ""
+msgstr "Groupe multilien PPP (identique sur chaque lien)"
 
 msgid "PPP Primary DNS Server"
-msgstr ""
+msgstr "Serveur DNS primaire PPP"
 
 msgid "PPP Secondary DNS Server"
-msgstr ""
+msgstr "Serveur DNS secondaire PPP"
 
 msgid "CCP Directional Negotiation"
-msgstr ""
+msgstr "Négociation directionnelle CCP"
 
 msgid "Bidirectional"
-msgstr ""
+msgstr "Bidirectionnel"
 
 msgid "Transmit-Only"
-msgstr ""
+msgstr "Émission seule"
 
 msgid "Receive-Only"
-msgstr ""
+msgstr "Réception seule"
 
 msgid "Asymmetric Preferred"
-msgstr ""
+msgstr "Asymétrique préféré"
 
 msgid "PPP Callback (Microsoft CBCP)"
-msgstr ""
+msgstr "Rappel PPP (Microsoft CBCP)"
 
 msgid "Offered (caller may decline)"
-msgstr ""
+msgstr "Proposé (l'appelant peut refuser)"
 
 msgid "Required (caller must accept)"
-msgstr ""
+msgstr "Requis (l'appelant doit accepter)"
 
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
-msgstr ""
+msgstr "Intervalle keepalive PPP (secondes, 0 = désactivé)"
+
+msgid "Calls"
+msgstr "Appels"
 
 msgid "Report received DTMF to the host (<DLE>digit)"
-msgstr ""
+msgstr "Signaler les DTMF reçus à l'hôte (<DLE>chiffre)"
 
 msgid "Off (only with +VDR=1)"
-msgstr ""
+msgstr "Désactivé (uniquement avec +VDR=1)"
 
 msgid "Caller ID between emulator instances (enable on both)"
-msgstr ""
+msgstr "Identification de l'appelant entre instances de l'émulateur (activer sur les deux)"
 
 msgid "Caller ID sent when dialing (number,name)"
-msgstr ""
+msgstr "Identification de l'appelant envoyée lors de la numérotation (numéro,nom)"
 
 msgid "Network to guest queue limit (back-pressure)"
-msgstr ""
+msgstr "Limite de file du réseau vers l'invité (contre-pression)"
 
 msgid "Unlimited (legacy)"
-msgstr ""
+msgstr "Illimité (hérité)"
 
 msgid "250 ms of line time"
-msgstr ""
+msgstr "250 ms de temps de ligne"
 
 msgid "500 ms of line time"
-msgstr ""
+msgstr "500 ms de temps de ligne"
 
 msgid "1 s of line time"
-msgstr ""
+msgstr "1 s de temps de ligne"
 
 msgid "2 s of line time"
-msgstr ""
+msgstr "2 s de temps de ligne"
 
 msgid "TCP send timeout"
-msgstr ""
+msgstr "Délai d'envoi TCP"
 
 msgid "Card:"
-msgstr ""
+msgstr "Carte :"
 
-msgid "Hub:"
-msgstr ""
+msgid "Hub 1:"
+msgstr "Hub 1 :"
+
+msgid "Hub 2:"
+msgstr "Hub 2 :"
 
 msgid "Mass storage:"
-msgstr ""
+msgstr "Stockage de masse :"
 
 msgid "Its drives are hard disks, CD-ROM drives and other removable devices set up on their own pages, on bus SCSI, in the channels named \"USB Mass Storage\". Each drive is one logical unit, in channel order."
-msgstr ""
+msgstr "Ses lecteurs sont des disques durs, lecteurs CD-ROM et autres périphériques amovibles configurés sur leurs propres pages, sur le bus SCSI, dans les canaux nommés « USB Mass Storage ». Chaque lecteur est une unité logique, dans l'ordre des canaux."
 
 msgid "Hard disks…"
-msgstr ""
+msgstr "Disques durs…"
 
 msgid "CD-ROM drives…"
-msgstr ""
+msgstr "Lecteurs CD-ROM…"
 
 msgid "Other removable devices…"
-msgstr ""
+msgstr "Autres périphériques amovibles…"
 
 msgid "4-port USB 1.1 hub"
-msgstr ""
+msgstr "Hub USB 1.1 à 4 ports"
 
 msgid "USB Mass Storage"
-msgstr ""
+msgstr "USB Mass Storage"
+
+msgid "USB Hub"
+msgstr "Hub USB"
 
 msgid "Mount folder as a temporary floppy"
-msgstr ""
+msgstr "Monter le dossier comme disquette temporaire"
 
 msgid "The selected drive does not support folder mounting."
-msgstr ""
+msgstr "Le lecteur sélectionné ne prend pas en charge le montage de dossiers."
 
 msgid "The contents exceed the capacity of the configured floppy drive."
-msgstr ""
+msgstr "Le contenu dépasse la capacité du lecteur de disquette configuré."
 
 msgid "Mount folder as a temporary removable disk"
-msgstr ""
+msgstr "Monter le dossier comme disque amovible temporaire"
 
 msgid "Unable to mount folder or archive"
-msgstr ""
+msgstr "Impossible de monter le dossier ou l'archive"
 
 msgid "The contents don't fit on any medium the drive takes, or a file is 4 GB or larger."
-msgstr ""
+msgstr "Le contenu ne tient sur aucun support accepté par le lecteur, ou un fichier fait 4 Go ou plus."
 
 msgid "There are too many files in the top folder for the root directory of the medium."
-msgstr ""
+msgstr "Il y a trop de fichiers dans le dossier racine pour le répertoire racine du support."
 
 msgid "The temporary image could not be written."
-msgstr ""
+msgstr "L'image temporaire n'a pas pu être écrite."
 
 msgid "There is not enough memory to build the image."
-msgstr ""
+msgstr "Pas assez de mémoire pour construire l'image."
 
 msgid "The folder or archive could not be read."
-msgstr ""
+msgstr "Le dossier ou l'archive n'a pas pu être lu."
 
 msgid "Archives"
-msgstr ""
+msgstr "Archives"
 
 msgid "Playlists"
-msgstr ""
+msgstr "Listes de lecture"
 
 msgid "The playlist could not be read, or it lists no images."
-msgstr ""
+msgstr "La liste de lecture n'a pas pu être lue, ou elle ne contient aucune image."
 
 msgid "New USB flash drive"
-msgstr ""
+msgstr "Nouvelle clé USB"
 
 msgid "&New USB flash drive…"
-msgstr ""
+msgstr "&Nouvelle clé USB…"
 
 msgid "unplugged"
-msgstr ""
+msgstr "débranché"
 
 msgid "&Unplug"
-msgstr ""
+msgstr "&Débrancher"
 
 msgid "&Unplug %1"
-msgstr ""
+msgstr "&Débrancher %1"
 
 msgid "Plug in %1 (%2)"
-msgstr ""
+msgstr "Brancher %1 (%2)"
 
 msgid "&Move %1 to"
-msgstr ""
+msgstr "&Déplacer %1 vers"
 
 msgid "Size:"
-msgstr ""
+msgstr "Taille :"
 
 msgid "Custom size:"
-msgstr ""
+msgstr "Taille personnalisée :"
 
 msgid "None (blank)"
-msgstr ""
+msgstr "Aucun (vide)"
 
 msgid "Format:"
-msgstr ""
+msgstr "Format :"
 
 msgid "Could not create %1."
-msgstr ""
+msgstr "Impossible de créer %1."
 
 msgid "%1 already exists. Replace it?"
-msgstr ""
+msgstr "%1 existe déjà. Le remplacer ?"
 
 msgid "USB port %1 (%2)"
-msgstr ""
+msgstr "Port USB %1 (%2)"
 
 msgid "USB port"
-msgstr ""
+msgstr "Port USB"
 
 msgid "%1 (write-protected)"
-msgstr ""
+msgstr "%1 (protégé en écriture)"
 
 msgid "USB flash drive"
-msgstr ""
+msgstr "Clé USB"
 
 msgid "%1 is not a disk image."
-msgstr ""
+msgstr "%1 n'est pas une image disque."
 
 msgid "Flash drive images"
-msgstr ""
+msgstr "Images de clé USB"
 
 msgid "PCI card"
-msgstr ""
+msgstr "Carte PCI"
 
 msgid "hub"
-msgstr ""
+msgstr "hub"
 
 msgid "board"
-msgstr ""
+msgstr "carte"
 
 msgid "now in port %1"
-msgstr ""
+msgstr "maintenant sur le port %1"
 
 msgid "Accurate"
-msgstr ""
+msgstr "Précis"
 
 msgid "Accuracy"
-msgstr ""
+msgstr "Précision"
 
 msgid "These settings are only needed by software that depends on very specific hardware behavior. They can greatly reduce performance."
-msgstr ""
+msgstr "Ces réglages ne sont nécessaires que pour les logiciels qui dépendent d'un comportement matériel très spécifique. Ils peuvent réduire fortement les performances."
 
 msgid "Track FPU instruction and data pointers"
-msgstr ""
+msgstr "Suivre les pointeurs d'instruction et de données du FPU"
 
 msgid "Runs the 8088, 8086, V20 and V30 on the older 86Box cores instead of the cycle-exact XTCE ones. Faster and less accurate."
-msgstr ""
+msgstr "Exécute les 8088, 8086, V20 et V30 sur les anciens cœurs de 86Box au lieu des cœurs XTCE précis au cycle près. Plus rapide et moins précis."
 
 msgid "Use the legacy 8088/8086/V20/V30 cores"
-msgstr ""
+msgstr "Utiliser les anciens cœurs 8088/8086/V20/V30"
 
 msgid "How the emulated programmable interval timer (PIT) works.\nSome software reads its counters for precise timing.\n\nAuto: Chooses the recommended mode for the selected machine.\nAccurate: Advances the counters on every tick like the real chip, but is slower.\nFast: Only updates the counters on demand, which may break timing-sensitive software."
-msgstr ""
+msgstr "Fonctionnement du timer d'intervalle programmable (PIT) émulé.\nCertains logiciels lisent ses compteurs pour un chronométrage précis.\n\nAuto : choisit le mode recommandé pour la machine sélectionnée.\nPrécis : fait avancer les compteurs à chaque tick comme la vraie puce, mais est plus lent.\nRapide : ne met à jour les compteurs qu'à la demande, ce qui peut perturber les logiciels sensibles au timing."
 
 msgid "Translates guest code into host code in blocks instead of interpreting it one instruction at a time. Much faster, and required by the fastest processors."
-msgstr ""
+msgstr "Traduit le code invité en code hôte par blocs au lieu de l'interpréter instruction par instruction. Beaucoup plus rapide, et requis par les processeurs les plus rapides."
 
 msgid "Runs these processors on the faster interpreter used for the 486 instead of their own, more accurate one. Has no effect while the dynamic recompiler is on."
-msgstr ""
+msgstr "Exécute ces processeurs sur l'interpréteur plus rapide utilisé pour le 486 au lieu du leur, plus précis. Sans effet lorsque le recompilateur dynamique est activé."
 
 msgid "Emulates the FPU's 80-bit arithmetic, rounding and exceptions exactly, instead of the faster but less precise 64-bit approximation."
-msgstr ""
+msgstr "Émule exactement l'arithmétique 80 bits, les arrondis et les exceptions du FPU, au lieu de l'approximation 64 bits plus rapide mais moins précise."
 
 msgid "Keeps the FPU's last instruction and operand pointers, as saved by FNSTENV and FNSAVE, up to date in recompiled code. Some FPU exception handlers and diagnostics need them."
-msgstr ""
+msgstr "Maintient à jour, dans le code recompilé, les pointeurs de dernière instruction et d'opérande du FPU, tels qu'enregistrés par FNSTENV et FNSAVE. Certains gestionnaires d'exceptions FPU et outils de diagnostic en ont besoin."
 
 msgid "Makes breakpoints set in the debug registers (DR0 to DR7) trigger on 486 and later processors. Only needed by debuggers and software that relies on them."
-msgstr ""
+msgstr "Fait déclencher les points d'arrêt définis dans les registres de débogage (DR0 à DR7) sur les processeurs 486 et ultérieurs. Nécessaire uniquement pour les débogueurs et les logiciels qui s'en servent."
 
 msgid "Invalid disk image header or unsupported sector size."
-msgstr ""
+msgstr "En-tête d'image disque invalide ou taille de secteur non prise en charge."
 
 msgid "&Use Host Floppy Drive"
-msgstr ""
+msgstr "&Utiliser le lecteur de disquette de l'hôte"
 
 msgid "Drive not empty"
-msgstr ""
+msgstr "Lecteur non vide"
 
 msgid "The drive must be empty to add a blank disc."
-msgstr ""
+msgstr "Le lecteur doit être vide pour ajouter un disque vierge."
 
 msgid "Length (hex bytes, up to 4 GiB):"
-msgstr ""
+msgstr "Longueur (octets hex, jusqu'à 4 Gio) :"
 
 msgid "The length must be a hex number from 1 to 100000000."
-msgstr ""
+msgstr "La longueur doit être un nombre hexadécimal de 1 à 100000000."
 
 msgid "Tape type:"
-msgstr ""
+msgstr "Type de bande :"
 
 msgid "FFmpeg executable:"
-msgstr ""
+msgstr "Exécutable FFmpeg :"
 
 msgid "Leave blank to find FFmpeg on the system PATH."
-msgstr ""
+msgstr "Laissez vide pour trouver FFmpeg dans le PATH du système."
 
 msgid "Executables"
-msgstr ""
+msgstr "Exécutables"
 
 msgid "Host bridge"
-msgstr ""
+msgstr "Pont hôte"
 
 msgid "Second host bridge"
-msgstr ""
+msgstr "Second pont hôte"
 
 msgid "AGP bridge"
-msgstr ""
+msgstr "Pont AGP"
 
 msgid "ISA/LPC bridge"
-msgstr ""
+msgstr "Pont ISA/LPC"
 
 msgid "Power management"
-msgstr ""
+msgstr "Gestion de l'alimentation"
 
 msgid "USB controller"
-msgstr ""
+msgstr "Contrôleur USB"
 
 msgid "HID version"
-msgstr ""
+msgstr "Version HID"
 
 msgid "Keyboard type"
-msgstr ""
+msgstr "Type de clavier"
 
 msgid "AGP card"
-msgstr ""
+msgstr "Carte AGP"
 
 msgid "Add-in card"
-msgstr ""
+msgstr "Carte d'extension"
 
 msgid "Video card"
-msgstr ""
+msgstr "Carte vidéo"
 
 msgid "Hangul card"
-msgstr ""
+msgstr "Carte Hangul"
 
 msgid "IDE card"
-msgstr ""
+msgstr "Carte IDE"
 
 msgid "SCSI card"
-msgstr ""
+msgstr "Carte SCSI"
 
 msgid "Sound card"
-msgstr ""
+msgstr "Carte son"
 
 msgid "Modem"
-msgstr ""
+msgstr "Modem"
 
 msgid "Network card"
-msgstr ""
+msgstr "Carte réseau"
 
 msgid "Serial card"
-msgstr ""
+msgstr "Carte série"
 
 msgid "USB card"
-msgstr ""
+msgstr "Carte USB"
 
 msgid "PCI bridge"
-msgstr ""
+msgstr "Pont PCI"
 
 msgid "Unknown"
-msgstr ""
+msgstr "Inconnu"
 
 msgid "Select an image file."
-msgstr ""
+msgstr "Sélectionnez un fichier image."
 
 msgid "Image file was not found."
-msgstr ""
+msgstr "Le fichier image est introuvable."
 
 msgid "Cannot decode image: %1"
-msgstr ""
+msgstr "Impossible de décoder l'image : %1"
 
 msgid "FFmpeg executable was not found. Set its path in Preferences under Emulator."
-msgstr ""
+msgstr "L'exécutable FFmpeg est introuvable. Définissez son chemin dans Préférences, sous Émulateur."
 
 msgid "Enter a valid stream URL."
-msgstr ""
+msgstr "Saisissez une URL de flux valide."
 
 msgid "Video file was not found."
-msgstr ""
+msgstr "Le fichier vidéo est introuvable."
 
 msgid "Unsupported video input mode."
-msgstr ""
+msgstr "Mode d'entrée vidéo non pris en charge."
 
 msgid "Port Forwarding…"
-msgstr ""
+msgstr "Redirection de ports…"
 
 msgid "SLiRP Port Forwarding (Adapter %1)"
-msgstr ""
+msgstr "Redirection de ports SLiRP (adaptateur %1)"
 
 msgid "Protocol"
-msgstr ""
+msgstr "Protocole"
 
 msgid "External port"
-msgstr ""
+msgstr "Port externe"
 
 msgid "Internal port"
-msgstr ""
+msgstr "Port interne"
 
 msgid "Master"
-msgstr ""
+msgstr "Maître"
 
 msgid "&Continue"
-msgstr ""
+msgstr "&Continuer"
 
 msgid "Slang shaders"
-msgstr ""
+msgstr "Shaders Slang"
 
 msgid "Slang Error"
-msgstr ""
+msgstr "Erreur Slang"
 
 msgid "Vérité Debug"
-msgstr ""
+msgstr "Débogage Vérité"
 
 msgid "Dynarec Settings…"
-msgstr ""
+msgstr "Réglages du dynarec…"
 
 msgid "Vérité Dynarec Settings"
-msgstr ""
+msgstr "Réglages du dynarec Vérité"
 
 msgid "Force interpreter"
-msgstr ""
+msgstr "Forcer l'interpréteur"
 
 msgid "Direct block chaining"
-msgstr ""
+msgstr "Chaînage direct des blocs"
 
 msgid "Compile self-loops"
-msgstr ""
+msgstr "Compiler les auto-boucles"
 
 msgid "Optimize intermediate code"
-msgstr ""
+msgstr "Optimiser le code intermédiaire"
 
 msgid "Maximum instructions per block"
-msgstr ""
+msgstr "Nombre maximal d'instructions par bloc"
 
 msgid "Allow one depth step in multipass blending"
-msgstr ""
+msgstr "Autoriser un pas de profondeur dans le blending multipasse"
 
 msgid "Clock Overrides…"
-msgstr ""
+msgstr "Forçages d'horloge…"
 
 msgid "Vérité Clock Overrides"
-msgstr ""
+msgstr "Forçages d'horloge Vérité"
 
 msgid "Guest PLL"
-msgstr ""
+msgstr "PLL invité"
 
 msgid "RISC clock (SClk)"
-msgstr ""
+msgstr "Horloge RISC (SClk)"
 
 msgid "Memory clock (MClk)"
-msgstr ""
+msgstr "Horloge mémoire (MClk)"
 
 msgid "Native pixel clock (PClk)"
-msgstr ""
+msgstr "Horloge pixel native (PClk)"
 
 msgid "Log Dynarec Statistics"
-msgstr ""
+msgstr "Journaliser les statistiques du dynarec"
 
 msgid "Disable APIC"
-msgstr ""
+msgstr "Désactiver l'APIC"
 
 msgid "Base memory"
-msgstr ""
+msgstr "Mémoire de base"
 
 msgid "Clock 1"
-msgstr ""
+msgstr "Horloge 1"
 
 msgid "Clock 2"
-msgstr ""
+msgstr "Horloge 2"
 
 msgid "Chain address"
-msgstr ""
+msgstr "Adresse de chaînage"
 
 msgid "Unit 0"
-msgstr ""
+msgstr "Unité 0"
 
 msgid "Unit 1"
-msgstr ""
+msgstr "Unité 1"
 
 msgid "Unit 2"
-msgstr ""
+msgstr "Unité 2"
 
 msgid "Unit 3"
-msgstr ""
+msgstr "Unité 3"
 
 msgid "Power-off delay (ms)"
-msgstr ""
+msgstr "Délai d'extinction (ms)"
 
 msgid "Raise system suspend NMI when enabled"
-msgstr ""
+msgstr "Déclencher la NMI de suspension du système lorsque activé"
 
 msgid "Plug and Play"
-msgstr ""
+msgstr "Plug and Play"
 
 msgid "ISA Plug and Play"
-msgstr ""
+msgstr "Plug and Play ISA"
 
 msgid "Default/legacy address"
-msgstr ""
+msgstr "Adresse par défaut/héritée"
 
 msgid "Default/legacy IRQ"
-msgstr ""
+msgstr "IRQ par défaut/héritée"
 
 msgid "IRQ (jumper)"
-msgstr ""
+msgstr "IRQ (cavalier)"
 
 msgid "Address (jumper)"
-msgstr ""
+msgstr "Adresse (cavalier)"
 
 msgid "DMA (jumper)"
-msgstr ""
+msgstr "DMA (cavalier)"
 
 msgid "Chipset register address (JP3)"
-msgstr ""
+msgstr "Adresse des registres du chipset (JP3)"
 
 msgid "IDE channel (JP4)"
-msgstr ""
+msgstr "Canal IDE (JP4)"
 
 msgid "Primary"
-msgstr ""
+msgstr "Primaire"
 
 msgid "Secondary"
-msgstr ""
+msgstr "Secondaire"
 
 msgid "Channel IRQ (JP15)"
-msgstr ""
+msgstr "IRQ du canal (JP15)"
 
 msgid "Enable secondary controller"
-msgstr ""
+msgstr "Activer le contrôleur secondaire"
 
 msgid "Secondary controller IRQ"
-msgstr ""
+msgstr "IRQ du contrôleur secondaire"
 
 msgid "Secondary controller DMA"
-msgstr ""
+msgstr "DMA du contrôleur secondaire"
 
 msgid "Floppy controller enabled (jumper)"
-msgstr ""
+msgstr "Contrôleur de disquette activé (cavalier)"
 
 msgid "DMA 2 (Fixed IRQ 6)"
-msgstr ""
+msgstr "DMA 2 (IRQ 6 fixe)"
 
 msgid "1.2MB Spindle Speed"
-msgstr ""
+msgstr "Vitesse de rotation du 1,2 Mo"
 
 msgid "Single Speed"
-msgstr ""
+msgstr "Vitesse unique"
 
 msgid "Dual Speed"
-msgstr ""
+msgstr "Double vitesse"
 
 msgid "Drive Position 0 Type"
-msgstr ""
+msgstr "Type du lecteur en position 0"
 
 msgid "No Drive / Other (720KB, 8 inch)"
-msgstr ""
+msgstr "Aucun lecteur / Autre (720 Ko, 8 pouces)"
 
 msgid "360KB or 1.2MB"
-msgstr ""
+msgstr "360 Ko ou 1,2 Mo"
 
 msgid "Drive Position 1 Type"
-msgstr ""
+msgstr "Type du lecteur en position 1"
 
 msgid "Drive Position 2 Type"
-msgstr ""
+msgstr "Type du lecteur en position 2"
 
 msgid "Drive Position 3 Type"
-msgstr ""
+msgstr "Type du lecteur en position 3"
 
 msgid "Zero wait state"
-msgstr ""
+msgstr "Zéro état d'attente"
 
 msgid "Write to the file immediately"
-msgstr ""
+msgstr "Écrire immédiatement dans le fichier"
 
 msgid "Connection handshake sounds"
-msgstr ""
+msgstr "Sons de handshake de connexion"
 
 msgid "Simple"
-msgstr ""
+msgstr "Simple"
 
 msgid "Full (answer tone, negotiation and training)"
-msgstr ""
+msgstr "Complet (tonalité de réponse, négociation et apprentissage)"
 
 msgid "Fax and voice AT class support"
-msgstr ""
+msgstr "Prise en charge des classes AT fax et voix"
 
 msgid "Class 0"
-msgstr ""
+msgstr "Classe 0"
 
 msgid "Class 1"
-msgstr ""
+msgstr "Classe 1"
 
 msgid "Class 0 + Class 1"
-msgstr ""
+msgstr "Classe 0 + Classe 1"
 
 msgid "Class 8 (voice)"
-msgstr ""
+msgstr "Classe 8 (voix)"
 
 msgid "Class 0 + Class 8"
-msgstr ""
+msgstr "Classe 0 + Classe 8"
 
 msgid "Class 0 + Class 1 + Class 8"
-msgstr ""
+msgstr "Classe 0 + Classe 1 + Classe 8"
 
 msgid "PPP authentication"
-msgstr ""
+msgstr "Authentification PPP"
 
 msgid "MPPE key strength policy"
-msgstr ""
+msgstr "Politique de longueur de clé MPPE"
 
 msgid "Required (strongest offered)"
-msgstr ""
+msgstr "Requis (le plus fort proposé)"
 
 msgid "40+56-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+56 bits (exiger 40 bits)"
 
 msgid "40+128-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+128 bits (exiger 40 bits)"
 
 msgid "56+128-Bit (require 56-Bit)"
-msgstr ""
+msgstr "56+128 bits (exiger 56 bits)"
 
 msgid "40+56+128-Bit (require 40-Bit)"
-msgstr ""
+msgstr "40+56+128 bits (exiger 40 bits)"
 
 msgid "PPP payload compression"
-msgstr ""
+msgstr "Compression de charge utile PPP"
 
 msgid "Prefer Stac LZS Extended to MPPC"
-msgstr ""
+msgstr "Préférer Stac LZS Extended à MPPC"
 
 msgid "Prefer MPPC to Stac LZS Extended"
-msgstr ""
+msgstr "Préférer MPPC à Stac LZS Extended"
 
 msgid "Prefer Predictor Type 1 to Stac LZS Extended / MPPC"
-msgstr ""
+msgstr "Préférer Predictor Type 1 à Stac LZS Extended / MPPC"
 
 msgid "CCP negotiation mode"
-msgstr ""
+msgstr "Mode de négociation CCP"
 
 msgid "Disabled (skip CCP phase entirely)"
-msgstr ""
+msgstr "Désactivé (ignorer entièrement la phase CCP)"
 
 msgid "Passive (respond to peer requests only)"
-msgstr ""
+msgstr "Passif (répondre uniquement aux demandes du pair)"
 
 msgid "IPCP header compression"
-msgstr ""
+msgstr "Compression d'en-têtes IPCP"
 
 msgid "Allow VJ TCP/IP header compression (slot IDs compression allowed)"
-msgstr ""
+msgstr "Autoriser la compression d'en-têtes TCP/IP VJ (compression des ID d'emplacement autorisée)"
 
 msgid "Require VJ TCP/IP header compression (compress slot IDs disabled)"
-msgstr ""
+msgstr "Exiger la compression d'en-têtes TCP/IP VJ (compression des ID d'emplacement désactivée)"
 
 msgid "MPPE key state mode"
-msgstr ""
+msgstr "Mode d'état des clés MPPE"
 
 msgid "Offer stateless"
-msgstr ""
+msgstr "Proposer sans état"
 
 msgid "Offer stateful"
-msgstr ""
+msgstr "Proposer avec état"
 
 msgid "Require stateless"
-msgstr ""
+msgstr "Exiger sans état"
 
 msgid "Require stateful"
-msgstr ""
+msgstr "Exiger avec état"
 
 msgid "Auto-negotiate (stateless preferred, stateful fallback)"
-msgstr ""
+msgstr "Négociation auto (sans état préféré, avec état en repli)"
 
 msgid "Auto-negotiate (stateful preferred, stateless fallback)"
-msgstr ""
+msgstr "Négociation auto (avec état préféré, sans état en repli)"
 
 msgid "MPPE specification format"
-msgstr ""
+msgstr "Format de spécification MPPE"
 
 msgid "Standard MS-MPPE (RFC 3078 / Type 18)"
-msgstr ""
+msgstr "MS-MPPE standard (RFC 3078 / Type 18)"
 
 msgid "Legacy draft MPPE (40/128-bit only, tolerate obsolete D bit)"
-msgstr ""
+msgstr "MPPE selon l'ancien brouillon (40/128 bits uniquement, tolère le bit D obsolète)"
 
 msgid "LCP address/control field compression (ACFC)"
-msgstr ""
+msgstr "Compression des champs adresse/contrôle LCP (ACFC)"
 
 msgid "Disabled (always send 2-byte header 0xFF03)"
-msgstr ""
+msgstr "Désactivé (toujours envoyer l'en-tête de 2 octets 0xFF03)"
 
 msgid "Offer ACFC"
-msgstr ""
+msgstr "Proposer ACFC"
 
 msgid "Require ACFC"
-msgstr ""
+msgstr "Exiger ACFC"
 
 msgid "LCP protocol field compression (PFC)"
-msgstr ""
+msgstr "Compression du champ protocole LCP (PFC)"
 
 msgid "Disabled (always send 2-byte protocol ID)"
-msgstr ""
+msgstr "Désactivé (toujours envoyer l'ID de protocole de 2 octets)"
 
 msgid "Offer PFC (compress 0x0021 to 0x21)"
-msgstr ""
+msgstr "Proposer PFC (compresser 0x0021 en 0x21)"
 
 msgid "Require PFC"
-msgstr ""
+msgstr "Exiger PFC"
 
 msgid "IPCP DNS/WINS information delivery"
-msgstr ""
+msgstr "Fourniture des informations DNS/WINS IPCP"
 
 msgid "Don't supply name servers"
-msgstr ""
+msgstr "Ne pas fournir de serveurs de noms"
 
 msgid "Offer primary/secondary DNS & WINS"
-msgstr ""
+msgstr "Proposer DNS et WINS primaire/secondaire"
 
 msgid "Require client to accept primary/secondary DNS & WINS"
-msgstr ""
+msgstr "Exiger que le client accepte DNS et WINS primaire/secondaire"
 
 msgid "PPP Numbered-Mode (RFC 1663 reliable link)"
-msgstr ""
+msgstr "Mode numéroté PPP (lien fiable RFC 1663)"
 
 msgid "Automatic (when the peer asks)"
-msgstr ""
+msgstr "Automatique (lorsque le pair le demande)"
 
 msgid "Enabled (request and accept)"
-msgstr ""
+msgstr "Activé (demander et accepter)"
 
 msgid "PPP Numbered-Mode window"
-msgstr ""
+msgstr "Fenêtre du mode numéroté PPP"
 
 msgid "1 frame (modulo 8)"
-msgstr ""
+msgstr "1 trame (modulo 8)"
 
 msgid "3 frames (modulo 8)"
-msgstr ""
+msgstr "3 trames (modulo 8)"
 
 msgid "7 frames (modulo 8)"
-msgstr ""
+msgstr "7 trames (modulo 8)"
 
 msgid "PPP Self-Describing-Pad (RFC 1570)"
-msgstr ""
+msgstr "Self-Describing-Pad PPP (RFC 1570)"
 
 msgid "Pad when the peer asks"
-msgstr ""
+msgstr "Remplir lorsque le pair le demande"
 
 msgid "Request and pad when asked"
-msgstr ""
+msgstr "Demander et remplir sur demande"
 
 msgid "PPP Callback delay"
-msgstr ""
+msgstr "Délai de rappel PPP"
 
 msgid "2 seconds"
-msgstr ""
+msgstr "2 secondes"
 
 msgid "5 seconds"
-msgstr ""
+msgstr "5 secondes"
 
 msgid "PPP Link Quality Monitoring (RFC 1989)"
-msgstr ""
+msgstr "Surveillance de la qualité du lien PPP (RFC 1989)"
 
 msgid "Report when the peer asks"
-msgstr ""
+msgstr "Signaler lorsque le pair le demande"
 
 msgid "Request and report"
-msgstr ""
+msgstr "Demander et signaler"
 
 msgid "PPP FCS-Alternatives (32-bit FCS)"
-msgstr ""
+msgstr "FCS-Alternatives PPP (FCS 32 bits)"
 
 msgid "Disabled (16-bit FCS)"
-msgstr ""
+msgstr "Désactivé (FCS 16 bits)"
 
 msgid "Accept when the peer asks"
-msgstr ""
+msgstr "Accepter lorsque le pair le demande"
 
 msgid "Offer 32-bit FCS"
-msgstr ""
+msgstr "Proposer le FCS 32 bits"
 
 msgid "PPP Compound-Frames (RFC 1570, receive)"
-msgstr ""
+msgstr "Trames composées PPP (RFC 1570, réception)"
 
 msgid "Accept (also enables Self-Describing-Pad)"
-msgstr ""
+msgstr "Accepter (active aussi Self-Describing-Pad)"
 
 msgid "Raw SPP with handshaking"
-msgstr ""
+msgstr "SPP brut avec handshaking"
 
 msgid "Command set (DS1-1,2)"
-msgstr ""
+msgstr "Jeu de commandes (DS1-1,2)"
 
 msgid "Data format (DS1-3)"
-msgstr ""
+msgstr "Format de données (DS1-3)"
 
 msgid "Command set default"
-msgstr ""
+msgstr "Jeu de commandes par défaut"
 
 msgid "Binary"
-msgstr ""
+msgstr "Binaire"
 
 msgid "Operation mode (DS1-4,5)"
-msgstr ""
+msgstr "Mode de fonctionnement (DS1-4,5)"
 
 msgid "Point"
-msgstr ""
+msgstr "Point"
 
 msgid "Suppressed"
-msgstr ""
+msgstr "Supprimé"
 
 msgid "Switch stream"
-msgstr ""
+msgstr "Flux commuté"
 
 msgid "Stream"
-msgstr ""
+msgstr "Flux"
 
 msgid "Remote request"
-msgstr ""
+msgstr "Requête distante"
 
 msgid "Origin type (DS1-6)"
-msgstr ""
+msgstr "Type d'origine (DS1-6)"
 
 msgid "Absolute"
-msgstr ""
+msgstr "Absolu"
 
 msgid "Relative"
-msgstr ""
+msgstr "Relatif"
 
 msgid "Unit of measure (DS1-7)"
-msgstr ""
+msgstr "Unité de mesure (DS1-7)"
 
 msgid "Inches"
-msgstr ""
+msgstr "Pouces"
 
 msgid "Millimeters"
-msgstr ""
+msgstr "Millimètres"
 
 msgid "Always transmit (DS1-8)"
-msgstr ""
+msgstr "Toujours transmettre (DS1-8)"
 
 msgid "Baud rate (DS2-1..3)"
-msgstr ""
+msgstr "Débit en bauds (DS2-1..3)"
 
 msgid "Parity (DS2-4,5)"
-msgstr ""
+msgstr "Parité (DS2-4,5)"
 
 msgid "Odd"
-msgstr ""
+msgstr "Impaire"
 
 msgid "Even"
-msgstr ""
+msgstr "Paire"
 
 msgid "Stop bits (DS2-6)"
-msgstr ""
+msgstr "Bits d'arrêt (DS2-6)"
 
 msgid "DSR monitor (DS2-7)"
-msgstr ""
+msgstr "Surveillance DSR (DS2-7)"
 
 msgid "Data length (DS2-8)"
-msgstr ""
+msgstr "Longueur des données (DS2-8)"
 
 msgid "7 bits"
-msgstr ""
+msgstr "7 bits"
 
 msgid "8 bits"
-msgstr ""
+msgstr "8 bits"
 
 msgid "Transfer rate (DS3-1..3)"
-msgstr ""
+msgstr "Débit de transfert (DS3-1..3)"
 
 msgid "Maximum"
-msgstr ""
+msgstr "Maximum"
 
 msgid "Origin location (DS3-4)"
-msgstr ""
+msgstr "Emplacement de l'origine (DS3-4)"
 
 msgid "Upper left"
-msgstr ""
+msgstr "Haut gauche"
 
 msgid "Lower left"
-msgstr ""
+msgstr "Bas gauche"
 
 msgid "Data terminator (DS3-6,7)"
-msgstr ""
+msgstr "Terminateur de données (DS3-6,7)"
 
 msgid "Resolution (Bit Pad Two / MM)"
-msgstr ""
+msgstr "Résolution (Bit Pad Two / MM)"
 
 msgid "Cursor output code (Bit Pad Two)"
-msgstr ""
+msgstr "Code de sortie du curseur (Bit Pad Two)"
 
 msgid "Output A"
-msgstr ""
+msgstr "Sortie A"
 
 msgid "Output B"
-msgstr ""
+msgstr "Sortie B"
 
 msgid "JP1: Manufacturing mode"
-msgstr ""
+msgstr "JP1 : mode fabrication"
 
 msgid "JP2: Redirect console to COM2"
-msgstr ""
+msgstr "JP2 : rediriger la console vers COM2"
 
 msgid "JP3: Enable flash write"
-msgstr ""
+msgstr "JP3 : activer l'écriture flash"
 
 msgid "JP4: Reduced clock rate"
-msgstr ""
+msgstr "JP4 : fréquence d'horloge réduite"
 
 msgid "JP5: User jumper"
-msgstr ""
+msgstr "JP5 : cavalier utilisateur"
 
 msgid "Initialize EISA configuration store"
-msgstr ""
+msgstr "Initialiser le stockage de configuration EISA"
 
 msgid "External cache"
-msgstr ""
+msgstr "Cache externe"
 
 msgid "Boot logo"
-msgstr ""
+msgstr "Logo de démarrage"
 
 msgid "Logo 2"
-msgstr ""
+msgstr "Logo 2"
 
 msgid "Logo 3"
-msgstr ""
+msgstr "Logo 3"
 
 msgid "Memory card inserted"
-msgstr ""
+msgstr "Carte mémoire insérée"
 
 msgid "Backlit LCD"
-msgstr ""
+msgstr "LCD rétroéclairé"
 
 msgid "Improved-contrast LCD"
-msgstr ""
+msgstr "LCD à contraste amélioré"
 
 msgid "IBM 5144 monochrome CRT"
-msgstr ""
+msgstr "CRT monochrome IBM 5144"
 
 msgid "IBM 5145 color CRT"
-msgstr ""
+msgstr "CRT couleur IBM 5145"
 
 msgid "TV connector 8285989 (composite)"
-msgstr ""
+msgstr "Connecteur TV 8285989 (composite)"
 
 msgid "Composite model"
-msgstr ""
+msgstr "Modèle composite"
 
 msgid "Old CGA"
-msgstr ""
+msgstr "Ancien CGA"
 
 msgid "New CGA"
-msgstr ""
+msgstr "Nouveau CGA"
 
 msgid "Serial/parallel adapter"
-msgstr ""
+msgstr "Adaptateur série/parallèle"
 
 msgid "Clock option"
-msgstr ""
+msgstr "Option d'horloge"
 
 msgid "Japanese (Font 16)"
-msgstr ""
+msgstr "Japonais (police 16)"
 
 msgid "Japanese (Font 24)"
-msgstr ""
+msgstr "Japonais (police 24)"
 
 msgid "Japanese (5250 Emulation)"
-msgstr ""
+msgstr "Japonais (émulation 5250)"
 
 msgid "Simplified Chinese (Font 24)"
-msgstr ""
+msgstr "Chinois simplifié (police 24)"
 
 msgid "A (Font 16)"
-msgstr ""
+msgstr "A (police 16)"
 
 msgid "B (Font 24)"
-msgstr ""
+msgstr "B (police 24)"
 
 msgid "EISA slot"
-msgstr ""
+msgstr "Emplacement EISA"
 
 msgid "EISA configuration ID type"
-msgstr ""
+msgstr "Type d'ID de configuration EISA"
 
 msgid "Slot 1"
-msgstr ""
+msgstr "Emplacement 1"
 
 msgid "Slot 2"
-msgstr ""
+msgstr "Emplacement 2"
 
 msgid "Slot 3"
-msgstr ""
+msgstr "Emplacement 3"
 
 msgid "Slot 4"
-msgstr ""
+msgstr "Emplacement 4"
 
 msgid "Boot ROM"
-msgstr ""
+msgstr "ROM de démarrage"
 
 msgid "Memory Address"
-msgstr ""
+msgstr "Adresse mémoire"
 
 msgid "Remote boot (SW6)"
-msgstr ""
+msgstr "Démarrage distant (SW6)"
 
 msgid "Remote boot timeout (SW7)"
-msgstr ""
+msgstr "Délai du démarrage distant (SW7)"
 
 msgid "30 seconds"
-msgstr ""
+msgstr "30 secondes"
 
 msgid "150 seconds"
-msgstr ""
+msgstr "150 secondes"
 
 msgid "Boot ROM image"
-msgstr ""
+msgstr "Image de la ROM de démarrage"
 
 msgid "Duplex (EEPROM)"
-msgstr ""
+msgstr "Duplex (EEPROM)"
 
 msgid "Half duplex"
-msgstr ""
+msgstr "Semi-duplex"
 
 msgid "Full duplex (10BASE-T)"
-msgstr ""
+msgstr "Duplex intégral (10BASE-T)"
 
 msgid "Full duplex (10BASE-T and AUI)"
-msgstr ""
+msgstr "Duplex intégral (10BASE-T et AUI)"
 
 msgid "Enable SCSI BIOS"
-msgstr ""
+msgstr "Activer le BIOS SCSI"
 
 msgid "Daughter card address"
-msgstr ""
+msgstr "Adresse de la carte fille"
 
 msgid "Daughter card IRQ"
-msgstr ""
+msgstr "IRQ de la carte fille"
 
 msgid "Daughter card DMA"
-msgstr ""
+msgstr "DMA de la carte fille"
 
 msgid "Enable IDE (secondary channel)"
-msgstr ""
+msgstr "Activer l'IDE (canal secondaire)"
 
 msgid "Enable MPU-401"
-msgstr ""
+msgstr "Activer le MPU-401"
 
 msgid "Chip revision"
-msgstr ""
+msgstr "Révision de la puce"
 
 msgid "Pass MIDI to external output"
-msgstr ""
+msgstr "Transmettre le MIDI à la sortie externe"
 
 msgid "Enable SCSI"
-msgstr ""
+msgstr "Activer le SCSI"
 
 msgid "Wave port"
-msgstr ""
+msgstr "Port Wave"
 
 msgid "Mix rear channels into the stereo output"
-msgstr ""
+msgstr "Mixer les canaux arrière dans la sortie stéréo"
 
 msgid "Game port"
-msgstr ""
+msgstr "Port de jeu"
 
 msgid "Write diagnostic log"
-msgstr ""
+msgstr "Écrire le journal de diagnostic"
 
 msgid "Write register trace (Warning: Very large!)"
-msgstr ""
+msgstr "Écrire la trace des registres (Attention : très volumineux !)"
 
 msgid "16-bit recording daughter card"
-msgstr ""
+msgstr "Carte fille d'enregistrement 16 bits"
 
 msgid "IBM 5272 color"
-msgstr ""
+msgstr "IBM 5272 couleur"
 
 msgid "IBM 5151 monochrome"
-msgstr ""
+msgstr "IBM 5151 monochrome"
 
 msgid "Monochrome display type"
-msgstr ""
+msgstr "Type d'affichage monochrome"
 
 msgid "White"
-msgstr ""
+msgstr "Blanc"
 
 msgid "All Points Addressable board"
-msgstr ""
+msgstr "Carte All Points Addressable"
 
 msgid "Bus width"
-msgstr ""
+msgstr "Largeur du bus"
 
 msgid "Assigned by the BIOS"
-msgstr ""
+msgstr "Attribué par le BIOS"
 
 msgid "Coprocessor bus I/O width (JU1)"
-msgstr ""
+msgstr "Largeur E/S du bus du coprocesseur (JU1)"
 
 msgid "8-bit (top pins closed - required for XT-class 8-bit slots)"
-msgstr ""
+msgstr "8 bits (broches du haut fermées - requis pour les emplacements 8 bits de classe XT)"
 
 msgid "GPU raster backend (uses 1 render thread)"
-msgstr ""
+msgstr "Backend raster GPU (utilise 1 thread de rendu)"
 
 msgid "Off (CPU renderer)"
-msgstr ""
+msgstr "Désactivé (rendu CPU)"
 
 msgid "Video capture"
-msgstr ""
+msgstr "Capture vidéo"
+
+msgid "Video capture:"
+msgstr "Capture vidéo :"
 
 msgid "Direct V-Port input"
-msgstr ""
+msgstr "Entrée V-Port directe"
 
 msgid "Memory option"
-msgstr ""
+msgstr "Option mémoire"
 
 msgid "None (GB1024)"
-msgstr ""
+msgstr "Aucune (GB1024)"
 
 msgid "Onboard LCD bus"
-msgstr ""
+msgstr "Bus LCD intégré"
 
 msgid "Wiring"
-msgstr ""
+msgstr "Câblage"
 
 msgid "4-bit"
-msgstr ""
+msgstr "4 bits"
 
 msgid "Columns"
-msgstr ""
+msgstr "Colonnes"
 
 msgid "Rows"
-msgstr ""
+msgstr "Lignes"
 
 msgid "Blue"
-msgstr ""
+msgstr "Bleu"
 
 msgid "Dot spacing"
-msgstr ""
+msgstr "Espacement des points"
 
 msgid "Panel"
-msgstr ""
+msgstr "Panneau"
 
 msgid "Dark background, bright text"
-msgstr ""
+msgstr "Fond sombre, texte clair"
 
 msgid "Bright background, dark text"
-msgstr ""
+msgstr "Fond clair, texte sombre"
 
 msgid "Power Graphic window"
-msgstr ""
+msgstr "Fenêtre Power Graphic"
 
 msgid "PCB revision"
-msgstr ""
+msgstr "Révision du PCB"
 
 msgid "Product ID low bits strap"
-msgstr ""
+msgstr "Strap des bits bas de l'ID produit"
 
 msgid "Diagnostic log"
-msgstr ""
+msgstr "Journal de diagnostic"
 
 msgid "Summary"
-msgstr ""
+msgstr "Résumé"
 
 msgid "Registers"
-msgstr ""
+msgstr "Registres"
 
 msgid "Everything (slow)"
-msgstr ""
+msgstr "Tout (lent)"
 
 msgid "Video BIOS"
-msgstr ""
+msgstr "BIOS vidéo"
 
 msgid "Board"
-msgstr ""
+msgstr "Carte"
 
 msgid "Chip"
-msgstr ""
+msgstr "Puce"
 
 msgid "PCX2 REVISION register"
-msgstr ""
+msgstr "Registre REVISION du PCX2"
 
 msgid "PCI revision ID"
-msgstr ""
+msgstr "ID de révision PCI"
 
 msgid "Subsystem vendor ID"
-msgstr ""
+msgstr "ID de fabricant du sous-système"
 
 msgid "Subsystem ID"
-msgstr ""
+msgstr "ID du sous-système"
 
 msgid "Interrupt acknowledge"
-msgstr ""
+msgstr "Acquittement d'interruption"
 
 msgid "Reading INTSTATUS clears it (measured)"
-msgstr ""
+msgstr "La lecture d'INTSTATUS l'efface (mesuré)"
 
 msgid "Writing 1 to INTSTATUS"
-msgstr ""
+msgstr "Écrire 1 dans INTSTATUS"
 
 msgid "SOFTRESET clears it"
-msgstr ""
+msgstr "SOFTRESET l'efface"
 
 msgid "Render time (microseconds)"
-msgstr ""
+msgstr "Temps de rendu (microsecondes)"
 
 msgid "Debug: draw a marker tile at the frame origin"
-msgstr ""
+msgstr "Débogage : dessiner une tuile repère à l'origine de l'image"
 
 msgid "Logging"
-msgstr ""
+msgstr "Journalisation"
 
 msgid "Summary and speed every 100 frames"
-msgstr ""
+msgstr "Résumé et vitesse toutes les 100 images"
 
 msgid "Every render and interrupt"
-msgstr ""
+msgstr "Chaque rendu et interruption"
 
 msgid "Every register access"
-msgstr ""
+msgstr "Chaque accès aux registres"
 
 msgid "Dump N frames to powervr_dumps"
-msgstr ""
+msgstr "Vider N images vers powervr_dumps"
 
 msgid "Start dumping at frame"
-msgstr ""
+msgstr "Commencer le vidage à l'image"
 
 msgid "S3 Scenic/MX2 MPEG decoder"
-msgstr ""
+msgstr "Décodeur MPEG S3 Scenic/MX2"
 
 msgid "Scenic/MX2 video digitizer"
-msgstr ""
+msgstr "Numériseur vidéo Scenic/MX2"
 
 msgid "Direct LPB input"
-msgstr ""
+msgstr "Entrée LPB directe"
 
 msgid "Video input digitizer"
-msgstr ""
+msgstr "Numériseur d'entrée vidéo"
 
 msgid "Graphics Card"
-msgstr ""
+msgstr "Carte graphique"
 
 msgid "Graphics Adapter"
-msgstr ""
+msgstr "Adaptateur graphique"
 
 msgid "Color Graphics Option"
-msgstr ""
+msgstr "Option graphique couleur"
 
 msgid "Video input decoder"
-msgstr ""
+msgstr "Décodeur d'entrée vidéo"
 
 msgid "Model shared VRAM timing"
-msgstr ""
+msgstr "Modéliser le timing de la VRAM partagée"
 
 msgid "Model native RISC cache timing"
-msgstr ""
+msgstr "Modéliser le timing du cache RISC natif"
 
 msgid "Keep DMA enabled across card soft reset"
-msgstr ""
+msgstr "Garder le DMA activé lors d'une réinitialisation logicielle de la carte"
 
 msgid "Allow packed RGB palette reads"
-msgstr ""
+msgstr "Autoriser les lectures de palette RGB compactée"
 
 msgid "Enable VPX 3225D video pixel decoder"
-msgstr ""
+msgstr "Activer le décodeur de pixels vidéo VPX 3225D"
 
 msgid "16-bit (bottom pins closed - AT-class 16-bit slots only)"
-msgstr ""
+msgstr "16 bits (broches du bas fermées - emplacements 16 bits de classe AT uniquement)"
 
 msgid "A00 (Japanese)"
-msgstr ""
+msgstr "A00 (japonais)"
 
 msgid "A02 (European)"
-msgstr ""
+msgstr "A02 (européen)"
 
 msgid "FM radio"
-msgstr ""
+msgstr "Radio FM"
 
 msgid "Odd raster brightness (200-line mode)"
+msgstr "Luminosité des lignes impaires (mode 200 lignes)"
+
+msgid "Use GDC microcode"
 msgstr ""
 
 msgid "Linear interpolation (200-line graphics)"
-msgstr ""
+msgstr "Interpolation linéaire (graphismes 200 lignes)"
 
 msgid "0% (black)"
-msgstr ""
+msgstr "0 % (noir)"
 
 msgid "Hardware Monitor"
-msgstr ""
+msgstr "Moniteur matériel"
 
 msgid "Generic"
-msgstr ""
+msgstr "Générique"
 
 msgid "RS-MIDI Sound Module"
-msgstr ""
+msgstr "Module sonore RS-MIDI"
 
 msgid "Computer interface"
-msgstr ""
+msgstr "Interface ordinateur"
 
 msgid "Any bit rate"
-msgstr ""
+msgstr "Tout débit"
 
 msgid "PC-1 (31250 bps, NEC PC-9800)"
-msgstr ""
+msgstr "PC-1 (31250 bps, NEC PC-9800)"
 
 msgid "PC-2 (38400 bps, IBM PC/AT)"
-msgstr ""
+msgstr "PC-2 (38400 bps, IBM PC/AT)"
 
 msgid "NEC PC-9861K RS-232C Expansion Board"
-msgstr ""
+msgstr "Carte d'extension RS-232C NEC PC-9861K"
 
 msgid "Channel 2 (COM2) interrupt"
-msgstr ""
+msgstr "Interruption du canal 2 (COM2)"
 
 msgid "Channel 2 (COM2) bit rate (bps)"
-msgstr ""
+msgstr "Débit du canal 2 (COM2) (bps)"
 
 msgid "Channel 3 (COM3) interrupt"
-msgstr ""
+msgstr "Interruption du canal 3 (COM3)"
 
 msgid "Channel 3 (COM3) bit rate (bps)"
-msgstr ""
+msgstr "Débit du canal 3 (COM3) (bps)"
 
 msgid "PC-98 Window Accelerator Board"
-msgstr ""
+msgstr "Carte accélératrice Windows PC-98"
 
 msgid "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
-msgstr ""
+msgstr "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
 
 msgid "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
-msgstr ""
+msgstr "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
 
 msgid "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
-msgstr ""
+msgstr "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
-msgstr ""
+msgstr "Adresse de la fenêtre VRAM B3 (SW1-1, SW1-2)"
 
 msgid "TFTP folder:"
-msgstr ""
+msgstr "Dossier TFTP :"
 
 msgid "Boot file:"
-msgstr ""
+msgstr "Fichier de démarrage :"
 
 msgid "Select TFTP folder"
-msgstr ""
+msgstr "Sélectionner le dossier TFTP"
 
 msgid "Select boot file"
-msgstr ""
+msgstr "Sélectionner le fichier de démarrage"
 
 msgid "Display output"
-msgstr ""
+msgstr "Sortie d'affichage"
 
 msgid "VGA passthrough"
-msgstr ""
+msgstr "Passthrough VGA"
 
 msgid "Separate monitor"
-msgstr ""
+msgstr "Moniteur séparé"
 
 msgid "Send &underscore"
-msgstr ""
+msgstr "Envoyer un &tiret bas"
 
 msgid "Type an underscore (Shift+RO)"
-msgstr ""
+msgstr "Saisir un tiret bas (Shift+RO)"
 
 msgid "%1x"
-msgstr ""
+msgstr "%1x"
 
 msgid "&Properties"
-msgstr ""
+msgstr "&Propriétés"
 
 msgid "Data file: %1"
-msgstr ""
+msgstr "Fichier de données : %1"
 
 msgid "Parent: %1"
-msgstr ""
+msgstr "Parent : %1"
 
 msgid "Host disk"
-msgstr ""
+msgstr "Disque hôte"
 
 msgid "%1 RPM"
-msgstr ""
+msgstr "%1 tr/min"
 
 msgid "File path: %1"
-msgstr ""
+msgstr "Chemin du fichier : %1"
 
 msgid "Model: %1"
-msgstr ""
+msgstr "Modèle : %1"
 
 msgid "Speed: %1"
-msgstr ""
+msgstr "Vitesse : %1"
 
 msgid "Image format: %1"
-msgstr ""
+msgstr "Format d'image : %1"
 
 msgid "Media"
-msgstr ""
+msgstr "Support"
 
 msgid "unlimited read"
-msgstr ""
+msgstr "lecture illimitée"
 
 msgid "read"
-msgstr ""
+msgstr "lecture"
 
 msgid "%1x read"
-msgstr ""
+msgstr "lecture %1x"
 
 msgid "%1x write"
-msgstr ""
+msgstr "écriture %1x"
 
 msgid "write"
-msgstr ""
+msgstr "écriture"
 
 msgid "read/write"
-msgstr ""
+msgstr "lecture/écriture"
 
 msgid "unlimited read/write"
-msgstr ""
+msgstr "lecture/écriture illimitée"
 
 msgid "%1x read/write"
-msgstr ""
+msgstr "lecture/écriture %1x"
 
 msgid "CD-ROM drive properties"
-msgstr ""
+msgstr "Propriétés du lecteur CD-ROM"
 
 msgid "Floppy drive properties"
-msgstr ""
+msgstr "Propriétés du lecteur de disquette"
 
 msgid "Hard disk properties"
-msgstr ""
+msgstr "Propriétés du disque dur"
 
 msgid "MD DATA drive properties"
-msgstr ""
+msgstr "Propriétés du lecteur MD DATA"
 
 msgid "Magneto-optical drive properties"
-msgstr ""
+msgstr "Propriétés du lecteur magnéto-optique"
 
 msgid "Removable disk drive properties"
-msgstr ""
+msgstr "Propriétés du lecteur de disque amovible"
 
 msgid "Tape drive properties"
-msgstr ""
+msgstr "Propriétés du lecteur de bande"
 
 msgid "FDC %1"
-msgstr ""
+msgstr "FDC %1"
 
 msgid "Add a new CD-ROM drive"
-msgstr ""
+msgstr "Ajouter un nouveau lecteur CD-ROM"
 
 msgid "Add a new MD DATA drive"
-msgstr ""
+msgstr "Ajouter un nouveau lecteur MD DATA"
 
 msgid "Add a new floppy drive"
-msgstr ""
+msgstr "Ajouter un nouveau lecteur de disquette"
 
 msgid "Add a new magneto-optical drive"
-msgstr ""
+msgstr "Ajouter un nouveau lecteur magnéto-optique"
 
 msgid "Add a new removable disk drive"
-msgstr ""
+msgstr "Ajouter un nouveau lecteur de disque amovible"
 
 msgid "Add a new tape drive"
-msgstr ""
+msgstr "Ajouter un nouveau lecteur de bande"
 
 msgid "No drives"
-msgstr ""
+msgstr "Aucun lecteur"
 
 msgid "No free channels"
-msgstr ""
-
-msgid "Parallel port"
-msgstr ""
+msgstr "Aucun canal libre"
 
 msgid "Mitsumi interface (hosted)"
-msgstr ""
+msgstr "Interface Mitsumi (hébergée)"
 
 msgid "Mitsumi interface (Tandy VIS)"
-msgstr ""
+msgstr "Interface Mitsumi (Tandy VIS)"
 
 msgid "SONY CDU31A interface"
-msgstr ""
+msgstr "Interface SONY CDU31A"
 
 msgid "SONY/Creative interface"
-msgstr ""
+msgstr "Interface SONY/Creative"
 
 msgid "TEAC CD-55A interface (8-bit)"
-msgstr ""
+msgstr "Interface TEAC CD-55A (8 bits)"
 
 msgid "TEAC CD-55A interface (16-bit)"
-msgstr ""
+msgstr "Interface TEAC CD-55A (16 bits)"
 
 msgid "Packet RAM"
-msgstr ""
+msgstr "RAM de paquets"
 
 msgid "When \"None\" is selected, the network card will not be used."
-msgstr ""
+msgstr "Lorsque « Aucun » est sélectionné, la carte réseau ne sera pas utilisée."
 
 msgid "ECC"
-msgstr ""
+msgstr "ECC"
 
 msgid "Correctable error rate:"
-msgstr ""
+msgstr "Taux d'erreurs corrigibles :"
 
 msgid " per hour"
-msgstr ""
+msgstr " par heure"
 
 msgid "Reported by the chipset; memory contents are not changed."
-msgstr ""
+msgstr "Signalé par le chipset ; le contenu de la mémoire n'est pas modifié."
 
 msgid "Software &keyboard"
-msgstr ""
+msgstr "&Clavier logiciel"
 
 msgid "Software Keyboard"
-msgstr ""
+msgstr "Clavier logiciel"
 
 msgid "Layout:"
-msgstr ""
+msgstr "Disposition :"
 
 msgid "Auto (match machine)"
-msgstr ""
+msgstr "Auto (selon la machine)"
 
 msgid "Release All"
-msgstr ""
+msgstr "Tout relâcher"
 
 msgid "Hold \"%1\" down"
-msgstr ""
+msgstr "Maintenir « %1 » enfoncée"
 
 msgid "&Layout"
-msgstr ""
+msgstr "&Disposition"
 
 msgid "&Release all held keys"
-msgstr ""
+msgstr "&Relâcher toutes les touches maintenues"
 
 msgid "PC-9801 (Classic / Katakana)"
-msgstr ""
+msgstr "PC-9801 (classique / Katakana)"
 
 msgid "PC-9801-119 (Extended / Hiragana)"
-msgstr ""
+msgstr "PC-9801-119 (étendu / Hiragana)"
 
 msgid "Plug and Play (SW1)"
-msgstr ""
+msgstr "Plug and Play (SW1)"
 
 msgid "Machine group (SW2/SW3/SW11)"
-msgstr ""
+msgstr "Groupe de machines (SW2/SW3/SW11)"
 
 msgid "Group 1 (built-in FM and WSS)"
-msgstr ""
+msgstr "Groupe 1 (FM et WSS intégrés)"
 
 msgid "Group 3 (built-in WSS)"
-msgstr ""
+msgstr "Groupe 3 (WSS intégré)"
 
 msgid "Groups 2/4/5 (use all board functions)"
-msgstr ""
+msgstr "Groupes 2/4/5 (utiliser toutes les fonctions de la carte)"
 
 msgid "PnP DMA channels (SW7)"
-msgstr ""
+msgstr "Canaux DMA PnP (SW7)"
 
 msgid "One channel"
-msgstr ""
+msgstr "Un canal"
 
 msgid "Two channels"
-msgstr ""
+msgstr "Deux canaux"
 
 msgid "FM interrupt (SW5/SW6)"
-msgstr ""
+msgstr "Interruption FM (SW5/SW6)"
 
 msgid "PCM interrupt (SW8/SW9)"
-msgstr ""
+msgstr "Interruption PCM (SW8/SW9)"
 
 msgid "Enable MIDI interrupt (SW10 off)"
-msgstr ""
+msgstr "Activer l'interruption MIDI (SW10 désactivé)"
 
 msgid "Joystick port at 1480h"
-msgstr ""
+msgstr "Port joystick à 1480h"
 
 msgid "Sound BIOS at CC000H (SW4 off)"
-msgstr ""
+msgstr "BIOS son à CC000H (SW4 désactivé)"
 
 msgid "PnP assigned"
-msgstr ""
+msgstr "Attribué par PnP"
 
 msgid "Not applicable (PnP off)"
-msgstr ""
+msgstr "Non applicable (PnP désactivé)"
 
 msgid "Not applicable (machine group)"
-msgstr ""
+msgstr "Non applicable (groupe de machines)"
 
 msgid "Sparse"
-msgstr ""
+msgstr "Fragmentée"
 
 msgid "Preallocated"
-msgstr ""
+msgstr "Préallouée"
 
 msgid "Create the image instantly; it takes disk space only as data is written. Needs a file system that supports sparse files."
-msgstr ""
+msgstr "Crée l'image instantanément ; elle n'occupe de l'espace disque qu'à mesure que les données sont écrites. Nécessite un système de fichiers prenant en charge les fichiers fragmentés (sparse)."
 
 msgid "Reserve all of the disk space now without writing it. Where the file system cannot, the image is written with zeros."
-msgstr ""
+msgstr "Réserve dès maintenant tout l'espace disque sans l'écrire. Si le système de fichiers ne le peut pas, l'image est écrite avec des zéros."
 
 msgid "Write the whole image with zeros."
-msgstr ""
+msgstr "Écrit toute l'image avec des zéros."
 
 msgid "Parent image not found"
-msgstr ""
+msgstr "Image parente introuvable"
 
 msgid "Select the parent image"
-msgstr ""
+msgstr "Sélectionner l'image parente"
 
 msgid "The parent image of this QCOW2 image was not found:\n%1\n\nDo you want to locate it?"
-msgstr ""
+msgstr "L'image parente de cette image QCOW2 est introuvable :\n%1\n\nVoulez-vous la localiser ?"
 
 msgid "Could not change the parent image."
-msgstr ""
+msgstr "Impossible de changer l'image parente."
 
 msgid "QCOW2, VHD and raw images"
-msgstr ""
+msgstr "Images QCOW2, VHD et brutes"
 
 msgid "Unsupported parent image"
-msgstr ""
+msgstr "Image parente non prise en charge"
 
 msgid "A differencing QCOW2 image needs a QCOW2, VHD or raw parent image."
-msgstr ""
+msgstr "Une image QCOW2 différentielle nécessite une image parente QCOW2, VHD ou brute."
 
 msgid "Failed to read the parent image."
-msgstr ""
+msgstr "Échec de la lecture de l'image parente."
 
 msgid "The parent image of this disk image cannot be read."
-msgstr ""
+msgstr "L'image parente de cette image disque ne peut pas être lue."
 
 msgid "SB IRQ"
-msgstr ""
+msgstr "IRQ SB"
 
 msgid "SCSI address"
-msgstr ""
+msgstr "Adresse SCSI"
 
 msgid "SCSI IRQ"
+msgstr "IRQ SCSI"
+
+msgid "Drive type"
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
 msgstr ""

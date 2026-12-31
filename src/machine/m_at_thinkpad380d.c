@@ -949,11 +949,11 @@ machine_at_tp380d_init(const machine_t *model)
     if (sound_card_current[0] == SOUND_INTERNAL)
         device_add(machine_get_snd_device(machine));
     /* Here, not in pcmcia_reset(), so that it takes slot 13h whatever else is fitted. */
-    if (pcmcia_enabled && pcmcia_controller_is_internal(pcmcia_controller_type))
+    if (pcmcia_controller_type == PCMCIA_CONTROLLER_INTERNAL)
         device_add(machine_get_pcmcia_device(machine));
     /* After the PD6729, so that it takes slot 07h and sockets C and D. */
     if (epr) {
-        if (pcmcia_enabled && pcmcia_controller_is_internal(pcmcia_controller_type))
+        if (pcmcia_controller_type == PCMCIA_CONTROLLER_INTERNAL)
             device_add(&pcic_pci1131_device);
         else
             tp380d_log("TP380D: the dock's PCI1131 needs the internal PC Card controller\n");
