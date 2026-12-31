@@ -411,6 +411,7 @@ The replay harness ([`tests/video/rage128/replay-harness`](video/rage128/replay-
 | [PCMCIA](pcmcia/CMakeLists.txt) | `Pcmcia.pcic`, `Pcmcia.pd6729`, `Pcmcia.cis`, `Pcmcia.mfc`, `Pcmcia.slots`, `Pcmcia.cf` |
 | [Printers](printer/CMakeLists.txt) | `prt_kanji`, `prt_text`, `prt_ps`, `prt_escp` |
 | [CT2720 IRQ and DMA](sound/ct2720/CMakeLists.txt), [MIDI handlers](sound/midi_handlers/CMakeLists.txt) | `ct2720`, `midi_handlers` |
+| [IBM M-ACPA/A interrupt acknowledgement and analog loopback](sound/acpa/CMakeLists.txt) | `acpa` |
 
 ### Creative GamePad protocol
 

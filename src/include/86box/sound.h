@@ -206,6 +206,8 @@ extern void sound_in_add_source(void (*mix)(int16_t *buffer, int frames, int rat
                                 void *priv);
 extern void sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *priv),
                                    void *priv);
+/* A silent source still occupies the line-in jack. */
+extern int sound_in_line_connected(void);
 /* While a mix() runs: when its first frame is heard, in emulated microseconds
    from now. The line in is taken in emulated time, one block of the poll
    period at a time, and played by the monitors at the time it is meant for,
