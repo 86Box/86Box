@@ -182,3 +182,37 @@ ropFXCH(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), uint3
 
     return op_pc;
 }
+
+/*FCMOVcc: a register move, tag and 64-bit image included, that happens or not.
+  Bits 3-4 of the ModR/M give the condition: B, E, BE or U for DA, and the
+  opposite for DB*/
+static void
+fcmov_common(ir_data_t *ir, uint32_t fetchdat, uint32_t op_32, uint32_t op_pc, int neg)
+{
+    static const uint8_t fcmov_cc[4] = { UOP_CC_B, UOP_CC_Z, UOP_CC_BE, UOP_CC_P };
+    const int            src_reg     = fetchdat & 7;
+
+    uop_FP_ENTER(ir);
+    codegen_fpu_guard_stack(ir, fetchdat, op_32, op_pc - 1, NULL, FPU_GUARD_ST(0) | FPU_GUARD_ST(src_reg));
+    codegen_cond_value(ir, fcmov_cc[(fetchdat >> 3) & 3] ^ neg);
+    uop_SELECT(ir, IREG_ST(0), IREG_temp0, IREG_ST(src_reg), IREG_ST(0));
+    uop_SELECT(ir, IREG_ST_i64(0), IREG_temp0, IREG_ST_i64(src_reg), IREG_ST_i64(0));
+    uop_SELECT(ir, IREG_tag(0), IREG_temp0, IREG_tag(src_reg), IREG_tag(0));
+    /*Both were valid past the guard, so the one it is now is too: the select
+      hides that from the tag tracking*/
+    codegen_fpu_tag_valid |= 1 << (cpu_state.TOP & 7);
+}
+uint32_t
+ropFCMOVcc(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
+{
+    fcmov_common(ir, fetchdat, op_32, op_pc, 0);
+
+    return op_pc;
+}
+uint32_t
+ropFCMOVNcc(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
+{
+    fcmov_common(ir, fetchdat, op_32, op_pc, 1);
+
+    return op_pc;
+}

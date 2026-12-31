@@ -1268,14 +1268,16 @@ ropLOOPNE(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(uint
     return op_pc + 1;
 }
 
-/*SETcc. The condition is worked out the way the Jcc above work it out, but
-  into IREG_temp0 as 0 or 1 instead of into a jump, so nothing is flushed
-  unless the flags have to come from a function call anyway. cc is the low
-  nibble of the opcode; odd codes are the opposite of the even one below.*/
-static void
-setcc_value(ir_data_t *ir, int cc)
+/*SETcc, CMOVcc and FCMOVcc. The condition is worked out the way the Jcc above
+  work it out, but into IREG_temp0 as 0 or 1 instead of into a jump, so nothing
+  is flushed unless the flags have to come from a function call anyway. cc is
+  the low nibble of the opcode; odd codes are the opposite of the even one
+  below.*/
+void
+codegen_cond_value(ir_data_t *ir, int cc)
 {
     int neg     = cc & 1;
+    int flag_reg;
     int flags_op = codegen_flags_changed ? cpu_state.flags_op : FLAGS_UNKNOWN;
 
     if (flags_op != FLAGS_UNKNOWN)
@@ -1302,7 +1304,7 @@ setcc_value(ir_data_t *ir, int cc)
                     uop_CMP_SET(ir, IREG_temp0, IREG_flags_op1, IREG_flags_op2, UOP_CC_O ^ neg);
                     return;
                 default:
-                    uop_CALL_FUNC_RESULT(ir, IREG_temp0, jit_VF_SET);
+                    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp0, jit_VF_SET);
                     uop_TEST_SET(ir, IREG_temp0, IREG_temp0, UOP_CC_NZ ^ neg);
                     return;
             }
@@ -1325,8 +1327,8 @@ setcc_value(ir_data_t *ir, int cc)
                     uop_CMP_SET(ir, IREG_temp0, IREG_flags_op1, IREG_flags_op2, UOP_CC_B ^ neg);
                     return;
                 default:
-                    uop_CALL_FUNC_RESULT(ir, IREG_temp0, jit_CF_SET);
-                    uop_TEST_SET(ir, IREG_temp0, IREG_temp0, UOP_CC_NZ ^ neg);
+                    flag_reg = codegen_flags_jcc_read(ir, C_FLAG);
+                    uop_TEST_SET(ir, IREG_temp0, flag_reg, UOP_CC_NZ ^ neg);
                     return;
             }
 
@@ -1334,8 +1336,8 @@ setcc_value(ir_data_t *ir, int cc)
             if (codegen_flags_changed && flags_res_valid())
                 uop_TEST_SET(ir, IREG_temp0, IREG_flags_res, UOP_CC_Z ^ neg);
             else {
-                uop_CALL_FUNC_RESULT(ir, IREG_temp0, jit_ZF_SET);
-                uop_TEST_SET(ir, IREG_temp0, IREG_temp0, UOP_CC_NZ ^ neg);
+                flag_reg = codegen_flags_jcc_read(ir, Z_FLAG);
+                uop_TEST_SET(ir, IREG_temp0, flag_reg, UOP_CC_NZ ^ neg);
             }
             return;
 
@@ -1357,10 +1359,8 @@ setcc_value(ir_data_t *ir, int cc)
                     uop_CMP_SET(ir, IREG_temp0, IREG_flags_op1, IREG_flags_op2, UOP_CC_BE ^ neg);
                     return;
                 default:
-                    uop_CALL_FUNC_RESULT(ir, IREG_temp1, jit_CF_SET);
-                    uop_CALL_FUNC_RESULT(ir, IREG_temp2, jit_ZF_SET);
-                    uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp2);
-                    uop_TEST_SET(ir, IREG_temp0, IREG_temp1, UOP_CC_NZ ^ neg);
+                    flag_reg = codegen_flags_jcc_read(ir, C_FLAG | Z_FLAG);
+                    uop_TEST_SET(ir, IREG_temp0, flag_reg, UOP_CC_NZ ^ neg);
                     return;
             }
 
@@ -1397,20 +1397,20 @@ setcc_value(ir_data_t *ir, int cc)
                     uop_TEST_SET(ir, IREG_temp0, IREG_flags_res, UOP_CC_S ^ neg);
                     return;
                 default:
-                    uop_CALL_FUNC_RESULT(ir, IREG_temp0, jit_NF_SET);
+                    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp0, jit_NF_SET);
                     uop_TEST_SET(ir, IREG_temp0, IREG_temp0, UOP_CC_NZ ^ neg);
                     return;
             }
 
-        case 0xa: /*P*/
+        case UOP_CC_P:
 #ifdef CODEGEN_BACKEND_HAS_LBT_FLAGS
             if (codegen_flags_changed && flags_res_valid()) {
                 uop_TEST_SET(ir, IREG_temp0, IREG_flags_res_B, UOP_CC_P ^ neg);
                 return;
             }
 #endif
-            uop_CALL_FUNC_RESULT(ir, IREG_temp0, jit_PF_SET);
-            uop_TEST_SET(ir, IREG_temp0, IREG_temp0, UOP_CC_NZ ^ neg);
+            flag_reg = codegen_flags_jcc_read(ir, P_FLAG);
+            uop_TEST_SET(ir, IREG_temp0, flag_reg, UOP_CC_NZ ^ neg);
             return;
 
         case UOP_CC_L:
@@ -1438,8 +1438,8 @@ setcc_value(ir_data_t *ir, int cc)
                     uop_CMP_SET(ir, IREG_temp0, IREG_flags_op1, IREG_flags_op2, UOP_CC_L ^ neg);
                     return;
                 default:
-                    uop_CALL_FUNC_RESULT(ir, IREG_temp1, NF_SET_01);
-                    uop_CALL_FUNC_RESULT(ir, IREG_temp2, VF_SET_01);
+                    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp1, NF_SET_01);
+                    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp2, VF_SET_01);
                     uop_CMP_SET(ir, IREG_temp0, IREG_temp1, IREG_temp2, UOP_CC_NZ ^ neg);
                     return;
             }
@@ -1461,9 +1461,9 @@ setcc_value(ir_data_t *ir, int cc)
                     return;
                 default:
                     /*Z, or N != V*/
-                    uop_CALL_FUNC_RESULT(ir, IREG_temp1, NF_SET_01);
-                    uop_CALL_FUNC_RESULT(ir, IREG_temp2, VF_SET_01);
-                    uop_CALL_FUNC_RESULT(ir, IREG_temp3, jit_ZF_SET);
+                    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp1, NF_SET_01);
+                    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp2, VF_SET_01);
+                    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp3, jit_ZF_SET);
                     uop_XOR(ir, IREG_temp1, IREG_temp1, IREG_temp2);
                     uop_OR(ir, IREG_temp1, IREG_temp1, IREG_temp3);
                     uop_TEST_SET(ir, IREG_temp0, IREG_temp1, UOP_CC_NZ ^ neg);
@@ -1480,7 +1480,7 @@ ropSETcc(codeblock_t *block, ir_data_t *ir, uint8_t opcode, uint32_t fetchdat, u
 #endif
     codegen_mark_code_present(block, cs + op_pc, 1);
     if ((fetchdat & 0xc0) == 0xc0) {
-        setcc_value(ir, opcode & 0xf);
+        codegen_cond_value(ir, opcode & 0xf);
         uop_MOV(ir, IREG_8(fetchdat & 7), IREG_temp0_B);
     } else {
         x86seg *target_seg;
@@ -1489,9 +1489,57 @@ ropSETcc(codeblock_t *block, ir_data_t *ir, uint8_t opcode, uint32_t fetchdat, u
         target_seg = codegen_generate_ea(ir, op_ea_seg, fetchdat, op_ssegs, &op_pc, op_32, 0);
         codegen_check_seg_write(block, ir, target_seg);
         CHECK_SEG_LIMITS(block, ir, target_seg, IREG_eaaddr, 0);
-        setcc_value(ir, opcode & 0xf);
+        codegen_cond_value(ir, opcode & 0xf);
         uop_MEM_STORE_REG(ir, ireg_seg_base(target_seg), IREG_eaaddr, IREG_temp0_B);
     }
 
     return op_pc + 1;
+}
+
+/*CMOVcc. The operand is read whatever the condition, as the processor reads it
+  (and faults on it): the interpreter does the same. No flag changes, so what
+  is known of them stays known*/
+static uint32_t
+cmov_common(codeblock_t *block, ir_data_t *ir, uint8_t opcode, uint32_t fetchdat, uint32_t op_32, uint32_t op_pc, int size32)
+{
+    const int dest_reg = (fetchdat >> 3) & 7;
+    int       src;
+
+    codegen_mark_code_present(block, cs + op_pc, 1);
+    if ((fetchdat & 0xc0) == 0xc0) {
+        src = IREG_32(fetchdat & 7);
+        codegen_cond_value(ir, opcode & 0xf);
+    } else {
+        x86seg *target_seg;
+
+        uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
+        target_seg = codegen_generate_ea(ir, op_ea_seg, fetchdat, op_ssegs, &op_pc, op_32, 0);
+        codegen_check_seg_read(block, ir, target_seg);
+        CHECK_SEG_LIMITS(block, ir, target_seg, IREG_eaaddr, size32 ? 3 : 1);
+        /*Before the load, as the condition uses all four temporaries*/
+        codegen_cond_value(ir, opcode & 0xf);
+        uop_MEM_LOAD_REG(ir, size32 ? IREG_temp1 : IREG_temp1_W, ireg_seg_base(target_seg), IREG_eaaddr);
+        src = IREG_temp1;
+    }
+    if (size32)
+        uop_SELECT(ir, IREG_32(dest_reg), IREG_temp0, src, IREG_32(dest_reg));
+    else {
+        /*The bits above the word don't matter in the temporary, and stay as
+          they are in the register*/
+        uop_SELECT(ir, IREG_temp0, IREG_temp0, src, IREG_32(dest_reg));
+        uop_MOV(ir, IREG_16(dest_reg), IREG_temp0_W);
+    }
+
+    return op_pc + 1;
+}
+
+uint32_t
+ropCMOVcc_w(codeblock_t *block, ir_data_t *ir, uint8_t opcode, uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
+{
+    return cmov_common(block, ir, opcode, fetchdat, op_32, op_pc, 0);
+}
+uint32_t
+ropCMOVcc_l(codeblock_t *block, ir_data_t *ir, uint8_t opcode, uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
+{
+    return cmov_common(block, ir, opcode, fetchdat, op_32, op_pc, 1);
 }

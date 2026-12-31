@@ -471,7 +471,31 @@
 #define LBT_FLAGS_SHIFT_GT1  (1u << 8)
 #define LBT_FLAGS_CARRY_ONLY (1u << 9)
 
-#define UOP_MAX     0xdd
+/*UOP_SELECT - dest_reg = src_reg_a ? src_reg_b : src_reg_c. src_reg_a is L and
+  0 or 1, as UOP_CMP_SET and UOP_TEST_SET leave it; the others are all L, all D
+  or all Q*/
+#define UOP_SELECT (UOP_TYPE_PARAMS_REGS | 0xdd)
+
+/*The MMX shifts by a register. The count is the whole of src_reg_b (Q): one
+  past the element's width gives 0, or for UOP_PSRAx all sign bits*/
+/*UOP_PSLLW - (packed word) dest_reg = src_reg_a << src_reg_b*/
+#define UOP_PSLLW (UOP_TYPE_PARAMS_REGS | 0xde)
+/*UOP_PSLLD - (packed long) dest_reg = src_reg_a << src_reg_b*/
+#define UOP_PSLLD (UOP_TYPE_PARAMS_REGS | 0xdf)
+/*UOP_PSLLQ - (quad) dest_reg = src_reg_a << src_reg_b*/
+#define UOP_PSLLQ (UOP_TYPE_PARAMS_REGS | 0xe0)
+/*UOP_PSRAW - (packed signed word) dest_reg = src_reg_a >> src_reg_b*/
+#define UOP_PSRAW (UOP_TYPE_PARAMS_REGS | 0xe1)
+/*UOP_PSRAD - (packed signed long) dest_reg = src_reg_a >> src_reg_b*/
+#define UOP_PSRAD (UOP_TYPE_PARAMS_REGS | 0xe2)
+/*UOP_PSRLW - (packed word) dest_reg = src_reg_a >> src_reg_b*/
+#define UOP_PSRLW (UOP_TYPE_PARAMS_REGS | 0xe3)
+/*UOP_PSRLD - (packed long) dest_reg = src_reg_a >> src_reg_b*/
+#define UOP_PSRLD (UOP_TYPE_PARAMS_REGS | 0xe4)
+/*UOP_PSRLQ - (quad) dest_reg = src_reg_a >> src_reg_b*/
+#define UOP_PSRLQ (UOP_TYPE_PARAMS_REGS | 0xe5)
+
+#define UOP_MAX     0xe6
 
 #define UOP_INVALID 0xff
 
@@ -1347,6 +1371,15 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
 #define uop_FLAGS_REBUILD_LBT_1(ir, dst_reg, src_a, imm)                 uop_gen_reg_dst_src1_imm(UOP_FLAGS_REBUILD_LBT, ir, dst_reg, src_a, imm)
 #define uop_FLAGS_REBUILD_LBT_2(ir, dst_reg, src_a, src_b, imm)          uop_gen_reg_dst_src2_imm(UOP_FLAGS_REBUILD_LBT, ir, dst_reg, src_a, src_b, imm)
 #define uop_FLAGS_REBUILD_LBT_3(ir, dst_reg, src_a, src_b, src_c, imm)   uop_gen_reg_dst_src3_imm(UOP_FLAGS_REBUILD_LBT, ir, dst_reg, src_a, src_b, src_c, imm)
+#define uop_SELECT(ir, dst_reg, src_reg_a, src_reg_b, src_reg_c)         uop_gen_reg_dst_src3(UOP_SELECT, ir, dst_reg, src_reg_a, src_reg_b, src_reg_c)
+#define uop_PSLLW(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PSLLW, ir, dst_reg, src_reg_a, src_reg_b)
+#define uop_PSLLD(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PSLLD, ir, dst_reg, src_reg_a, src_reg_b)
+#define uop_PSLLQ(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PSLLQ, ir, dst_reg, src_reg_a, src_reg_b)
+#define uop_PSRAW(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PSRAW, ir, dst_reg, src_reg_a, src_reg_b)
+#define uop_PSRAD(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PSRAD, ir, dst_reg, src_reg_a, src_reg_b)
+#define uop_PSRLW(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PSRLW, ir, dst_reg, src_reg_a, src_reg_b)
+#define uop_PSRLD(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PSRLD, ir, dst_reg, src_reg_a, src_reg_b)
+#define uop_PSRLQ(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PSRLQ, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_BSWAP(ir, dst_reg, src_reg)                                  uop_gen_reg_dst_src1(UOP_BSWAP, ir, dst_reg, src_reg)
 #define uop_IMUL(ir, dst_reg, src_reg_a, src_reg_b)                      uop_gen_reg_dst_src2(UOP_IMUL, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_IMUL_OV(ir, dst_reg, src_reg_a, src_reg_b)                   uop_gen_reg_dst_src2(UOP_IMUL_OV, ir, dst_reg, src_reg_a, src_reg_b)
