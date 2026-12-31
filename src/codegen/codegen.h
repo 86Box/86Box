@@ -12,7 +12,9 @@
   page first has a codeblock generated, it is evicted from the writelookup and
   added to the page_lookup for this purpose. When in the page_lookup, each write
   will go through the mem_write_ram*_page() functions and set the dirty mask
-  appropriately.
+  appropriately. Once the whole page has been written over there is nothing left
+  to set, and an entry made from then on lets writes go directly until the next
+  flush (page_written_over(), mem.c).
 
   Each codeblock also contains a code mask (actually two masks, one for each
   page the block is/may be in), again with each bit representing 64 bytes.

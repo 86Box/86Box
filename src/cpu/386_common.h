@@ -116,6 +116,19 @@
         else                                                                                                                \
             *(uint32_t *) (writelookup2[(uint32_t) ((s) + (a)) >> 12] + (uintptr_t) ((s) + (a))) = v
 
+/* The pointer fetch_ea leaves for a store at a, or NULL. seteaw() and seteal()
+   charge no misaligned store through it, but on a page holding code one is
+   charged, also when that was written over and has a direct entry. */
+static __inline uint32_t *
+fetch_ea_w(uint32_t a)
+{
+    const uintptr_t w = writelookup2[a >> 12];
+
+    if ((w == (uintptr_t) LOOKUP_INV) || ((a & 3) && mem_entry_written_over(page_lookup[a >> 12], w, a >> 12)))
+        return NULL;
+    return (uint32_t *) (w + a);
+}
+
 /* Where aligned stores to the len bytes at a, all in one 64-byte chunk, may go
    directly: the writememw() / writememl() hit, or on a page holding code
    (page_lookup) a chunk where mem_write_ramw_page() / mem_write_raml_page()
