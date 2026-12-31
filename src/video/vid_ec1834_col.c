@@ -222,21 +222,6 @@ col_vram_addr(const ec1834_col_t *dev, uint32_t addr)
     return (addr & 0x0fff) | ((addr >> 1) & 0x3000);
 }
 
-static uint16_t
-col_gdc_read(void *priv, uint32_t addr)
-{
-    ec1834_col_t  *dev   = (ec1834_col_t *) priv;
-    const uint16_t word  = col_vram_addr(dev, addr);
-    const int      group = (dev->ctrl & CTRL_GROUP2) ? 2 : 0;
-
-    /* The character generator takes the pattern register while the GDC reads
-       a character code from the video RAM. */
-    if (dev->ctrl & CTRL_CHRGEN)
-        dev->chargen[(dev->vram[0][word] << 4) | (dev->ctrl & CTRL_INDEX)] = dev->pattern;
-
-    return dev->vram[group][word] | (dev->vram[group + 1][word] << 8);
-}
-
 static void
 col_gdc_write(void *priv, uint32_t addr, uint16_t val)
 {
@@ -259,6 +244,30 @@ col_gdc_write(void *priv, uint32_t addr, uint16_t val)
         if (dev->ctrl & CTRL_P1)
             dev->vram[group * 2 + 1][word] = val >> 8;
     }
+}
+
+static uint16_t
+col_gdc_read(void *priv, uint32_t addr)
+{
+    ec1834_col_t  *dev   = (ec1834_col_t *) priv;
+    const uint16_t word  = col_vram_addr(dev, addr);
+    const int      group = (dev->ctrl & CTRL_GROUP2) ? 2 : 0;
+    uint16_t       val;
+
+    /* The character generator takes the pattern register while the GDC reads
+       a character code from the video RAM. */
+    if (dev->ctrl & CTRL_CHRGEN)
+        dev->chargen[(dev->vram[0][word] << 4) | (dev->ctrl & CTRL_INDEX)] = dev->pattern;
+
+    val = dev->vram[group][word] | (dev->vram[group + 1][word] << 8);
+
+    /* The board has a write pulse after each read of the GDC, whether it wants
+       to write or not. The GDC then still has the word on the bus, so that it
+       goes to all selected planes: with both groups selected, reading copies
+       one to the other. Measured on an EC 1834 with RDAT. */
+    col_gdc_write(dev, addr, val);
+
+    return val;
 }
 
 /* Video RAM and font as the CPU sees them. It reaches the first 16K words of
