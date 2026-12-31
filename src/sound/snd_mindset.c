@@ -126,15 +126,13 @@ typedef struct {
     int      pending;
     int      filt_rate;  /* the rate filt was computed for; 0 until it is */
     uint32_t log_wr, log_rd;
+    mindset_module_t  *slot; /* the module socket this instance answers */
     mind_snd_biquad_t filt[4]; /* the converter's reconstruction filter */
     mind_snd_dac_ev_t dac_log[MIND_SND_LOG_SIZE]; /* converter level history */
 } mindset_snd_t;
 
-/* The stereo module plugs into a module socket: the system controller's P2
-   bit 6 switches every socket's window between reading the module's ID and
-   reaching the module itself.  Only one module can be answered here, so the
-   flag and the presence of the second processor are file-wide. */
-static int mind_snd_windows_id; /* the sockets are in ID mode */
+/* The stereo module plugs into a module socket; the system controller's P2
+   bit 6 switches every socket between reading its ID and its registers. */
 static int mind_snd_stereo;     /* the second processor is plugged in */
 
 #ifdef ENABLE_MINDSET_SOUND_LOG
@@ -154,13 +152,6 @@ mind_snd_log(const char *fmt, ...)
 #else
 #    define mind_snd_log(fmt, ...)
 #endif
-
-/* Called from the system controller's output port. */
-void
-mindset_sound_window_id_mode(int on)
-{
-    mind_snd_windows_id = !!on;
-}
 
 /* Machine cycles of the firmware owed for delta tsc ticks, carrying the
    fractional part in snd->acc. TIMER_USEC is tsc ticks per microsecond in
@@ -409,34 +400,32 @@ mind_snd_data_write(UNUSED(uint16_t port), uint8_t val, void *priv)
 /* In a module socket the two mailbox ports sit at offsets 0 and 2 of the
    window, the spacing the board's own 82A0h/82A2h pair has: the BIOS takes
    the socket address from the ID table, adds two for the register port, and
-   its shared helper subtracts two again to reach the data port. While the
-   sockets are in ID mode any offset answers with the module's ID and
-   writes are ignored. */
+   its shared helper subtracts two again to reach the data port. */
 #define MIND_SND_MODULE_ID 0x13
 
 static uint8_t
-mind_snd_module_read(uint16_t port, void *priv)
+mind_snd_module_read(void *priv, uint8_t offset)
 {
-    if (mind_snd_windows_id)
-        return MIND_SND_MODULE_ID;
+    if (offset & 2)
+        return mind_snd_status_read(0, priv);
 
-    if (port & 2)
-        return mind_snd_status_read(port, priv);
-
-    return mind_snd_data_read(port, priv);
+    return mind_snd_data_read(0, priv);
 }
 
 static void
-mind_snd_module_write(uint16_t port, uint8_t val, void *priv)
+mind_snd_module_write(void *priv, uint8_t offset, uint8_t val)
 {
-    if (mind_snd_windows_id)
-        return;
-
-    if (port & 2)
-        mind_snd_cmd_write(port, val, priv);
+    if (offset & 2)
+        mind_snd_cmd_write(0, val, priv);
     else
-        mind_snd_data_write(port, val, priv);
+        mind_snd_data_write(0, val, priv);
 }
+
+static const mindset_module_ops_t mind_snd_module_ops = {
+    .id    = MIND_SND_MODULE_ID,
+    .read  = mind_snd_module_read,
+    .write = mind_snd_module_write
+};
 
 static const device_t mindset_snd_module_device;
 
@@ -499,13 +488,10 @@ mind_snd_init(const device_t *info)
     mind_snd_reset_state(snd);
 
     if (snd->module) {
-        /* The module answers its socket's window; the system controller
-           picks between the ID and the registers. */
+        /* The module answers its socket's window; the slot manager picks
+           between the ID and the registers. */
         mind_snd_stereo = 1;
-
-        io_sethandler(0x8080, 0x0040,
-                      mind_snd_module_read, NULL, NULL,
-                      mind_snd_module_write, NULL, NULL, snd);
+        snd->slot       = mindset_module_register(0, &mind_snd_module_ops, snd);
     } else {
         io_sethandler(0x82a0, 0x0001,
                       mind_snd_data_read, NULL, NULL,
@@ -535,8 +521,11 @@ mind_snd_close(void *priv)
 {
     mindset_snd_t *snd = (mindset_snd_t *) priv;
 
-    if (snd->module)
+    if (snd->module) {
+        mindset_module_unregister(snd->slot);
+        snd->slot       = NULL;
         mind_snd_stereo = 0;
+    }
 
     if (snd->source != NULL)
         sound_source_remove(snd->source);
