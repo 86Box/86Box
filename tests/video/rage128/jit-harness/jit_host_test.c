@@ -1082,15 +1082,14 @@ ref_span(const r128_jit_tri_t *t, const rage128_draw_state_t *d,
             float f;
 
             if (d->fog_table_en) {
-                /* sub-entry blend, same split as the interpreter */
-                uint64_t q  = r128_zfx_fogpos(zc);
-                uint32_t i  = (uint32_t) (q >> 32);
-                uint32_t i1 = i < 255 ? i + 1 : i;
-                float    tf = (float) (uint32_t) q * (1.0f / 4294967296.0f);
-                float    fa = (float) t->fog_table[i];
-                float    fd = (float) ((int) t->fog_table[i1] - (int) t->fog_table[i]);
+                /* the interpreter's rule, written out: z * 256 with four
+                   fraction bits, two entries blended in sixteenths; entry
+                   256 is the last one's partner */
+                uint32_t pos = zc >= (uint64_t) R128_ZFX_ONE ? 4095 : (uint32_t) (zc >> 27);
+                uint32_t i   = pos / 16;
+                uint32_t i1  = i + 1;
 
-                f = (fa + fd * tf) / 255.0f;
+                f = (float) ((t->fog_table[i] * (16 - pos % 16) + t->fog_table[i1] * (pos % 16) + 8) / 16) / 255.0f;
             } else
                 f = w0 * t->fog[0] + w1 * t->fog[1] + w2 * t->fog[2];
             if (f < 0.0f) f = 0.0f;
@@ -1241,7 +1240,8 @@ static uint8_t zar_j[ARENA_SZ], zar_r[ARENA_SZ];
 static uint8_t car_j[ARENA_SZ], car_r[ARENA_SZ];
 static uint8_t  texarena[TEXA_SZ + GUARD_SZ]; /* read-only during runs: shared */
 static uint32_t g_texpal[256];     /* CI4/CI8 palette, random ARGB */
-static uint8_t  g_fog_table[256];  /* table-fog factors, random per row */
+static uint8_t  g_fog_table[257];  /* table-fog factors and the last
+                                      entry's partner, random per row */
 
 /* chroma-key mask axis, shared by every keyed phase (converted-texel
    space). 0: vacuous compare -- fn 3 (the code-1 decode) rejects all,
@@ -1564,10 +1564,10 @@ run_config(uint8_t *code, const rage128_draw_state_t *d, int iters, size_t ci)
            without recompiling. A separate random stream fills a fresh table
            per row without changing draw-state and row inputs. */
         if (execute)
-            for (int k = 0; k < 256; k++)
+            for (int k = 0; k < 257; k++)
                 g_fog_table[k] = (uint8_t) fog_rng();
         else
-            rng_advance(&fog_rngs, 256);
+            rng_advance(&fog_rngs, 257);
         tj.fog_table = g_fog_table;
         if (d->stip_en) {
             /* One compiled state serves triangles with changing patterns.
@@ -2765,7 +2765,7 @@ bench_main(uint8_t *code, uint64_t npx)
         g_texpal[k] = rng();
     for (uint32_t k = 0; k < VRAM_SZ; k += 4)
         *(uint32_t *) &vram_j[k] = rng();
-    for (int k = 0; k < 256; k++) /* separate stream: block-invariant */
+    for (int k = 0; k < 257; k++) /* separate stream: block-invariant */
         g_fog_table[k] = (uint8_t) fog_rng();
     g_real_tex = 1;
 

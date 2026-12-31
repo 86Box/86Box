@@ -711,7 +711,7 @@ typedef struct seg_draw_t {
     uint32_t fog_en, ftab_en;
     uint32_t ck3d_clr, ck3d_msk, ckc_clr, ckc_msk;
     uint32_t ck_ctl, pal_base;
-    uint32_t fog_table[64]; /* FOG_TABLE snapshot, packed little-endian */
+    uint32_t fog_table[65]; /* FOG_TABLE snapshot, packed little-endian */
     uint32_t stipple[32];
 } seg_draw_t;
 
@@ -719,11 +719,11 @@ _Static_assert(sizeof(seg_span_t) == 16, "span layout drift");
 _Static_assert(sizeof(seg_tri_t) == 320, "tri layout drift");
 _Static_assert(offsetof(seg_tri_t, vca) == 104, "tri layout drift");
 _Static_assert(offsetof(seg_tri_t, spa) == 272, "tri layout drift");
-_Static_assert(sizeof(seg_draw_t) == 1092, "draw layout drift");
+_Static_assert(sizeof(seg_draw_t) == 1096, "draw layout drift");
 _Static_assert(offsetof(seg_draw_t, cc) == 104, "draw layout drift");
 _Static_assert(offsetof(seg_draw_t, st_cfg) == 148, "draw layout drift");
 _Static_assert(offsetof(seg_draw_t, slot0) == 276, "draw layout drift");
-_Static_assert(offsetof(seg_draw_t, stipple) == 964, "draw layout drift");
+_Static_assert(offsetof(seg_draw_t, stipple) == 968, "draw layout drift");
 /* The packed span fields: x0 and py in 14 bits (a scissor coordinate is
    14 bits wide, RRG: SC_BOTTOM_RIGHT, p. 3-162 / PDF 180, and the row
    cap covers the same range), the width less one in 8 bits (a span is
@@ -6991,7 +6991,7 @@ gpu_draw_record(r128_gpu_t *g, rage128_t *dev, const rage128_raster_state_t *rs,
     dr->fog_en  = d->fog_en ? 1 : 0;
     dr->ftab_en = (d->fog_en && d->fog_table_en) ? 1 : 0;
     if (dr->ftab_en)
-        memcpy(dr->fog_table, rs->t3d.fog_table, 256);
+        memcpy(dr->fog_table, rs->t3d.fog_table, sizeof(rs->t3d.fog_table));
     /* CI4/CI8: copy both stages' views into the slot's palette arena,
        from the rs copy so a verify replay reads the same entries; reuse
        the last copy while tex_pal_view_gen is unchanged. gpu_submit_prim

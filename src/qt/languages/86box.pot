@@ -3448,6 +3448,9 @@ msgstr ""
 msgid "Receive MIDI input"
 msgstr ""
 
+msgid "Add loopback noise for diagnostics"
+msgstr ""
+
 msgid "Low DMA"
 msgstr ""
 

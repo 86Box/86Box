@@ -177,13 +177,11 @@ TEST_F(TocTest, Nec260ReportsPickupMotionAfterAudioEnds)
 {
     write_image("audio.bin", 2352, 100);
     ASSERT_TRUE(open("CD_DA\nTRACK AUDIO\nFILE \"audio.bin\" 0 00:01:25\n"));
-    const int early = cdrom_get_from_internal_name("nec_260_early");
-    const int later = cdrom_get_from_internal_name("nec_260");
+    const int drive = cdrom_get_from_internal_name("nec_260");
     const int other = cdrom_get_from_internal_name("nec_289");
-    ASSERT_GE(early, 0);
-    ASSERT_GE(later, 0);
+    ASSERT_GE(drive, 0);
     ASSERT_GE(other, 0);
-    dev.type      = early;
+    dev.type      = drive;
     dev.is_bcd    = 1;
     dev.cd_status = CD_STATUS_STOPPED;
     dev.sound_on  = 1;
@@ -217,14 +215,12 @@ TEST_F(TocTest, Nec260ReportsPickupMotionAfterAudioEnds)
     EXPECT_EQ(position(), held);
     EXPECT_EQ(dev.seek_pos, 80u);
 
-    dev.type = later;
-    EXPECT_EQ(position(), held);
     dev.type = other;
     EXPECT_EQ(position(), last);
     tsc = 0;
 
     // A short play at the start of the track must not wrap into the pregap.
-    dev.type = early;
+    dev.type = drive;
     ASSERT_TRUE(cdrom_audio_play(&dev, 0, 1, 0));
     ASSERT_TRUE(cdrom_audio_callback(&dev, samples.data(), samples.size()));
     EXPECT_FALSE(cdrom_audio_callback(&dev, samples.data(), samples.size()));

@@ -7170,7 +7170,7 @@ aic_init(const device_t *info)
         params.default_content = nvr;
         params.filename        = fn;
         dev->eeprom            = (nmc93cxx_eeprom_t *) device_add_inst_params(&nmc93cxx_device,
-                                                                              device_get_instance(),
+                                                                              device_get_instance() + 8,
                                                                               &params);
         if (dev->eeprom == NULL) {
             free(dev);
@@ -7333,7 +7333,7 @@ aic7896_init(const device_t *info)
     params.filename        = fn;
     card->core[0].eeprom = card->core[1].eeprom =
         (nmc93cxx_eeprom_t *) device_add_inst_params(&nmc93cxx_device,
-                                                     device_get_instance(),
+                                                     device_get_instance() + 8,
                                                      &params);
     if (card->core[0].eeprom == NULL) {
         aic7896_close(card);

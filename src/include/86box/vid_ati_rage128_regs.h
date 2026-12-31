@@ -866,16 +866,24 @@
 
 /* DVD subpicture block. The RRG lists "Subpicture registers" as a
    group (RRG: Multimedia Registers, p. 2-3 / PDF 13) but has no page for
-   any of them. SUBPIC_CNTL is ATI's name: the SDK clears it during a
-   mode set to "disable subpicture decoding" (SDK: Manually Setting a
-   Display Mode, p. 3-12 / PDF 58), without giving its offset or fields.
-   The other names are this file's own. The offsets and fields come from
-   ATI's motion-compensation driver, whose DVD subpicture command parser
-   programs the block through a register write helper and a read helper
+   any of them. The SDK clears SUBPIC_CNTL during a mode set to "disable
+   subpicture decoding" (SDK: Manually Setting a Display Mode, p. 3-12 /
+   PDF 58), without giving its offset or fields.
+
+   The guide of a related chip, the Mobility M6, documents a block at the
+   same offsets (Mobility M6 Register Reference Guide, section 2.28:
+   SUBPIC_CNTL on page 2-265, PDF page 273, to SUBPIC_V_ACCUM_INIT on
+   page 2-273, PDF page 281). ATI's motion-compensation driver for the
+   Rage 128 programs the same offsets: its DVD subpicture command parser
+   goes through a register write helper and a read helper
    (RE: ATIMCRAA.DLL @b01128d0, the parser; @b0117140 and @b01174d0, the
-   helpers). The parser updates SUBPIC_CNTL by read-modify-write, so the
-   device keeps what is written and reads it back; only the new-frame
-   strobe bit reads 0. */
+   helpers). The Mobility guide is therefore taken as the source for the
+   bits of SUBPIC_CNTL, except where a line below says otherwise; the
+   other register names are this file's own.
+
+   The driver updates SUBPIC_CNTL by read-modify-write, and the guide
+   lists the register as read/write, so the device keeps every bit that is
+   written and reads it back. */
 #define RAGE128_SUBPIC_BLOCK_BASE              0x0540
 #define RAGE128_SUBPIC_BLOCK_END               0x0588
 #define RAGE128_SUBPIC_REG(off)                (((off) -RAGE128_SUBPIC_BLOCK_BASE) >> 2)
@@ -883,14 +891,22 @@
 #define RAGE128_SUBPIC_CNTL_DISPLAY_EN               0x00000001 /* set by the DVD start-display
                                                                    command, cleared by
                                                                    stop-display */
-#define RAGE128_SUBPIC_CNTL_NEW_FRAME                0x00000002 /* strobe, reads back 0 */
+#define RAGE128_SUBPIC_CNTL_BTN_HLI_ON               0x00000002 /* button highlight on: the
+                                                                   highlight rectangle counts
+                                                                   only while this is set */
 #define RAGE128_SUBPIC_CNTL_SHOW                     0x00000004 /* pulsed by the driver's show and
                                                                    hide handler; the display itself
-                                                                   follows bit 0 */
-#define RAGE128_SUBPIC_CNTL_FORCED_MASK              0x00000030 /* forced-display pair, set and
-                                                                   cleared at the end of a command
-                                                                   record */
-#define RAGE128_SUBPIC_CNTL_FIELD_MODE               0x00000100
+                                                                   follows bit 0. Not in the
+                                                                   Mobility guide */
+#define RAGE128_SUBPIC_CNTL_SP_HORZ_MODE             0x00000010 /* horizontal scaling: 0 blends
+                                                                   neighbor pixels, 1 replicates;
+                                                                   the model always replicates */
+#define RAGE128_SUBPIC_CNTL_SP_VERT_MODE             0x00000020 /* the same for lines */
+#define RAGE128_SUBPIC_CNTL_FIELD_MODE               0x00000100 /* SP_ODD_FIELD in the Mobility
+                                                                   guide, the current field: 0
+                                                                   even, 1 odd; stored only */
+#define RAGE128_SUBPIC_CNTL_SP_NO_R_EDGE_BLEND       0x00000400 /* 1 = no blending at the right
+                                                                   edge; stored only */
 #define RAGE128_SUBPIC_COLOR_CONTRAST          0x0544 /* one 4-bit palette index per pixel
                                                          class in [31:16] (class c at bit
                                                          4c + 16), one 4-bit contrast per
@@ -912,7 +928,9 @@
 #define RAGE128_SUBPIC_HL_TOP                  0x0574 /* [25:16] y, [9:0] x */
 #define RAGE128_SUBPIC_HL_BOTTOM               0x0578
 #define RAGE128_SUBPIC_PALETTE_INDEX           0x057c /* 16 entries */
-#define RAGE128_SUBPIC_PALETTE_DATA            0x0580 /* [23:16] Y [15:8] Cb [7:0] Cr */
+#define RAGE128_SUBPIC_PALETTE_DATA            0x0580 /* [23:16] Y [15:8] Cb [7:0] Cr,
+                                                         as the driver writes them; the
+                                                         Mobility guide swaps Cb and Cr */
 #define RAGE128_SUBPIC_H_ACC                   0x0584 /* source start positions, modeled as
                                                          16.16 fixed point */
 #define RAGE128_SUBPIC_V_ACC                   0x0588

@@ -12,7 +12,9 @@
   page first has a codeblock generated, it is evicted from the writelookup and
   added to the page_lookup for this purpose. When in the page_lookup, each write
   will go through the mem_write_ram*_page() functions and set the dirty mask
-  appropriately.
+  appropriately. Once the whole page has been written over there is nothing left
+  to set, and an entry made from then on lets writes go directly until the next
+  flush (page_written_over(), mem.c).
 
   Each codeblock also contains a code mask (actually two masks, one for each
   page the block is/may be in), again with each bit representing 64 bytes.
@@ -507,6 +509,12 @@ extern void (*codegen_timing_load)(const codegen_timing_state_t *state);
 extern uint8_t  codegen_timing_priced;
 extern uint8_t  codegen_op_priced;
 extern uint32_t codegen_op_priced_pc;
+
+/*The precision control (bits 8 and 9 of the x87 control word) an instruction
+  is compiled under, set before a timing model's opcode hook. A block keeps
+  the clocks it was compiled with: 24 bits is part of its state with the usual
+  x87, but 53 and 64 bits share a block, and with the softfloat one all do*/
+extern int codegen_timing_x87_pc;
 
 typedef struct codegen_timing_t {
     void (*start)(void);

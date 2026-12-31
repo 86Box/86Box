@@ -45,9 +45,7 @@ extern void fpu_log(const char *fmt, ...);
 
 extern double exp_pow_table[0x800];
 
-#ifndef X87_INLINE_ASM
-#    include "x87_add_rc.h"
-#endif
+#include "x87_add_rc.h"
 
 #define ST(x)             cpu_state.ST[((cpu_state.TOP + (x)) & 7)]
 
@@ -77,12 +75,12 @@ typedef union {
    closest we can get to PC=64); PC=24 must round the result of
    ADD/SUB/MUL/DIV/SQRT to single. Approximations: the float cast clamps
    to the single exponent range (the chip keeps 15 exponent bits), rounds
-   in the host mode of the moment (nearest where the op already restored
-   it), and sets no PE/OE/UE flags. */
-#define FP_ROUND_PC(r)                        \
-    do {                                      \
-        if (!(cpu_state.npxc & 0x300))        \
-            (r) = (double) (float) (r);       \
+   in the control word's RC mode (x87_round_s_rc), and sets no PE/OE/UE
+   flags. */
+#define FP_ROUND_PC(r)                                                 \
+    do {                                                               \
+        if (!(cpu_state.npxc & 0x300))                                 \
+            (r) = x87_round_s_rc((r), (cpu_state.npxc >> 10) & 3);     \
     } while (0)
 
 /* Dynarec blocks are keyed on PC=24 and RC!=nearest, but FLDCW/FLDENV/
