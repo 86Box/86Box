@@ -619,6 +619,22 @@ cmp_overflow_reg(codeblock_t *block, int size_a, int size_b, int src_a, int src_
     return REG_TEMP;
 }
 
+/*Sets LBT4 EFLAGS for (width)src_a - (width)src_b when loong64_has_lbt_x86.*/
+static void
+cmp_x86sub_lbt(codeblock_t *block, int size_a, int size_b, int src_a, int src_b)
+{
+    if (size_a != size_b)
+        fatal("cmp_x86sub_lbt - size mismatch\n");
+    if (REG_IS_L(size_a))
+        host_loong64_X86SUB_W(block, src_a, src_b);
+    else if (REG_IS_W(size_a))
+        host_loong64_X86SUB_H(block, src_a, src_b);
+    else if (REG_IS_B(size_a))
+        host_loong64_X86SUB_B(block, src_a, src_b);
+    else
+        fatal("cmp_x86sub_lbt - bad size\n");
+}
+
 static int
 codegen_CMP_IMM_JNZ_DEST(codeblock_t *block, uop_t *uop)
 {
@@ -1009,6 +1025,12 @@ codegen_CMP_JNO_DEST(codeblock_t *block, uop_t *uop)
     int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
     int t;
 
+    if (loong64_has_lbt_x86) {
+        cmp_x86sub_lbt(block, src_size_a, src_size_b, src_reg_a, src_reg_b);
+        host_loong64_SETX86J(block, REG_TEMP, LOONG64_X86J_O);
+        uop->p = host_loong64_BEQ_(block, REG_TEMP, REG_ZERO);
+        return 0;
+    }
     t = cmp_overflow_reg(block, src_size_a, src_size_b, src_reg_a, src_reg_b);
     uop->p = host_loong64_BGE_(block, t, REG_ZERO);
     return 0;
@@ -1087,6 +1109,12 @@ codegen_CMP_JO_DEST(codeblock_t *block, uop_t *uop)
     int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
     int t;
 
+    if (loong64_has_lbt_x86) {
+        cmp_x86sub_lbt(block, src_size_a, src_size_b, src_reg_a, src_reg_b);
+        host_loong64_SETX86J(block, REG_TEMP, LOONG64_X86J_O);
+        uop->p = host_loong64_BNE_(block, REG_TEMP, REG_ZERO);
+        return 0;
+    }
     t = cmp_overflow_reg(block, src_size_a, src_size_b, src_reg_a, src_reg_b);
     uop->p = host_loong64_BLT_(block, t, REG_ZERO);
     return 0;
@@ -2473,34 +2501,54 @@ codegen_ROL(codeblock_t *block, uop_t *uop)
         host_loong64_SUB_W_REG(block, REG_TEMP2, REG_TEMP2, shift_reg);
         host_loong64_ROTR_W_REG(block, dest_reg, src_reg, REG_TEMP2);
     } else if (REG_IS_W(dest_size) && REG_IS_W(src_size)) {
-        /*Count is masked to 0x1f upstream, so it can exceed 15: rotr.w's
-          own 5-bit field makes (16 - count) & 31 the correct rotation for
-          every count, with the duplicated copy providing the wrap bit.*/
-        host_loong64_UBFX_D(block, REG_TEMP, src_reg, 0, 16);
-        host_loong64_mov_imm_w(block, REG_TEMP2, 16);
-        host_loong64_SUB_W_REG(block, REG_TEMP2, REG_TEMP2, shift_reg);
-        host_loong64_SHL_D_IMM(block, REG_TEMP3, REG_TEMP, 16);
-        host_loong64_OR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP3);
-        host_loong64_ROTR_W_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
-        host_loong64_BFI_W(block, dest_reg, REG_TEMP, 0, 16);
+        if (loong64_has_lbt_x86) {
+            /*rotr.h masks the count to 4 bits, so (-shift) & 15 == (16 - shift) & 15.*/
+            host_loong64_SUB_W_REG(block, REG_TEMP2, REG_ZERO, shift_reg);
+            host_loong64_ROTR_H_REG(block, REG_TEMP, src_reg, REG_TEMP2);
+            host_loong64_BFI_W(block, dest_reg, REG_TEMP, 0, 16);
+        } else {
+            /*Count is masked to 0x1f upstream, so it can exceed 15: rotr.w's
+              own 5-bit field makes (16 - count) & 31 the correct rotation for
+              every count, with the duplicated copy providing the wrap bit.*/
+            host_loong64_UBFX_D(block, REG_TEMP, src_reg, 0, 16);
+            host_loong64_mov_imm_w(block, REG_TEMP2, 16);
+            host_loong64_SUB_W_REG(block, REG_TEMP2, REG_TEMP2, shift_reg);
+            host_loong64_SHL_D_IMM(block, REG_TEMP3, REG_TEMP, 16);
+            host_loong64_OR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP3);
+            host_loong64_ROTR_W_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
+            host_loong64_BFI_W(block, dest_reg, REG_TEMP, 0, 16);
+        }
     } else if (REG_IS_B(dest_size) && REG_IS_B(src_size)) {
-        host_loong64_mov_imm_w(block, REG_TEMP2, 8);
-        host_loong64_SUB_W_REG(block, REG_TEMP2, REG_TEMP2, shift_reg);
-        host_loong64_ANDI(block, REG_TEMP2, REG_TEMP2, 7);
-        host_loong64_UBFX_D(block, REG_TEMP, src_reg, 0, 8);
-        host_loong64_SHL_D_IMM(block, REG_TEMP3, REG_TEMP, 8);
-        host_loong64_OR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP3);
-        host_loong64_SHR_D_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
-        host_loong64_BFI_W(block, dest_reg, REG_TEMP, 0, 8);
+        if (loong64_has_lbt_x86) {
+            host_loong64_SUB_W_REG(block, REG_TEMP2, REG_ZERO, shift_reg);
+            host_loong64_ROTR_B_REG(block, REG_TEMP, src_reg, REG_TEMP2);
+            host_loong64_BFI_W(block, dest_reg, REG_TEMP, 0, 8);
+        } else {
+            host_loong64_mov_imm_w(block, REG_TEMP2, 8);
+            host_loong64_SUB_W_REG(block, REG_TEMP2, REG_TEMP2, shift_reg);
+            host_loong64_ANDI(block, REG_TEMP2, REG_TEMP2, 7);
+            host_loong64_UBFX_D(block, REG_TEMP, src_reg, 0, 8);
+            host_loong64_SHL_D_IMM(block, REG_TEMP3, REG_TEMP, 8);
+            host_loong64_OR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP3);
+            host_loong64_SHR_D_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
+            host_loong64_BFI_W(block, dest_reg, REG_TEMP, 0, 8);
+        }
     } else if (REG_IS_BH(dest_size) && REG_IS_BH(src_size)) {
-        host_loong64_mov_imm_w(block, REG_TEMP2, 8);
-        host_loong64_SUB_W_REG(block, REG_TEMP2, REG_TEMP2, shift_reg);
-        host_loong64_ANDI(block, REG_TEMP2, REG_TEMP2, 7);
-        host_loong64_UBFX_D(block, REG_TEMP, src_reg, 8, 8);
-        host_loong64_SHL_D_IMM(block, REG_TEMP3, REG_TEMP, 8);
-        host_loong64_OR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP3);
-        host_loong64_SHR_D_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
-        host_loong64_BFI_W(block, dest_reg, REG_TEMP, 8, 8);
+        if (loong64_has_lbt_x86) {
+            host_loong64_SUB_W_REG(block, REG_TEMP2, REG_ZERO, shift_reg);
+            host_loong64_SHR_W_IMM(block, REG_TEMP, src_reg, 8);
+            host_loong64_ROTR_B_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
+            host_loong64_BFI_W(block, dest_reg, REG_TEMP, 8, 8);
+        } else {
+            host_loong64_mov_imm_w(block, REG_TEMP2, 8);
+            host_loong64_SUB_W_REG(block, REG_TEMP2, REG_TEMP2, shift_reg);
+            host_loong64_ANDI(block, REG_TEMP2, REG_TEMP2, 7);
+            host_loong64_UBFX_D(block, REG_TEMP, src_reg, 8, 8);
+            host_loong64_SHL_D_IMM(block, REG_TEMP3, REG_TEMP, 8);
+            host_loong64_OR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP3);
+            host_loong64_SHR_D_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
+            host_loong64_BFI_W(block, dest_reg, REG_TEMP, 8, 8);
+        }
     } else
         fatal("ROL %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
 
@@ -2525,6 +2573,9 @@ codegen_ROL_IMM(codeblock_t *block, uop_t *uop)
         if ((uop->imm_data & 15) == 0) {
             if (src_reg != dest_reg)
                 host_loong64_BFI_W(block, dest_reg, src_reg, 0, 16);
+        } else if (loong64_has_lbt_x86) {
+            host_loong64_ROTR_H_IMM(block, REG_TEMP, src_reg, 16 - (int) (uop->imm_data & 15));
+            host_loong64_BFI_W(block, dest_reg, REG_TEMP, 0, 16);
         } else {
             host_loong64_UBFX_D(block, REG_TEMP, src_reg, 0, 16);
             host_loong64_SHL_D_IMM(block, REG_TEMP3, REG_TEMP, 16);
@@ -2536,6 +2587,9 @@ codegen_ROL_IMM(codeblock_t *block, uop_t *uop)
         if ((uop->imm_data & 7) == 0) {
             if (src_reg != dest_reg)
                 host_loong64_BFI_W(block, dest_reg, src_reg, 0, 8);
+        } else if (loong64_has_lbt_x86) {
+            host_loong64_ROTR_B_IMM(block, REG_TEMP, src_reg, 8 - (int) (uop->imm_data & 7));
+            host_loong64_BFI_W(block, dest_reg, REG_TEMP, 0, 8);
         } else {
             host_loong64_UBFX_D(block, REG_TEMP, src_reg, 0, 8);
             host_loong64_SHL_D_IMM(block, REG_TEMP3, REG_TEMP, 8);
@@ -2549,6 +2603,10 @@ codegen_ROL_IMM(codeblock_t *block, uop_t *uop)
                 host_loong64_UBFX_D(block, REG_TEMP, src_reg, 8, 8);
                 host_loong64_BFI_W(block, dest_reg, REG_TEMP, 8, 8);
             }
+        } else if (loong64_has_lbt_x86) {
+            host_loong64_SHR_W_IMM(block, REG_TEMP, src_reg, 8);
+            host_loong64_ROTR_B_IMM(block, REG_TEMP, REG_TEMP, 8 - (int) (uop->imm_data & 7));
+            host_loong64_BFI_W(block, dest_reg, REG_TEMP, 8, 8);
         } else {
             host_loong64_UBFX_D(block, REG_TEMP, src_reg, 8, 8);
             host_loong64_SHL_D_IMM(block, REG_TEMP3, REG_TEMP, 8);
@@ -2573,26 +2631,42 @@ codegen_ROR(codeblock_t *block, uop_t *uop)
     if (REG_IS_L(dest_size) && REG_IS_L(src_size)) {
         host_loong64_ROTR_W_REG(block, dest_reg, src_reg, shift_reg);
     } else if (REG_IS_W(dest_size) && REG_IS_W(src_size)) {
-        host_loong64_UBFX_D(block, REG_TEMP, src_reg, 0, 16);
-        host_loong64_ANDI(block, REG_TEMP2, shift_reg, 15);
-        host_loong64_SHL_D_IMM(block, REG_TEMP3, REG_TEMP, 16);
-        host_loong64_OR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP3);
-        host_loong64_SHR_D_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
-        host_loong64_BFI_W(block, dest_reg, REG_TEMP, 0, 16);
+        if (loong64_has_lbt_x86) {
+            host_loong64_ROTR_H_REG(block, REG_TEMP, src_reg, shift_reg);
+            host_loong64_BFI_W(block, dest_reg, REG_TEMP, 0, 16);
+        } else {
+            host_loong64_UBFX_D(block, REG_TEMP, src_reg, 0, 16);
+            host_loong64_ANDI(block, REG_TEMP2, shift_reg, 15);
+            host_loong64_SHL_D_IMM(block, REG_TEMP3, REG_TEMP, 16);
+            host_loong64_OR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP3);
+            host_loong64_SHR_D_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
+            host_loong64_BFI_W(block, dest_reg, REG_TEMP, 0, 16);
+        }
     } else if (REG_IS_B(dest_size) && REG_IS_B(src_size)) {
-        host_loong64_UBFX_D(block, REG_TEMP, src_reg, 0, 8);
-        host_loong64_ANDI(block, REG_TEMP2, shift_reg, 7);
-        host_loong64_SHL_D_IMM(block, REG_TEMP3, REG_TEMP, 8);
-        host_loong64_OR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP3);
-        host_loong64_SHR_D_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
-        host_loong64_BFI_W(block, dest_reg, REG_TEMP, 0, 8);
+        if (loong64_has_lbt_x86) {
+            host_loong64_ROTR_B_REG(block, REG_TEMP, src_reg, shift_reg);
+            host_loong64_BFI_W(block, dest_reg, REG_TEMP, 0, 8);
+        } else {
+            host_loong64_UBFX_D(block, REG_TEMP, src_reg, 0, 8);
+            host_loong64_ANDI(block, REG_TEMP2, shift_reg, 7);
+            host_loong64_SHL_D_IMM(block, REG_TEMP3, REG_TEMP, 8);
+            host_loong64_OR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP3);
+            host_loong64_SHR_D_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
+            host_loong64_BFI_W(block, dest_reg, REG_TEMP, 0, 8);
+        }
     } else if (REG_IS_BH(dest_size) && REG_IS_BH(src_size)) {
-        host_loong64_UBFX_D(block, REG_TEMP, src_reg, 8, 8);
-        host_loong64_ANDI(block, REG_TEMP2, shift_reg, 7);
-        host_loong64_SHL_D_IMM(block, REG_TEMP3, REG_TEMP, 8);
-        host_loong64_OR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP3);
-        host_loong64_SHR_D_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
-        host_loong64_BFI_W(block, dest_reg, REG_TEMP, 8, 8);
+        if (loong64_has_lbt_x86) {
+            host_loong64_SHR_W_IMM(block, REG_TEMP, src_reg, 8);
+            host_loong64_ROTR_B_REG(block, REG_TEMP, REG_TEMP, shift_reg);
+            host_loong64_BFI_W(block, dest_reg, REG_TEMP, 8, 8);
+        } else {
+            host_loong64_UBFX_D(block, REG_TEMP, src_reg, 8, 8);
+            host_loong64_ANDI(block, REG_TEMP2, shift_reg, 7);
+            host_loong64_SHL_D_IMM(block, REG_TEMP3, REG_TEMP, 8);
+            host_loong64_OR_REG(block, REG_TEMP, REG_TEMP, REG_TEMP3);
+            host_loong64_SHR_D_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2);
+            host_loong64_BFI_W(block, dest_reg, REG_TEMP, 8, 8);
+        }
     } else
         fatal("ROR %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
 
@@ -2617,6 +2691,9 @@ codegen_ROR_IMM(codeblock_t *block, uop_t *uop)
         if ((uop->imm_data & 15) == 0) {
             if (src_reg != dest_reg)
                 host_loong64_BFI_W(block, dest_reg, src_reg, 0, 16);
+        } else if (loong64_has_lbt_x86) {
+            host_loong64_ROTR_H_IMM(block, REG_TEMP, src_reg, (int) (uop->imm_data & 15));
+            host_loong64_BFI_W(block, dest_reg, REG_TEMP, 0, 16);
         } else {
             host_loong64_UBFX_D(block, REG_TEMP, src_reg, 0, 16);
             host_loong64_SHL_D_IMM(block, REG_TEMP3, REG_TEMP, 16);
@@ -2628,6 +2705,9 @@ codegen_ROR_IMM(codeblock_t *block, uop_t *uop)
         if ((uop->imm_data & 7) == 0) {
             if (src_reg != dest_reg)
                 host_loong64_BFI_W(block, dest_reg, src_reg, 0, 8);
+        } else if (loong64_has_lbt_x86) {
+            host_loong64_ROTR_B_IMM(block, REG_TEMP, src_reg, (int) (uop->imm_data & 7));
+            host_loong64_BFI_W(block, dest_reg, REG_TEMP, 0, 8);
         } else {
             host_loong64_UBFX_D(block, REG_TEMP, src_reg, 0, 8);
             host_loong64_SHL_D_IMM(block, REG_TEMP3, REG_TEMP, 8);
@@ -2641,6 +2721,10 @@ codegen_ROR_IMM(codeblock_t *block, uop_t *uop)
                 host_loong64_UBFX_D(block, REG_TEMP, src_reg, 8, 8);
                 host_loong64_BFI_W(block, dest_reg, REG_TEMP, 8, 8);
             }
+        } else if (loong64_has_lbt_x86) {
+            host_loong64_SHR_W_IMM(block, REG_TEMP, src_reg, 8);
+            host_loong64_ROTR_B_IMM(block, REG_TEMP, REG_TEMP, (int) (uop->imm_data & 7));
+            host_loong64_BFI_W(block, dest_reg, REG_TEMP, 8, 8);
         } else {
             host_loong64_UBFX_D(block, REG_TEMP, src_reg, 8, 8);
             host_loong64_SHL_D_IMM(block, REG_TEMP3, REG_TEMP, 8);
@@ -2672,13 +2756,23 @@ codegen_CMP_SET(codeblock_t *block, uop_t *uop)
 
     switch (uop->imm_data & 0xf) {
         case UOP_CC_O:
-            t = cmp_overflow_reg(block, src_size_a, src_size_b, src_reg_a, src_reg_b);
-            host_loong64_SHR_D_IMM(block, dest_reg, t, 63);
+            if (loong64_has_lbt_x86) {
+                cmp_x86sub_lbt(block, src_size_a, src_size_b, src_reg_a, src_reg_b);
+                host_loong64_SETX86J(block, dest_reg, LOONG64_X86J_O);
+            } else {
+                t = cmp_overflow_reg(block, src_size_a, src_size_b, src_reg_a, src_reg_b);
+                host_loong64_SHR_D_IMM(block, dest_reg, t, 63);
+            }
             break;
         case UOP_CC_NO:
-            t = cmp_overflow_reg(block, src_size_a, src_size_b, src_reg_a, src_reg_b);
-            host_loong64_SHR_D_IMM(block, REG_TEMP, t, 63);
-            host_loong64_XOR_IMM(block, dest_reg, REG_TEMP, 1);
+            if (loong64_has_lbt_x86) {
+                cmp_x86sub_lbt(block, src_size_a, src_size_b, src_reg_a, src_reg_b);
+                host_loong64_SETX86J(block, dest_reg, LOONG64_X86J_NO);
+            } else {
+                t = cmp_overflow_reg(block, src_size_a, src_size_b, src_reg_a, src_reg_b);
+                host_loong64_SHR_D_IMM(block, REG_TEMP, t, 63);
+                host_loong64_XOR_IMM(block, dest_reg, REG_TEMP, 1);
+            }
             break;
         case UOP_CC_B:
             cmp_zext_pair(block, src_size_a, src_size_b, src_reg_a, src_reg_b, &ra, &rb);
@@ -2880,6 +2974,12 @@ codegen_IMUL_OV(codeblock_t *block, uop_t *uop)
 
     if (!REG_IS_L(dest_size) || !REG_IS_L(src_size_a) || !REG_IS_L(src_size_b))
         fatal("IMUL_OV %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    if (loong64_has_lbt_x86) {
+        host_loong64_X86MUL_W(block, src_reg_a, src_reg_b);
+        host_loong64_SETX86J(block, dest_reg, LOONG64_X86J_O);
+        return 0;
+    }
 
     /*Full signed 64-bit product vs sign-extended low 32 bits.*/
     host_loong64_MULW_D_W(block, REG_TEMP, src_reg_a, src_reg_b);

@@ -217,6 +217,39 @@ void host_loong64_ROTR_D_REG(codeblock_t *block, int dst_reg, int src_reg, int s
 void host_loong64_ROTR_W_IMM(codeblock_t *block, int dst_reg, int src_reg, int shift);
 void host_loong64_ROTR_D_IMM(codeblock_t *block, int dst_reg, int src_reg, int shift);
 
+/*LBT x86 extension ops (emit only when loong64_has_lbt_x86 is set).*/
+#define LOONG64_X86J_A   0
+#define LOONG64_X86J_AE  1
+#define LOONG64_X86J_B   2
+#define LOONG64_X86J_BE  3
+#define LOONG64_X86J_E   4
+#define LOONG64_X86J_NE  5
+#define LOONG64_X86J_G   6
+#define LOONG64_X86J_GE  7
+#define LOONG64_X86J_L   8
+#define LOONG64_X86J_LE  9
+#define LOONG64_X86J_S   10
+#define LOONG64_X86J_NS  11
+#define LOONG64_X86J_O   12
+#define LOONG64_X86J_NO  13
+#define LOONG64_X86J_PE  14
+#define LOONG64_X86J_PO  15
+
+void host_loong64_ROTR_B_REG(codeblock_t *block, int dst_reg, int src_reg, int shift_reg);
+void host_loong64_ROTR_H_REG(codeblock_t *block, int dst_reg, int src_reg, int shift_reg);
+void host_loong64_ROTR_B_IMM(codeblock_t *block, int dst_reg, int src_reg, int shift);
+void host_loong64_ROTR_H_IMM(codeblock_t *block, int dst_reg, int src_reg, int shift);
+void host_loong64_X86SUB_B(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86SUB_H(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86SUB_W(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86MUL_B(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86MUL_H(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86MUL_W(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86MUL_BU(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86MUL_HU(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_X86MUL_WU(codeblock_t *block, int src_a_reg, int src_b_reg);
+void host_loong64_SETX86J(codeblock_t *block, int dst_reg, int cond);
+
 /*slt/sltu/slti/sltui (no flags reg - compare results are materialised in a
   register for the conditional-jump uops).*/
 void host_loong64_SLT(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
