@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "PO-Revision-Date: 2026-12-31 11:34+0000\n"
-"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
+"Last-Translator: bozoscum <bozoscum@users.noreply.weblate.86box.net>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -5229,13 +5229,13 @@ msgid "Russia / CIS"
 msgstr "俄罗斯 / 独联体"
 
 msgid "China"
-msgstr "中国大陆"
+msgstr "中国"
 
 msgid "Hong Kong"
-msgstr "中国香港"
+msgstr "香港"
 
 msgid "Korea"
-msgstr "中国台湾 / 韩国"
+msgstr "韩国"
 
 msgid "Australia / Southeast Asia"
 msgstr "澳大利亚 / 东南亚"
