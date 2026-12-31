@@ -666,6 +666,18 @@ separate direct-GCC build was 46,529 bytes with SHA-256
 `50fddab9cc3faca3029b0e3b066f0c61a6086646785b8bf5b3312a95184225f3`; these
 are distinct build outputs. The CTest log is retained under the ignored build
 directory at `build/current-csp-check-20261231/affinity-build-and-tests.log`.
+
+A second CMake/Ninja build enabled GCC `-Wall -Wextra -Werror -fanalyzer` and
+re-ran the same four tests with the same CPU affinity. Configuration, build and
+CTest all exited successfully, with 4/4 tests passing. Its DLL was 46,529 bytes
+with SHA-256
+`09794641b242ef6314a740be96e767d93158f5f0783ca4c246e8ad701cbba4a1`;
+the corresponding log is
+`build/current-csp-check-20261231/affinity-analyzer-build-and-tests.log`.
+An additional UBSan attempt stopped at CMake's compiler check because the
+installed toolchain has no linkable `libubsan` (`ld.exe: cannot find -lubsan`),
+so no UBSan test result is claimed.
+
 This validates the measured, untimed diagnostic subset only. It does not add
 CSP execution to the live sound-card path or validate codec audio.
 
