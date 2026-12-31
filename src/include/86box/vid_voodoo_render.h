@@ -96,7 +96,13 @@ void voodoo_lod_table_init(void);
                     fog_a = CLAMP(ia >> 12);                                                   \
                     break;                                                                     \
                 case FOG_W:                                                                    \
-                    fog_a = CLAMP((w >> 32) & 0xff);                                           \
+                    fog_a = w >> 32;                                                           \
+                    /* without parameter clamping only -1 and 256 clamp, the rest wraps */     \
+                    if ((params->fbzColorPath & FBZCP_PARAM_CLAMP)                             \
+                        || (fog_a == -1) || (fog_a == 256))                                    \
+                        fog_a = CLAMP(fog_a);                                                  \
+                    else                                                                       \
+                        fog_a &= 0xff;                                                         \
                     break;                                                                     \
             }                                                                                  \
             fog_a++;                                                                           \
