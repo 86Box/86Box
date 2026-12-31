@@ -1431,7 +1431,8 @@ codegen_timing_pentium_block_end(void)
         if (check_agi(u_pipe_deps, u_pipe_opcode, u_pipe_fetchdat, u_pipe_op_32))
             codegen_block_cycles++;
         codegen_block_cycles += COUNT(u_pipe_timings[u_pipe_opcode], u_pipe_deps[u_pipe_opcode], u_pipe_op_32) + decode_delay + decode_delay_offset;
-        u_pipe_full = 0;
+        u_pipe_full      = 0;
+        regmask_modified = u_pipe_regmask; /*The next block may wait for it*/
     }
 }
 

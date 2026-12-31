@@ -957,6 +957,53 @@ check_wait_once(void)
     printf("one wait: %i cases\n", cases);
 }
 
+/* A load in the next block waits for its address as in the same one, whether the
+   write before the border was held back to pair or not. */
+static void
+check_wait_across_blocks(void)
+{
+    static const struct {
+        const char *text;
+        insn_t      ins[2];
+        int         clocks;
+    } rows[] = {
+        { "NEG EBX",               { { 2, { 0xf7, 0xdb } }, { 0 } },                 3 },
+        { "MOV EBX,ECX",           { { 2, { 0x8b, 0xd9 } }, { 0 } },                 3 },
+        { "MOV ESI,ECX",           { { 2, { 0x8b, 0xf1 } }, { 0 } },                 2 },
+        /* The write is a clock further away */
+        { "NEG EBX ; MOV ESI,ECX", { { 2, { 0xf7, 0xdb } }, { 2, { 0x8b, 0xf1 } } }, 3 }
+    };
+    const codegen_timing_t *timing = &codegen_timing_pentium;
+    const insn_t            load   = load_through(3);
+
+    harness_cpu.cpu_type = CPU_PENTIUM;
+    for (int i = 0; i < (int) (sizeof(rows) / sizeof(rows[0])); i++) {
+        const insn_t *ins  = rows[i].ins;
+        uint32_t      addr = BLOCK_BASE;
+
+        memcpy(&image[addr], ins[0].bytes, ins[0].len);
+        memcpy(&image[addr + ins[0].len], ins[1].bytes, ins[1].len);
+        memcpy(&image[addr + ins[0].len + ins[1].len], load.bytes, load.len);
+
+        codegen_block_cycles = 0;
+        timing->load(NULL);
+        timing->block_start();
+        addr = feed(timing, addr, &ins[0], OP_32);
+        if (ins[1].len)
+            addr = feed(timing, addr, &ins[1], OP_32);
+        timing->block_end();
+        timing->block_start();
+        (void) feed(timing, addr, &load, OP_32);
+        timing->block_end();
+
+        if (codegen_block_cycles != rows[i].clocks)
+            fail("FAIL pentium: %s, next block MOV EAX,[EBX] = %i cycles, expected %i\n",
+                 rows[i].text, codegen_block_cycles, rows[i].clocks);
+    }
+
+    printf("Pentium, a wait across blocks: %i cases\n", (int) (sizeof(rows) / sizeof(rows[0])));
+}
+
 int
 main(void)
 {
@@ -973,6 +1020,7 @@ main(void)
     check_addr16();
     check_sib();
     check_wait_once();
+    check_wait_across_blocks();
 
     if (failures) {
         printf("%i failure(s)\n", failures);
