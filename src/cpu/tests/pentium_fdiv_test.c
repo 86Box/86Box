@@ -136,6 +136,29 @@ run(const form_t *form, uint8_t follower, int count, int pc)
     return codegen_block_cycles;
 }
 
+/* FDIV ; NEG EBX or NEG ESI ; MOV EAX,[EBX] or FADD [EBX] ; FIDIV. Behind NEG EBX
+   the third waits for its address, while the divide goes on */
+static int
+run_wait(int x87, int wait)
+{
+    codegen_timing_x87_pc = 0x300;
+    codegen_block_cycles  = 0;
+    codegen_timing_pentium.load(NULL);
+    codegen_timing_pentium.block_start();
+    feed(0xd8, 0xf1);
+    codegen_timing_pentium.start();
+    codegen_timing_pentium.opcode(0xf7, wait ? 0xdb : 0xde, 0x300, 0);
+    if (x87)
+        feed(0xd8, 0x03);
+    else {
+        codegen_timing_pentium.start();
+        codegen_timing_pentium.opcode(0x8b, 0x03, 0x300, 0);
+    }
+    feed(0xda, 0x36);
+    codegen_timing_pentium.block_end();
+    return codegen_block_cycles;
+}
+
 int
 main(void)
 {
@@ -205,6 +228,15 @@ main(void)
                     failures++;
                 }
             }
+        }
+    }
+
+    for (int x87 = 0; x87 < 2; x87++) {
+        cases++;
+        if (run_wait(x87, 1) != run_wait(x87, 0)) {
+            printf("FAIL %s waits for its address behind FDIV = %i clocks, without the wait %i\n",
+                   x87 ? "FADD" : "MOV", run_wait(x87, 1), run_wait(x87, 0));
+            failures++;
         }
     }
 

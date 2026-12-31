@@ -1113,6 +1113,9 @@ codegen_instruction(uint64_t *timings, uint64_t *deps, uint8_t opcode, uint32_t 
     int instr_cycles;
     int latency = 0;
 
+    /*The x87 goes on during a wait for an address*/
+    codegen_fpu_latency_clock(exec_delay);
+
     if ((timings[opcode] & PAIR_FPU) && !(deps[opcode] & FPU_FXCH))
         instr_cycles = latency = codegen_fpu_latencies(deps[opcode], fetchdat & 7);
     else {
