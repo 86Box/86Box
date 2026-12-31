@@ -28,12 +28,11 @@ def compare_output(api, cpu, expected, location):
     if expected is None:
         if status == 0 or 'uninitialized output latch' not in cpu.error_text():
             raise AssertionError(f'{location}: C output latch should be uninitialized')
-        return False
+        return
     if status != 0 or value.value != expected:
         raise AssertionError(
             f'{location}: output expected {expected!r}, got status={status}, value={value.value}'
         )
-    return True
 
 
 def compare_error(python_error, native_status, native_error, location):
@@ -61,7 +60,6 @@ def main() -> int:
     instances = 0
     operations = 0
     matching_error_stops = 0
-    uninitialized_outputs = 0
     with native.loaded_executor(args.library) as api:
         for fixture_name in native.DEFAULT_FIXTURES:
             path = native.FIXTURES_DIR / fixture_name
@@ -79,6 +77,7 @@ def main() -> int:
                         )
                         c_cpu = native.CpuInstance(api, words, 0, 0, inactive)
                         location = f'{fixture_name}/{case["name"]}/trial={trial}'
+                        instances += 1
                         try:
                             try:
                                 python_cpu.run()
@@ -95,9 +94,7 @@ def main() -> int:
                                 raise AssertionError(
                                     f'{location}/initial: PC Python={python_cpu.pc}, C={c_cpu.pc()}'
                                 )
-                            if not compare_output(api, c_cpu, python_cpu.output, location + '/initial'):
-                                uninitialized_outputs += 1
-                                continue
+                            compare_output(api, c_cpu, python_cpu.output, location + '/initial')
 
                             for step in range(STEPS_PER_TRIAL):
                                 kind = randomizer.choice(('run', 'exchange', 'read', 'set_data'))
@@ -156,15 +153,10 @@ def main() -> int:
                                     raise AssertionError(
                                         f'{step_location}: PC Python={python_cpu.pc}, C={c_cpu.pc()}'
                                     )
-                                if not compare_output(
-                                    api, c_cpu, python_cpu.output, step_location
-                                ):
-                                    uninitialized_outputs += 1
-                                    break
+                                compare_output(api, c_cpu, python_cpu.output, step_location)
                                 operations += 1
                         finally:
                             c_cpu.close()
-                        instances += 1
 
     if instances == 0 or operations == 0:
         raise AssertionError('the randomized parity test performed no comparisons')
@@ -173,7 +165,6 @@ def main() -> int:
         'instances': instances,
         'operations_compared': operations,
         'matching_error_stops': matching_error_stops,
-        'uninitialized_outputs': uninitialized_outputs,
         'seed': f'0x{SEED:x}',
         'result': 'PASS',
     }, sort_keys=True))
