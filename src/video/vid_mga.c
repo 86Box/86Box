@@ -324,6 +324,7 @@
 #define DWGCTRL_BLTMOD_BMONOWF        (0x4 << 25)
 #define DWGCTRL_BLTMOD_BU32RGB        (0x7 << 25)
 #define DWGCTRL_BLTMOD_BUYUV          (0xe << 25)
+#define DWGCTRL_BLTMOD_BU24BGR        (0xb << 25)
 #define DWGCTRL_BLTMOD_BU24RGB        (0xf << 25)
 #define DWGCTRL_PATTERN               (1 << 29)
 #define DWGCTRL_TRANSC                (1 << 30)
@@ -402,10 +403,10 @@
 #define TEXTRANS_TKMASK_SHIFT         (16)
 #define TEXTRANS_TKMASK_MASK          (0xffff << TEXTRANS_TKMASK_SHIFT)
 
-#define DITHER_565                    0
-#define DITHER_NONE_565               1
-#define DITHER_555                    2
-#define DITHER_NONE_555               3
+/* A texel's colour of five or six bits as the eight bits the texture engine works with: the top bits
+   repeat in the low ones, as a real Millennium II shows in what it draws. */
+#define TEXEL_5_TO_8(v) (((v) << 3) | ((v) >> 2))
+#define TEXEL_6_TO_8(v) (((v) << 2) | ((v) >> 4))
 
 /*PCI configuration registers*/
 #define OPTION_INTERLEAVE (1 << 12)
@@ -506,8 +507,9 @@ typedef struct mystique_t {
         int xoff, yoff, selline, ydst,
             length_cur, iload_rem_count, idump_end_of_line, words,
             ta_key, ta_mask, lastpix_r, lastpix_g,
-            lastpix_b, highv_line, beta, dither, err, k1, k2,
-            filter_have_prev;
+            lastpix_b, highv_line, beta, err, k1, k2,
+            filter_have_prev,
+            iload_yuv_pending, iload_yuv_y, iload_yuv_u, iload_yuv_v;
 
         bool pattern[8][16];
 
@@ -665,8 +667,6 @@ static const uint8_t trans_masks[16][16] = {
   // clang-format on
 };
 
-static int8_t dither5[256][2][2];
-static int8_t dither6[256][2][2];
 static double bayer_mat[4][4] =
 {
     { 0.0, 8. / 16., 2. / 16., 10. / 16.},
@@ -1246,7 +1246,11 @@ mystique_recalctimings(svga_t *svga)
         svga->line_compare = mystique_line_compare;
         if (mystique->type < MGA_1064SG)
             svga->vblank_start = mystique_vblank_start;
+        /* The pixels of a Power Graphic mode do not pass the attribute controller: its horizontal
+           pel panning (ATTR13, a VGA mode field in the books) does not move them. */
+        svga->adv_flags |= FLAG_NO_PANNING;
     } else {
+        svga->adv_flags &= ~FLAG_NO_PANNING;
         svga->packed_chain4 = 0;
         svga->line_compare  = NULL;
         svga->lut_map       = 0;
@@ -1962,7 +1966,6 @@ mystique_accel_ctrl_write_b(uint32_t addr, uint8_t val, void *priv)
         case REG_MACCESS + 2:
         case REG_MACCESS + 3:
             WRITE8(addr, mystique->maccess, val);
-            mystique->dwgreg.dither = mystique->maccess >> 30;
             if (mystique->type < MGA_2164W)
                 mystique->maccess &= ~MACCESS_ZWIDTH;
             else
@@ -3654,23 +3657,103 @@ bitop(uint32_t src, uint32_t dst, uint32_t dwgctrl)
     return 0;
 }
 
-static uint16_t
-dither(mystique_t *mystique, int r, int g, int b, int x, int y)
+/* The dither matrix of Gouraud shading, read off a real Millennium II (256 grey levels at every
+   screen position, at 8 and 16 bits per pixel). These are the blue channel's entries at six bits;
+   red uses the matrix mirrored in x at five bits, green the complement of red. A channel of n bits
+   takes the top 8 - n bits of its entry. */
+static const uint8_t mystique_shade_matrix[8][8] = {
+    { 21, 53, 29, 61, 23, 55, 31, 63 },
+    { 37, 5,  45, 13, 39, 7,  47, 15 },
+    { 25, 57, 17, 49, 27, 59, 19, 51 },
+    { 41, 9,  33, 1,  43, 11, 35, 3  },
+    { 22, 54, 30, 62, 20, 52, 28, 60 },
+    { 38, 6,  46, 14, 36, 4,  44, 12 },
+    { 26, 58, 18, 50, 24, 56, 16, 48 },
+    { 42, 10, 34, 2,  40, 8,  32, 0  }
+};
+
+/* A colour of DR4, DR8 or DR12, signed 9.15, as the 8 bits the engine draws. Past 255 the value
+   reads as negative. The engine tells the two apart by the bit below the sign: 10b is above the
+   range and gives 255, 11b is below it and gives 0. */
+static __inline int
+mystique_shade_colour(uint32_t dr)
 {
-    switch (mystique->dwgreg.dither) {
-        case DITHER_NONE_555:
-            return (b >> 3) | ((g >> 3) << 5) | ((r >> 3) << 10);
+    if (dr & (1 << 23))
+        return (dr & (1 << 22)) ? 0x00 : 0xff;
 
-        case DITHER_NONE_565:
-            return (b >> 3) | ((g >> 2) << 5) | ((r >> 3) << 11);
+    return (dr >> 15) & 0xff;
+}
 
-        case DITHER_555:
-            return dither5[b][y][x] | (dither5[g][y][x] << 5) | (dither5[r][y][x] << 10);
+/* The depth of DR0, signed 17.15, as 16 bits: the same rule. */
+static __inline uint16_t
+mystique_shade_z(uint32_t dr)
+{
+    if (dr & (UINT32_C(1) << 31))
+        return (dr & (1 << 30)) ? 0x0000 : 0xffff;
 
-        case DITHER_565:
+    return dr >> 15;
+}
+
+/* An 8-bit colour cut to `bits` bits. With dithering the engine first takes off the value's own top
+   bits (255 then stays below the last step), adds the matrix entry and drops the low bits. */
+static __inline int
+mystique_shade_bits(int v, int bits, int entry, int dithered)
+{
+    if (dithered)
+        v = v - (v >> bits) + entry;
+
+    return v >> (8 - bits);
+}
+
+/* The pixel the engine makes of an 8:8:8 colour at x, y: Gouraud shading and image loads from a true
+   colour or YUV source share it. The bits above the colours come from FCOL: bits 31-24 at 32 bits
+   per pixel, bit 31 in 5:5:5. */
+static uint32_t
+mystique_colour_pixel(const mystique_t *mystique, int r, int g, int b, int x, int y)
+{
+    const int dithered = !(mystique->maccess_running & MACCESS_NODITHER);
+    const int entry_b  = mystique_shade_matrix[y & 7][x & 7];
+    const int entry_r  = mystique_shade_matrix[y & 7][7 - (x & 7)] >> 1;
+    const int entry_g  = 31 - entry_r;
+
+    switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
+        case MACCESS_PWIDTH_8:
+            return (mystique_shade_bits(r, 3, entry_r, dithered) << 5) | (mystique_shade_bits(g, 3, entry_g, dithered) << 2) | mystique_shade_bits(b, 2, entry_b, dithered);
+
+        case MACCESS_PWIDTH_16:
+            if (mystique->maccess_running & MACCESS_DIT555)
+                return ((mystique->dwgreg.fcol >> 16) & 0x8000) | (mystique_shade_bits(r, 5, entry_r >> 2, dithered) << 10) | (mystique_shade_bits(g, 5, entry_g >> 2, dithered) << 5) | mystique_shade_bits(b, 5, entry_b >> 3, dithered);
+
+            return (mystique_shade_bits(r, 5, entry_r >> 2, dithered) << 11) | (mystique_shade_bits(g, 6, entry_g >> 3, dithered) << 5) | mystique_shade_bits(b, 5, entry_b >> 3, dithered);
+
+        case MACCESS_PWIDTH_32:
+            return (mystique->dwgreg.fcol & 0xff000000) | (r << 16) | (g << 8) | b;
+
         default:
-            return dither5[b][y][x] | (dither6[g][y][x] << 5) | (dither5[r][y][x] << 11);
+            return (r << 16) | (g << 8) | b;
     }
+}
+
+/* The pixel a Gouraud trapezoid or line writes at x, y for the colours in DR4, DR8 and DR12. */
+static uint32_t
+mystique_shade_pixel(const mystique_t *mystique, int x, int y)
+{
+    return mystique_colour_pixel(mystique, mystique_shade_colour(mystique->dwgreg.dr[4]), mystique_shade_colour(mystique->dwgreg.dr[8]), mystique_shade_colour(mystique->dwgreg.dr[12]), x, y);
+}
+
+/* 4:2:2 YUV to RGB as the engine converts it for an image load: seven fraction bits, fitted to a
+   real Millennium II over every Y, U and V value. */
+static void
+mystique_yuv_to_rgb(int y, int u, int v, int *r, int *g, int *b)
+{
+    const int luma = 149 * (y - 16);
+
+    *r = (luma + 204 * (v - 128) + 80) >> 7;
+    *g = (luma - 50 * (u - 128) - 104 * (v - 128) + 78) >> 7;
+    *b = (luma + 258 * (u - 128) + 80) >> 7;
+    *r = (*r < 0) ? 0 : ((*r > 255) ? 255 : *r);
+    *g = (*g < 0) ? 0 : ((*g > 255) ? 255 : *g);
+    *b = (*b < 0) ? 0 : ((*b > 255) ? 255 : *b);
 }
 
 static uint32_t
@@ -3864,6 +3947,45 @@ blit_idump_read(mystique_t *mystique)
 /* Drawing writes only change the bits set in the plane write mask. */
 #define MGA_PLNWT(new_val, cur_val) (((new_val) & mystique->dwgreg.plnwt) | ((cur_val) & ~mystique->dwgreg.plnwt))
 
+/* Writes a Gouraud pixel at x on the current line, through the plane mask. */
+static void
+mystique_shade_write(mystique_t *mystique, int x, uint32_t dst)
+{
+    svga_t  *svga = &mystique->svga;
+    uint32_t addr;
+    uint32_t old_dst;
+
+    switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
+        case MACCESS_PWIDTH_8:
+            addr                          = (mystique->dwgreg.ydst_lin + x) & mystique->vram_mask;
+            svga->vram[addr]              = MGA_PLNWT(dst, svga->vram[addr]);
+            svga->changedvram[addr >> 12] = svga->monitor->mon_changeframecount;
+            break;
+
+        case MACCESS_PWIDTH_16:
+            addr                            = (mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w;
+            ((uint16_t *) svga->vram)[addr] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[addr]);
+            svga->changedvram[addr >> 11]   = svga->monitor->mon_changeframecount;
+            break;
+
+        case MACCESS_PWIDTH_24:
+            addr                            = ((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask;
+            old_dst                         = *(uint32_t *) &svga->vram[addr];
+            *(uint32_t *) &svga->vram[addr] = MGA_PLNWT((old_dst & 0xff000000) | (dst & 0xffffff), old_dst);
+            svga->changedvram[addr >> 12]   = svga->monitor->mon_changeframecount;
+            break;
+
+        case MACCESS_PWIDTH_32:
+            addr                            = (mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l;
+            ((uint32_t *) svga->vram)[addr] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[addr]);
+            svga->changedvram[addr >> 10]   = svga->monitor->mon_changeframecount;
+            break;
+
+        default:
+            break;
+    }
+}
+
 static void
 blit_fbitblt(mystique_t *mystique)
 {
@@ -3935,12 +4057,6 @@ blit_fbitblt(mystique_t *mystique)
     mystique->blitter_complete_refcount++;
 }
 
-static uint8_t
-dither_24_to_8(int r, int g, int b)
-{
-    return ((b >> 6) & 3) | (((g >> 5) & 7) << 2) | (((r >> 5) & 7) << 5);
-}
-
 #define CLAMP(x)                      \
     do {                              \
         if ((x) & ~0xff)              \
@@ -3968,13 +4084,127 @@ blit_iload_write_24bpp(mystique_t *mystique, uint32_t src)
     }
 }
 
+/* Moves an image load on by one pixel. Returns 1 when that pixel was the last of its line: the next
+   line is the one below, or the one above when sdy is set. After the last line the load is over. */
+static int
+blit_iload_step(mystique_t *mystique)
+{
+    /* An image load runs from left to right whatever scanleft says. (With scanleft set a real
+       Millennium II puts the pixels of a line in another order, a different one for each pixel
+       width; that is not modelled.) */
+    if (mystique->dwgreg.xdst != mystique->dwgreg.fxright) {
+        mystique->dwgreg.xdst = (mystique->dwgreg.xdst + 1) & 0xffff;
+        return 0;
+    }
+
+    mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
+    if (mystique->dwgreg.sgn.sdy) {
+        mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & PITCH_MASK);
+        mystique->dwgreg.selline = (mystique->dwgreg.selline - 1) & 7;
+    } else {
+        mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+        mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
+    }
+
+    mystique->dwgreg.length_cur--;
+    if (!mystique->dwgreg.length_cur) {
+        mystique->busy = 0;
+        mystique->blitter_complete_refcount++;
+    }
+
+    return 1;
+}
+
+/* One pixel of an image load from a true colour or YUV source: made into a pixel of the frame
+   buffer's format like a Gouraud pixel, combined with the destination, and on to the next one.
+   Returns 1 at the end of a line. */
+static int
+blit_iload_colour(mystique_t *mystique, int r, int g, int b)
+{
+    svga_t   *svga      = &mystique->svga;
+    const int trans_sel = (mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANS_MASK) >> DWGCTRL_TRANS_SHIFT;
+    const int x         = mystique->dwgreg.xdst;
+
+    if (x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && trans_masks[trans_sel][((mystique->dwgreg.selline & 3) * 4) + (x & 3)]) {
+        const uint32_t src = mystique_colour_pixel(mystique, r, g, b, x, mystique->dwgreg.selline);
+        uint32_t       addr;
+        uint32_t       dst;
+
+        switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
+            case MACCESS_PWIDTH_8:
+                addr                          = (mystique->dwgreg.ydst_lin + x) & mystique->vram_mask;
+                dst                           = bitop(src, svga->vram[addr], mystique->dwgreg.dwgctrl_running);
+                svga->vram[addr]              = MGA_PLNWT(dst, svga->vram[addr]);
+                svga->changedvram[addr >> 12] = svga->monitor->mon_changeframecount;
+                break;
+
+            case MACCESS_PWIDTH_16:
+                addr                            = (mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w;
+                dst                             = bitop(src, ((uint16_t *) svga->vram)[addr], mystique->dwgreg.dwgctrl_running);
+                ((uint16_t *) svga->vram)[addr] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[addr]);
+                svga->changedvram[addr >> 11]   = svga->monitor->mon_changeframecount;
+                break;
+
+            case MACCESS_PWIDTH_24:
+                blit_iload_write_24bpp(mystique, src);
+                break;
+
+            case MACCESS_PWIDTH_32:
+                addr                            = (mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l;
+                dst                             = bitop(src, ((uint32_t *) svga->vram)[addr], mystique->dwgreg.dwgctrl_running);
+                ((uint32_t *) svga->vram)[addr] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[addr]);
+                svga->changedvram[addr >> 10]   = svga->monitor->mon_changeframecount;
+                break;
+
+            default:
+                break;
+        }
+    }
+
+    return blit_iload_step(mystique);
+}
+
+/* One dword of an image load from a 4:2:2 YUV source, two pixels: Y0, U, Y1, V from the low byte up.
+   The second pixel takes the mean of its own pair's chroma and the next pair's, so it is drawn when
+   the next dword arrives; the last pair of a line uses its own. */
+static void
+blit_iload_yuv(mystique_t *mystique, uint32_t data)
+{
+    const int y0 = data & 0xff;
+    const int u  = (data >> 8) & 0xff;
+    const int y1 = (data >> 16) & 0xff;
+    const int v  = data >> 24;
+    int       r;
+    int       g;
+    int       b;
+
+    if (mystique->dwgreg.iload_yuv_pending) {
+        mystique->dwgreg.iload_yuv_pending = 0;
+        mystique_yuv_to_rgb(mystique->dwgreg.iload_yuv_y, (mystique->dwgreg.iload_yuv_u + u) >> 1, (mystique->dwgreg.iload_yuv_v + v) >> 1, &r, &g, &b);
+        blit_iload_colour(mystique, r, g, b);
+    }
+
+    mystique_yuv_to_rgb(y0, u, v, &r, &g, &b);
+    if (blit_iload_colour(mystique, r, g, b))
+        return;
+
+    if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
+        mystique_yuv_to_rgb(y1, u, v, &r, &g, &b);
+        blit_iload_colour(mystique, r, g, b);
+    } else {
+        mystique->dwgreg.iload_yuv_pending = 1;
+        mystique->dwgreg.iload_yuv_y       = y1;
+        mystique->dwgreg.iload_yuv_u       = u;
+        mystique->dwgreg.iload_yuv_v       = v;
+    }
+}
+
 static void
 blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
 {
     svga_t              *svga = &mystique->svga;
     uint32_t             src;
     uint32_t             dst;
-    uint32_t             dst2;
     uint64_t             data64;
     int                  min_size = 8;
     uint32_t             bltckey = mystique->dwgreg.fcol;
@@ -3983,50 +4213,7 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
     const int            trans_sel = (mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANS_MASK) >> DWGCTRL_TRANS_SHIFT;
     uint8_t const *const trans     = &trans_masks[trans_sel][(mystique->dwgreg.selline & 3) * 4];
     uint32_t             data_mask = 1;
-    /* YUV stuff */
-    int                  y0;
-    int                  y1;
-    int                  u;
-    int                  v;
-    int                  dR;
-    int                  dG;
-    int                  dB;
-    int                  r0;
-    int                  g0;
-    int                  b0;
-    int                  r1;
-    int                  g1;
-    int                  b1;
-    switch (mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK) {
-        case DWGCTRL_BLTMOD_BUYUV:
-            y0 = (298 * ((int) (data & 0xff) - 16)) >> 8;
-            u  = ((data >> 8) & 0xff) - 0x80;
-            y1 = (298 * ((int) ((data >> 16) & 0xff) - 16)) >> 8;
-            v  = ((data >> 24) & 0xff) - 0x80;
 
-            dR = (409 * v) >> 8;
-            dG = (100 * u + 208 * v) >> 8;
-            dB = (516 * u) >> 8;
-
-            r0 = y0 + dR;
-            CLAMP(r0);
-            g0 = y0 - dG;
-            CLAMP(g0);
-            b0 = y0 + dB;
-            CLAMP(b0);
-            r1 = y1 + dR;
-            CLAMP(r1);
-            g1 = y1 - dG;
-            CLAMP(g1);
-            b1 = y1 + dB;
-            CLAMP(b1);
-
-            data64 = b0 | (g0 << 8) | (r0 << 16);
-            data64 |= ((uint64_t) b1 << 32) | ((uint64_t) g1 << 40) | ((uint64_t) r1 << 48);
-            size = 64;
-
-            break;
-    }
     switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
         case MACCESS_PWIDTH_8:
             bltckey &= 0xff;
@@ -4045,9 +4232,9 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
                 while ((mystique->dwgreg.length_cur > 0) && (size >= 16)) {
                     uint16_t src = data & 0xffff;
 
-                    mystique->lut[mystique->dwgreg.ydst & 0xff].r = (src >> 11) << 3;
-                    mystique->lut[mystique->dwgreg.ydst & 0xff].g = ((src >> 5) & 0x3f) << 2;
-                    mystique->lut[mystique->dwgreg.ydst & 0xff].b = (src & 0x1f) << 3;
+                    mystique->lut[mystique->dwgreg.ydst & 0xff].r = TEXEL_5_TO_8(src >> 11);
+                    mystique->lut[mystique->dwgreg.ydst & 0xff].g = TEXEL_6_TO_8((src >> 5) & 0x3f);
+                    mystique->lut[mystique->dwgreg.ydst & 0xff].b = TEXEL_5_TO_8(src & 0x1f);
                     mystique->dwgreg.ydst++;
                     mystique->dwgreg.length_cur--;
                     data >>= 16;
@@ -4144,21 +4331,17 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
                                 mystique_unsupported("ILOAD RSTR/RPL BFCOL pwidth %08x\n", mystique->maccess_running & MACCESS_PWIDTH_MASK);
                         }
 
-                        if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
-                            mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
-                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
-                            mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
-                            mystique->dwgreg.length_cur--;
-                            if (!mystique->dwgreg.length_cur) {
-                                mystique->busy = 0;
-                                mystique->blitter_complete_refcount++;
+                        if (blit_iload_step(mystique)) {
+                            if (!mystique->dwgreg.length_cur)
+                                break;
+                            /* A source with xy addresses is padded to a dword at the end of every
+                               line, a linear source only at its end. */
+                            if (!(mystique->dwgreg.dwgctrl_running & DWGCTRL_LINEAR)) {
+                                data64 = 0;
+                                size   = 0;
                                 break;
                             }
-                            data64 = 0;
-                            size   = 0;
-                            break;
-                        } else
-                            mystique->dwgreg.xdst = (mystique->dwgreg.xdst + 1) & 0xffff;
+                        }
                     }
                     mystique->dwgreg.iload_rem_count = size;
                     mystique->dwgreg.iload_rem_data  = data64;
@@ -4236,237 +4419,47 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
                     }
                     break;
 
+                case DWGCTRL_BLTMOD_BU32RGB:
+                case DWGCTRL_BLTMOD_BU32BGR:
+                    /* One pixel a dword: bits 31-24 are not used (the pixel's own top bits come
+                       from FCOL); BGR has red in the low byte. */
+                    if ((mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK) == DWGCTRL_BLTMOD_BU32BGR)
+                        blit_iload_colour(mystique, data & 0xff, (data >> 8) & 0xff, (data >> 16) & 0xff);
+                    else
+                        blit_iload_colour(mystique, (data >> 16) & 0xff, (data >> 8) & 0xff, data & 0xff);
+                    break;
+
                 case DWGCTRL_BLTMOD_BU24RGB:
+                case DWGCTRL_BLTMOD_BU24BGR:
+                    /* Three bytes a pixel, packed, each line padded to a dword: blue first, or red
+                       first for BGR. */
                     size += mystique->dwgreg.iload_rem_count;
                     data64 = mystique->dwgreg.iload_rem_data | ((uint64_t) data << mystique->dwgreg.iload_rem_count);
 
                     while (size >= 24) {
-                        if (mystique->dwgreg.xdst >= mystique->dwgreg.cxleft && mystique->dwgreg.xdst <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot) {
-                            switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
-                                case MACCESS_PWIDTH_16:
-                                {
-                                    dst = ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w];
-
-                                    dst = bitop(dither(mystique, (data64 >> 16) & 0xFF, (data64 >> 8) & 0xFF, data64 & 0xFF, mystique->dwgreg.xdst & 1, mystique->dwgreg.selline & 1), dst, mystique->dwgreg.dwgctrl_running);
-
-                                    ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
-                                    break;
-                                }
-                                case MACCESS_PWIDTH_8:
-                                {
-                                    dst = ((uint8_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask];
-
-                                    dst = bitop(dither_24_to_8((data64 >> 16) & 0xFF, (data64 >> 8) & 0xFF, data64 & 0xFF), dst, mystique->dwgreg.dwgctrl_running);
-
-                                    ((uint8_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask] = MGA_PLNWT(dst, ((uint8_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
-                                    break;
-                                }
-                                case MACCESS_PWIDTH_32:
-                                    dst = ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l];
-
-                                    dst = bitop(data64 & 0xffffff, dst, mystique->dwgreg.dwgctrl_running);
-
-                                    ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
-                                    break;
-
-                                case MACCESS_PWIDTH_24:
-                                    blit_iload_write_24bpp(mystique, data64 & 0xffffff);
-                                    break;
-
-                                default:
-                                    mystique_unsupported("ILOAD RSTR/RPL BU24RGB pwidth %08x\n", mystique->maccess_running & MACCESS_PWIDTH_MASK);
-                            }
-                        }
+                        const int c0 = data64 & 0xff;
+                        const int c1 = (data64 >> 8) & 0xff;
+                        const int c2 = (data64 >> 16) & 0xff;
+                        int       line_end;
 
                         data64 >>= 24;
                         size -= 24;
-                        if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
-                            mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
-                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
-                            mystique->dwgreg.length_cur--;
-                            if (!mystique->dwgreg.length_cur) {
-                                mystique->busy = 0;
-                                mystique->blitter_complete_refcount++;
-                                break;
-                            }
+                        if ((mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK) == DWGCTRL_BLTMOD_BU24BGR)
+                            line_end = blit_iload_colour(mystique, c0, c1, c2);
+                        else
+                            line_end = blit_iload_colour(mystique, c2, c1, c0);
+                        if (line_end) {
                             data64 = 0;
                             size   = 0;
-                            break;
-                        } else
-                            mystique->dwgreg.xdst = (mystique->dwgreg.xdst + 1) & 0xffff;
-                    }
-
-                    mystique->dwgreg.iload_rem_count = size;
-                    mystique->dwgreg.iload_rem_data  = data64;
-                    break;
-
-                case DWGCTRL_BLTMOD_BU32RGB:
-                    size += mystique->dwgreg.iload_rem_count;
-                    data64 = mystique->dwgreg.iload_rem_data | ((uint64_t) data << mystique->dwgreg.iload_rem_count);
-                    while (size >= 32) {
-                        int draw = (!transc || (data & bltcmsk) != bltckey) && trans[mystique->dwgreg.xdst & 3];
-
-                        if (mystique->dwgreg.xdst >= mystique->dwgreg.cxleft && mystique->dwgreg.xdst <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && draw) {
-                            switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
-                                case MACCESS_PWIDTH_16:
-                                {
-                                    dst = ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w];
-
-                                    dst = bitop(dither(mystique, (data64 >> 16) & 0xFF, (data64 >> 8) & 0xFF, data64 & 0xFF, mystique->dwgreg.xdst & 1, mystique->dwgreg.selline & 1), dst, mystique->dwgreg.dwgctrl_running);
-
-                                    ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
-                                    break;
-                                }
-                                case MACCESS_PWIDTH_8:
-                                {
-                                    dst = ((uint8_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask];
-
-                                    dst = bitop(dither_24_to_8((data64 >> 16) & 0xFF, (data64 >> 8) & 0xFF, data64 & 0xFF), dst, mystique->dwgreg.dwgctrl_running);
-
-                                    ((uint8_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask] = MGA_PLNWT(dst, ((uint8_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
-                                    break;
-                                }
-                                case MACCESS_PWIDTH_24:
-                                    blit_iload_write_24bpp(mystique, data64 & 0xffffff);
-                                    break;
-
-                                default: {
-                                    dst = ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l];
-
-                                    dst                                                                                                    = bitop(data, dst, mystique->dwgreg.dwgctrl_running);
-                                    ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
-                                    break;
-                                }
-                            }
                         }
-
-                        size = 0;
-
-                        if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
-                            mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
-                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
-                            mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
-                            mystique->dwgreg.length_cur--;
-                            if (!mystique->dwgreg.length_cur) {
-                                mystique->busy = 0;
-                                mystique->blitter_complete_refcount++;
-                                break;
-                            }
-                            data64 = 0;
-                            size   = 0;
-                            break;
-                        } else
-                            mystique->dwgreg.xdst = (mystique->dwgreg.xdst + 1) & 0xffff;
                     }
+
                     mystique->dwgreg.iload_rem_count = size;
                     mystique->dwgreg.iload_rem_data  = data64;
                     break;
 
                 case DWGCTRL_BLTMOD_BUYUV:
-                    while (size >= 32) {
-                        int draw = (!transc || (data & bltcmsk) != bltckey) && trans[mystique->dwgreg.xdst & 3];
-                        if (mystique->dwgreg.xdst >= mystique->dwgreg.cxleft && mystique->dwgreg.xdst <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && draw) {
-                            switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
-                                case MACCESS_PWIDTH_16:
-                                {
-                                    dst = ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w];
-
-                                    dst = bitop(dither(mystique, (data64 >> 16) & 0xFF, (data64 >> 8) & 0xFF, data64 & 0xFF, mystique->dwgreg.xdst & 1, mystique->dwgreg.selline & 1), dst, mystique->dwgreg.dwgctrl_running);
-
-                                    ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
-                                    break;
-                                }
-                                case MACCESS_PWIDTH_8:
-                                {
-                                    dst = ((uint8_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask];
-
-                                    dst = bitop(dither_24_to_8((data64 >> 16) & 0xFF, (data64 >> 8) & 0xFF, data64 & 0xFF), dst, mystique->dwgreg.dwgctrl_running);
-
-                                    ((uint8_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask] = MGA_PLNWT(dst, ((uint8_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
-                                    break;
-                                }
-                                case MACCESS_PWIDTH_24:
-                                    blit_iload_write_24bpp(mystique, data64 & 0xffffff);
-                                    break;
-
-                                default: {
-                                    dst = ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l];
-
-                                    dst                                                                                                    = bitop(data64 & 0xffffff, dst, mystique->dwgreg.dwgctrl_running);
-                                    ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
-                                    break;
-                                }
-                            }
-                        }
-
-                        size -= 32;
-                        data64 >>= 32ULL;
-
-                        if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
-                            mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
-                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
-                            mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
-                            mystique->dwgreg.length_cur--;
-                            if (!mystique->dwgreg.length_cur) {
-                                mystique->busy = 0;
-                                mystique->blitter_complete_refcount++;
-                                break;
-                            }
-                            data64 = 0;
-                            size   = 0;
-                            break;
-                        } else
-                            mystique->dwgreg.xdst = (mystique->dwgreg.xdst + 1) & 0xffff;
-                    }
-                    mystique->dwgreg.iload_rem_count = size;
-                    mystique->dwgreg.iload_rem_data  = data64;
-                    break;
-
-                case DWGCTRL_BLTMOD_BU32BGR:
-                    size += mystique->dwgreg.iload_rem_count;
-                    while (size >= 32) {
-                        if (mystique->dwgreg.xdst >= mystique->dwgreg.cxleft && mystique->dwgreg.xdst <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot) {
-                            switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
-                                case MACCESS_PWIDTH_32:
-                                    dst  = ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l];
-                                    dst2 = ((dst >> 16) & 0xff) | (dst & 0xff00) | ((dst & 0xff) << 16); /* BGR to RGB */
-
-                                    dst = bitop(data, dst2, mystique->dwgreg.dwgctrl_running);
-
-                                    ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
-                                    break;
-
-                                default:
-                                    mystique_unsupported("ILOAD RSTR/RPL BU32RGB pwidth %08x\n", mystique->maccess_running & MACCESS_PWIDTH_MASK);
-                            }
-                        }
-
-                        size = 0;
-                        if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
-                            mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
-                            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
-                            mystique->dwgreg.length_cur--;
-                            if (!mystique->dwgreg.length_cur) {
-                                mystique->busy = 0;
-                                mystique->blitter_complete_refcount++;
-                                break;
-                            }
-                            break;
-                        } else
-                            mystique->dwgreg.xdst = (mystique->dwgreg.xdst + 1) & 0xffff;
-                    }
-
-                    mystique->dwgreg.iload_rem_count = size;
+                    blit_iload_yuv(mystique, data);
                     break;
 
                 default:
@@ -4992,12 +4985,14 @@ blit_line(mystique_t *mystique, int closed)
     int      z_write;
     int      pattern_x, pattern_y;
     bool     transc = !!(mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC);
+    const int trans_sel = (mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANS_MASK) >> DWGCTRL_TRANS_SHIFT;
 
     switch (mystique->dwgreg.dwgctrl_running & DWGCTRL_ATYPE_MASK) {
         case DWGCTRL_ATYPE_RSTR:
         case DWGCTRL_ATYPE_RPL:
             while (mystique->dwgreg.length >= 0) {
-                if (x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot) {
+                /* The translucency pattern is laid over the screen: lines leave out its pixels as fills do. */
+                if (x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && trans_masks[trans_sel][((mystique->dwgreg.ydst & 3) * 4) + (x & 3)]) {
                     pattern_y = ((mystique->dwgreg.funcnt % (mystique->dwgreg.stylelen + 1)) >> 4) & 0x7;
                     pattern_x = (mystique->dwgreg.funcnt % (mystique->dwgreg.stylelen + 1)) & 0xf;
                     if (!transc || (mystique->dwgreg.pattern[pattern_y][pattern_x]))
@@ -5080,8 +5075,10 @@ blit_line(mystique_t *mystique, int closed)
         case DWGCTRL_ATYPE_I:
         case DWGCTRL_ATYPE_ZI:
             z_write = ((mystique->dwgreg.dwgctrl_running & DWGCTRL_ATYPE_MASK) == DWGCTRL_ATYPE_ZI);
-            while (mystique->dwgreg.length > 0) {
-                if (x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot) {
+            while (mystique->dwgreg.length >= 0) {
+                /* As above: the last pixel only when the line is closed, and no pixel in a gap of
+                   the translucency pattern. */
+                if ((closed || (mystique->dwgreg.length > 0)) && x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && trans_masks[trans_sel][((mystique->dwgreg.ydst & 3) * 4) + (x & 3)]) {
                     bool z_check_pass = false;
                     if (mystique->maccess_running & MACCESS_ZWIDTH) {
                         uint32_t  z     = (mystique->dwgreg.extended_dr[0] & (1ull << 47ull)) ? 0 : (mystique->dwgreg.extended_dr[0] >> 15ull);
@@ -5092,7 +5089,7 @@ blit_line(mystique_t *mystique, int closed)
                             z_p[x] = z;
                         }
                     } else {
-                        uint16_t  z     = ((int32_t) mystique->dwgreg.dr[0] < 0) ? 0 : (mystique->dwgreg.dr[0] >> 15);
+                        uint16_t  z     = mystique_shade_z(mystique->dwgreg.dr[0]);
                         uint16_t *z_p   = (uint16_t *) &svga->vram[(mystique->dwgreg.ydst_lin * 2 + mystique->dwgreg.zorg) & mystique->vram_mask];
                         uint16_t  old_z = z_p[x];
                         z_check_pass = z_check(z, old_z, mystique->dwgreg.dwgctrl_running & DWGCTRL_ZMODE_MASK);
@@ -5101,93 +5098,31 @@ blit_line(mystique_t *mystique, int closed)
                         }
                     }
 
-                    if (z_check_pass) {
-                        int r = 0;
-                        int g = 0;
-                        int b = 0;
-
-                        switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
-                            case MACCESS_PWIDTH_8:
-                                if (!(mystique->dwgreg.dr[4] & (1 << 23)))
-                                    r = (mystique->dwgreg.dr[4] >> 20) & 0x7;
-                                if (!(mystique->dwgreg.dr[8] & (1 << 23)))
-                                    g = (mystique->dwgreg.dr[8] >> 20) & 0x7;
-                                if (!(mystique->dwgreg.dr[12] & (1 << 23)))
-                                    b = (mystique->dwgreg.dr[12] >> 21) & 0x3;
-                                dst = (r << 5) | (g << 2) | b;
-
-                                ((uint8_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask] = MGA_PLNWT(dst, ((uint8_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
-                                break;
-
-                            case MACCESS_PWIDTH_16:
-                                if (!(mystique->dwgreg.dr[4] & (1 << 23)))
-                                    r = (mystique->dwgreg.dr[4] >> 18) & 0x1f;
-                                if (!(mystique->dwgreg.dr[8] & (1 << 23)))
-                                    g = (mystique->dwgreg.dr[8] >> 17) & 0x3f;
-                                if (!(mystique->dwgreg.dr[12] & (1 << 23)))
-                                    b = (mystique->dwgreg.dr[12] >> 18) & 0x1f;
-                                dst = (r << 11) | (g << 5) | b;
-
-                                ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
-                                break;
-
-                            case MACCESS_PWIDTH_24:
-                                old_dst = *(uint32_t *) &svga->vram[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask];
-                                if (!(mystique->dwgreg.dr[4] & (1 << 23)))
-                                    r = (mystique->dwgreg.dr[4] >> 15) & 0xff;
-                                if (!(mystique->dwgreg.dr[8] & (1 << 23)))
-                                    g = (mystique->dwgreg.dr[8] >> 15) & 0xff;
-                                if (!(mystique->dwgreg.dr[12] & (1 << 23)))
-                                    b = (mystique->dwgreg.dr[12] >> 15) & 0xff;
-                                dst = (r << 16) | (g << 8) | b;
-
-                                ((uint32_t *) svga->vram)[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask] = MGA_PLNWT(dst | (old_dst & 0xFF000000), ((uint32_t *) svga->vram)[((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask]);
-                                svga->changedvram[(((mystique->dwgreg.ydst_lin + x) * 3) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
-                                break;
-
-                            case MACCESS_PWIDTH_32:
-                                if (!(mystique->dwgreg.dr[4] & (1 << 23)))
-                                    r = (mystique->dwgreg.dr[4] >> 15) & 0xff;
-                                if (!(mystique->dwgreg.dr[8] & (1 << 23)))
-                                    g = (mystique->dwgreg.dr[8] >> 15) & 0xff;
-                                if (!(mystique->dwgreg.dr[12] & (1 << 23)))
-                                    b = (mystique->dwgreg.dr[12] >> 15) & 0xff;
-                                dst = (r << 16) | (g << 8) | b;
-
-                                ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l]);
-                                svga->changedvram[((mystique->dwgreg.ydst_lin + x) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
-                                break;
-
-                            default:
-                                mystique_unsupported("LINE I/ZI PWIDTH %x %08x\n", mystique->maccess_running & MACCESS_PWIDTH_MASK, mystique->dwgreg.dwgctrl_running);
-                        }
-                    }
+                    if (z_check_pass)
+                        mystique_shade_write(mystique, x, mystique_shade_pixel(mystique, x, mystique->dwgreg.ydst));
                 }
+
+                if (!mystique->dwgreg.length)
+                    break;
 
                 if (mystique->dwgreg.sgn.sdydxl)
                     x += (mystique->dwgreg.sgn.sdxl ? -1 : 1);
-                else
+                else {
+                    mystique->dwgreg.ydst += (mystique->dwgreg.sgn.sdy ? -1 : 1);
+                    mystique->dwgreg.ydst &= 0x7fffff;
                     mystique->dwgreg.ydst_lin += (mystique->dwgreg.sgn.sdy ? -(mystique->dwgreg.pitch & PITCH_MASK) : (mystique->dwgreg.pitch & PITCH_MASK));
-
-                if (mystique->maccess_running & MACCESS_ZWIDTH) {
-                    mystique->dwgreg.extended_dr[0] += mystique->dwgreg.extended_dr[2];
-                    mystique->dwgreg.dr[0] = (mystique->dwgreg.extended_dr[0] >> 16) & 0xFFFFFFFF;
-                } else {
-                    mystique->dwgreg.dr[0] += mystique->dwgreg.dr[2];
-                    mystique->dwgreg.extended_dr[0] = (mystique->dwgreg.extended_dr[0] & ~0xFFFFull) | ((uint64_t)mystique->dwgreg.dr[0] << 16ull);
                 }
-                mystique->dwgreg.dr[4] += mystique->dwgreg.dr[6];
-                mystique->dwgreg.dr[8] += mystique->dwgreg.dr[10];
-                mystique->dwgreg.dr[12] += mystique->dwgreg.dr[14];
 
+                /* A step along the major axis adds DR2, DR6, DR10 and DR14 to depth and colours;
+                   a diagonal step adds DR3, DR7, DR11 and DR15 in their place. */
                 if (mystique->dwgreg.err >= 0) {
                     mystique->dwgreg.err += mystique->dwgreg.k2;
 
-                    if (mystique->dwgreg.sgn.sdydxl)
+                    if (mystique->dwgreg.sgn.sdydxl) {
+                        mystique->dwgreg.ydst += (mystique->dwgreg.sgn.sdy ? -1 : 1);
+                        mystique->dwgreg.ydst &= 0x7fffff;
                         mystique->dwgreg.ydst_lin += (mystique->dwgreg.sgn.sdy ? -(mystique->dwgreg.pitch & PITCH_MASK) : (mystique->dwgreg.pitch & PITCH_MASK));
-                    else
+                    } else
                         x += (mystique->dwgreg.sgn.sdxl ? -1 : 1);
 
                     if (mystique->maccess_running & MACCESS_ZWIDTH) {
@@ -5200,8 +5135,20 @@ blit_line(mystique_t *mystique, int closed)
                     mystique->dwgreg.dr[4] += mystique->dwgreg.dr[7];
                     mystique->dwgreg.dr[8] += mystique->dwgreg.dr[11];
                     mystique->dwgreg.dr[12] += mystique->dwgreg.dr[15];
-                } else
+                } else {
                     mystique->dwgreg.err += mystique->dwgreg.k1;
+
+                    if (mystique->maccess_running & MACCESS_ZWIDTH) {
+                        mystique->dwgreg.extended_dr[0] += mystique->dwgreg.extended_dr[2];
+                        mystique->dwgreg.dr[0] = (mystique->dwgreg.extended_dr[0] >> 16) & 0xFFFFFFFF;
+                    } else {
+                        mystique->dwgreg.dr[0] += mystique->dwgreg.dr[2];
+                        mystique->dwgreg.extended_dr[0] = (mystique->dwgreg.extended_dr[0] & ~0xFFFFull) | ((uint64_t) mystique->dwgreg.dr[0] << 16ull);
+                    }
+                    mystique->dwgreg.dr[4] += mystique->dwgreg.dr[6];
+                    mystique->dwgreg.dr[8] += mystique->dwgreg.dr[10];
+                    mystique->dwgreg.dr[12] += mystique->dwgreg.dr[14];
+                }
 
                 mystique->dwgreg.length--;
             }
@@ -5278,18 +5225,13 @@ blit_trap(mystique_t *mystique)
 
     switch (mystique->dwgreg.dwgctrl_running & DWGCTRL_ATYPE_MASK) {
         case DWGCTRL_ATYPE_BLK:
-        case DWGCTRL_ATYPE_RPL:
             for (y = 0; y < mystique->dwgreg.length; y++) {
                 uint8_t const *const trans = &trans_masks[trans_sel][(mystique->dwgreg.selline & 3) * 4];
                 int16_t              x_l   = mystique->dwgreg.fxleft & 0xffff;
                 int16_t              x_r   = mystique->dwgreg.fxright & 0xffff;
                 int                  yoff  = (mystique->dwgreg.yoff + mystique->dwgreg.ydst) & 7;
-                int                  len;
-
-                if (x_l > x_r)
-                    len = x_l - x_r;
-                else
-                    len = x_r - x_l;
+                /* A line whose left edge has reached or passed the right edge has no pixels. */
+                int len = x_r - x_l;
 
                 while (len > 0) {
                     if (x_l >= mystique->dwgreg.cxleft && x_l <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && trans[x_l & 3]) {
@@ -5321,7 +5263,7 @@ blit_trap(mystique_t *mystique)
                                 break;
 
                             default:
-                                mystique_unsupported("TRAP BLK/RPL PWIDTH %x %08x\n", mystique->maccess_running & MACCESS_PWIDTH_MASK, mystique->dwgreg.dwgctrl_running);
+                                mystique_unsupported("TRAP BLK PWIDTH %x %08x\n", mystique->maccess_running & MACCESS_PWIDTH_MASK, mystique->dwgreg.dwgctrl_running);
                         }
                     }
                     len--;
@@ -5346,20 +5288,21 @@ blit_trap(mystique_t *mystique)
 
                 mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
             }
+            /* The edges' error terms stay in AR1 and AR4: the next command can go on from here. */
+            mystique->dwgreg.ar[1] = err_l;
+            mystique->dwgreg.ar[4] = err_r;
             break;
 
+        /* RPL applies the Boolean operation too: 0, ~S, S or 1, the four that need no destination. */
+        case DWGCTRL_ATYPE_RPL:
         case DWGCTRL_ATYPE_RSTR:
             for (y = 0; y < mystique->dwgreg.length; y++) {
                 uint8_t const *const trans = &trans_masks[trans_sel][(mystique->dwgreg.selline & 3) * 4];
                 int16_t              x_l   = mystique->dwgreg.fxleft & 0xffff;
                 int16_t              x_r   = mystique->dwgreg.fxright & 0xffff;
                 int                  yoff  = (mystique->dwgreg.yoff + mystique->dwgreg.ydst) & 7;
-                int                  len;
-
-                if (x_l > x_r)
-                    len = x_l - x_r;
-                else
-                    len = x_r - x_l;
+                /* A line whose left edge has reached or passed the right edge has no pixels. */
+                int len = x_r - x_l;
 
                 while (len > 0) {
                     if (x_l >= mystique->dwgreg.cxleft && x_l <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && trans[x_l & 3]) {
@@ -5404,7 +5347,7 @@ blit_trap(mystique_t *mystique)
                                 break;
 
                             default:
-                                mystique_unsupported("TRAP RSTR PWIDTH %x %08x\n", mystique->maccess_running & MACCESS_PWIDTH_MASK, mystique->dwgreg.dwgctrl_running);
+                                mystique_unsupported("TRAP RPL/RSTR PWIDTH %x %08x\n", mystique->maccess_running & MACCESS_PWIDTH_MASK, mystique->dwgreg.dwgctrl_running);
                         }
                     }
                     x_l++;
@@ -5429,6 +5372,8 @@ blit_trap(mystique_t *mystique)
 
                 mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
             }
+            mystique->dwgreg.ar[1] = err_l;
+            mystique->dwgreg.ar[4] = err_r;
             break;
 
         case DWGCTRL_ATYPE_I:
@@ -5450,7 +5395,8 @@ blit_trap(mystique_t *mystique)
                 g_back = mystique->dwgreg.dr[8];
                 b_back = mystique->dwgreg.dr[12];
 
-                while (x_l != x_r) {
+                /* A line whose left edge has reached or passed the right edge has no pixels. */
+                while (x_l < x_r) {
                     if (x_l >= mystique->dwgreg.cxleft && x_l <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && trans[x_l & 3]) {
                         bool z_check_pass = false;
                         if (mystique->maccess_running & MACCESS_ZWIDTH) {
@@ -5458,59 +5404,21 @@ blit_trap(mystique_t *mystique)
                             uint32_t old_z = *(uint32_t*)&z_p[x_l * 2];
                             z_check_pass = z_check_32(z, old_z, mystique->dwgreg.dwgctrl_running & DWGCTRL_ZMODE_MASK);
                         } else {
-                            uint16_t z     = ((int32_t) mystique->dwgreg.dr[0] < 0) ? 0 : (mystique->dwgreg.dr[0] >> 15);
+                            uint16_t z     = mystique_shade_z(mystique->dwgreg.dr[0]);
                             uint16_t old_z = z_p[x_l];
                             z_check_pass = z_check(z, old_z, mystique->dwgreg.dwgctrl_running & DWGCTRL_ZMODE_MASK);
                         }
 
                         if (z_check_pass) {
-                            uint32_t dst = 0;
-                            uint32_t old_dst;
-                            int      r = 0;
-                            int      g = 0;
-                            int      b = 0;
-
-                            if (!(mystique->dwgreg.dr[4] & (1 << 23)))
-                                r = (mystique->dwgreg.dr[4] >> 15) & 0xff;
-                            if (!(mystique->dwgreg.dr[8] & (1 << 23)))
-                                g = (mystique->dwgreg.dr[8] >> 15) & 0xff;
-                            if (!(mystique->dwgreg.dr[12] & (1 << 23)))
-                                b = (mystique->dwgreg.dr[12] >> 15) & 0xff;
-
                             if (z_write) {
                                 if (mystique->maccess_running & MACCESS_ZWIDTH) {
                                     *(uint32_t*)(&z_p[x_l * 2]) = (mystique->dwgreg.extended_dr[0] & (1ull << 47ull)) ? 0 : (mystique->dwgreg.extended_dr[0] >> 15ull);
                                 }
                                 else
-                                    z_p[x_l] = ((int32_t) mystique->dwgreg.dr[0] < 0) ? 0 : (mystique->dwgreg.dr[0] >> 15);
+                                    z_p[x_l] = mystique_shade_z(mystique->dwgreg.dr[0]);
                             }
 
-                            switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
-                                case MACCESS_PWIDTH_8:
-                                    svga->vram[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask] = MGA_PLNWT(dst, svga->vram[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask) >> 12] = svga->monitor->mon_changeframecount;
-                                    break;
-
-                                case MACCESS_PWIDTH_16:
-                                    dst                                                                                  = dither(mystique, r, g, b, x_l & 1, mystique->dwgreg.selline & 1);
-                                    ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_w]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
-                                    break;
-
-                                case MACCESS_PWIDTH_24:
-                                    old_dst                                                                                    = *(uint32_t *) (&svga->vram[((mystique->dwgreg.ydst_lin + x_l) * 3) & mystique->vram_mask]) & 0xff000000;
-                                    *(uint32_t *) (&svga->vram[((mystique->dwgreg.ydst_lin + x_l) * 3) & mystique->vram_mask]) = MGA_PLNWT(old_dst | dst, *(uint32_t *) (&svga->vram[((mystique->dwgreg.ydst_lin + x_l) * 3) & mystique->vram_mask]));
-                                    svga->changedvram[(((mystique->dwgreg.ydst_lin + x_l) * 3) & mystique->vram_mask) >> 12]   = svga->monitor->mon_changeframecount;
-                                    break;
-
-                                case MACCESS_PWIDTH_32:
-                                    ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_l] = MGA_PLNWT(b | (g << 8) | (r << 16), ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_l]);
-                                    svga->changedvram[((mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
-                                    break;
-
-                                default:
-                                    mystique_unsupported("TRAP BLK/RPL PWIDTH %x %08x\n", mystique->maccess_running & MACCESS_PWIDTH_MASK, mystique->dwgreg.dwgctrl_running);
-                            }
+                            mystique_shade_write(mystique, x_l, mystique_shade_pixel(mystique, x_l, mystique->dwgreg.ydst));
                         }
                     }
 
@@ -5525,10 +5433,7 @@ blit_trap(mystique_t *mystique)
                     mystique->dwgreg.dr[8] += mystique->dwgreg.dr[10];
                     mystique->dwgreg.dr[12] += mystique->dwgreg.dr[14];
 
-                    if (x_l > x_r)
-                        x_l--;
-                    else
-                        x_l++;
+                    x_l++;
                 }
 
                 if (mystique->maccess_running & MACCESS_ZWIDTH) {
@@ -5634,9 +5539,9 @@ static uint16_t texture_texel_fetch(mystique_t *mystique, int *tex_r, int *tex_g
             break;
         case TEXCTL_TEXFORMAT_TW15:
             src    = *(uint16_t*)((&svga->vram[(mystique->dwgreg.texorg + ((t * tex_pitch) + s) * 2) & mystique->vram_mask]));
-            *tex_r = ((src >> 10) & 0x1f) << 3;
-            *tex_g = ((src >> 5) & 0x1f) << 3;
-            *tex_b = (src & 0x1f) << 3;
+            *tex_r = TEXEL_5_TO_8((src >> 10) & 0x1f);
+            *tex_g = TEXEL_5_TO_8((src >> 5) & 0x1f);
+            *tex_b = TEXEL_5_TO_8(src & 0x1f);
             if (((src >> 15) & mystique->dwgreg.ta_mask) == mystique->dwgreg.ta_key)
                 *atransp = 1;
             else
@@ -5658,9 +5563,9 @@ static uint16_t texture_texel_fetch(mystique_t *mystique, int *tex_r, int *tex_g
             break;
         case TEXCTL_TEXFORMAT_TW16:
             src      = *(uint16_t*)((&svga->vram[(mystique->dwgreg.texorg + ((t * tex_pitch) + s) * 2) & mystique->vram_mask]));
-            *tex_r   = (src >> 11) << 3;
-            *tex_g   = ((src >> 5) & 0x3f) << 2;
-            *tex_b   = (src & 0x1f) << 3;
+            *tex_r   = TEXEL_5_TO_8(src >> 11);
+            *tex_g   = TEXEL_6_TO_8((src >> 5) & 0x3f);
+            *tex_b   = TEXEL_5_TO_8(src & 0x1f);
             *atransp = 0;
             break;
         default:
@@ -5675,42 +5580,163 @@ static double lerp(double v0, double v1, double t) {
   return (1. - t) * v0 + t * v1;
 }
 
-// Taken from GZDoom.
-static inline double
-FixedToFloat(int fixed)
+/* The perspective division of the texture coordinates: the texel a pixel takes is s / q (and t / q)
+   scaled by the size field of TEXWIDTH (TEXHEIGHT). Measured on a real Millennium II by reading
+   the chip's quotient out of what it draws (size fields chosen so that the texel number shows
+   chosen bits of it), for s, q and their steps one at a time:
+   - of a coordinate the chip uses the top sixteen bits: with its top bit at 2^p, the bits below
+     2^(p - 15) are dropped. A coordinate below 2^15, or below zero, is used whole, but for what
+     lies below 2^-22 texels (at a q that is a power of two);
+   - q is not divided by: the coordinate is multiplied by a reciprocal of q's mantissa that comes
+     from a table of 128 entries with straight-line interpolation (texture_reciprocal);
+   - the quotient has nineteen bits below one texel; what the product has below them is dropped
+     (towards zero);
+   - only every second pixel of a line, counted from the line's left edge, gets a quotient of its
+     own; a pixel between two takes the mean of its neighbours' quotients;
+   - one step (2^-19 texels) is taken off the quotient, so that an exact one lands in the texel
+     before, then the round-up factor of the size register is added: 2^(13 - factor - top bit of
+     q) texels, 1/128 of a texel with the values of Matrox's MSI library, and one step at least.
+     It lifts a coordinate over the boundary it has reached, and one that its rounded steps have
+     left a few units short of it. A factor that puts the round-up's bit past bit 31 of the
+     coordinate adds nothing;
+   - the result is rounded down, below zero as well.
+   What is left out: for 32 of the 32,768 mantissas of sixteen bits the chip's reciprocal is one
+   off this table's, in either direction (each within 0.002 of where the straight line passes a
+   whole number; the rounding inside the chip's table was not found), and a line whose s, t or q
+   passes a power of two between two pixels was not measured. */
+#define TEXTURE_COORD_FRAC 19 /* the quotient's bits below one texel */
+
+/* The reciprocal of q's mantissa, fifteen bits (8000h for a power of two), with the place of q's
+   top bit: the chip takes q rounded to 22 bits; the seven below the top one pick an entry of a
+   table of 2^22 / (128 + i), the other fourteen interpolate on a straight line to the next
+   entry. */
+static uint32_t
+texture_reciprocal(uint32_t q, int *top)
 {
-    return fixed * (1.0 / (1 << 16));
+    uint32_t z;
+    uint32_t i;
+
+    *top = 31;
+    while (!(q & (UINT32_C(1) << *top)))
+        (*top)--;
+    if (*top > 21) {
+        z = (q + (UINT32_C(1) << (*top - 22))) >> (*top - 21);
+        if (z & (UINT32_C(1) << 22)) {
+            z >>= 1;
+            (*top)++;
+        }
+    } else
+        z = q << (21 - *top);
+    i = (z >> 14) & 0x7f;
+
+    return (256 * (((129 + i) << 14) - (z & 0x3fff))) / ((128 + i) * (129 + i));
+}
+
+/* One coordinate over q in units of 2^-TEXTURE_COORD_FRAC texels: the coordinate's sixteen bits
+   times the reciprocal of q's mantissa, scaled by the size field and by q's top bit. q must be
+   above zero. */
+static int64_t
+texture_quotient(int32_t coord, int32_t q, int size)
+{
+    int      cut = 0;
+    int      q_top;
+    int      shift;
+    int      drop;
+    int64_t  val;
+    uint32_t reciprocal = texture_reciprocal((uint32_t) q, &q_top);
+
+    if (coord >= (1 << 15)) {
+        cut = 30;
+        while (!(coord & (1 << cut)))
+            cut--;
+        cut -= 15;
+        coord >>= cut;
+    }
+
+    /* The coordinate's last bit is 2^(cut + size - 4 - q_top) texels at a q that is a power of
+       two. What lies below 2^-22 is dropped before the multiplication. */
+    drop = q_top - cut - size - 18;
+    if (drop > 30)
+        coord = 0;
+    else if (drop > 0)
+        coord = (coord < 0) ? (int32_t) -((-(int64_t) coord >> drop) << drop) : ((coord >> drop) << drop);
+
+    /* The product's last bit is 2^(cut + size - 4 - q_top - 15) texels. */
+    val   = (int64_t) coord * reciprocal;
+    shift = cut + size - 19 - q_top + TEXTURE_COORD_FRAC;
+    if (shift >= 0) {
+        /* No further than the 64 bits hold (values this large are not texel numbers any more). */
+        int      room = 62;
+        uint64_t mag  = (val < 0) ? (uint64_t) -val : (uint64_t) val;
+
+        for (; mag; mag >>= 1)
+            room--;
+
+        return val * ((int64_t) 1 << ((shift > room) ? room : shift));
+    }
+
+    /* Towards zero. */
+    shift = (shift < -62) ? 62 : -shift;
+
+    return (val < 0) ? -(-val >> shift) : (val >> shift);
+}
+
+/* The texel number of s (or t) over q and the fraction within the texel, for the pixel that is
+   `column` pixels right of the line's left edge. step and q_step are the coordinate's and q's
+   steps to the next pixel. */
+static int
+texture_coord(int32_t coord, int32_t step, int32_t q, int32_t q_step, uint32_t size_reg, int column, double *frac)
+{
+    const int size   = (int) (size_reg & 0x3f) - ((size_reg & 0x20) ? 64 : 0);
+    const int factor = (int) ((size_reg >> 9) & 0x3f) - ((size_reg & 0x4000) ? 64 : 0);
+    int       top    = 30;
+    int       up;
+    int64_t   val = texture_quotient(coord, q, size);
+
+    if (column & 1) {
+        /* The chip divides for every second pixel of a line, counted from its left edge; a pixel
+           between two takes the mean of its neighbours' quotients. */
+        const int64_t q_before = (int64_t) q - q_step;
+        const int64_t q_after  = (int64_t) q + q_step;
+
+        if ((q_before > 0) && (q_after > 0) && (q_after <= INT32_MAX)) {
+            val = texture_quotient((int32_t) ((int64_t) coord - step), (int32_t) q_before, size);
+            val = (val + texture_quotient((int32_t) ((int64_t) coord + step), (int32_t) q_after, size)) >> 1;
+        }
+    }
+
+    /* One step of the quotient (2^-19 texels) below, then the round-up: 2^(13 - factor - top bit
+       of q) texels, one step at least. */
+    val--;
+    if ((17 - size - factor) < 32) {
+        while (!(q & (1 << top)))
+            top--;
+        up = 13 - factor - top + TEXTURE_COORD_FRAC;
+        val += (up <= 0) ? 1 : ((int64_t) 1 << ((up > 61) ? 61 : up));
+    }
+
+    *frac = (double) (val & (((int64_t) 1 << TEXTURE_COORD_FRAC) - 1)) / (double) ((int64_t) 1 << TEXTURE_COORD_FRAC);
+
+    return (int) (val >> TEXTURE_COORD_FRAC);
 }
 
 static inline void
-persp_correct(mystique_t* mystique, int* s, int* t, int* q, double* s_frac, double* t_frac)
+persp_correct(mystique_t *mystique, int *s, int *t, int *q, double *s_frac, double *t_frac, int column)
 {
-    const int s_shift = 20 - (mystique->dwgreg.texwidth & TEXWIDTH_TW_MASK);
-    const int t_shift = 20 - (mystique->dwgreg.texheight & TEXHEIGHT_TH_MASK);
-    double s_d = ((*s) >> s_shift);
-    double t_d = ((*t) >> t_shift);
-    double q_d = FixedToFloat(*q);
+    const int32_t q_step = (int32_t) mystique->dwgreg.tmr[4];
 
-    double throwaway1 = 0;
-    double throwaway2 = 0;
-    if (q_d == 0.0)
-        q_d = INFINITY;
+    if (*q <= 0) {
+        *s = *t = 0;
+        *s_frac = *t_frac = 0.0;
+        return;
+    }
 
-    s_d *= 1. / q_d;
-    t_d *= 1. / q_d;
-
-    *s_frac = fabs(modf(s_d, &throwaway1));
-    *t_frac = fabs(modf(t_d, &throwaway2));
-
-    (void)throwaway1;
-    (void)throwaway2;
-
-    *s = s_d;
-    *t = t_d;
+    *s = texture_coord(*s, (int32_t) mystique->dwgreg.tmr[0], *q, q_step, mystique->dwgreg.texwidth, column, s_frac);
+    *t = texture_coord(*t, (int32_t) mystique->dwgreg.tmr[2], *q, q_step, mystique->dwgreg.texheight, column, t_frac);
 }
 
 static int
-texture_read(mystique_t *mystique, int *tex_r, int *tex_g, int *tex_b, int *atransp, int *tex_a)
+texture_read(mystique_t *mystique, int *tex_r, int *tex_g, int *tex_b, int *atransp, int *tex_a, int column)
 {
     const int          tex_shift = 3 + ((mystique->dwgreg.texctl & TEXCTL_TPITCH_MASK) >> TEXCTL_TPITCH_SHIFT);
     const uint16_t     tckey     = mystique->dwgreg.textrans & TEXTRANS_TCKEY_MASK;
@@ -5733,7 +5759,9 @@ texture_read(mystique_t *mystique, int *tex_r, int *tex_g, int *tex_b, int *atra
             tex_pitch = 2048;
     }
 
-    if (mystique->dwgreg.texctl & TEXCTL_NPCEN) {
+    /* npcen is a field of the G100 (its book has video scaling through the texture engine set it).
+       A real Millennium II divides by q with the bit set as without it. */
+    if ((mystique->type >= MGA_G100) && (mystique->dwgreg.texctl & TEXCTL_NPCEN)) {
         const int s_shift = 20 - (mystique->dwgreg.texwidth & TEXWIDTH_TW_MASK);
         const int t_shift = 20 - (mystique->dwgreg.texheight & TEXHEIGHT_TH_MASK);
 
@@ -5746,7 +5774,7 @@ texture_read(mystique_t *mystique, int *tex_r, int *tex_g, int *tex_b, int *atra
         s = (int32_t) mystique->dwgreg.tmr[6];
         t = (int32_t) mystique->dwgreg.tmr[7];
 
-        persp_correct(mystique, &s, &t, &q, &s_frac, &t_frac);
+        persp_correct(mystique, &s, &t, &q, &s_frac, &t_frac, column);
     }
 
     if (mystique->dwgreg.texctl & TEXCTL_CLAMPU) {
@@ -5869,27 +5897,12 @@ blit_texture_trap(mystique_t *mystique)
                             int i_fog = 0;
                             uint8_t final_a = 255;
 
-                            if (!(mystique->dwgreg.dr[4] & (1 << 23)))
-                                i_r = (mystique->dwgreg.dr[4] >> 15) & 0xff;
-                            if (!(mystique->dwgreg.dr[8] & (1 << 23)))
-                                i_g = (mystique->dwgreg.dr[8] >> 15) & 0xff;
-                            if (!(mystique->dwgreg.dr[12] & (1 << 23)))
-                                i_b = (mystique->dwgreg.dr[12] >> 15) & 0xff;
-
-                            /* A modulated texture whose colour start value is exactly 256.0 (bit 23 set,
-                               bits 22:15 clear) is drawn at full brightness on real hardware, not black as
-                               a negative value would be. Tomb Raider's Mystique patch sets DR4/DR8/DR12
-                               to 0x00800000 for its text labels. Other values with bit 23 set stay
-                               negative and give 0. With TMODULATE set, the iterated colours are only
-                               used as the multiplier below, where 256 is (texel * 256) >> 8. */
-                            if (mystique->dwgreg.texctl & TEXCTL_TMODULATE) {
-                                if (((mystique->dwgreg.dr[4] >> 15) & 0x1ff) == 0x100)
-                                    i_r = 256;
-                                if (((mystique->dwgreg.dr[8] >> 15) & 0x1ff) == 0x100)
-                                    i_g = 256;
-                                if (((mystique->dwgreg.dr[12] >> 15) & 0x1ff) == 0x100)
-                                    i_b = 256;
-                            }
+                            /* The colours past the top of their range (bit 23 set, bit 22 clear) count
+                               as 255, as in Gouraud shading: Tomb Raider's Mystique patch sets DR4,
+                               DR8 and DR12 to 0x00800000 for its text labels. */
+                            i_r = mystique_shade_colour(mystique->dwgreg.dr[4]);
+                            i_g = mystique_shade_colour(mystique->dwgreg.dr[8]);
+                            i_b = mystique_shade_colour(mystique->dwgreg.dr[12]);
 
                             if (mystique->type >= MGA_G100)
                             {
@@ -5904,7 +5917,7 @@ blit_texture_trap(mystique_t *mystique)
                                     i_fog = 0;
                             }
 
-                            ctransp = texture_read(mystique, &tex_r, &tex_g, &tex_b, &atransp, &tex_a);
+                            ctransp = texture_read(mystique, &tex_r, &tex_g, &tex_b, &atransp, &tex_a, x_l - old_x_l);
 
                             if (mystique->type >= MGA_G100)
                             {
@@ -6011,7 +6024,7 @@ blit_texture_trap(mystique_t *mystique)
                                 ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_l] = MGA_PLNWT(tex_b | (tex_g << 8) | (tex_r << 16), ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_l]);
                                 svga->changedvram[((mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
                             } else {
-                                ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_w] = MGA_PLNWT(dither(mystique, tex_r, tex_g, tex_b, x_l & 1, mystique->dwgreg.selline & 1), ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_w]);
+                                ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_w] = MGA_PLNWT(mystique_colour_pixel(mystique, tex_r, tex_g, tex_b, x_l, mystique->dwgreg.ydst), ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_w]);
                                 svga->changedvram[((mystique->dwgreg.ydst_lin + x_l) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
                             }
                             if (z_write) {
@@ -6110,6 +6123,36 @@ skip_pixel:
     }
 
     mystique->blitter_complete_refcount++;
+}
+
+/* The source bit of a blit that expands one plane of colour pixels (bltmod BPLAN): of the pixel at a
+   pixel address, the plane that the funoff field of SHIFT names (bits 21-16, kept with stylelen). */
+static __inline int
+mystique_plane_bit(const mystique_t *mystique, uint32_t src_addr)
+{
+    const svga_t *svga  = &mystique->svga;
+    const int     plane = mystique->dwgreg.stylelen & 0x1f;
+    uint32_t      pixel;
+
+    switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
+        case MACCESS_PWIDTH_8:
+            pixel = svga->vram[src_addr & mystique->vram_mask];
+            break;
+
+        case MACCESS_PWIDTH_16:
+            pixel = ((const uint16_t *) svga->vram)[src_addr & mystique->vram_mask_w];
+            break;
+
+        case MACCESS_PWIDTH_32:
+            pixel = ((const uint32_t *) svga->vram)[src_addr & mystique->vram_mask_l];
+            break;
+
+        default:
+            pixel = *(const uint32_t *) &svga->vram[(src_addr * 3) & mystique->vram_mask];
+            break;
+    }
+
+    return (pixel >> plane) & 1;
 }
 
 static void
@@ -6214,10 +6257,13 @@ blit_bitblt(mystique_t *mystique)
                                 break;
                         }
 
-                        if (mystique->dwgreg.sgn.sdy)
+                        if (mystique->dwgreg.sgn.sdy) {
                             mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & PITCH_MASK);
-                        else
+                            mystique->dwgreg.selline = (mystique->dwgreg.selline - 1) & 7;
+                        } else {
                             mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
+                        }
                     }
                     break;
 
@@ -6236,9 +6282,9 @@ blit_bitblt(mystique_t *mystique)
                 while (mystique->dwgreg.length) {
                     uint16_t src = ((uint16_t *) svga->vram)[src_addr & mystique->vram_mask_w];
 
-                    mystique->lut[y & 0xff].r = (src >> 11) << 3;
-                    mystique->lut[y & 0xff].g = ((src >> 5) & 0x3f) << 2;
-                    mystique->lut[y & 0xff].b = (src & 0x1f) << 3;
+                    mystique->lut[y & 0xff].r = TEXEL_5_TO_8(src >> 11);
+                    mystique->lut[y & 0xff].g = TEXEL_6_TO_8((src >> 5) & 0x3f);
+                    mystique->lut[y & 0xff].b = TEXEL_5_TO_8(src & 0x1f);
                     src_addr++;
                     y++;
                     mystique->dwgreg.length--;
@@ -6259,10 +6305,10 @@ blit_bitblt(mystique_t *mystique)
                         int16_t              x     = x_start;
 
                         while (1) {
-                            uint32_t byte_addr = src_addr & mystique->vram_mask;
+                            const int plane_bit = mystique_plane_bit(mystique, src_addr);
 
-                            if (x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && ((svga->vram[byte_addr] & 1) || !(mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC)) && trans[x & 3]) {
-                                uint32_t src = (svga->vram[byte_addr] & 1) ? mystique->dwgreg.fcol : mystique->dwgreg.bcol;
+                            if (x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && (plane_bit || !(mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANSC)) && trans[x & 3]) {
+                                uint32_t src = plane_bit ? mystique->dwgreg.fcol : mystique->dwgreg.bcol;
                                 uint32_t dst;
                                 uint32_t old_dst;
 
@@ -6327,10 +6373,13 @@ blit_bitblt(mystique_t *mystique)
                                 break;
                         }
 
-                        if (mystique->dwgreg.sgn.sdy)
+                        if (mystique->dwgreg.sgn.sdy) {
                             mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & PITCH_MASK);
-                        else
+                            mystique->dwgreg.selline = (mystique->dwgreg.selline - 1) & 7;
+                        } else {
                             mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
+                        }
                     }
                     break;
                 case DWGCTRL_BLTMOD_BMONOLEF:
@@ -6414,10 +6463,13 @@ blit_bitblt(mystique_t *mystique)
                                 break;
                         }
 
-                        if (mystique->dwgreg.sgn.sdy)
+                        if (mystique->dwgreg.sgn.sdy) {
                             mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & PITCH_MASK);
-                        else
+                            mystique->dwgreg.selline = (mystique->dwgreg.selline - 1) & 7;
+                        } else {
                             mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
+                        }
                     }
                     break;
 
@@ -6519,10 +6571,13 @@ blit_bitblt(mystique_t *mystique)
                                 src_addr = ((src_addr + 32) & 0xe0) | (src_addr & ~0xe0);
                         }
 
-                        if (mystique->dwgreg.sgn.sdy)
+                        if (mystique->dwgreg.sgn.sdy) {
                             mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & PITCH_MASK);
-                        else
+                            mystique->dwgreg.selline = (mystique->dwgreg.selline - 1) & 7;
+                        } else {
                             mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+                            mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
+                        }
                     }
                     break;
 
@@ -6556,14 +6611,16 @@ blit_iload(mystique_t *mystique)
                 case DWGCTRL_BLTMOD_BMONOLEF:
                 case DWGCTRL_BLTMOD_BMONOWF:
                 case DWGCTRL_BLTMOD_BU24RGB:
+                case DWGCTRL_BLTMOD_BU24BGR:
                 case DWGCTRL_BLTMOD_BU32BGR:
                 case DWGCTRL_BLTMOD_BU32RGB:
                 case DWGCTRL_BLTMOD_BUYUV:
-                    mystique->dwgreg.length_cur      = mystique->dwgreg.length;
-                    mystique->dwgreg.xdst            = mystique->dwgreg.fxleft;
-                    mystique->dwgreg.iload_rem_data  = 0;
-                    mystique->dwgreg.iload_rem_count = 0;
-                    mystique->busy                   = 1;
+                    mystique->dwgreg.length_cur        = mystique->dwgreg.length;
+                    mystique->dwgreg.xdst              = mystique->dwgreg.fxleft;
+                    mystique->dwgreg.iload_rem_data    = 0;
+                    mystique->dwgreg.iload_rem_count   = 0;
+                    mystique->dwgreg.iload_yuv_pending = 0;
+                    mystique->busy                     = 1;
 #if 0
                     pclog("ILOAD busy\n");
 #endif
@@ -7467,32 +7524,6 @@ mystique_init(const device_t *info)
     mystique->svga.adv_flags |= FLAG_PANNING_ATI;
     mystique->pci_regs[0x41]  = 0x01; /* vgaboot = 1 */
     mystique->pci_regs[0x43]  = 0x40; /* biosen = 1 */
-
-    for (uint16_t c = 0; c < 256; c++) {
-        dither5[c][0][0] = c >> 3;
-        dither5[c][1][1] = (c + 2) >> 3;
-        dither5[c][1][0] = (c + 4) >> 3;
-        dither5[c][0][1] = (c + 6) >> 3;
-
-        if (dither5[c][1][1] > 31)
-            dither5[c][1][1] = 31;
-        if (dither5[c][1][0] > 31)
-            dither5[c][1][0] = 31;
-        if (dither5[c][0][1] > 31)
-            dither5[c][0][1] = 31;
-
-        dither6[c][0][0] = c >> 2;
-        dither6[c][1][1] = (c + 1) >> 2;
-        dither6[c][1][0] = (c + 2) >> 2;
-        dither6[c][0][1] = (c + 3) >> 2;
-
-        if (dither6[c][1][1] > 63)
-            dither6[c][1][1] = 63;
-        if (dither6[c][1][0] > 63)
-            dither6[c][1][0] = 63;
-        if (dither6[c][0][1] > 63)
-            dither6[c][0][1] = 63;
-    }
 
     mystique->wake_fifo_thread    = thread_create_event();
     mystique->fifo_not_full_event = thread_create_event();
