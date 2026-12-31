@@ -123,8 +123,6 @@ static int context_inst;
 void  device_context_inst(UNUSED(const device_t *d), int inst) { context_inst = inst; }
 void  device_context_restore(void) { context_inst = 0; }
 int   device_get_instance(void) { return context_inst; }
-int   device_is_valid(UNUSED(const device_t *d), UNUSED(int mch)) { return 1; }
-void *device_add(const device_t *d) { return d->init(d); }
 void *device_add_inst(const device_t *d, UNUSED(int inst)) { return d->init(d); }
 void *device_add(const device_t *d) { return device_add_inst(d, 0); }
 int   device_is_valid(UNUSED(const device_t *d), UNUSED(int mch)) { return 1; }
