@@ -1297,9 +1297,55 @@ timers(void)
     CHECK((port_in(0x206) & 0x0c) == 0x08);
     CHECK(port_in(0x208) == 0xa2);
 
+    /* The GF1 divides its 9.8784 MHz by 790 for timer 1 (gf1.v, and a real
+       UltraSound): 256 counts are 20,473 us, not 20,480. */
     timer_start(0x00);
     timer_start(0x80);
     reg8(0x45, 0x00);
+    reg8(0x45, 0x04);
+    reg8(0x46, 0x00);
+    run_us(1000);
+    after_tick(&gus->timer_1);
+    timer_start(0x01);
+    run_us(20470);
+    CHECK(!(port_in(0x206) & 0x04));
+    run_us(6);
+    CHECK((port_in(0x206) & 0x0c) == 0x04);
+
+    /* The InterWave's timers count 79.37 and 317.5 us, as a real UltraSound
+       PnP's do: 256 counts are 20,317 and 81,270 us (20,473 and 81,892 on a
+       GF1). The test's card is a classic one, told to be an InterWave for
+       these checks; its output is left alone meanwhile (the codec behind an
+       InterWave is not in the test). */
+    timer_set_callback(&gus->samp_timer, gus_poll_wave);
+    gus->type = GUS_INTERWAVE;
+    timer_start(0x00);
+    timer_start(0x80);
+    reg8(0x45, 0x00);
+    reg8(0x45, 0x0c);
+    reg8(0x46, 0x00);
+    reg8(0x47, 0x00);
+    run_us(1000);
+    after_tick(&gus->timer_1);
+    timer_start(0x01);
+    run_us(20200);
+    CHECK(!(port_in(0x206) & 0x04));
+    run_us(200);
+    CHECK((port_in(0x206) & 0x0c) == 0x04);
+    timer_start(0x00);
+    after_tick(&gus->timer_2);
+    timer_start(0x02);
+    run_us(81100);
+    CHECK(!(port_in(0x206) & 0x08));
+    run_us(300);
+    CHECK((port_in(0x206) & 0x08) == 0x08);
+    gus->type = GUS_CLASSIC;
+    timer_set_callback(&gus->samp_timer, count_frame);
+
+    timer_start(0x00);
+    timer_start(0x80);
+    reg8(0x45, 0x00);
+    run_us(1000);
 }
 
 /* A GF1 that is reset or has its DAC enable off (4Ch bits 0 and 1) leaves the
