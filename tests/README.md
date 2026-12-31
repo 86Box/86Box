@@ -372,7 +372,7 @@ analog monitor voltages or replace end-to-end display testing.
 after a palette-cache upload has left a different source and accumulator
 state. It checks CI8 output pixels and byte, word and dword register writes.
 
-### 3dfx Voodoo LOD log2
+### 3dfx Voodoo LOD log2 and recompiler
 
 Build `voodoo_lod_log2_tests` with `BUILD_TESTING=ON`, then run
 `ctest --test-dir build -R '^Voodoo\.LodLog2$' --output-on-failure`.
@@ -381,7 +381,10 @@ the table log2 behind the LOD against libm's `log2()`: the table itself, exact
 powers of two, every table entry and the double just below it, and a million
 random samples over 129 octaves, each within the error bound the code claims.
 It also checks that the 8.8 LOD made from it differs from libm's by at most
-one step, and rarely. It does not render anything.
+one step, and rarely. On 64-bit hosts it then draws random triangles with the
+recompiler and with the interpreter: the pixels, the depth and alpha planes
+and the pixel count have to be the same. A comment in the test lists the modes
+that are left out because the two still differ there.
 
 ### ATI Rage 128
 
