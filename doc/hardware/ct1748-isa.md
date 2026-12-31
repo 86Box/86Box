@@ -771,6 +771,13 @@ execution failure retains its original diagnostic reason and the count of the
 completed prefix. The existing `ct1748_exec_run` entry continues to use its
 stable-state and instruction-limit contract.
 
+Each executed self-branch also updates the diagnostic FIFO separation marker
+and multiplier history. `ct1748_exec_run` stops after the first taken-in-place
+branch, while subsequent `ct1748_exec_advance` calls each execute it once.
+Consequently, a host event injected at either boundary can encounter different
+diagnostic separation states. A synthetic FIFO/mailbox regression checks these
+boundaries; it assigns no hardware duration to the branch or event.
+
 `ct1748_c_advance_py` exercises the 1,535 captured programs using single-instruction,
 two-instruction and mixed instruction budgets. It compares the program counter
 and initialized output latch at each slice boundary, then checks settled host-read

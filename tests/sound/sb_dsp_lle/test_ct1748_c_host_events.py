@@ -225,11 +225,56 @@ def check_contract(api):
     print('PASS deferred host-event pointer, pending, pause, old-output and sticky-error contracts')
 
 
+def check_self_branch_fifo_boundary(api):
+    # Synthetic software-state test using the measured FIFO and mailbox forms.
+    # The self-branch has no assigned hardware duration in this evaluator.
+    words = [
+        0x88000200, 0x88000040, 0x88000080, 0x880000c0,
+        0x88000400, 0x88000140, 0x88000180, 0x880001c0,
+        0xc5636808, 0x688e40ff, 0x68830000, 0x742b0000,
+        0x62808088, 0xf3600000, 0x742a1234, 0x880003c0,
+        0x04001001, 0x74290000, 0x62808088, 0xa8080000,
+    ]
+    for extra_steps in (0, 5, 6, 9):
+        oracle = reference.subset.ObservedSubset(reference.packet(words))
+        cpu = native.CpuInstance(api, words, 0, 0, 0)
+        try:
+            oracle.run()
+            cpu.run()
+            sliced.require(cpu.pc() == oracle.pc == 15,
+                           "self-branch did not stop at the expected PC")
+            for _ in range(extra_steps):
+                sliced.require(not oracle.step(), "reference left the self-branch")
+                sliced.require(sliced.advance(api, cpu, 1) == 1 and cpu.pc() == 15,
+                               "native self-branch did not complete exactly once")
+            try:
+                oracle.host_exchange(0, 0)
+                python_error = ""
+            except reference.subset.Unsupported as error:
+                python_error = str(error)
+            status = api.host_exchange(cpu.handle, 0, 0, native.RUN_LIMIT)
+            if extra_steps < 6:
+                reason = "FIFO pipeline separation is outside measured scope"
+                sliced.require(reason in python_error and status != 0 and
+                               reason in cpu.error_text(),
+                               "early event bypassed the FIFO observation boundary")
+            else:
+                sliced.require(not python_error and status == 0,
+                               "separated event failed in the diagnostic model")
+                sliced.require(cpu.peek_output() == oracle.output == 0x34 and
+                               cpu.pc() == oracle.pc == 15,
+                               "separated event produced a different output or PC")
+        finally:
+            cpu.close()
+    print("PASS self-branch FIFO and host-event observation boundaries")
+
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit('usage: test_ct1748_c_host_events.py LIBRARY')
     with native.loaded_executor(Path(sys.argv[1])) as api:
         check_contract(api)
+        check_self_branch_fifo_boundary(api)
         check_references(api)
 
 
