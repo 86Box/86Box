@@ -1221,6 +1221,7 @@ opRSM(UNUSED(uint32_t fetchdat))
         leave_smm();
         if (smi_latched)
             enter_smm(smm_in_hlt);
+        x86_init_after_rsm();
         CPU_BLOCK_END();
         return 0;
     }

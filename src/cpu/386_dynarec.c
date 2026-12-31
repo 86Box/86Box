@@ -1438,6 +1438,8 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
 #    endif
                             }
                         }
+                        if (in_smm)
+                            x86_smm_event();
                     }
 
                     if (new_ne) {
@@ -1476,8 +1478,8 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
                         cpu_halted = 0;
                         oldcs = CS;
                         cpu_state.oldpc = cpu_state.pc;
+                        nmi_enable = 0; /* before a reset in x86_int() sets it */
                         x86_int(2);
-                        nmi_enable = 0;
 #    ifdef OLD_NMI_BEHAVIOR
                         if (nmi_auto_clear) {
                             nmi_auto_clear = 0;
@@ -1901,6 +1903,8 @@ block_ended:
 #endif
                     }
                 }
+                if (in_smm)
+                    x86_smm_event();
 
                 if (dbg && is386 && !x86_was_reset && ins_fetch_fault)
                     x86gen();
@@ -1935,8 +1939,8 @@ block_ended:
             else if (NMI_TAKEABLE()) {
                 oldcs = CS;
                 cpu_state.oldpc = cpu_state.pc;
+                nmi_enable = 0; /* before a reset in x86_int() sets it */
                 x86_int(2);
-                nmi_enable = 0;
 #ifdef OLD_NMI_BEHAVIOR
                 if (nmi_auto_clear) {
                     nmi_auto_clear = 0;
@@ -1975,6 +1979,8 @@ block_ended:
                         cpu_state.pc = readmemw(0, addr);
                         loadcs(readmemw(0, addr + 2));
                     }
+                    if (in_smm)
+                        x86_smm_event();
                 }
             }
 

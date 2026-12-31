@@ -885,6 +885,8 @@ extern void refreshread_vx0(void);
 extern void resetreadlookup(void);
 extern void softresetx86(void);
 extern void softresetx86_from(int src);
+extern void x86_init_after_rsm(void);
+extern void x86_smm_event(void);
 extern void x86_reset_deferred(void);
 extern void hardresetx86(void);
 extern void x86_int(int num);
@@ -966,6 +968,8 @@ extern int soft_reset_pci;
 #define SOFT_RESET_KBC      0x01 /* the 8042's reset pulse */
 #define SOFT_RESET_SHUTDOWN 0x02 /* a shutdown (triple fault) */
 #define SOFT_RESET_PORT92   0x04 /* port 92h's fast reset */
+/* Not a source: the board has SMBASE put back with the reset. */
+#define SOFT_RESET_SMBASE   0x08
 extern int soft_reset_387;
 
 extern int reset_on_hlt;
