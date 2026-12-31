@@ -3372,46 +3372,33 @@ codegen_XOR_IMM(codeblock_t *block, uop_t *uop)
   (LA64 has no CSEL-on-FCC and no fcc->GPR with bit placement). */
 
 static double
-codegen_add_rc(double a, double b)
+codegen_add_rc_s(double a, double b)
 {
-    return x87_add_rc(a, b, cpu_state.new_fp_control & 3);
+    const int rc = cpu_state.new_fp_control & 3;
+
+    return x87_round_s_rc(x87_add_rc(a, b, rc), rc);
 }
 
-/*The sum rounded to nearest, s, is at most one unit from the directed one, so
-  both give the same single unless s is a single's midpoint or next to one, or
-  s is zero / below the single's normal range.*/
+/*Add and narrow to single in the control word's directed RC (x87_add_rc,
+  x87_round_s_rc). Directed rounding is idempotent across precisions, so no
+  double rounding occurs; narrowing in round-to-nearest misrounds any
+  non-exact single sum.*/
 static int
 codegen_FADD_RC_S(codeblock_t *block, uop_t *uop)
 {
-    int       dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
-    int       src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
-    int       src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
-    int       dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
-    int       src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
-    int       src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
-    uint32_t *near_mid;
-    uint32_t *done;
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
 
     if (REG_IS_D(dest_size) && REG_IS_D(src_size_a) && REG_IS_D(src_size_b)) {
-        host_loong64_FADD_D(block, REG_V_TEMP, src_reg_a, src_reg_b);
-        /*Fraction bits 28..0 = 0x0fffffff..0x10000002.*/
-        host_loong64_MOVFR2GR_D(block, REG_TEMP, REG_V_TEMP);
-        host_loong64_ADD_W_IMM(block, REG_TEMP3, REG_TEMP, 1);
-        host_loong64_XOR_IMM(block, REG_TEMP3, REG_TEMP3, 0x10000000);
-        host_loong64_AND_IMM(block, REG_TEMP3, REG_TEMP3, 0x1ffffffc);
-        near_mid = host_loong64_BEQ_(block, REG_TEMP3, REG_ZERO);
-        host_loong64_UBFX_D(block, REG_TEMP, REG_TEMP, 52, 11);
-        host_loong64_ORI(block, REG_TEMP2, REG_ZERO, 1023 - 126);
-        done = host_loong64_BGEU_(block, REG_TEMP, REG_TEMP2);
-
-        host_loong64_branch_set_offset(near_mid, &block_write_data[block_pos]);
         host_loong64_FMOV_D(block, REG_F0, src_reg_a);
         host_loong64_FMOV_D(block, REG_F1, src_reg_b);
-        host_loong64_call(block, (void *) codegen_add_rc); /*returns in REG_F0 (REG_V_TEMP)*/
-
-        host_loong64_branch_set_offset(done, &block_write_data[block_pos]);
-        host_loong64_FCVT_S_D(block, REG_V_TEMP, REG_V_TEMP);
-        host_loong64_FCVT_D_S(block, dest_reg, REG_V_TEMP);
+        host_loong64_call(block, (void *) codegen_add_rc_s); /*returns in REG_F0 (REG_V_TEMP)*/
+        if (dest_reg != REG_V_TEMP)
+            host_loong64_FMOV_D(block, dest_reg, REG_V_TEMP);
     } else
         fatal("codegen_FADD_RC_S %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
 
