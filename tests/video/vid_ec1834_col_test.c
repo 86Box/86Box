@@ -747,6 +747,16 @@ test_planes(const char *dir)
     run_frame();
     compare_planes(0, 480, 0, 1, "640x480");
 
+    /* Drivers go to mixed mode for a fast fill while the picture is shown. Its
+       areas count as characters, but the address keeps all its bits. */
+    gdc_cmd(0x0f, 1, 0x04);
+    gdc_cmd(0x47, 1, 80);
+    run_frame();
+    compare_planes(0, 480, 0, 1, "640x480 in mixed mode");
+    gdc_char_mode(0);
+    run_frame();
+    compare_planes(0, 480, 0, 1, "640x480 after mixed mode");
+
     /* A new start address waits for the next frame. */
     while (col->line != 200)
         run_clocks(50);
