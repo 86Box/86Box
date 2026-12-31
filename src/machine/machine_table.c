@@ -3854,7 +3854,7 @@ const machine_t machines[] = {
             .min_multi   = 0,
             .max_multi   = 0
         },
-        .bus_flags = MACHINE_PC,
+        .bus_flags = MACHINE_BUS_NONE,
         .flags     = MACHINE_VIDEO_FIXED | MACHINE_KEYBOARD | MACHINE_MOUSE | MACHINE_SOUND | MACHINE_SOUND_FIXED | MACHINE_SASI | MACHINE_CARTRIDGE,
         .ram       = {
             .min  = 64, /* Mindset DOS 2.11 can't boot with 32KB of RAM */
