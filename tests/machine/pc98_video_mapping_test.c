@@ -757,6 +757,19 @@ test_pic_special_fully_nested_mode(void)
 }
 
 static void
+test_pic_shared_edge_line(void)
+{
+    uint8_t holder = 0, other = 0;
+
+    /* A source that does not hold an edge-triggered line must not withdraw another's request. */
+    picintlevel(1 << 5, &holder);
+    picintclevel(1 << 5, &other);
+    CHECK(pic.irr & (1u << 5));
+    picintclevel(1 << 5, &holder);
+    CHECK(!(pic.irr & (1u << 5)));
+}
+
+static void
 setup_clock_test(pc98_86box_t *d)
 {
     for (unsigned i = 0; i < 2; i++) {
@@ -1696,6 +1709,7 @@ main(void)
     test_text_partitions();
     test_raster_page_switch();
     test_pic_special_fully_nested_mode();
+    test_pic_shared_edge_line();
     test_gdc_clock_domains();
     test_gdc_pram_burst();
     test_gdc_vertical_blank_status();
