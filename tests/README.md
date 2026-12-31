@@ -482,8 +482,11 @@ stopped voices are checked against what a real UltraSound read back, and the
 cards' output (its low-cut, and the held DAC words through the card's
 low-pass) against that card's recordings. The MIDI port's status, data and
 IRQ bits are checked against the same card with its MIDI output looped to
-its input. The rest of the emulator is stubbed, the MIDI transmitter's timer
-included; it does not boot a machine.
+its input, and so are the timers (start, stop, a new count), the voice IRQs
+(when they come, what a read of 8Fh does, the order of several voices) and
+an upload by DMA with the invert bit. The rest of the emulator is stubbed,
+the MIDI transmitter's timer and the DMA controller included; it does not
+boot a machine.
 
 ## Networking and modems
 

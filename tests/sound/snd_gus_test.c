@@ -1302,6 +1302,119 @@ timers(void)
     reg8(0x45, 0x00);
 }
 
+/* A voice on 20 samples at one sample a frame, with its wave IRQ enabled. */
+static void
+irq_voice(const int v, const uint8_t ctrl, const uint32_t at)
+{
+    voice(v);
+    reg8(0x00, 0x03);
+    address(0x02, 0x100, 0);
+    address(0x04, 0x114, 0);
+    address(0x0a, at, 0);
+    reg16(0x01, 0x400);
+    reg16(0x09, 0);
+    reg8(0x0d, 0x03);
+    reg8(0x00, ctrl);
+}
+
+/* The voice IRQ, as a real UltraSound (board 3.7) raises it: 2x6 bit 5 (wave)
+   and bit 6 (ramp), and 8Fh, which names the voice (bits 0 to 4), has bit 7
+   clear for a wave IRQ and bit 6 clear for a ramp IRQ, and acknowledges. */
+static void
+voice_irqs(void)
+{
+    card_reset();
+
+    /* A one-shot voice: the IRQ comes with the step that would pass the end,
+       a frame after the 20 steps to it. The voice stops there. */
+    irq_voice(0, 0x20, 0x100);
+    run_frames(20);
+    CHECK(!(port_in(0x206) & 0x60));
+    run_frames(2);
+    CHECK((port_in(0x206) & 0x60) == 0x20);
+    /* 8Fh names it, and the IRQ is gone at once; the voice still stands at
+       its end, and a frame or two later its IRQ is back */
+    CHECK(rd8(0x0f) == 0x60);
+    CHECK(!(port_in(0x206) & 0x60));
+    CHECK(rd8(0x0f) == 0xe0);
+    run_frames(1);
+    CHECK(!(port_in(0x206) & 0x60));
+    run_frames(1);
+    CHECK((port_in(0x206) & 0x60) == 0x20);
+    voice(0);
+    CHECK(rd8(0x00) == 0x21);
+    CHECK(rd8(0x0f) == 0x60);
+    voice(0);
+    reg8(0x00, 0x03);
+    rd8(0x0f);
+    run_frames(3);
+    CHECK(!(port_in(0x206) & 0x60));
+
+    /* A looping voice: after the acknowledge the IRQ is back at the next
+       loop end and not before */
+    irq_voice(0, 0x28, 0x100);
+    run_frames(22);
+    CHECK((port_in(0x206) & 0x60) == 0x20);
+    CHECK(rd8(0x0f) == 0x60);
+    voice(0);
+    CHECK(rd8(0x00) == 0x28);
+    run_frames(17);
+    CHECK(!(port_in(0x206) & 0x60));
+    run_frames(5);
+    CHECK((port_in(0x206) & 0x60) == 0x20);
+    voice(0);
+    CHECK(rd8(0x00) == 0xa8);
+    reg8(0x00, 0x03);
+    rd8(0x0f);
+    run_frames(3);
+
+    /* Three voices stand stopped at their end with their IRQs enabled: 8Fh
+       names them in turn, in the order of their numbers, whenever it is
+       read; right after a read it keeps the number without an IRQ */
+    for (int v = 3; v <= 11; v += 4)
+        irq_voice(v, 0x23, 0x114);
+    run_frames(3);
+    for (int i = 0; i < 9; i++) {
+        const uint8_t want = 0x60 | (3 + (4 * (i % 3)));
+
+        CHECK((port_in(0x206) & 0x60) == 0x20);
+        CHECK(rd8(0x0f) == want);
+        CHECK(!(port_in(0x206) & 0x60));
+        CHECK(rd8(0x0f) == (want | 0x80));
+        run_frames((i & 1) ? 7 : 2);
+    }
+    /* without their IRQ enables the one that is held is still named, once */
+    for (int v = 3; v <= 11; v += 4) {
+        voice(v);
+        reg8(0x00, 0x03);
+    }
+    run_frames(3);
+    CHECK(rd8(0x0f) == 0x63);
+    CHECK(rd8(0x0f) == 0xe3);
+    CHECK(!(port_in(0x206) & 0x60));
+    run_frames(3);
+    CHECK(rd8(0x0f) == 0xe3);
+
+    /* A ramp that stands stopped at its end asks the same way */
+    voice(5);
+    reg8(0x07, 0x10);
+    reg8(0x08, 0x80);
+    reg16(0x09, 0x8000);
+    reg8(0x06, 0x01);
+    reg8(0x0d, 0x23);
+    run_frames(2);
+    CHECK((port_in(0x206) & 0x60) == 0x40);
+    CHECK(rd8(0x0f) == 0xa5);
+    CHECK(!(port_in(0x206) & 0x60));
+    run_frames(2);
+    CHECK((port_in(0x206) & 0x60) == 0x40);
+    reg8(0x0d, 0x03);
+    CHECK(rd8(0x0f) == 0xa5);
+    run_frames(3);
+    CHECK(rd8(0x0f) == 0xe5);
+    reg16(0x09, 0);
+}
+
 /* Bytes put into the card's memory by DMA (register 41h: bit 0 go, bit 2
    16-bit channel, bit 5 IRQ at the end, bit 6 16-bit data, bit 7 invert;
    42h the address). The invert bit flips the top bit of every sample: of each
@@ -1582,6 +1695,7 @@ main(void)
     midi_port();
     dma_upload();
     timers();
+    voice_irqs();
     beyond_the_count();
     single_voices();
     mixes();
