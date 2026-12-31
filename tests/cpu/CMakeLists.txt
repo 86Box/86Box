@@ -17,6 +17,19 @@ if(BUILD_TESTING)
     )
     add_test(NAME x87_8087_status_tests COMMAND x87_8087_status_tests)
 
+    # Both interpreters' handlers: the headers define the same names
+    foreach(variant 386 2386)
+        add_executable(iretd_real_mode_${variant}_tests iretd_real_mode_test.c)
+        target_include_directories(iretd_real_mode_${variant}_tests PRIVATE
+            ${PROJECT_SOURCE_DIR}/src/include
+            ${PROJECT_SOURCE_DIR}/src/cpu
+            ${PROJECT_BINARY_DIR}/src/include
+        )
+        target_compile_definitions(iretd_real_mode_${variant}_tests PRIVATE IRETD_${variant})
+        target_compile_options(iretd_real_mode_${variant}_tests PRIVATE -Wno-unused-function)
+        add_test(NAME iretd_real_mode_${variant}_tests COMMAND iretd_real_mode_${variant}_tests)
+    endforeach()
+
     add_executable(codegen_reuse_tests codegen_reuse_test.cpp)
     set(cpu_test_targets codegen_reuse_tests)
     foreach(target ${cpu_test_targets})
