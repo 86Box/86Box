@@ -37,7 +37,8 @@
 #define VIDEO_ATI_RAGE128_CODEGEN_RULES_H
 
 /* Texture minification filter. minb is the 3-bit field
-   PRIM_TEX_CNTL_C:PRIM_MIN_BLEND_FCN, whose documented codes are
+   PRIM_TEX_CNTL_C:PRIM_MIN_BLEND_FCN, reduced to bit 0 by
+   r3d_stage_hdr_init when mip mapping is off. The documented codes are
    (SDK: Texture Mapping, p. 6-40 / PDF 152, Table 6-4; xf86-video-r128
    defines the same codes as R128_MIN_BLEND_NEAREST through
    R128_MIN_BLEND_LINEARMIPLINEAR):

@@ -39934,18 +39934,20 @@ run_palette16(int verbose)
    2 lg q and LOD_BIAS / 128, lg being exponent plus mantissa less one,
    rounded up to a sixteenth. Minification codes 2 and 3 round it up again
    to a whole level; 4 and 5 blend by the sixteenths. filt holds the
-   minification code in bits 0 to 2 and the magnification filter in bit 3,
-   and s0 is the S coordinate at the origin. */
+   minification code in bits 0 to 2, the magnification filter in bit 3 and
+   PRIM_MIP_MAP_DIS or SEC_MIP_MAP_DIS in bit 4, and s0 is the S coordinate
+   at the origin. */
 static uint32_t
 mip_draw(rage128_t *dev, int st, uint32_t filt, uint32_t bias, float s0,
          float step_s, float step_t, int along_y, float q)
 {
     static rage128_raster_state_t rs;
-    r3d_vtx_t v[3];
+    uint32_t                      cntl = (6u << 16) | ((filt & 0x10u) << 3) | ((filt & 0xfu) << 1);
+    r3d_vtx_t                     v[3];
 
-    wr(dev, RAGE128_PRIM_TEX_CNTL_C, (6u << 16) | (st ? 1u << 7 : filt << 1));
+    wr(dev, RAGE128_PRIM_TEX_CNTL_C, st ? (6u << 16) | (1u << 7) : cntl);
     if (st)
-        wr(dev, RAGE128_SEC_TEX_CNTL_C, (6u << 16) | (filt << 1) | 1u);
+        wr(dev, RAGE128_SEC_TEX_CNTL_C, cntl | 1u);
     wr(dev, RAGE128_TEX_CNTL_C, (bias << 24) | (st ? 0x30u : 0x10u));
     memset(v, 0, sizeof(v));
     for (int k = 0; k < 3; k++) {
@@ -40100,6 +40102,27 @@ vectors_mip_level(rage128_t *dev)
             printf("%s: %02x (want %02x)\n", what, px, fr[i].want);
             check32(what, px, fr[i].want);
         }
+    /* Every MIN code with both MAG filters on the same columns. Without
+       mip mapping bit 0 of the MIN code is the filter at one texel a pixel
+       and above, whatever the MAG filter is, and the largest level is the
+       only one used. With mip mapping on the two smaller steps stay in the
+       largest level and follow the same rule; the third is left out there,
+       as it selects other levels. */
+    for (int st = 0; st < 2; st++)
+        for (uint32_t filt = 0; filt < 32; filt++)
+            for (int i = 0; i < ((filt & 0x10u) ? 3 : 2); i++) {
+                static const float step_t[3] = { 0.9f, 1.0f, 3.0f };
+                uint32_t           want, px;
+
+                if ((filt & 7u) > 5u)
+                    continue;
+                want = ((i ? filt : filt >> 3) & 1u) ? 0x30 : 0x20;
+                px   = mip_draw(dev, st, filt, 0, 8.25f / 16.0f, 0.0f, step_t[i], 0, 1.0f);
+                snprintf(what, sizeof(what), "mip-filter st=%d mip %s MIN %u MAG %u step %g", st,
+                         (filt & 0x10u) ? "off" : "on", filt & 7u, (filt >> 3) & 1u, step_t[i]);
+                printf("%s: %02x (want %02x)\n", what, px, want);
+                check32(what, px, want);
+            }
     wr(dev, RAGE128_TEX_CNTL_C, 0);
     wr(dev, RAGE128_SCALE_3D_CNTL, 0);
     wr(dev, 0x16c4, 0x00000006);

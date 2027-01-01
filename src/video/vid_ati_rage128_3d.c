@@ -5021,7 +5021,17 @@ r3d_stage_hdr_init(const rage128_raster_state_t *rs, int st, r3d_stage_hdr_t *h)
                                     (int) ((h->border >> 16) & 0xff),
                                     (int) ((h->border >> 8) & 0xff),
                                     (int) (h->border & 0xff));
-    h->minb = (cntl >> 1) & 7;
+    h->mipdis = (cntl >> 7) & 1;
+    h->minb   = (cntl >> 1) & 7;
+    /* MIN codes 2 to 5 need mip mapping (SDK: Texture Mapping, p. 6-40 /
+       PDF 152). Without it SEC_MIN_BLEND_FCN 4 picks nearest and 5 is
+       bilinear (Registers for CCE 3D Packets, SEC_TEX_CNTL_C), which is
+       bit 0 of the code. That rule is modeled for code 2, for code 3 and
+       for the primary stage as well. Reducing the code here gives every
+       sampler 0 or 1, so a stage whose MIN and MAG filters are then equal
+       needs no LOD and still fetches with the right one. */
+    if (h->mipdis)
+        h->minb &= 1;
     /* PRIM_MAG_BLEND_FCN [6:4] takes the same codes 0-5 as the MIN
        filter, but magnification always uses the largest map, so only
        bit 0 matters: 0, 2 and 4 nearest, 1, 3 and 5 bilinear (SDK: Table
@@ -5029,9 +5039,8 @@ r3d_stage_hdr_init(const rage128_raster_state_t *rs, int st, r3d_stage_hdr_t *h)
        book: 0 nearest; 1, 2 and 3 bilinear (Registers for CCE 3D
        Packets, SEC_TEX_CNTL_C). Include secondary code 2 alongside the
        odd codes so every sampler receives a nearest-or-bilinear flag. */
-    h->mag    = (mag & 1) || (st && mag == 2);
-    h->mipdis = (cntl >> 7) & 1;
-    h->top    = R3D_TOPSLOT(h->tsp);
+    h->mag = (mag & 1) || (st && mag == 2);
+    h->top = R3D_TOPSLOT(h->tsp);
     if (h->top < 0)
         h->top = 0;
     if (h->top > 10)
