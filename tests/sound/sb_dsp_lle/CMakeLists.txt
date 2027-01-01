@@ -33,6 +33,13 @@ target_sources(ct1748_tests PRIVATE
 target_link_libraries(ct1748_tests PRIVATE sb_dsp_mcu_test_core)
 add_test(NAME ct1748_memory COMMAND ct1748_tests)
 
+add_executable(ct1748_allocation_tests ct1748_allocation_test.c
+    "${SB_DSP_ROOT}/src/sound/ct1748_alu.c")
+target_include_directories(ct1748_allocation_tests PRIVATE "${SB_DSP_ROOT}/src/sound")
+target_compile_features(ct1748_allocation_tests PRIVATE c_std_11)
+add_test(NAME ct1748_allocation_failures COMMAND ct1748_allocation_tests)
+set_tests_properties(ct1748_allocation_failures PROPERTIES TIMEOUT 15)
+
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
     add_test(NAME ct1748_alu_py COMMAND ${Python3_EXECUTABLE}
