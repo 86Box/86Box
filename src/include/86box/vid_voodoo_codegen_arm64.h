@@ -3312,11 +3312,20 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                     break;
 
                 case FOG_W:
-                    /* fog_a = (w >> 32) & 0xff -- match interpreter
-                     * The interpreter masks BEFORE clamping, so values > 0xFF
-                     * wrap to their low byte rather than saturating to 0xFF.
-                     * The AND alone is sufficient (result always in [0,255]). */
-                    addlong(ARM64_UMOV_W_B(4, 22, 4));
+                    /* fog_a = w >> 32, clamped or wrapped as in APPLY_FOG. The upper half of W is lane 1 */
+                    if (params->fbzColorPath & FBZCP_PARAM_CLAMP) {
+                        addlong(ARM64_SQXTUN_4H_4S(16, 22));
+                        addlong(ARM64_UQXTN_8B_8H(16, 16));
+                        addlong(ARM64_UMOV_W_B(4, 16, 1));
+                    } else {
+                        addlong(ARM64_UMOV_W_S(4, 22, 1));
+                        addlong(ARM64_CMN_IMM(4, 1)); /* -1 becomes 0 */
+                        addlong(ARM64_CSINC(4, 4, 4, COND_NE));
+                        addlong(ARM64_CMP_IMM(4, 256)); /* 256 becomes 255 */
+                        addlong(ARM64_CSET(5, COND_EQ));
+                        addlong(ARM64_SUB_REG(4, 4, 5));
+                        addlong(ARM64_UXTB(4, 4));
+                    }
                     break;
             }
 
