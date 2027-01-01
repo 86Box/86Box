@@ -546,6 +546,12 @@ msgstr "Processor"
 msgid "Performance"
 msgstr "Prestanda"
 
+msgid "Win + F1-F12 act as Fn + F1-F12"
+msgstr ""
+
+msgid "Docked in an Enhanced Port Replicator"
+msgstr ""
+
 msgid "Machine type:"
 msgstr "Maskintyp:"
 
@@ -989,6 +995,9 @@ msgstr "Buss:"
 msgid "Channel:"
 msgstr "Kanal:"
 
+msgid "Unit %1"
+msgstr ""
+
 msgid "%1 (Onboard)"
 msgstr "%1 (Integrerad)"
 
@@ -1211,6 +1220,15 @@ msgstr "ISABugger-enhet"
 
 msgid "POST card"
 msgstr "POST-kort"
+
+msgid "USRobotics Courier V.Everything internal modem"
+msgstr ""
+
+msgid "VirtIO entropy source"
+msgstr ""
+
+msgid "VirtIO memory balloon"
+msgstr ""
 
 msgid "Error"
 msgstr "Fel"
@@ -1962,6 +1980,12 @@ msgstr ""
 msgid "IRQ 13 (PC-98 mouse clock)"
 msgstr ""
 
+msgid "SCSI bus"
+msgstr ""
+
+msgid "SCSI ID (not one used by a drive)"
+msgstr ""
+
 msgid "Host SCSI ID"
 msgstr ""
 
@@ -2643,6 +2667,30 @@ msgstr "Tidsstämpeln på moders- och dotterdisken stämmer inte överens"
 
 msgid "Could not fix VHD timestamp."
 msgstr "Kunde inte laga tidsstämpeln på VHDn."
+
+msgid "Slot %1"
+msgstr ""
+
+msgid "Unable to mount disc"
+msgstr ""
+
+msgid "The selected image or path could not be assigned to slot %1."
+msgstr ""
+
+msgid "Slot %1: %2%3"
+msgstr ""
+
+msgid " [active]"
+msgstr ""
+
+msgid "No image in this slot"
+msgstr ""
+
+msgid "&CD-ROM %1 (NEC MultiSpin %2X4)"
+msgstr ""
+
+msgid "CD-ROM %1 (ATAPI NEC MultiSpin %2X4)"
+msgstr ""
 
 msgid "CD-ROM %1 (%2): %3"
 msgstr "CD-ROM %1 (%2): %3"
@@ -3541,6 +3589,105 @@ msgstr "Hz"
 msgid "Buttons"
 msgstr "Knappar"
 
+msgid "Port speed"
+msgstr ""
+
+msgid "Follows the connection"
+msgstr ""
+
+msgid "Fixed"
+msgstr ""
+
+msgid "Fixed with error control"
+msgstr ""
+
+msgid "Flow control to the modem"
+msgstr ""
+
+msgid "CTS and Xon/Xoff"
+msgstr ""
+
+msgid "Flow control to the computer"
+msgstr ""
+
+msgid "CTS follows RTS"
+msgstr ""
+
+msgid "Ignore RTS"
+msgstr ""
+
+msgid "Xon/Xoff from the computer"
+msgstr ""
+
+msgid "Xon/Xoff, not passed on"
+msgstr ""
+
+msgid "HP Enq/Ack, host"
+msgstr ""
+
+msgid "HP Enq/Ack, terminal"
+msgstr ""
+
+msgid "Xon/Xoff without error control"
+msgstr ""
+
+msgid "Data set ready"
+msgstr ""
+
+msgid "On in a call"
+msgstr ""
+
+msgid "Pulse, CTS follows carrier"
+msgstr ""
+
+msgid "Follows carrier"
+msgstr ""
+
+msgid "On in a call, CTS follows carrier"
+msgstr ""
+
+msgid "Connection result codes"
+msgstr ""
+
+msgid "Speed and ARQ"
+msgstr ""
+
+msgid "Speed, ARQ and modulation"
+msgstr ""
+
+msgid "All"
+msgstr ""
+
+msgid "Break"
+msgstr ""
+
+msgid "Clears data, not sent"
+msgstr ""
+
+msgid "Clears data, sent at once"
+msgstr ""
+
+msgid "Sent at once"
+msgstr ""
+
+msgid "Sent in turn"
+msgstr ""
+
+msgid "Notice loss of DTR after"
+msgstr ""
+
+msgid "Reset when DTR is lost"
+msgstr ""
+
+msgid "Show typed characters in a call"
+msgstr ""
+
+msgid "ATDS0 to ATDS5 dial these. A comma pauses, and W waits for a second dial tone."
+msgstr ""
+
+msgid "Number %1"
+msgstr ""
+
 msgid "Serial Port"
 msgstr "Serieport"
 
@@ -3571,8 +3718,170 @@ msgstr "Baudhastighet"
 msgid "TCP/IP listening port"
 msgstr "TCP/IP lyssningsport"
 
+msgid "Dialing"
+msgstr ""
+
+msgid "Tone"
+msgstr ""
+
+msgid "Pulse"
+msgstr ""
+
+msgid "Pulse ratio"
+msgstr ""
+
+msgid "Result codes"
+msgstr ""
+
+msgid "Basic"
+msgstr ""
+
+msgid "Extended"
+msgstr ""
+
+msgid "Advanced (%1)"
+msgstr ""
+
+msgid "Answer after rings (0 for never)"
+msgstr ""
+
+msgid "Wait for dial tone"
+msgstr ""
+
+msgid "s"
+msgstr ""
+
+msgid "Wait for the other modem"
+msgstr ""
+
+msgid "Pause for a comma"
+msgstr ""
+
+msgid "Length of tones and gaps"
+msgstr ""
+
+msgid "ms"
+msgstr ""
+
+msgid "Hang up when idle (0 for never)"
+msgstr ""
+
+msgid "min"
+msgstr ""
+
+msgid "Speaker"
+msgstr ""
+
+msgid "On until connected"
+msgstr ""
+
+msgid "Always on"
+msgstr ""
+
+msgid "On after dialing until connected"
+msgstr ""
+
+msgid "Speaker volume"
+msgstr ""
+
+msgid "Lowest"
+msgstr ""
+
+msgid "Low"
+msgstr ""
+
+msgid "Medium"
+msgstr ""
+
+msgid "High"
+msgstr ""
+
 msgid "Phonebook File"
 msgstr "Telefonsboksfil"
+
+msgid "Telephone line"
+msgstr ""
+
+msgid "Not connected"
+msgstr ""
+
+msgid "Local exchange"
+msgstr ""
+
+msgid "Local exchange, internet and Telnet"
+msgstr ""
+
+msgid "Local exchange and SIP"
+msgstr ""
+
+msgid "Cellular telephone"
+msgstr ""
+
+msgid "None: use the telephone line"
+msgstr ""
+
+msgid "Motorola"
+msgstr ""
+
+msgid "Nokia"
+msgstr ""
+
+msgid "Ericsson"
+msgstr ""
+
+msgid "Own telephone number"
+msgstr ""
+
+msgid "Other 86Box machines"
+msgstr ""
+
+msgid "Calls to and from"
+msgstr ""
+
+msgid "Machines on this computer"
+msgstr ""
+
+msgid "Machines on the network"
+msgstr ""
+
+msgid "Addresses of other computers"
+msgstr ""
+
+msgid "Internet and Telnet"
+msgstr ""
+
+msgid "Internet telephone number"
+msgstr ""
+
+msgid "Connection type"
+msgstr ""
+
+msgid "Other end"
+msgstr ""
+
+msgid "Phonebook file"
+msgstr ""
+
+msgid "Answer calls on TCP port"
+msgstr ""
+
+msgid "User name"
+msgstr ""
+
+msgid "Sound coding"
+msgstr ""
+
+msgid "µ-law (America, Japan)"
+msgstr ""
+
+msgid "A-law (elsewhere)"
+msgstr ""
+
+msgid "Own UDP port (0: any)"
+msgstr ""
+
+msgid "Telnet protocol"
+msgstr ""
 
 msgid "Telnet emulation"
 msgstr "Telnet-emulering"
@@ -5579,6 +5888,66 @@ msgstr ""
 msgid "The range ends before it starts."
 msgstr ""
 
+msgid "Firmware"
+msgstr ""
+
+msgid "Plug and Play ID"
+msgstr ""
+
+msgid "I-modem, for ISDN"
+msgstr ""
+
+msgid "Processor use"
+msgstr ""
+
+msgid "Run the modem all the time"
+msgstr ""
+
+msgid "Low: stop it when idle or connected"
+msgstr ""
+
+msgid "Caller ID"
+msgstr ""
+
+msgid "American"
+msgstr ""
+
+msgid "Russian (for firmware 4.03)"
+msgstr ""
+
+msgid "Option switches"
+msgstr ""
+
+msgid "Ignore DTR"
+msgstr ""
+
+msgid "Do not answer calls"
+msgstr ""
+
+msgid "Do not echo commands"
+msgstr ""
+
+msgid "Result codes as numbers"
+msgstr ""
+
+msgid "No result codes"
+msgstr ""
+
+msgid "No result codes when answering"
+msgstr ""
+
+msgid "+++ does not hang up"
+msgstr ""
+
+msgid "Start with factory settings"
+msgstr ""
+
+msgid "Ignore AT commands"
+msgstr ""
+
+msgid "Always show a carrier"
+msgstr ""
+
 msgid "Serial Plug and Play"
 msgstr ""
 
@@ -5663,6 +6032,87 @@ msgstr ""
 msgid "Japan"
 msgstr ""
 
+msgid "Highest possible"
+msgstr ""
+
+msgid "No limit"
+msgstr ""
+
+msgid "Error control"
+msgstr ""
+
+msgid "If possible"
+msgstr ""
+
+msgid "Required"
+msgstr ""
+
+msgid "Error control protocol"
+msgstr ""
+
+msgid "V.42, then MNP"
+msgstr ""
+
+msgid "V.42 without detection"
+msgstr ""
+
+msgid "Data compression"
+msgstr ""
+
+msgid "V.42bis only"
+msgstr ""
+
+msgid "Connection speed"
+msgstr ""
+
+msgid "Lowest speed"
+msgstr ""
+
+msgid "Call with"
+msgstr ""
+
+msgid "ITU standards"
+msgstr ""
+
+msgid "V.34 above 28800 bps"
+msgstr ""
+
+msgid "Guard tone"
+msgstr ""
+
+msgid "Leased line"
+msgstr ""
+
+msgid "Country"
+msgstr ""
+
+msgid "The telephone line sounds and rings as in this country too. S registers for dialling change with it, and AT&F1 loads the rest of its settings."
+msgstr ""
+
+msgid "Line type"
+msgstr ""
+
+msgid "Germany 1TR6"
+msgstr ""
+
+msgid "France VNx"
+msgstr ""
+
+msgid "On a European line, ETSI NET3, 1TR6 or VNx, the modem only makes calls if its country is not US/Canada, and rings for calls from modems only after ATS67=8, as they go to its telephone socket. On a National ISDN-2 line it only makes calls after AT*S1= with any number, and on a 5ESS after AT*S1=, AT*S2=, AT*P1= and AT*P2=, then AT&W and a hard reset. The rest is set by commands."
+msgstr ""
+
+msgid "What the modem was sold with. The commands on the other pages can only choose among these."
+msgstr ""
+
+msgid "Fax"
+msgstr ""
+
+msgid "x2 and V.90"
+msgstr ""
+
+msgid "Firmware from April 1998 on always has x2 and V.90."
+msgstr ""
+
 msgid "Handshake Modem Standard"
 msgstr ""
 
@@ -5732,6 +6182,72 @@ msgstr ""
 msgid "PPP Keepalive Interval (seconds, 0 = off)"
 msgstr ""
 
+msgid "Import modem settings"
+msgstr ""
+
+msgid "EEPROM images"
+msgstr ""
+
+msgid "This is not a copy of a Courier modem's settings."
+msgstr ""
+
+msgid "Export modem settings"
+msgstr ""
+
+msgid "The file could not be written."
+msgstr ""
+
+msgid "Modem settings"
+msgstr ""
+
+msgid "ISDN line"
+msgstr ""
+
+msgid "Connection"
+msgstr ""
+
+msgid "Features"
+msgstr ""
+
+msgid "Computer"
+msgstr ""
+
+msgid "Numbers"
+msgstr ""
+
+msgid "Import…"
+msgstr ""
+
+msgid "Modem settings…"
+msgstr ""
+
+msgid "Stored settings"
+msgstr ""
+
+msgid "Courier modem (ISA)"
+msgstr ""
+
+msgid "Courier modem (COM%1)"
+msgstr ""
+
+msgid "The modem's ROM files are missing"
+msgstr ""
+
+msgid "SIP: registering"
+msgstr ""
+
+msgid "SIP: registered"
+msgstr ""
+
+msgid "SIP: the server refused the user name or password"
+msgstr ""
+
+msgid "SIP: the server does not answer"
+msgstr ""
+
+msgid "SIP: there is no server of that name"
+msgstr ""
+
 msgid "Calls"
 msgstr "Samtal"
 
@@ -5745,6 +6261,120 @@ msgid "Caller ID between emulator instances (enable on both)"
 msgstr ""
 
 msgid "Caller ID sent when dialing (number,name)"
+msgstr ""
+
+msgid "Rings before answering"
+msgstr ""
+
+msgid "Escape character"
+msgstr ""
+
+msgid "Carriage return character"
+msgstr ""
+
+msgid "Line feed character"
+msgstr ""
+
+msgid "Backspace character"
+msgstr ""
+
+msgid "Wait for dial tone, s"
+msgstr ""
+
+msgid "Wait for carrier, s"
+msgstr ""
+
+msgid "Pause for a comma, s"
+msgstr ""
+
+msgid "Carrier detect time, 1/10 s"
+msgstr ""
+
+msgid "Carrier loss time, 1/10 s"
+msgstr ""
+
+msgid "Length of tones and gaps, ms"
+msgstr ""
+
+msgid "Escape guard time, 1/50 s"
+msgstr ""
+
+msgid "Bits: reset and originate options"
+msgstr ""
+
+msgid "Bits: hang up on escape"
+msgstr ""
+
+msgid "Bits: MNP and fallback options"
+msgstr ""
+
+msgid "Inactivity timeout, min"
+msgstr ""
+
+msgid "Break length, 1/100 s"
+msgstr ""
+
+msgid "Xon character"
+msgstr ""
+
+msgid "Xoff character"
+msgstr ""
+
+msgid "DSR pulse time, 1/50 s"
+msgstr ""
+
+msgid "DTR recognition time, 1/100 s"
+msgstr ""
+
+msgid "RTS to CTS delay, 1/100 s"
+msgstr ""
+
+msgid "Bits: V.21, V.32, V.42 and MNP options"
+msgstr ""
+
+msgid "V.32 handshake time, 1/10 s"
+msgstr ""
+
+msgid "V.21 handshake time, 1/10 s"
+msgstr ""
+
+msgid "Bits: V.32bis, V.23 and V.32terbo options"
+msgstr ""
+
+msgid "Leased line delay, s"
+msgstr ""
+
+msgid "Bits: no error control at low speeds"
+msgstr ""
+
+msgid "Bits: dial security"
+msgstr ""
+
+msgid "Bits: symbol rates and V.8 disabled"
+msgstr ""
+
+msgid "Bits: trellis codes disabled"
+msgstr ""
+
+msgid "Bits: V.34 options and V.FC disabled"
+msgstr ""
+
+msgid "Bits: x2 and V.90 disabled"
+msgstr ""
+
+msgid "Bits: serial Plug and Play disabled"
+msgstr ""
+
+msgid "Register"
+msgstr ""
+
+msgid "Value"
+msgstr ""
+
+msgid "Meaning"
+msgstr ""
+
+msgid "Reserved"
 msgstr ""
 
 msgid "Network to guest queue limit (back-pressure)"
@@ -6030,6 +6660,9 @@ msgid "Serial card"
 msgstr ""
 
 msgid "USB card"
+msgstr ""
+
+msgid "CardBus card"
 msgstr ""
 
 msgid "PCI bridge"
@@ -6761,6 +7394,30 @@ msgstr ""
 msgid "Full duplex (10BASE-T and AUI)"
 msgstr ""
 
+msgid "Media type"
+msgstr ""
+
+msgid "Ignore missing media"
+msgstr ""
+
+msgid "Bus"
+msgstr ""
+
+msgid "Memory window"
+msgstr ""
+
+msgid "Receive DMA"
+msgstr ""
+
+msgid "All frames"
+msgstr ""
+
+msgid "Bursts"
+msgstr ""
+
+msgid "64 KB buffer"
+msgstr ""
+
 msgid "Enable SCSI BIOS"
 msgstr ""
 
@@ -6818,6 +7475,27 @@ msgstr ""
 msgid "Port 2 Address"
 msgstr ""
 
+msgid "DSP (system sounds and recording)"
+msgstr ""
+
+msgid "High-level stand-in (fallback)"
+msgstr ""
+
+msgid "Emulated (runs the driver's programs)"
+msgstr ""
+
+msgid "DOS FM synthesis (OPL3 stand-in for the DSP's FM program)"
+msgstr ""
+
+msgid "Suppress PC speaker pops"
+msgstr ""
+
+msgid "Write diagnostic log (maestro.log in the machine folder)"
+msgstr ""
+
+msgid "Write register trace (maestro-trace.txt; large)"
+msgstr ""
+
 msgid "Write diagnostic log"
 msgstr ""
 
@@ -6852,6 +7530,18 @@ msgid "Coprocessor bus I/O width (JU1)"
 msgstr ""
 
 msgid "8-bit (top pins closed - required for XT-class 8-bit slots)"
+msgstr ""
+
+msgid "3D speed"
+msgstr ""
+
+msgid "As fast as possible"
+msgstr ""
+
+msgid "Real card"
+msgstr ""
+
+msgid "Authentic rendering (as on the real card)"
 msgstr ""
 
 msgid "GPU raster backend (uses 1 render thread)"
@@ -6894,6 +7584,54 @@ msgid "Blue"
 msgstr ""
 
 msgid "Dot spacing"
+msgstr ""
+
+msgid "DSTN panel settings…"
+msgstr ""
+
+msgid "DSTN panel settings"
+msgstr ""
+
+msgid "Panel ID"
+msgstr ""
+
+msgid "0: 36-bit XGA TFT"
+msgstr ""
+
+msgid "1: XGA DSTN"
+msgstr ""
+
+msgid "2: Color 18-bit SVGA TFT"
+msgstr ""
+
+msgid "3: SVGA DSTN 120/170Hz"
+msgstr ""
+
+msgid "4: Color 16-bit VGA DSTN"
+msgstr ""
+
+msgid "5: Color 18-bit VGA TFT"
+msgstr ""
+
+msgid "6: Color 18-bit SVGA TFT"
+msgstr ""
+
+msgid "7: Color 16-bit SVGA DSTN"
+msgstr ""
+
+msgid "Simulate DSTN panel response"
+msgstr ""
+
+msgid "DSTN brightness"
+msgstr ""
+
+msgid "DSTN contrast"
+msgstr ""
+
+msgid "Native Panel Scaling (Fn+F8)"
+msgstr ""
+
+msgid "External monitor answers DDC"
 msgstr ""
 
 msgid "Panel"
@@ -7410,6 +8148,15 @@ msgid "The parent image of this disk image cannot be read."
 msgstr ""
 
 msgid "SB IRQ"
+msgstr ""
+
+msgid "Transfer mode"
+msgstr ""
+
+msgid "Polled I/O"
+msgstr ""
+
+msgid "Demand-driven I/O"
 msgstr ""
 
 msgid "SCSI address"
