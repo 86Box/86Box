@@ -335,6 +335,13 @@ port_out(const uint16_t port, const uint8_t val)
     gus_write(TEST_BASE + port - 0x200, val, gus);
 }
 
+/* A word, as the InterWave's port block takes it. */
+static void
+port_outw(const uint16_t port, const uint16_t val)
+{
+    gus_iw_writew(TEST_BASE + port - 0x200, val, gus);
+}
+
 static uint8_t
 port_in(const uint16_t port)
 {
@@ -2265,6 +2272,43 @@ interwave_registers(void)
     CHECK(rd8(0x06) == 0x11);
     CHECK(rd8(0x07) == 0x22);
     CHECK(rd8(0x08) == 0x33);
+
+    /* A word at 3X4 goes into the register in one piece and leaves the
+       byte held from a write to 3X4 alone as it was (on a GF1 card the
+       word's low byte is what stays: data_ports()). A real UltraSound PnP
+       in both of its modes: 1234h, 7856h, 9A56h, DEBCh; the right offset
+       keeps 12 bits. */
+    for (int enhanced = 1; enhanced >= 0; enhanced--) {
+        reg8(0x19, enhanced);
+        voice(0);
+        for (int r = 0; r < 2; r++) {
+            const uint8_t  reg  = r ? 0x0c : 0x01;
+            const uint16_t mask = r ? 0xfff0 : 0xffff;
+
+            port_out(0x303, reg);
+            port_outw(0x304, 0x1234);
+            port_out(0x304, 0x56);
+            CHECK(rd16(reg) == (0x1234 & mask));
+            port_out(0x303, reg);
+            port_out(0x305, 0x78);
+            CHECK(rd16(reg) == (0x7856 & mask));
+            port_out(0x303, reg);
+            port_outw(0x304, 0x1234);
+            port_out(0x305, 0x9a);
+            CHECK(rd16(reg) == (0x9a56 & mask));
+            port_out(0x303, reg);
+            port_out(0x304, 0xbc);
+            port_out(0x305, 0xde);
+            CHECK(rd16(reg) == (0xdebc & mask));
+        }
+        /* a word at the two select ports is two bytes: voice 5, register
+           09h */
+        port_outw(0x302, 0x0905);
+        port_outw(0x304, 0x4560);
+        voice(5);
+        CHECK(rd16(0x09) == 0x4560);
+        reg16(0x09, 0x0000);
+    }
 
     reg8(0x19, 0x00);
     gus->type = GUS_CLASSIC;

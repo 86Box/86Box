@@ -1004,7 +1004,8 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                write is carried out on 3X5; a real UltraSound PnP: a word,
                then 56h to 3X4, reads the word back, and 78h to 3X5 then
                makes it 7856h). A word written to 3X4 is the two bytes one
-               after the other. */
+               after the other on a GF1 card; the InterWave takes it whole
+               (gus_iw_writew()). */
             gus->data_lo = val;
             break;
         case 0x305: /*Global high*/
@@ -4405,6 +4406,27 @@ tea6330_read(uint16_t addr, void *priv)
     return val;
 }
 
+/* A word written to the InterWave's ports at 3X0 to 3X7. The chip is a
+   16-bit device at 3X4 and takes a word there in one cycle: the register
+   gets both bytes, and the byte held from a write to 3X4 alone stays what
+   it was. A real UltraSound PnP, in both of its modes: a byte 56h to 3X4,
+   then a word 1234h and a byte 9Ah to 3X5 leave 9A56h in the register. A
+   word at another port is two bytes, as it is at every port of a GF1 card
+   with its 8-bit data bus (there the word leaves its low byte behind, and
+   the same sequence gives 9A34h). */
+static void
+gus_iw_writew(uint16_t addr, uint16_t val, void *priv)
+{
+    gus_t        *gus  = (gus_t *) priv;
+    const uint8_t held = gus->data_lo;
+
+    gus_write(addr, val & 0xff, priv);
+    if ((addr & 0x00f) != 0x007)
+        gus_write(addr + 1, val >> 8, priv);
+    if ((addr & 0xf0f) == 0x304)
+        gus->data_lo = held;
+}
+
 static void
 gus_pnp_config_changed(const uint8_t ld, isapnp_device_config_t *config, void *priv)
 {
@@ -4418,7 +4440,7 @@ gus_pnp_config_changed(const uint8_t ld, isapnp_device_config_t *config, void *p
             }
 
             if (gus->cur_p3xr_addr) {
-                io_removehandler(gus->cur_p3xr_addr, 0x08, gus_read, NULL, NULL, gus_write, NULL, NULL, gus);
+                io_removehandler(gus->cur_p3xr_addr, 0x08, gus_read, NULL, NULL, gus_write, gus_iw_writew, NULL, gus);
                 gus->cur_p3xr_addr = 0;
             }
 
@@ -4446,7 +4468,7 @@ gus_pnp_config_changed(const uint8_t ld, isapnp_device_config_t *config, void *p
                 if (config->io[1].base != ISAPNP_IO_DISABLED) {
                     gus->cur_p3xr_addr = config->io[1].base;
                     gus_log(gus->log, "Updating InterWave P3XR I/O port to %04X\n", gus->cur_p3xr_addr);
-                    io_sethandler(gus->cur_p3xr_addr, 0x08, gus_read, NULL, NULL, gus_write, NULL, NULL, gus);
+                    io_sethandler(gus->cur_p3xr_addr, 0x08, gus_read, NULL, NULL, gus_write, gus_iw_writew, NULL, gus);
                 }
                 if (config->io[2].base != ISAPNP_IO_DISABLED) {
                     gus->cur_codec_addr = config->io[2].base;
