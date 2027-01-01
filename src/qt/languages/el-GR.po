@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-30 15:08+0000\n"
+"PO-Revision-Date: 2026-12-31 23:49+0000\n"
 "Last-Translator: DimMan88 <dimman88@hotmail.com>\n"
 "Language-Team: Greek <https://weblate.86box.net/projects/86box/86box/el/>\n"
 "Language: el-GR\n"
@@ -3316,7 +3316,7 @@ msgid "Receive MIDI input"
 msgstr "Λήψη εισαγωγής MIDI"
 
 msgid "Add loopback noise for diagnostics"
-msgstr ""
+msgstr "Προσθήκη θορύβου βρόχου επιστροφής για διαγνωστικά"
 
 msgid "Low DMA"
 msgstr "Χαμηλό DMA"
