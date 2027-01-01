@@ -1,0 +1,5192 @@
+{
+  "format": "ct1748-native-diagnostics-1",
+  "date": "2027-01-01",
+  "boot_id": "258da747-e11d-46f7-8182-3a1c92c31229",
+  "hardware": "CT3990, DSP 4.13, CT1748-SBP CSP 1.0",
+  "scope": "Nonzero-seed CCR capture after foreground register-only multiplier replacement at initialized BSC zero.",
+  "limits": "Two measured product-transfer words, CCR seeds 5280h/5380h and gaps 0/1, stable initial operands and unchanged format controls. General clock timing, control changes, interrupt replacements and codec audio remain open.",
+  "frozen_inputs_sha256": {
+    "multiplier-retained-flags-frozen-inputs.json": "a568cac4760e894a66cd492595b7d13ffbffe78af40034e641899c4825ea2b3b"
+  },
+  "program_ram_backup_sha256": "77aabeedd6822f281a653748e0f1dd0e4d20182e93d5d0f92841e3d81d0315d2",
+  "groups": [
+    {
+      "name": "multiplier-retained-flags-00",
+      "inactive_interrupt_source_bits": 0,
+      "program_window_readback": true,
+      "writes_xy_data_ram": false,
+      "cleanup": {
+        "restored_program_ram": true,
+        "restore_attempts": 1,
+        "final_reset": 0,
+        "native_error": 0
+      },
+      "final_restore": {
+        "restored": true,
+        "restore_attempts": 1,
+        "final_reset": 0
+      },
+      "retry_of": null,
+      "evidence_directory": "ct1748-20270101",
+      "evidence_sha256": {
+        "multiplier-retained-flags-00-programs.json": "c064b19c1eefd97b2e810a2ec3d8c1f56a6b1066ae8aba25f2897d3ab76d3dcb",
+        "multiplier-retained-flags-00.c": "dc1e7ccae0c24f7dd6015ed4cf35006af62d10acb251858e4c45d356814e390d",
+        "multiplier_retained_flags_00.py": "de6731a2e969964460ba3487d590a3ac4dd92783e93d003546fd5317b34f0a5c",
+        "multiplier_retained_flags_00.stdout.txt": "a607b77ea009baad50e9169694d8b44f93dda97dbb79758c8836f9c33f6fc5a1"
+      },
+      "cases": [
+        {
+          "name": "seed_5280_n_sign_gap_0_op_04a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742b2002",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742bc004",
+            "04a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "88000840"
+          ],
+          "encoded_checksum": 6194,
+          "program_id": 57344,
+          "settings": {
+            "name": "n_sign",
+            "mode": "n",
+            "control": 216,
+            "old_m": 24576,
+            "old_n": 8194,
+            "new_n": 49156,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 0,
+            "replacement_pc": 28,
+            "product_transfer_pc": 29,
+            "product_word": "04a90000",
+            "initial_product32": "18018000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 30,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "18018000",
+              "ccr16": "53ff",
+              "reads": [
+                83,
+                83,
+                83,
+                83
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_n_sign_gap_0_op_04a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 83,
+            "program_readback": true,
+            "reads": [
+              83,
+              83,
+              83,
+              83
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_n_sign_gap_0_op_04a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742b2002",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742bc004",
+            "04a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "88000840"
+          ],
+          "encoded_checksum": 6128,
+          "program_id": 57345,
+          "settings": {
+            "name": "n_sign",
+            "mode": "n",
+            "control": 216,
+            "old_m": 24576,
+            "old_n": 8194,
+            "new_n": 49156,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 0,
+            "replacement_pc": 28,
+            "product_transfer_pc": 29,
+            "product_word": "04a90000",
+            "initial_product32": "18018000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 30,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "18018000",
+              "ccr16": "53ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_n_sign_gap_0_op_04a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_n_sign_gap_0_op_74a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742b2002",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742bc004",
+            "74a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "88000840"
+          ],
+          "encoded_checksum": 6205,
+          "program_id": 57346,
+          "settings": {
+            "name": "n_sign",
+            "mode": "n",
+            "control": 216,
+            "old_m": 24576,
+            "old_n": 8194,
+            "new_n": 49156,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 0,
+            "replacement_pc": 28,
+            "product_transfer_pc": 29,
+            "product_word": "74a90000",
+            "initial_product32": "18018000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 30,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "18018000",
+              "ccr16": "53ff",
+              "reads": [
+                83,
+                83,
+                83,
+                83
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_n_sign_gap_0_op_74a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 83,
+            "program_readback": true,
+            "reads": [
+              83,
+              83,
+              83,
+              83
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_n_sign_gap_0_op_74a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742b2002",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742bc004",
+            "74a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "88000840"
+          ],
+          "encoded_checksum": 6139,
+          "program_id": 57347,
+          "settings": {
+            "name": "n_sign",
+            "mode": "n",
+            "control": 216,
+            "old_m": 24576,
+            "old_n": 8194,
+            "new_n": 49156,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 0,
+            "replacement_pc": 28,
+            "product_transfer_pc": 29,
+            "product_word": "74a90000",
+            "initial_product32": "18018000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 30,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "18018000",
+              "ccr16": "53ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_n_sign_gap_0_op_74a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_n_sign_gap_1_op_04a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742b2002",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742bc004",
+            "04000000",
+            "04a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6318,
+          "program_id": 57348,
+          "settings": {
+            "name": "n_sign",
+            "mode": "n",
+            "control": 216,
+            "old_m": 24576,
+            "old_n": 8194,
+            "new_n": 49156,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 1,
+            "replacement_pc": 28,
+            "product_transfer_pc": 30,
+            "product_word": "04a90000",
+            "initial_product32": "18018000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "18018000",
+              "ccr16": "53ff",
+              "reads": [
+                83,
+                83,
+                83,
+                83
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_n_sign_gap_1_op_04a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 211,
+            "program_readback": true,
+            "reads": [
+              211,
+              211,
+              211,
+              211
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_n_sign_gap_1_op_04a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742b2002",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742bc004",
+            "04000000",
+            "04a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6252,
+          "program_id": 57349,
+          "settings": {
+            "name": "n_sign",
+            "mode": "n",
+            "control": 216,
+            "old_m": 24576,
+            "old_n": 8194,
+            "new_n": 49156,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 1,
+            "replacement_pc": 28,
+            "product_transfer_pc": 30,
+            "product_word": "04a90000",
+            "initial_product32": "18018000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "18018000",
+              "ccr16": "53ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_n_sign_gap_1_op_04a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_n_sign_gap_1_op_74a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742b2002",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742bc004",
+            "04000000",
+            "74a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6329,
+          "program_id": 57350,
+          "settings": {
+            "name": "n_sign",
+            "mode": "n",
+            "control": 216,
+            "old_m": 24576,
+            "old_n": 8194,
+            "new_n": 49156,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 1,
+            "replacement_pc": 28,
+            "product_transfer_pc": 30,
+            "product_word": "74a90000",
+            "initial_product32": "18018000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "18018000",
+              "ccr16": "53ff",
+              "reads": [
+                83,
+                83,
+                83,
+                83
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_n_sign_gap_1_op_74a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 211,
+            "program_readback": true,
+            "reads": [
+              211,
+              211,
+              211,
+              211
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_n_sign_gap_1_op_74a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742b2002",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742bc004",
+            "04000000",
+            "74a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6263,
+          "program_id": 57351,
+          "settings": {
+            "name": "n_sign",
+            "mode": "n",
+            "control": 216,
+            "old_m": 24576,
+            "old_n": 8194,
+            "new_n": 49156,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 1,
+            "replacement_pc": 28,
+            "product_transfer_pc": 30,
+            "product_word": "74a90000",
+            "initial_product32": "18018000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "18018000",
+              "ccr16": "53ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_n_sign_gap_1_op_74a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "multiplier-retained-flags-01",
+      "inactive_interrupt_source_bits": 0,
+      "program_window_readback": true,
+      "writes_xy_data_ram": false,
+      "cleanup": {
+        "restored_program_ram": true,
+        "restore_attempts": 1,
+        "final_reset": 0,
+        "native_error": 0
+      },
+      "final_restore": {
+        "restored": true,
+        "restore_attempts": 1,
+        "final_reset": 0
+      },
+      "retry_of": null,
+      "evidence_directory": "ct1748-20270101",
+      "evidence_sha256": {
+        "multiplier-retained-flags-01-programs.json": "5c8e326f4d8c627b2e767116f6e160ffc1eb713ebaa7164b65a0cd595456334b",
+        "multiplier-retained-flags-01.c": "f97b577bf7b64e651b785c81fcef31764273ac73eceda8ab70fe2fef71b9b84d",
+        "multiplier_retained_flags_01.py": "8b986d97b155ce7a25a29037adc24d9fb48675d7401386a250fd1920c8bf96f8",
+        "multiplier_retained_flags_01.stdout.txt": "5af76d270089ddc11134618eb139ef281f66a8f8378dbef275cb0e3b7857d6c1"
+      },
+      "cases": [
+        {
+          "name": "seed_5280_n_zero_fraction_gap_0_op_04a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b0001",
+            "04002001",
+            "742b0001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742b0000",
+            "04a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "88000840"
+          ],
+          "encoded_checksum": 6092,
+          "program_id": 57352,
+          "settings": {
+            "name": "n_zero_fraction",
+            "mode": "n",
+            "control": 216,
+            "old_m": 1,
+            "old_n": 1,
+            "new_n": 0,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 0,
+            "replacement_pc": 28,
+            "product_transfer_pc": 29,
+            "product_word": "04a90000",
+            "initial_product32": "00000002",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 30,
+            "ccr_before_product": "5a80"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "00000002",
+              "ccr16": "52ff",
+              "reads": [
+                82,
+                82,
+                82,
+                82
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "00000000",
+              "ccr16": "5aff",
+              "reads": [
+                90,
+                90,
+                90,
+                90
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "5aff",
+              "reads": [
+                90,
+                90,
+                90,
+                90
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_n_zero_fraction_gap_0_op_04a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 82,
+            "program_readback": true,
+            "reads": [
+              82,
+              82,
+              82,
+              82
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_n_zero_fraction_gap_0_op_04a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b0001",
+            "04002001",
+            "742b0001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742b0000",
+            "04a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "88000840"
+          ],
+          "encoded_checksum": 6026,
+          "program_id": 57353,
+          "settings": {
+            "name": "n_zero_fraction",
+            "mode": "n",
+            "control": 216,
+            "old_m": 1,
+            "old_n": 1,
+            "new_n": 0,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 0,
+            "replacement_pc": 28,
+            "product_transfer_pc": 29,
+            "product_word": "04a90000",
+            "initial_product32": "00000002",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 30,
+            "ccr_before_product": "5a80"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "00000002",
+              "ccr16": "52ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "00000000",
+              "ccr16": "5aff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "5aff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_n_zero_fraction_gap_0_op_04a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_n_zero_fraction_gap_0_op_74a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b0001",
+            "04002001",
+            "742b0001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742b0000",
+            "74a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "88000840"
+          ],
+          "encoded_checksum": 6103,
+          "program_id": 57354,
+          "settings": {
+            "name": "n_zero_fraction",
+            "mode": "n",
+            "control": 216,
+            "old_m": 1,
+            "old_n": 1,
+            "new_n": 0,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 0,
+            "replacement_pc": 28,
+            "product_transfer_pc": 29,
+            "product_word": "74a90000",
+            "initial_product32": "00000002",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 30,
+            "ccr_before_product": "5a80"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "00000002",
+              "ccr16": "52ff",
+              "reads": [
+                82,
+                82,
+                82,
+                82
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "00000000",
+              "ccr16": "5aff",
+              "reads": [
+                90,
+                90,
+                90,
+                90
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "5aff",
+              "reads": [
+                90,
+                90,
+                90,
+                90
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_n_zero_fraction_gap_0_op_74a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 82,
+            "program_readback": true,
+            "reads": [
+              82,
+              82,
+              82,
+              82
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_n_zero_fraction_gap_0_op_74a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b0001",
+            "04002001",
+            "742b0001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742b0000",
+            "74a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "88000840"
+          ],
+          "encoded_checksum": 6037,
+          "program_id": 57355,
+          "settings": {
+            "name": "n_zero_fraction",
+            "mode": "n",
+            "control": 216,
+            "old_m": 1,
+            "old_n": 1,
+            "new_n": 0,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 0,
+            "replacement_pc": 28,
+            "product_transfer_pc": 29,
+            "product_word": "74a90000",
+            "initial_product32": "00000002",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 30,
+            "ccr_before_product": "5a80"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "00000002",
+              "ccr16": "52ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "00000000",
+              "ccr16": "5aff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "5aff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_n_zero_fraction_gap_0_op_74a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_n_zero_fraction_gap_1_op_04a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b0001",
+            "04002001",
+            "742b0001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742b0000",
+            "04000000",
+            "04a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6216,
+          "program_id": 57356,
+          "settings": {
+            "name": "n_zero_fraction",
+            "mode": "n",
+            "control": 216,
+            "old_m": 1,
+            "old_n": 1,
+            "new_n": 0,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 1,
+            "replacement_pc": 28,
+            "product_transfer_pc": 30,
+            "product_word": "04a90000",
+            "initial_product32": "00000002",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "5a80"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "00000002",
+              "ccr16": "52ff",
+              "reads": [
+                82,
+                82,
+                82,
+                82
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "00000000",
+              "ccr16": "5aff",
+              "reads": [
+                90,
+                90,
+                90,
+                90
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "5aff",
+              "reads": [
+                90,
+                90,
+                90,
+                90
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_n_zero_fraction_gap_1_op_04a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 90,
+            "program_readback": true,
+            "reads": [
+              90,
+              90,
+              90,
+              90
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_n_zero_fraction_gap_1_op_04a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b0001",
+            "04002001",
+            "742b0001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742b0000",
+            "04000000",
+            "04a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6150,
+          "program_id": 57357,
+          "settings": {
+            "name": "n_zero_fraction",
+            "mode": "n",
+            "control": 216,
+            "old_m": 1,
+            "old_n": 1,
+            "new_n": 0,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 1,
+            "replacement_pc": 28,
+            "product_transfer_pc": 30,
+            "product_word": "04a90000",
+            "initial_product32": "00000002",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "5a80"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "00000002",
+              "ccr16": "52ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "00000000",
+              "ccr16": "5aff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "5aff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_n_zero_fraction_gap_1_op_04a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_n_zero_fraction_gap_1_op_74a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b0001",
+            "04002001",
+            "742b0001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742b0000",
+            "04000000",
+            "74a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6227,
+          "program_id": 57358,
+          "settings": {
+            "name": "n_zero_fraction",
+            "mode": "n",
+            "control": 216,
+            "old_m": 1,
+            "old_n": 1,
+            "new_n": 0,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 1,
+            "replacement_pc": 28,
+            "product_transfer_pc": 30,
+            "product_word": "74a90000",
+            "initial_product32": "00000002",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "5a80"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "00000002",
+              "ccr16": "52ff",
+              "reads": [
+                82,
+                82,
+                82,
+                82
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "00000000",
+              "ccr16": "5aff",
+              "reads": [
+                90,
+                90,
+                90,
+                90
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "5aff",
+              "reads": [
+                90,
+                90,
+                90,
+                90
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_n_zero_fraction_gap_1_op_74a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 90,
+            "program_readback": true,
+            "reads": [
+              90,
+              90,
+              90,
+              90
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_n_zero_fraction_gap_1_op_74a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b0001",
+            "04002001",
+            "742b0001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742b0000",
+            "04000000",
+            "74a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6161,
+          "program_id": 57359,
+          "settings": {
+            "name": "n_zero_fraction",
+            "mode": "n",
+            "control": 216,
+            "old_m": 1,
+            "old_n": 1,
+            "new_n": 0,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 1,
+            "replacement_pc": 28,
+            "product_transfer_pc": 30,
+            "product_word": "74a90000",
+            "initial_product32": "00000002",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "5a80"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "00000002",
+              "ccr16": "52ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "00000000",
+              "ccr16": "5aff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "5aff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_n_zero_fraction_gap_1_op_74a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "multiplier-retained-flags-02",
+      "inactive_interrupt_source_bits": 0,
+      "program_window_readback": true,
+      "writes_xy_data_ram": false,
+      "cleanup": {
+        "restored_program_ram": true,
+        "restore_attempts": 1,
+        "final_reset": 0,
+        "native_error": 0
+      },
+      "final_restore": {
+        "restored": true,
+        "restore_attempts": 1,
+        "final_reset": 0
+      },
+      "retry_of": null,
+      "evidence_directory": "ct1748-20270101",
+      "evidence_sha256": {
+        "multiplier-retained-flags-02-programs.json": "153e1535912303c7aa2913017ad557a5a8d79e4b2ddc2604e126a6a630bdfcbb",
+        "multiplier-retained-flags-02.c": "0e9d76abf00741bb123704837dbd73bd6fc877c6a01605fea80cc8dc6580056d",
+        "multiplier_retained_flags_02.py": "2cd06b7cdc76f823f01e7cd2c0704f394ca5dec9159580b528a96125273606ba",
+        "multiplier_retained_flags_02.stdout.txt": "7e29748d24e670ae0a957eb25f13504619893b63368cd6d5f525dd9372e0b8cd"
+      },
+      "cases": [
+        {
+          "name": "seed_5280_m_sign_gap_0_op_04a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742bc004",
+            "04002001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000800",
+            "04a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6274,
+          "program_id": 57360,
+          "settings": {
+            "name": "m_sign",
+            "mode": "m",
+            "control": 216,
+            "old_m": 24576,
+            "new_m": 49156,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 0,
+            "replacement_pc": 29,
+            "product_transfer_pc": 30,
+            "product_word": "04a90000",
+            "initial_product32": "d0030000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "1ffc0020",
+              "ccr16": "53ff",
+              "reads": [
+                83,
+                83,
+                83,
+                83
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_m_sign_gap_0_op_04a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 211,
+            "program_readback": true,
+            "reads": [
+              211,
+              211,
+              211,
+              211
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_m_sign_gap_0_op_04a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742bc004",
+            "04002001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000800",
+            "04a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6208,
+          "program_id": 57361,
+          "settings": {
+            "name": "m_sign",
+            "mode": "m",
+            "control": 216,
+            "old_m": 24576,
+            "new_m": 49156,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 0,
+            "replacement_pc": 29,
+            "product_transfer_pc": 30,
+            "product_word": "04a90000",
+            "initial_product32": "d0030000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "1ffc0020",
+              "ccr16": "53ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_m_sign_gap_0_op_04a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_m_sign_gap_0_op_74a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742bc004",
+            "04002001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000800",
+            "74a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6285,
+          "program_id": 57362,
+          "settings": {
+            "name": "m_sign",
+            "mode": "m",
+            "control": 216,
+            "old_m": 24576,
+            "new_m": 49156,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 0,
+            "replacement_pc": 29,
+            "product_transfer_pc": 30,
+            "product_word": "74a90000",
+            "initial_product32": "d0030000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "1ffc0020",
+              "ccr16": "53ff",
+              "reads": [
+                83,
+                83,
+                83,
+                83
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_m_sign_gap_0_op_74a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 211,
+            "program_readback": true,
+            "reads": [
+              211,
+              211,
+              211,
+              211
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_m_sign_gap_0_op_74a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742bc004",
+            "04002001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000800",
+            "74a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6219,
+          "program_id": 57363,
+          "settings": {
+            "name": "m_sign",
+            "mode": "m",
+            "control": 216,
+            "old_m": 24576,
+            "new_m": 49156,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 0,
+            "replacement_pc": 29,
+            "product_transfer_pc": 30,
+            "product_word": "74a90000",
+            "initial_product32": "d0030000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "1ffc0020",
+              "ccr16": "53ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_m_sign_gap_0_op_74a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_m_sign_gap_1_op_04a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742bc004",
+            "04002001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000800",
+            "04000000",
+            "04a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "880008c0"
+          ],
+          "encoded_checksum": 6410,
+          "program_id": 57364,
+          "settings": {
+            "name": "m_sign",
+            "mode": "m",
+            "control": 216,
+            "old_m": 24576,
+            "new_m": 49156,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 1,
+            "replacement_pc": 29,
+            "product_transfer_pc": 31,
+            "product_word": "04a90000",
+            "initial_product32": "d0030000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 32,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "1ffc0020",
+              "ccr16": "53ff",
+              "reads": [
+                83,
+                83,
+                83,
+                83
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_m_sign_gap_1_op_04a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 83,
+            "program_readback": true,
+            "reads": [
+              83,
+              83,
+              83,
+              83
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_m_sign_gap_1_op_04a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742bc004",
+            "04002001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000800",
+            "04000000",
+            "04a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "880008c0"
+          ],
+          "encoded_checksum": 6344,
+          "program_id": 57365,
+          "settings": {
+            "name": "m_sign",
+            "mode": "m",
+            "control": 216,
+            "old_m": 24576,
+            "new_m": 49156,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 1,
+            "replacement_pc": 29,
+            "product_transfer_pc": 31,
+            "product_word": "04a90000",
+            "initial_product32": "d0030000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 32,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "1ffc0020",
+              "ccr16": "53ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_m_sign_gap_1_op_04a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_m_sign_gap_1_op_74a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742bc004",
+            "04002001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000800",
+            "04000000",
+            "74a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "880008c0"
+          ],
+          "encoded_checksum": 6421,
+          "program_id": 57366,
+          "settings": {
+            "name": "m_sign",
+            "mode": "m",
+            "control": 216,
+            "old_m": 24576,
+            "new_m": 49156,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 1,
+            "replacement_pc": 29,
+            "product_transfer_pc": 31,
+            "product_word": "74a90000",
+            "initial_product32": "d0030000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 32,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "1ffc0020",
+              "ccr16": "53ff",
+              "reads": [
+                83,
+                83,
+                83,
+                83
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_m_sign_gap_1_op_74a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 83,
+            "program_readback": true,
+            "reads": [
+              83,
+              83,
+              83,
+              83
+            ]
+          }
+        },
+        {
+          "name": "seed_5280_m_sign_gap_1_op_74a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5280",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742bc004",
+            "04002001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000800",
+            "04000000",
+            "74a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "880008c0"
+          ],
+          "encoded_checksum": 6355,
+          "program_id": 57367,
+          "settings": {
+            "name": "m_sign",
+            "mode": "m",
+            "control": 216,
+            "old_m": 24576,
+            "new_m": 49156,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 1,
+            "replacement_pc": 29,
+            "product_transfer_pc": 31,
+            "product_word": "74a90000",
+            "initial_product32": "d0030000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21120,
+            "ccr_capture_pc": 32,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "1ffc0020",
+              "ccr16": "53ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5280_m_sign_gap_1_op_74a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "multiplier-retained-flags-03",
+      "inactive_interrupt_source_bits": 0,
+      "program_window_readback": true,
+      "writes_xy_data_ram": false,
+      "cleanup": {
+        "restored_program_ram": true,
+        "restore_attempts": 1,
+        "final_reset": 0,
+        "native_error": 0
+      },
+      "final_restore": {
+        "restored": true,
+        "restore_attempts": 1,
+        "final_reset": 0
+      },
+      "retry_of": null,
+      "evidence_directory": "ct1748-20270101",
+      "evidence_sha256": {
+        "multiplier-retained-flags-03-programs.json": "f819ba428428eca309dbd61273b1d900f2d2783a604cefdd75167d7121c83d3f",
+        "multiplier-retained-flags-03.c": "37f545fc5b346e3a9c34ec954debc4c0d2abfc35be4be60df91db13eeb41f36e",
+        "multiplier_retained_flags_03.py": "d37339dd2aebf1f0c4f51fafc67b58b8be2c53176131ad327cec85c5033e30ee",
+        "multiplier_retained_flags_03.stdout.txt": "c59588c758ae62c62e50a6384ddd3c5e9529bda74cf634e9da4aa1b120c8b3fe"
+      },
+      "cases": [
+        {
+          "name": "seed_5380_n_sign_gap_0_op_04a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742b2002",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742bc004",
+            "04a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "88000840"
+          ],
+          "encoded_checksum": 6226,
+          "program_id": 57368,
+          "settings": {
+            "name": "n_sign",
+            "mode": "n",
+            "control": 216,
+            "old_m": 24576,
+            "old_n": 8194,
+            "new_n": 49156,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 0,
+            "replacement_pc": 28,
+            "product_transfer_pc": 29,
+            "product_word": "04a90000",
+            "initial_product32": "18018000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 30,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "18018000",
+              "ccr16": "53ff",
+              "reads": [
+                83,
+                83,
+                83,
+                83
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_n_sign_gap_0_op_04a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 83,
+            "program_readback": true,
+            "reads": [
+              83,
+              83,
+              83,
+              83
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_n_sign_gap_0_op_04a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742b2002",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742bc004",
+            "04a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "88000840"
+          ],
+          "encoded_checksum": 6160,
+          "program_id": 57369,
+          "settings": {
+            "name": "n_sign",
+            "mode": "n",
+            "control": 216,
+            "old_m": 24576,
+            "old_n": 8194,
+            "new_n": 49156,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 0,
+            "replacement_pc": 28,
+            "product_transfer_pc": 29,
+            "product_word": "04a90000",
+            "initial_product32": "18018000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 30,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "18018000",
+              "ccr16": "53ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_n_sign_gap_0_op_04a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_n_sign_gap_0_op_74a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742b2002",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742bc004",
+            "74a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "88000840"
+          ],
+          "encoded_checksum": 6237,
+          "program_id": 57370,
+          "settings": {
+            "name": "n_sign",
+            "mode": "n",
+            "control": 216,
+            "old_m": 24576,
+            "old_n": 8194,
+            "new_n": 49156,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 0,
+            "replacement_pc": 28,
+            "product_transfer_pc": 29,
+            "product_word": "74a90000",
+            "initial_product32": "18018000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 30,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "18018000",
+              "ccr16": "53ff",
+              "reads": [
+                83,
+                83,
+                83,
+                83
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_n_sign_gap_0_op_74a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 83,
+            "program_readback": true,
+            "reads": [
+              83,
+              83,
+              83,
+              83
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_n_sign_gap_0_op_74a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742b2002",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742bc004",
+            "74a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "88000840"
+          ],
+          "encoded_checksum": 6171,
+          "program_id": 57371,
+          "settings": {
+            "name": "n_sign",
+            "mode": "n",
+            "control": 216,
+            "old_m": 24576,
+            "old_n": 8194,
+            "new_n": 49156,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 0,
+            "replacement_pc": 28,
+            "product_transfer_pc": 29,
+            "product_word": "74a90000",
+            "initial_product32": "18018000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 30,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "18018000",
+              "ccr16": "53ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_n_sign_gap_0_op_74a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_n_sign_gap_1_op_04a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742b2002",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742bc004",
+            "04000000",
+            "04a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6350,
+          "program_id": 57372,
+          "settings": {
+            "name": "n_sign",
+            "mode": "n",
+            "control": 216,
+            "old_m": 24576,
+            "old_n": 8194,
+            "new_n": 49156,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 1,
+            "replacement_pc": 28,
+            "product_transfer_pc": 30,
+            "product_word": "04a90000",
+            "initial_product32": "18018000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "18018000",
+              "ccr16": "53ff",
+              "reads": [
+                83,
+                83,
+                83,
+                83
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_n_sign_gap_1_op_04a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 211,
+            "program_readback": true,
+            "reads": [
+              211,
+              211,
+              211,
+              211
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_n_sign_gap_1_op_04a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742b2002",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742bc004",
+            "04000000",
+            "04a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6284,
+          "program_id": 57373,
+          "settings": {
+            "name": "n_sign",
+            "mode": "n",
+            "control": 216,
+            "old_m": 24576,
+            "old_n": 8194,
+            "new_n": 49156,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 1,
+            "replacement_pc": 28,
+            "product_transfer_pc": 30,
+            "product_word": "04a90000",
+            "initial_product32": "18018000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "18018000",
+              "ccr16": "53ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_n_sign_gap_1_op_04a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_n_sign_gap_1_op_74a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742b2002",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742bc004",
+            "04000000",
+            "74a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6361,
+          "program_id": 57374,
+          "settings": {
+            "name": "n_sign",
+            "mode": "n",
+            "control": 216,
+            "old_m": 24576,
+            "old_n": 8194,
+            "new_n": 49156,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 1,
+            "replacement_pc": 28,
+            "product_transfer_pc": 30,
+            "product_word": "74a90000",
+            "initial_product32": "18018000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "18018000",
+              "ccr16": "53ff",
+              "reads": [
+                83,
+                83,
+                83,
+                83
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_n_sign_gap_1_op_74a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 211,
+            "program_readback": true,
+            "reads": [
+              211,
+              211,
+              211,
+              211
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_n_sign_gap_1_op_74a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742b2002",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742bc004",
+            "04000000",
+            "74a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6295,
+          "program_id": 57375,
+          "settings": {
+            "name": "n_sign",
+            "mode": "n",
+            "control": 216,
+            "old_m": 24576,
+            "old_n": 8194,
+            "new_n": 49156,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 1,
+            "replacement_pc": 28,
+            "product_transfer_pc": 30,
+            "product_word": "74a90000",
+            "initial_product32": "18018000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "18018000",
+              "ccr16": "53ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_n_sign_gap_1_op_74a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "multiplier-retained-flags-04",
+      "inactive_interrupt_source_bits": 0,
+      "program_window_readback": true,
+      "writes_xy_data_ram": false,
+      "cleanup": {
+        "restored_program_ram": true,
+        "restore_attempts": 1,
+        "final_reset": 0,
+        "native_error": 0
+      },
+      "final_restore": {
+        "restored": true,
+        "restore_attempts": 1,
+        "final_reset": 0
+      },
+      "retry_of": null,
+      "evidence_directory": "ct1748-20270101",
+      "evidence_sha256": {
+        "multiplier-retained-flags-04-programs.json": "c7f9adf07e925ead9d95490f7c4f4c0716bba49797b3224231614ef97f0616e2",
+        "multiplier-retained-flags-04.c": "631f941a547d039023e70368d78c550e862ccae98f1079c3b20dfed0258c0040",
+        "multiplier_retained_flags_04.py": "2cc0878f9c95e7cabf14a4a6df722c6c5a3c9266ea90cafc3a03d59c6f8ae359",
+        "multiplier_retained_flags_04.stdout.txt": "2f74f532bc1f3e5e4b268f7bdacadbe54d1afe5a170fade14c954b230182e568"
+      },
+      "cases": [
+        {
+          "name": "seed_5380_n_zero_fraction_gap_0_op_04a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b0001",
+            "04002001",
+            "742b0001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742b0000",
+            "04a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "88000840"
+          ],
+          "encoded_checksum": 6124,
+          "program_id": 57376,
+          "settings": {
+            "name": "n_zero_fraction",
+            "mode": "n",
+            "control": 216,
+            "old_m": 1,
+            "old_n": 1,
+            "new_n": 0,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 0,
+            "replacement_pc": 28,
+            "product_transfer_pc": 29,
+            "product_word": "04a90000",
+            "initial_product32": "00000002",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 30,
+            "ccr_before_product": "5b80"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "00000002",
+              "ccr16": "53ff",
+              "reads": [
+                83,
+                83,
+                83,
+                83
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "00000000",
+              "ccr16": "5bff",
+              "reads": [
+                91,
+                91,
+                91,
+                91
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "5bff",
+              "reads": [
+                91,
+                91,
+                91,
+                91
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_n_zero_fraction_gap_0_op_04a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 83,
+            "program_readback": true,
+            "reads": [
+              83,
+              83,
+              83,
+              83
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_n_zero_fraction_gap_0_op_04a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b0001",
+            "04002001",
+            "742b0001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742b0000",
+            "04a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "88000840"
+          ],
+          "encoded_checksum": 6058,
+          "program_id": 57377,
+          "settings": {
+            "name": "n_zero_fraction",
+            "mode": "n",
+            "control": 216,
+            "old_m": 1,
+            "old_n": 1,
+            "new_n": 0,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 0,
+            "replacement_pc": 28,
+            "product_transfer_pc": 29,
+            "product_word": "04a90000",
+            "initial_product32": "00000002",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 30,
+            "ccr_before_product": "5b80"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "00000002",
+              "ccr16": "53ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "00000000",
+              "ccr16": "5bff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "5bff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_n_zero_fraction_gap_0_op_04a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_n_zero_fraction_gap_0_op_74a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b0001",
+            "04002001",
+            "742b0001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742b0000",
+            "74a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "88000840"
+          ],
+          "encoded_checksum": 6135,
+          "program_id": 57378,
+          "settings": {
+            "name": "n_zero_fraction",
+            "mode": "n",
+            "control": 216,
+            "old_m": 1,
+            "old_n": 1,
+            "new_n": 0,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 0,
+            "replacement_pc": 28,
+            "product_transfer_pc": 29,
+            "product_word": "74a90000",
+            "initial_product32": "00000002",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 30,
+            "ccr_before_product": "5b80"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "00000002",
+              "ccr16": "53ff",
+              "reads": [
+                83,
+                83,
+                83,
+                83
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "00000000",
+              "ccr16": "5bff",
+              "reads": [
+                91,
+                91,
+                91,
+                91
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "5bff",
+              "reads": [
+                91,
+                91,
+                91,
+                91
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_n_zero_fraction_gap_0_op_74a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 83,
+            "program_readback": true,
+            "reads": [
+              83,
+              83,
+              83,
+              83
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_n_zero_fraction_gap_0_op_74a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b0001",
+            "04002001",
+            "742b0001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742b0000",
+            "74a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "88000840"
+          ],
+          "encoded_checksum": 6069,
+          "program_id": 57379,
+          "settings": {
+            "name": "n_zero_fraction",
+            "mode": "n",
+            "control": 216,
+            "old_m": 1,
+            "old_n": 1,
+            "new_n": 0,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 0,
+            "replacement_pc": 28,
+            "product_transfer_pc": 29,
+            "product_word": "74a90000",
+            "initial_product32": "00000002",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 30,
+            "ccr_before_product": "5b80"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "00000002",
+              "ccr16": "53ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "00000000",
+              "ccr16": "5bff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "5bff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_n_zero_fraction_gap_0_op_74a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_n_zero_fraction_gap_1_op_04a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b0001",
+            "04002001",
+            "742b0001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742b0000",
+            "04000000",
+            "04a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6248,
+          "program_id": 57380,
+          "settings": {
+            "name": "n_zero_fraction",
+            "mode": "n",
+            "control": 216,
+            "old_m": 1,
+            "old_n": 1,
+            "new_n": 0,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 1,
+            "replacement_pc": 28,
+            "product_transfer_pc": 30,
+            "product_word": "04a90000",
+            "initial_product32": "00000002",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "5b80"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "00000002",
+              "ccr16": "53ff",
+              "reads": [
+                83,
+                83,
+                83,
+                83
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "00000000",
+              "ccr16": "5bff",
+              "reads": [
+                91,
+                91,
+                91,
+                91
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "5bff",
+              "reads": [
+                91,
+                91,
+                91,
+                91
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_n_zero_fraction_gap_1_op_04a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 91,
+            "program_readback": true,
+            "reads": [
+              91,
+              91,
+              91,
+              91
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_n_zero_fraction_gap_1_op_04a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b0001",
+            "04002001",
+            "742b0001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742b0000",
+            "04000000",
+            "04a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6182,
+          "program_id": 57381,
+          "settings": {
+            "name": "n_zero_fraction",
+            "mode": "n",
+            "control": 216,
+            "old_m": 1,
+            "old_n": 1,
+            "new_n": 0,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 1,
+            "replacement_pc": 28,
+            "product_transfer_pc": 30,
+            "product_word": "04a90000",
+            "initial_product32": "00000002",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "5b80"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "00000002",
+              "ccr16": "53ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "00000000",
+              "ccr16": "5bff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "5bff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_n_zero_fraction_gap_1_op_04a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_n_zero_fraction_gap_1_op_74a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b0001",
+            "04002001",
+            "742b0001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742b0000",
+            "04000000",
+            "74a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6259,
+          "program_id": 57382,
+          "settings": {
+            "name": "n_zero_fraction",
+            "mode": "n",
+            "control": 216,
+            "old_m": 1,
+            "old_n": 1,
+            "new_n": 0,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 1,
+            "replacement_pc": 28,
+            "product_transfer_pc": 30,
+            "product_word": "74a90000",
+            "initial_product32": "00000002",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "5b80"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "00000002",
+              "ccr16": "53ff",
+              "reads": [
+                83,
+                83,
+                83,
+                83
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "00000000",
+              "ccr16": "5bff",
+              "reads": [
+                91,
+                91,
+                91,
+                91
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "5bff",
+              "reads": [
+                91,
+                91,
+                91,
+                91
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_n_zero_fraction_gap_1_op_74a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 91,
+            "program_readback": true,
+            "reads": [
+              91,
+              91,
+              91,
+              91
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_n_zero_fraction_gap_1_op_74a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b0001",
+            "04002001",
+            "742b0001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "742b0000",
+            "04000000",
+            "74a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6193,
+          "program_id": 57383,
+          "settings": {
+            "name": "n_zero_fraction",
+            "mode": "n",
+            "control": 216,
+            "old_m": 1,
+            "old_n": 1,
+            "new_n": 0,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 1,
+            "replacement_pc": 28,
+            "product_transfer_pc": 30,
+            "product_word": "74a90000",
+            "initial_product32": "00000002",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "5b80"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "00000002",
+              "ccr16": "53ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "00000000",
+              "ccr16": "5bff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "5bff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_n_zero_fraction_gap_1_op_74a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "multiplier-retained-flags-05",
+      "inactive_interrupt_source_bits": 0,
+      "program_window_readback": true,
+      "writes_xy_data_ram": false,
+      "cleanup": {
+        "restored_program_ram": true,
+        "restore_attempts": 1,
+        "final_reset": 0,
+        "native_error": 0
+      },
+      "final_restore": {
+        "restored": true,
+        "restore_attempts": 1,
+        "final_reset": 0
+      },
+      "retry_of": null,
+      "evidence_directory": "ct1748-20270101",
+      "evidence_sha256": {
+        "multiplier-retained-flags-05-programs.json": "44218049e1638691ffa168c492ec6c5970317d231e8bb706f4f41bf6e016625e",
+        "multiplier-retained-flags-05.c": "184ea8ea7975b06d7d6780fb937f4416075dec4b50af16aa95a18145834ff339",
+        "multiplier_retained_flags_05.py": "3feee00442faaaae1b8b7189991c67fe161d36b67a77b3cd9f710eff56e812a5",
+        "multiplier_retained_flags_05.stdout.txt": "a8632abea6714dfc6c70806b3d3255e7d45de81ee5e4b7a466a23d72d5eaef75"
+      },
+      "cases": [
+        {
+          "name": "seed_5380_m_sign_gap_0_op_04a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742bc004",
+            "04002001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000800",
+            "04a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6306,
+          "program_id": 57384,
+          "settings": {
+            "name": "m_sign",
+            "mode": "m",
+            "control": 216,
+            "old_m": 24576,
+            "new_m": 49156,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 0,
+            "replacement_pc": 29,
+            "product_transfer_pc": 30,
+            "product_word": "04a90000",
+            "initial_product32": "d0030000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "1ffc0020",
+              "ccr16": "53ff",
+              "reads": [
+                83,
+                83,
+                83,
+                83
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_m_sign_gap_0_op_04a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 211,
+            "program_readback": true,
+            "reads": [
+              211,
+              211,
+              211,
+              211
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_m_sign_gap_0_op_04a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742bc004",
+            "04002001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000800",
+            "04a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6240,
+          "program_id": 57385,
+          "settings": {
+            "name": "m_sign",
+            "mode": "m",
+            "control": 216,
+            "old_m": 24576,
+            "new_m": 49156,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 0,
+            "replacement_pc": 29,
+            "product_transfer_pc": 30,
+            "product_word": "04a90000",
+            "initial_product32": "d0030000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "1ffc0020",
+              "ccr16": "53ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_m_sign_gap_0_op_04a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_m_sign_gap_0_op_74a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742bc004",
+            "04002001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000800",
+            "74a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6317,
+          "program_id": 57386,
+          "settings": {
+            "name": "m_sign",
+            "mode": "m",
+            "control": 216,
+            "old_m": 24576,
+            "new_m": 49156,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 0,
+            "replacement_pc": 29,
+            "product_transfer_pc": 30,
+            "product_word": "74a90000",
+            "initial_product32": "d0030000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "1ffc0020",
+              "ccr16": "53ff",
+              "reads": [
+                83,
+                83,
+                83,
+                83
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_m_sign_gap_0_op_74a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 211,
+            "program_readback": true,
+            "reads": [
+              211,
+              211,
+              211,
+              211
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_m_sign_gap_0_op_74a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742bc004",
+            "04002001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000800",
+            "74a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "88000880"
+          ],
+          "encoded_checksum": 6251,
+          "program_id": 57387,
+          "settings": {
+            "name": "m_sign",
+            "mode": "m",
+            "control": 216,
+            "old_m": 24576,
+            "new_m": 49156,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 0,
+            "replacement_pc": 29,
+            "product_transfer_pc": 30,
+            "product_word": "74a90000",
+            "initial_product32": "d0030000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 31,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "1ffc0020",
+              "ccr16": "53ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_m_sign_gap_0_op_74a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_m_sign_gap_1_op_04a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742bc004",
+            "04002001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000800",
+            "04000000",
+            "04a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "880008c0"
+          ],
+          "encoded_checksum": 6442,
+          "program_id": 57388,
+          "settings": {
+            "name": "m_sign",
+            "mode": "m",
+            "control": 216,
+            "old_m": 24576,
+            "new_m": 49156,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 1,
+            "replacement_pc": 29,
+            "product_transfer_pc": 31,
+            "product_word": "04a90000",
+            "initial_product32": "d0030000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 32,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "1ffc0020",
+              "ccr16": "53ff",
+              "reads": [
+                83,
+                83,
+                83,
+                83
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_m_sign_gap_1_op_04a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 83,
+            "program_readback": true,
+            "reads": [
+              83,
+              83,
+              83,
+              83
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_m_sign_gap_1_op_04a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742bc004",
+            "04002001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000800",
+            "04000000",
+            "04a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "880008c0"
+          ],
+          "encoded_checksum": 6376,
+          "program_id": 57389,
+          "settings": {
+            "name": "m_sign",
+            "mode": "m",
+            "control": 216,
+            "old_m": 24576,
+            "new_m": 49156,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 1,
+            "replacement_pc": 29,
+            "product_transfer_pc": 31,
+            "product_word": "04a90000",
+            "initial_product32": "d0030000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 32,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "1ffc0020",
+              "ccr16": "53ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_m_sign_gap_1_op_04a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_m_sign_gap_1_op_74a90000_ccr_high",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742bc004",
+            "04002001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000800",
+            "04000000",
+            "74a90000",
+            "04005001",
+            "74350000",
+            "62808088",
+            "880008c0"
+          ],
+          "encoded_checksum": 6453,
+          "program_id": 57390,
+          "settings": {
+            "name": "m_sign",
+            "mode": "m",
+            "control": 216,
+            "old_m": 24576,
+            "new_m": 49156,
+            "bsc": 0,
+            "high": true,
+            "replacement_nops": 1,
+            "replacement_pc": 29,
+            "product_transfer_pc": 31,
+            "product_word": "74a90000",
+            "initial_product32": "d0030000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 32,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "1ffc0020",
+              "ccr16": "53ff",
+              "reads": [
+                83,
+                83,
+                83,
+                83
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                211,
+                211,
+                211,
+                211
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_m_sign_gap_1_op_74a90000_ccr_high",
+            "ready": 0,
+            "upload_status": 83,
+            "program_readback": true,
+            "reads": [
+              83,
+              83,
+              83,
+              83
+            ]
+          }
+        },
+        {
+          "name": "seed_5380_m_sign_gap_1_op_74a90000_ccr_low",
+          "words": [
+            "88000200",
+            "88000040",
+            "88000080",
+            "880000c0",
+            "88000100",
+            "88000140",
+            "88000180",
+            "880001c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d8ff",
+            "742b0000",
+            "63020000",
+            "742b5380",
+            "04002001",
+            "04120000",
+            "742b6000",
+            "04002001",
+            "742bc004",
+            "04002001",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000000",
+            "04000800",
+            "04000000",
+            "74a90000",
+            "04005001",
+            "74290000",
+            "62808088",
+            "880008c0"
+          ],
+          "encoded_checksum": 6387,
+          "program_id": 57391,
+          "settings": {
+            "name": "m_sign",
+            "mode": "m",
+            "control": 216,
+            "old_m": 24576,
+            "new_m": 49156,
+            "bsc": 0,
+            "high": false,
+            "replacement_nops": 1,
+            "replacement_pc": 29,
+            "product_transfer_pc": 31,
+            "product_word": "74a90000",
+            "initial_product32": "d0030000",
+            "writes_xy_data_ram": false,
+            "output": "ccr",
+            "ccr_seed": 21376,
+            "ccr_capture_pc": 32,
+            "ccr_before_product": "d380"
+          },
+          "predictions": {
+            "flags_from_previous_product": {
+              "product32": "d0030000",
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_from_replacement_product": {
+              "product32": "1ffc0020",
+              "ccr16": "53ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            },
+            "flags_unchanged": {
+              "ccr16": "d3ff",
+              "reads": [
+                255,
+                255,
+                255,
+                255
+              ]
+            }
+          },
+          "observed": {
+            "name": "seed_5380_m_sign_gap_1_op_74a90000_ccr_low",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,905 @@
+{
+  "format": "ct1748-native-diagnostics-1",
+  "date": "2026-12-25",
+  "hardware": "CT3990, DSP 4.13, CT1748-SBP CSP 1.0",
+  "boot_id": "ee8ee1c6-5068-4c35-b793-b1d4733d7e98",
+  "evidence_directory": "ct1748-20261225/pending-entry-order-20261225",
+  "evidence_sha256": {
+    "programs.json": "d239e5dba52bae6c513aefbdf4e7640b4b098f967a5e61e1259ec6fc8b32f3af",
+    "probe.c": "d6ad6ae8186548f6f50cc749b6127e966466ab97fc8389e2200fc4fc476f2b1c",
+    "test.py": "50485bf6e52fe8d519b91df52a405f96f89cfe1dd5475df999e73a12ce7e146d",
+    "capture.txt": "91b16bdcae5edd82ac379b0d2ef6d9f0d5247dd5b3bd2b2ee1ff0ed43ef46c3c",
+    "prediction-before-native.json": "0f23e151a92f383cf5eb52ac302226f84b3aa937c79e5276b1a65fe437dd0ad6"
+  },
+  "writes_xy_data_ram": false,
+  "scope": "Settled host observations after measured straight-line handlers. Exact interrupt entry cycles remain unmeasured.",
+  "groups": [
+    {
+      "name": "pending-read-marker-order",
+      "inactive_interrupt_source_bits": 0,
+      "program_window_readback": true,
+      "cleanup": {
+        "restored_program_ram": true,
+        "restore_attempts": 1,
+        "final_reset": 0,
+        "native_error": 0
+      },
+      "cases": [
+        {
+          "name": "clear_immediately_after_enable",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000a80",
+            "88000bc0",
+            "88000cc0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e40ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000980",
+            "688ec0ff",
+            "68830000",
+            "04278000",
+            "a8080000",
+            "688e40ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "04003001",
+            "74050001",
+            "04002001",
+            "04298000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14344,
+          "program_id": 51968,
+          "prediction": {
+            "name": "clear_immediately_after_enable",
+            "service_before_marker": 0,
+            "service_after_marker": 1
+          },
+          "observed": {
+            "name": "clear_immediately_after_enable",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 1
+              }
+            ]
+          }
+        },
+        {
+          "name": "clear_one_nop_after_enable",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000ac0",
+            "88000c00",
+            "88000d00",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e40ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c0009c0",
+            "688ec0ff",
+            "68830000",
+            "00000000",
+            "04278000",
+            "a8080000",
+            "688e40ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "04003001",
+            "74050001",
+            "04002001",
+            "04298000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14448,
+          "program_id": 51969,
+          "prediction": {
+            "name": "clear_one_nop_after_enable",
+            "service_before_marker": 0,
+            "service_after_marker": 1
+          },
+          "observed": {
+            "name": "clear_one_nop_after_enable",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 1
+              }
+            ]
+          }
+        },
+        {
+          "name": "clear_four_nops_after_enable",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000b80",
+            "88000cc0",
+            "88000dc0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e40ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000a80",
+            "688ec0ff",
+            "68830000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "04278000",
+            "a8080000",
+            "688e40ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "04003001",
+            "74050001",
+            "04002001",
+            "04298000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14472,
+          "program_id": 51970,
+          "prediction": {
+            "name": "clear_four_nops_after_enable",
+            "service_before_marker": 0,
+            "service_after_marker": 1
+          },
+          "observed": {
+            "name": "clear_four_nops_after_enable",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 1
+              }
+            ]
+          }
+        },
+        {
+          "name": "clear_sixteen_nops_after_enable",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000e80",
+            "88000fc0",
+            "880010c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e40ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000d80",
+            "688ec0ff",
+            "68830000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "04278000",
+            "a8080000",
+            "688e40ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "04003001",
+            "74050001",
+            "04002001",
+            "04298000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14538,
+          "program_id": 51971,
+          "prediction": {
+            "name": "clear_sixteen_nops_after_enable",
+            "service_before_marker": 0,
+            "service_after_marker": 1
+          },
+          "observed": {
+            "name": "clear_sixteen_nops_after_enable",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 1
+              }
+            ]
+          }
+        },
+        {
+          "name": "set_one_nop_after_enable",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000ac0",
+            "88000c00",
+            "88000d00",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e40ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c0009c0",
+            "688ec0ff",
+            "68830000",
+            "00000000",
+            "04398000",
+            "a8080000",
+            "688e40ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "04003001",
+            "74050001",
+            "04002001",
+            "04298000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14370,
+          "program_id": 51972,
+          "prediction": {
+            "name": "set_one_nop_after_enable",
+            "service_before_marker": 255,
+            "service_after_marker": 0
+          },
+          "observed": {
+            "name": "set_one_nop_after_enable",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 0
+              }
+            ]
+          }
+        },
+        {
+          "name": "clear_before_enable_control",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000a80",
+            "88000bc0",
+            "88000cc0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e40ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000980",
+            "688ec0ff",
+            "04278000",
+            "68830000",
+            "a8080000",
+            "688e40ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "04003001",
+            "74050003",
+            "04002001",
+            "04298000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14360,
+          "program_id": 51973,
+          "prediction": {
+            "name": "clear_before_enable_control",
+            "service_before_marker": 3,
+            "service_after_marker": 3
+          },
+          "observed": {
+            "name": "clear_before_enable_control",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 3
+              }
+            ]
+          }
+        },
+        {
+          "name": "no_pending_clear_after_enable",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000b80",
+            "88000cc0",
+            "88000dc0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e40ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000a80",
+            "688ec0ff",
+            "68830000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "04278000",
+            "a8080000",
+            "688e40ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "04003001",
+            "74050007",
+            "04002001",
+            "04298000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14616,
+          "program_id": 51974,
+          "prediction": {
+            "name": "no_pending_clear_after_enable",
+            "service_before_marker": 0,
+            "service_after_marker": 0
+          },
+          "observed": {
+            "name": "no_pending_clear_after_enable",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 0
+              }
+            ]
+          }
+        },
+        {
+          "name": "clear_sixteen_nops_step_seven",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000e80",
+            "88000fc0",
+            "880010c0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e40ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000d80",
+            "688ec0ff",
+            "68830000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "00000000",
+            "04278000",
+            "a8080000",
+            "688e40ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "04003001",
+            "74050007",
+            "04002001",
+            "04298000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14682,
+          "program_id": 51975,
+          "prediction": {
+            "name": "clear_sixteen_nops_step_seven",
+            "service_before_marker": 0,
+            "service_after_marker": 7
+          },
+          "observed": {
+            "name": "clear_sixteen_nops_step_seven",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 7
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,945 @@
+{
+  "format": "ct1748-native-diagnostics-1",
+  "date": "2026-12-25",
+  "hardware": "CT3990, DSP 4.13, CT1748-SBP CSP 1.0",
+  "boot_id": "ee8ee1c6-5068-4c35-b793-b1d4733d7e98",
+  "evidence_directory": "ct1748-20261225/pending-read-rearm-20261225",
+  "evidence_sha256": {
+    "programs.json": "20b9c24a6e18ce56782520cbd90f30e003309a9fd43688f57777ad2d57d9a1bc",
+    "probe.c": "d63dce97038c258f24c1522e1ccd334035beb8f3bc6ae7a0e33848b0661af384",
+    "test.py": "b8f4668f1a762916502e69d3aadc6360e046cbd386acec6d5645ea9baea76ded",
+    "capture.txt": "c2c302939cedfe53838e07996e5cfb9c7dd516ed22cd9311945240db2c20f750",
+    "prediction-before-native.json": "19594e206b89c102e3e6f5db5ed299495ce4613f49ea8d5259cdf5528353ee28"
+  },
+  "writes_xy_data_ram": false,
+  "groups": [
+    {
+      "name": "pending-read-consumption-and-rearm",
+      "inactive_interrupt_source_bits": 0,
+      "program_window_readback": true,
+      "cleanup": {
+        "restored_program_ram": true,
+        "restore_attempts": 1,
+        "final_reset": 0,
+        "native_error": 0
+      },
+      "cases": [
+        {
+          "name": "consumed_once_without_new_read",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000a40",
+            "88000b80",
+            "88000c80",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e40ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000940",
+            "688ec0ff",
+            "68830000",
+            "a8080000",
+            "688e40ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "04003001",
+            "74050001",
+            "04002001",
+            "04298000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14027,
+          "program_id": 51712,
+          "observed": {
+            "name": "consumed_once_without_new_read",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 33
+              }
+            ]
+          }
+        },
+        {
+          "name": "new_read_rearms_pending",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000a40",
+            "88000b80",
+            "88000c80",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e40ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000940",
+            "688ec0ff",
+            "68830000",
+            "a8080000",
+            "688e40ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "04003001",
+            "74050001",
+            "04002001",
+            "04298000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14027,
+          "program_id": 51713,
+          "observed": {
+            "name": "new_read_rearms_pending",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 33
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 34
+              }
+            ]
+          }
+        },
+        {
+          "name": "empty_enables_do_not_add_events",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000a40",
+            "88000b80",
+            "88000c80",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e40ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000940",
+            "688ec0ff",
+            "68830000",
+            "a8080000",
+            "688e40ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "04003001",
+            "74050001",
+            "04002001",
+            "04298000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14027,
+          "program_id": 51714,
+          "observed": {
+            "name": "empty_enables_do_not_add_events",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 32
+              }
+            ]
+          }
+        },
+        {
+          "name": "multiple_masked_reads_still_one",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000a40",
+            "88000b80",
+            "88000c80",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e40ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000940",
+            "688ec0ff",
+            "68830000",
+            "a8080000",
+            "688e40ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "04003001",
+            "74050001",
+            "04002001",
+            "04298000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14027,
+          "program_id": 51715,
+          "observed": {
+            "name": "multiple_masked_reads_still_one",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 33
+              },
+              {
+                "kind": "read",
+                "value": 33
+              },
+              {
+                "kind": "read",
+                "value": 33
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 34
+              }
+            ]
+          }
+        },
+        {
+          "name": "pending_and_live_reads_two_rounds",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000a40",
+            "88000b80",
+            "88000c80",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e40ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000940",
+            "688ec0ff",
+            "68830000",
+            "a8080000",
+            "688e40ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "04003001",
+            "74050001",
+            "04002001",
+            "04298000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14027,
+          "program_id": 51716,
+          "observed": {
+            "name": "pending_and_live_reads_two_rounds",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 36
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 36
+              },
+              {
+                "kind": "read",
+                "value": 36
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 39
+              }
+            ]
+          }
+        },
+        {
+          "name": "step_three_wraparound_rearm",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000a40",
+            "88000b80",
+            "88000c80",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b00fa",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e40ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000940",
+            "688ec0ff",
+            "68830000",
+            "a8080000",
+            "688e40ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "04003001",
+            "74050003",
+            "04002001",
+            "04298000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14137,
+          "program_id": 51717,
+          "observed": {
+            "name": "step_three_wraparound_rearm",
+            "ready": 0,
+            "upload_status": 250,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "read",
+                "value": 250
+              },
+              {
+                "kind": "read",
+                "value": 250
+              },
+              {
+                "kind": "read",
+                "value": 250
+              },
+              {
+                "kind": "read",
+                "value": 250
+              },
+              {
+                "kind": "read",
+                "value": 250
+              },
+              {
+                "kind": "read",
+                "value": 250
+              },
+              {
+                "kind": "read",
+                "value": 250
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 253
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 0
+              }
+            ]
+          }
+        },
+        {
+          "name": "initially_live_consumption_control",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000a40",
+            "88000b80",
+            "88000c80",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688ec0ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000940",
+            "688ec0ff",
+            "68830000",
+            "a8080000",
+            "688e40ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "04003001",
+            "74050001",
+            "04002001",
+            "04298000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14031,
+          "program_id": 51718,
+          "observed": {
+            "name": "initially_live_consumption_control",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 35
+              }
+            ]
+          }
+        },
+        {
+          "name": "three_pending_rounds_step_seven",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000a40",
+            "88000b80",
+            "88000c80",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0083",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e40ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000940",
+            "688ec0ff",
+            "68830000",
+            "a8080000",
+            "688e40ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "04003001",
+            "74050007",
+            "04002001",
+            "04298000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14222,
+          "program_id": 51719,
+          "observed": {
+            "name": "three_pending_rounds_step_seven",
+            "ready": 0,
+            "upload_status": 131,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "read",
+                "value": 131
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 138
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 145
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 152
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

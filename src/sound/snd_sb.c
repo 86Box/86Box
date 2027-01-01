@@ -51,6 +51,7 @@
 #include "cpu.h"
 #include <86box/timer.h>
 #include <86box/snd_sb.h>
+#include <86box/snd_sb_dsp_lle.h>
 #include <86box/plat_unused.h>
 #include <86box/snd_azt2316a.h>
 #include <86box/snd_pc98_opn.h>
@@ -931,7 +932,7 @@ sb_put_buffer_sb(int16_t *buffer, int len, void *priv)
     /* divisor is rate capture device opened at*/
     const int cap_rate = sound_backend_input_get_rate();
     const int denom    = (cap_rate > 0) ? cap_rate : SOUND_FREQ;
-    const int rate     = sb->dsp.sb_freq;
+    const int rate     = sb->dsp.lle ? denom : sb->dsp.sb_freq;
 
     int c;
     int interp;
@@ -1035,7 +1036,7 @@ sb_put_buffer_sbpro(int16_t *host, int16_t *line, int len, void *priv)
     /* divisor is rate capture device opened at*/
     const int cap_rate = sound_backend_input_get_rate();
     const int denom    = (cap_rate > 0) ? cap_rate : SOUND_FREQ;
-    const int rate     = sb->dsp.sb_freq;
+    const int rate     = sb->dsp.lle ? denom : sb->dsp.sb_freq;
 
     int c;
     int sel_mic, sel_line;
@@ -1194,7 +1195,7 @@ sb_put_buffer_sb16_awe32(int16_t *host, int16_t *line, int len, void *priv)
     /* divisor is rate capture device opened at*/
     const int cap_rate = sound_backend_input_get_rate();
     const int denom    = (cap_rate > 0) ? cap_rate : SOUND_FREQ;
-    const int rate     = sb->dsp.sb_freq;
+    const int rate     = sb->dsp.lle ? denom : sb->dsp.sb_freq;
 
     int c;
     int gain_l;
@@ -1280,9 +1281,11 @@ sb_put_buffer_sb16_awe32(int16_t *host, int16_t *line, int len, void *priv)
         int32_t in_r;
 
         /* TODO: CD */
-        sb_midi_rec_step(sb, denom, &midi_l, &midi_r);
-        mix_l += (midi_l * sel_l_midil) + (midi_r * sel_l_midir);
-        mix_r += (midi_l * sel_r_midil) + (midi_r * sel_r_midir);
+        if (!sb->dsp.lle) {
+            sb_midi_rec_step(sb, denom, &midi_l, &midi_r);
+            mix_l += (midi_l * sel_l_midil) + (midi_r * sel_l_midir);
+            mix_r += (midi_l * sel_r_midil) + (midi_r * sel_r_midir);
+        }
 
         /* run on every input frame*/
         if (filt) {
@@ -1357,7 +1360,16 @@ sb_get_music_buffer_sb16_awe32(int32_t *buffer, const uint16_t len, void *priv)
             out_r = ((double) opl_buf[c + 1]) * mixer->fm_r * 0.7171630859375;
         }
 
-        if (sb->opl_enabled) {
+        if (sb->dsp.lle) {
+            int32_t in_l = ((mixer->input_selector_left & INPUT_MIDI_L) ? (int32_t) out_l : 0)
+                         + ((mixer->input_selector_left & INPUT_MIDI_R) ? (int32_t) out_r : 0);
+            int32_t in_r = ((mixer->input_selector_right & INPUT_MIDI_L) ? (int32_t) out_l : 0)
+                         + ((mixer->input_selector_right & INPUT_MIDI_R) ? (int32_t) out_r : 0);
+
+            in_l *= 1 << mixer->input_gain_L;
+            in_r *= 1 << mixer->input_gain_R;
+            sb_dsp_lle_record_music(&sb->dsp, SB_RECORD_CLAMP(in_l), SB_RECORD_CLAMP(in_r));
+        } else if (sb->opl_enabled) {
             const uint32_t pos = (sb->midi_rec_write++ & (SB_MIDI_REC_FRAMES - 1)) * 2;
 
             sb->midi_rec_buffer[pos]     = (int32_t) out_l;
@@ -5382,7 +5394,7 @@ sb_init(UNUSED(const device_t *info))
         fm_driver_get(FM_YM3812, &sb->opl);
 
     sb_dsp_set_real_opl(&sb->dsp, 1);
-    sb_dsp_init(&sb->dsp, dspver, SB_SUBTYPE_DEFAULT, sb);
+    sb_dsp_init_creative(&sb->dsp, dspver, sb);
     sb_dsp_setaddr(&sb->dsp, addr);
     sb_dsp_setirq(&sb->dsp, device_get_config_int("irq"));
     sb_dsp_setdma8(&sb->dsp, 1); // SB 1, SB1.5 and 2 don't support DMA3
@@ -5655,7 +5667,7 @@ sb_pro_v2_init(const device_t *info)
         fm_driver_get_cs(FM_YMF262, &sb->opl);
 
     sb_dsp_set_real_opl(&sb->dsp, 1);
-    sb_dsp_init(&sb->dsp, dspver, SB_SUBTYPE_DEFAULT, sb);
+    sb_dsp_init_creative(&sb->dsp, dspver, sb);
     sb_dsp_setaddr(&sb->dsp, addr);
     sb_dsp_setirq(&sb->dsp, device_get_config_int("irq"));
     sb_dsp_setdma8(&sb->dsp, device_get_config_int("dma"));
@@ -5794,7 +5806,7 @@ sb_16_init(const device_t *info)
 
     sb_dsp_set_real_opl(&sb->dsp, 1);
 
-    sb_dsp_init(&sb->dsp, (info->local == FM_YMF289B) ? SBAWE32_DSP_413 : dspver, SB_SUBTYPE_DEFAULT, sb);
+    sb_dsp_init_creative(&sb->dsp, sb_dsp_lle_type(info, dspver), sb);
     sb_dsp_setaddr(&sb->dsp, addr);
     sb_dsp_setirq(&sb->dsp, device_get_config_int("irq"));
     sb_dsp_setdma8(&sb->dsp, device_get_config_int("dma"));
@@ -6187,7 +6199,7 @@ sb_ct2720_init(const device_t *info)
 
     sb->opl_enabled = 1;
     fm_driver_get_cs(FM_YMF262, &sb->opl);
-    sb_dsp_init(&sb->dsp, device_get_config_int("dspver"), SB_SUBTYPE_DEFAULT, sb);
+    sb_dsp_init_creative(&sb->dsp, device_get_config_int("dspver"), sb);
     sb_dsp_set_real_opl(&sb->dsp, 1);
     sb->creative_mixer   = 1;
     sb->dsp.asp_disabled = !device_get_config_int("asp");
@@ -6281,7 +6293,7 @@ sb_16_reply_mca_init(UNUSED(const device_t *info))
     fm_driver_get_cs(FM_YMF262, &sb->opl);
 
     sb_dsp_set_real_opl(&sb->dsp, 1);
-    sb_dsp_init(&sb->dsp, SB16_DSP_405, SB_SUBTYPE_DEFAULT, sb);
+    sb_dsp_init_creative(&sb->dsp, SB16_DSP_405, sb);
     sb_dsp_setdma16_supported(&sb->dsp, 1);
     sb_dsp_setdma16_enabled(&sb->dsp, 1);
     sb->creative_mixer = 1;
@@ -6344,7 +6356,7 @@ sb_16_pnp_init(UNUSED(const device_t *info))
     fm_driver_get_cs((int) (intptr_t) FM_CQM, &sb->opl);
 
     sb_dsp_set_real_opl(&sb->dsp, 1);
-    sb_dsp_init(&sb->dsp, dspver, SB_SUBTYPE_DEFAULT, sb);
+    sb_dsp_init_creative(&sb->dsp, dspver, sb);
     sb_dsp_setdma16_supported(&sb->dsp, 1);
     sb->creative_mixer = 1;
     sb_ct1745_mixer_reset(sb);
@@ -6453,7 +6465,7 @@ sb_vibra16_pnp_init(UNUSED(const device_t *info))
     fm_driver_get_cs(FM_CQM, &sb->opl);
 
     sb_dsp_set_real_opl(&sb->dsp, 1);
-    sb_dsp_init(&sb->dsp, (info->local == SB_VIBRA16XV) ? SBAWE64_DSP_416 : SBAWE32_DSP_413, SB_SUBTYPE_DEFAULT, sb);
+    sb_dsp_init_creative(&sb->dsp, sb_dsp_lle_type(info, 0), sb);
     /* The ViBRA 16XV does 16-bit DMA through 8-bit DMA. */
     sb_dsp_setdma16_supported(&sb->dsp, info->local != SB_VIBRA16XV);
     sb->creative_mixer = 1;
@@ -6647,7 +6659,7 @@ sb_awe32_init(const device_t *info)
         fm_driver_get_cs(FM_YMF262, &sb->opl);
 
     sb_dsp_set_real_opl(&sb->dsp, 1);
-    sb_dsp_init(&sb->dsp, dspver, SB_SUBTYPE_DEFAULT, sb);
+    sb_dsp_init_creative(&sb->dsp, dspver, sb);
     sb_dsp_setaddr(&sb->dsp, addr);
     sb_dsp_setirq(&sb->dsp, device_get_config_int("irq"));
     sb_dsp_setdma8(&sb->dsp, device_get_config_int("dma"));
@@ -6783,8 +6795,7 @@ sb_awe32_pnp_init(const device_t *info)
     sb->opl_enabled = 1;
     fm_driver_get_cs(cqm ? FM_CQM : FM_YMF262, &sb->opl);
 
-    sb_dsp_init(&sb->dsp, (info->local >= SB_AWE64_VALUE) ?
-                SBAWE64_DSP_416 : SBAWE32_DSP_413, SB_SUBTYPE_DEFAULT, sb);
+    sb_dsp_init_creative(&sb->dsp, sb_dsp_lle_type(info, 0), sb);
     sb_dsp_setdma16_supported(&sb->dsp, 1);
     sb->creative_mixer = 1;
     sb_ct1745_mixer_reset(sb);
@@ -8199,6 +8210,22 @@ sb_awe32_close(void *priv)
     sb_close(sb);
 }
 
+/* Keep the UI's availability check and fixed-version device initializers
+   on the same effective firmware selection. */
+int
+sb_dsp_lle_type(const device_t *device, int selected)
+{
+    if (device->init == sb_16_init && device->local == FM_YMF289B)
+        return SBAWE32_DSP_413;
+    if (device->init == sb_vibra16_pnp_init)
+        return device->local == SB_VIBRA16XV ? SBAWE64_DSP_416 : SBAWE32_DSP_413;
+    if (device->init == sb_16_reply_mca_init)
+        return SB16_DSP_405;
+    if (device->init == sb_awe32_pnp_init)
+        return device->local >= SB_AWE64_VALUE ? SBAWE64_DSP_416 : SBAWE32_DSP_413;
+    return selected;
+}
+
 void
 sb_speed_changed(void *priv)
 {
@@ -8459,6 +8486,12 @@ static const device_config_t sb15_config[] = {
 };
 
 static const device_config_t sb2_config[] = {
+    {
+        .name           = "dsp_lle",
+        .description    = "Execute original DSP firmware (experimental)",
+        .type           = CONFIG_BINARY,
+        .default_int    = 0
+    },
     {
         .name           = "base",
         .description    = "Address",
@@ -8746,6 +8779,12 @@ static const device_config_t sb_pro_config[] = {
 
 static const device_config_t sb_pro_v2_config[] = {
     {
+        .name           = "dsp_lle",
+        .description    = "Execute original DSP firmware (experimental)",
+        .type           = CONFIG_BINARY,
+        .default_int    = 0
+    },
+    {
         .name           = "base",
         .description    = "Address",
         .type           = CONFIG_HEX16,
@@ -8890,6 +8929,12 @@ static const device_config_t sb_pro_mcv_config[] = {
 
 static const device_config_t sb_ct2720_config[] = {
     {
+        .name           = "dsp_lle",
+        .description    = "Execute original DSP firmware (experimental)",
+        .type           = CONFIG_BINARY,
+        .default_int    = 0
+    },
+    {
         .name           = "base",
         .description    = "SB Address (SW1-3)",
         .type           = CONFIG_HEX16,
@@ -9013,6 +9058,12 @@ static const device_config_t sb_ct2720_config[] = {
 };
 
 static const device_config_t sb_16_config[] = {
+    {
+        .name           = "dsp_lle",
+        .description    = "Execute original DSP firmware (experimental)",
+        .type           = CONFIG_BINARY,
+        .default_int    = 0
+    },
     {
         .name           = "base",
         .description    = "Address",
@@ -9400,6 +9451,12 @@ static const device_config_t sb_16_scsi2_config[] = {
 
 static const device_config_t sb_vibra16_config[] = {
     {
+        .name           = "dsp_lle",
+        .description    = "Execute original DSP firmware (experimental)",
+        .type           = CONFIG_BINARY,
+        .default_int    = 0
+    },
+    {
         .name           = "base",
         .description    = "Address",
         .type           = CONFIG_HEX16,
@@ -9552,6 +9609,12 @@ static const device_config_t sb_vibra16_config[] = {
 
 static const device_config_t sb_16_pnp_config[] = {
     {
+        .name           = "dsp_lle",
+        .description    = "Execute original DSP firmware (experimental)",
+        .type           = CONFIG_BINARY,
+        .default_int    = 0
+    },
+    {
         .name           = "control_pc_speaker",
         .description    = "Control PC speaker",
         .type           = CONFIG_BINARY,
@@ -9617,6 +9680,12 @@ static const device_config_t sb_16_pnp_config[] = {
 };
 
 static const device_config_t sb_vibra16_pnp_config[] = {
+    {
+        .name           = "dsp_lle",
+        .description    = "Execute original DSP firmware (experimental)",
+        .type           = CONFIG_BINARY,
+        .default_int    = 0
+    },
     {
         .name           = "control_pc_speaker",
         .description    = "Control PC speaker",
@@ -9706,6 +9775,12 @@ static const device_config_t sb_goldfinch_config[] = {
 
 static const device_config_t sb_32_pnp_config[] = {
     {
+        .name           = "dsp_lle",
+        .description    = "Execute original DSP firmware (experimental)",
+        .type           = CONFIG_BINARY,
+        .default_int    = 0
+    },
+    {
         .name           = "onboard_ram",
         .description    = "Memory size",
         .type           = CONFIG_SELECTION,
@@ -9786,6 +9861,12 @@ static const device_config_t sb_32_pnp_config[] = {
 };
 
 static const device_config_t sb_awe32_config[] = {
+    {
+        .name           = "dsp_lle",
+        .description    = "Execute original DSP firmware (experimental)",
+        .type           = CONFIG_BINARY,
+        .default_int    = 0
+    },
     {
         .name           = "base",
         .description    = "Address",
@@ -10021,6 +10102,12 @@ static const device_config_t sb_awe32_config[] = {
 
 static const device_config_t sb_awe32_pnp_config[] = {
     {
+        .name           = "dsp_lle",
+        .description    = "Execute original DSP firmware (experimental)",
+        .type           = CONFIG_BINARY,
+        .default_int    = 0
+    },
+    {
         .name           = "onboard_ram",
         .description    = "Memory size",
         .type           = CONFIG_SELECTION,
@@ -10101,6 +10188,12 @@ static const device_config_t sb_awe32_pnp_config[] = {
 };
 
 static const device_config_t sb_awe64_value_config[] = {
+    {
+        .name           = "dsp_lle",
+        .description    = "Execute original DSP firmware (experimental)",
+        .type           = CONFIG_BINARY,
+        .default_int    = 0
+    },
     {
         .name           = "onboard_ram",
         .description    = "Memory size",
@@ -10188,6 +10281,12 @@ static const device_config_t sb_awe64_value_config[] = {
 
 static const device_config_t sb_awe64_config[] = {
     {
+        .name           = "dsp_lle",
+        .description    = "Execute original DSP firmware (experimental)",
+        .type           = CONFIG_BINARY,
+        .default_int    = 0
+    },
+    {
         .name           = "onboard_ram",
         .description    = "Memory size",
         .type           = CONFIG_SELECTION,
@@ -10272,6 +10371,12 @@ static const device_config_t sb_awe64_config[] = {
 };
 
 static const device_config_t sb_awe64_gold_config[] = {
+    {
+        .name           = "dsp_lle",
+        .description    = "Execute original DSP firmware (experimental)",
+        .type           = CONFIG_BINARY,
+        .default_int    = 0
+    },
     {
         .name           = "onboard_ram",
         .description    = "Memory size",

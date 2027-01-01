@@ -1,0 +1,588 @@
+{
+  "format": "ct1748-native-diagnostics-1",
+  "date": "2026-12-20",
+  "reference_card": {
+    "board": "CT3990",
+    "chip": "CT1748-SBP",
+    "main_dsp": "4.13",
+    "csp_version": "1.0"
+  },
+  "method": "Synthetic volatile programs executed under Linux PIO. Complete code readback before rerun. Original firmware unchanged.",
+  "scope": "Settled host output reads and command writes, no nested or pending-event unmasking, no peripheral timing, DMA or audio validation.",
+  "groups": [
+    {
+      "name": "peripheral-read-holdout",
+      "capture_sha256": "f13199a69cef07c8cf11b12e442511f6ffb46cd1195f5c961ff4b3a143238077",
+      "native_source_sha256": "16de188eaee551cadfaa2db7a8fc720388a27e243535d12a2c121a7398a42b37",
+      "host_source_sha256": "096df1ee7ed32053cf30d2286ea2165e2ea0897905c3730b69f797625c7f840d",
+      "native_source_verification_capture_sha256": "18d1aab70c61971d7a93724d4f053cc2a62ba71fecd7528759d784fec2ee99aa",
+      "prediction_before_native_sha256": "3a951832645402315d8c94f5b09fdbcbcff738ec04ad682e92e204a0eacd43f3",
+      "program_window_readback": true,
+      "inactive_interrupt_source_bits": 0,
+      "cleanup": {
+        "inline_restored": true,
+        "restore_attempts": 1,
+        "final_reset": 0
+      },
+      "cases": [
+        {
+          "name": "mask_80_enable_1_publish_1_initial_0007_step_3_word_68830000",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "880008c0",
+            "88000b40",
+            "88000c40",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0007",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e80ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e4",
+            "62808088",
+            "a8080000",
+            "04003001",
+            "74050003",
+            "04002001",
+            "04298000",
+            "63808088",
+            "74090037",
+            "8c000ac0",
+            "a8080000",
+            "688e00ff",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14278,
+          "program_id": 41024,
+          "observed": {
+            "name": "mask_80_enable_1_publish_1_initial_0007_step_3_word_68830000",
+            "ready": 0,
+            "upload_status": 7,
+            "program_readback": true,
+            "reads": [
+              7,
+              10,
+              13,
+              16
+            ],
+            "commands": [
+              {
+                "data": 18,
+                "command": 128,
+                "reply": 19
+              },
+              {
+                "data": 19,
+                "command": 129,
+                "reply": 22
+              },
+              {
+                "data": 20,
+                "command": 35,
+                "reply": 25
+              },
+              {
+                "data": 21,
+                "command": 208,
+                "reply": 28
+              }
+            ]
+          }
+        },
+        {
+          "name": "mask_80_enable_1_publish_1_initial_00f1_step_7_word_eb630000",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "880008c0",
+            "88000b40",
+            "88000c40",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b00f1",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e80ff",
+            "eb630000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e4",
+            "62808088",
+            "a8080000",
+            "04003001",
+            "74050007",
+            "04002001",
+            "04298000",
+            "63808088",
+            "74090161",
+            "8c000ac0",
+            "a8080000",
+            "688e00ff",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14228,
+          "program_id": 41025,
+          "observed": {
+            "name": "mask_80_enable_1_publish_1_initial_00f1_step_7_word_eb630000",
+            "ready": 0,
+            "upload_status": 241,
+            "program_readback": true,
+            "reads": [
+              241,
+              248,
+              255,
+              6
+            ],
+            "commands": [
+              {
+                "data": 18,
+                "command": 128,
+                "reply": 13
+              },
+              {
+                "data": 19,
+                "command": 129,
+                "reply": 20
+              },
+              {
+                "data": 20,
+                "command": 35,
+                "reply": 27
+              },
+              {
+                "data": 21,
+                "command": 208,
+                "reply": 34
+              }
+            ]
+          }
+        },
+        {
+          "name": "mask_c0_enable_1_publish_0_initial_0020_step_2_word_68830000",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000840",
+            "88000a80",
+            "88000b80",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688ec0ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "63808088",
+            "a8080000",
+            "04003001",
+            "74050002",
+            "04002001",
+            "04298000",
+            "74090040",
+            "8c000a00",
+            "a8080000",
+            "688e00ff",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 12738,
+          "program_id": 41026,
+          "observed": {
+            "name": "mask_c0_enable_1_publish_0_initial_0020_step_2_word_68830000",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [
+              32,
+              32,
+              32,
+              32
+            ],
+            "commands": [
+              {
+                "data": 18,
+                "command": 128,
+                "reply": 40
+              },
+              {
+                "data": 19,
+                "command": 129,
+                "reply": 42
+              },
+              {
+                "data": 20,
+                "command": 35,
+                "reply": 44
+              },
+              {
+                "data": 21,
+                "command": 208,
+                "reply": 46
+              }
+            ]
+          }
+        },
+        {
+          "name": "mask_c0_enable_1_publish_0_initial_00ff_step_5_word_eb630000",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000840",
+            "88000a80",
+            "88000b80",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b00ff",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688ec0ff",
+            "eb630000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "63808088",
+            "a8080000",
+            "04003001",
+            "74050005",
+            "04002001",
+            "04298000",
+            "7409014f",
+            "8c000a00",
+            "a8080000",
+            "688e00ff",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 13465,
+          "program_id": 41027,
+          "observed": {
+            "name": "mask_c0_enable_1_publish_0_initial_00ff_step_5_word_eb630000",
+            "ready": 0,
+            "upload_status": 255,
+            "program_readback": true,
+            "reads": [
+              255,
+              255,
+              255,
+              255
+            ],
+            "commands": [
+              {
+                "data": 18,
+                "command": 128,
+                "reply": 19
+              },
+              {
+                "data": 19,
+                "command": 129,
+                "reply": 24
+              },
+              {
+                "data": 20,
+                "command": 35,
+                "reply": 29
+              },
+              {
+                "data": 21,
+                "command": 208,
+                "reply": 34
+              }
+            ]
+          }
+        },
+        {
+          "name": "mask_80_enable_0_publish_1_initial_0055_step_3_word_68830000",
+          "words": [
+            "88000200",
+            "88000480",
+            "88000580",
+            "88000680",
+            "88000780",
+            "88000880",
+            "88000b00",
+            "88000c00",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0055",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e80ff",
+            "88000440",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e4",
+            "62808088",
+            "a8080000",
+            "04003001",
+            "74050003",
+            "04002001",
+            "04298000",
+            "63808088",
+            "74090085",
+            "8c000a80",
+            "a8080000",
+            "688e00ff",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14072,
+          "program_id": 41028,
+          "observed": {
+            "name": "mask_80_enable_0_publish_1_initial_0055_step_3_word_68830000",
+            "ready": 0,
+            "upload_status": 85,
+            "program_readback": true,
+            "reads": [
+              85,
+              85,
+              85,
+              85
+            ],
+            "commands": [
+              {
+                "data": 18,
+                "command": 128,
+                "reply": 85
+              },
+              {
+                "data": 19,
+                "command": 129,
+                "reply": 85
+              },
+              {
+                "data": 20,
+                "command": 35,
+                "reply": 85
+              },
+              {
+                "data": 21,
+                "command": 208,
+                "reply": 85
+              }
+            ]
+          }
+        },
+        {
+          "name": "mask_40_enable_1_publish_1_initial_0010_step_2_word_eb630000",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000a40",
+            "88000b40",
+            "88000c40",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0010",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e40ff",
+            "eb630000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "04003001",
+            "74050002",
+            "04002001",
+            "04298000",
+            "63808088",
+            "74090030",
+            "8c0009c0",
+            "a8080000",
+            "688e00ff",
+            "a8080000",
+            "688e00ff",
+            "742b00e5",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14017,
+          "program_id": 41029,
+          "observed": {
+            "name": "mask_40_enable_1_publish_1_initial_0010_step_2_word_eb630000",
+            "ready": 0,
+            "upload_status": 16,
+            "program_readback": true,
+            "reads": [
+              16,
+              16,
+              16,
+              16
+            ],
+            "commands": [
+              {
+                "data": 18,
+                "command": 128,
+                "reply": 18
+              },
+              {
+                "data": 19,
+                "command": 129,
+                "reply": 20
+              },
+              {
+                "data": 20,
+                "command": 35,
+                "reply": 22
+              },
+              {
+                "data": 21,
+                "command": 208,
+                "reply": 24
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

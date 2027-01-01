@@ -1,0 +1,1028 @@
+{
+  "format": "ct1748-native-diagnostics-1",
+  "date": "2026-12-25",
+  "hardware": "CT3990, DSP 4.13, CT1748-SBP CSP 1.0",
+  "boot_id": "ee8ee1c6-5068-4c35-b793-b1d4733d7e98",
+  "evidence_directory": "ct1748-20261225/pending-command-20261225-rearm",
+  "evidence_sha256": {
+    "programs.json": "6da2a170f50f6fae0eea40489d4942cfd27e7bf0d54589e503d7442d8f5b95b3",
+    "probe.c": "266ed713c00adee6e321055064665847eff3283dab075ff2231650de2e92dd5a",
+    "test.py": "8ed7d844926e0d7242f115898787554196d7e61566ad5b6d7b8bb7df72ff5284",
+    "capture.txt": "ed523cb4c114ecefbc65f7dbea755f8c5dbb507a3f46c023f4b87c029ba18711",
+    "prediction-before-native.json": "3a32388d433dfbdad1f72cff65b4c36ebf0d1a9633681970c5800390aa75ccbd"
+  },
+  "writes_xy_data_ram": false,
+  "groups": [
+    {
+      "name": "pending-command-consumption-and-rearm",
+      "inactive_interrupt_source_bits": 0,
+      "program_window_readback": true,
+      "cleanup": {
+        "restored_program_ram": true,
+        "restore_attempts": 1,
+        "final_reset": 0,
+        "native_error": 0
+      },
+      "cases": [
+        {
+          "name": "consumed_once_without_new_command",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000b00",
+            "88000bc0",
+            "88000cc0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e80ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000a00",
+            "04003001",
+            "74050001",
+            "04002001",
+            "04298000",
+            "63808088",
+            "a8080000",
+            "688e80ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "688ec0ff",
+            "68830000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14168,
+          "program_id": 52736,
+          "observed": {
+            "name": "consumed_once_without_new_command",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "read",
+                "value": 33
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 33
+              },
+              {
+                "kind": "read",
+                "value": 33
+              }
+            ]
+          }
+        },
+        {
+          "name": "new_command_rearms_pending",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000b00",
+            "88000bc0",
+            "88000cc0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e80ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000a00",
+            "04003001",
+            "74050001",
+            "04002001",
+            "04298000",
+            "63808088",
+            "a8080000",
+            "688e80ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "688ec0ff",
+            "68830000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14168,
+          "program_id": 52737,
+          "observed": {
+            "name": "new_command_rearms_pending",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 33
+              },
+              {
+                "kind": "read",
+                "value": 34
+              }
+            ]
+          }
+        },
+        {
+          "name": "empty_enables_do_not_add_commands",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000b00",
+            "88000bc0",
+            "88000cc0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e80ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000a00",
+            "04003001",
+            "74050001",
+            "04002001",
+            "04298000",
+            "63808088",
+            "a8080000",
+            "688e80ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "688ec0ff",
+            "68830000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14168,
+          "program_id": 52738,
+          "observed": {
+            "name": "empty_enables_do_not_add_commands",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 32
+              }
+            ]
+          }
+        },
+        {
+          "name": "multiple_commands_still_one_each_round",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000b00",
+            "88000bc0",
+            "88000cc0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e80ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000a00",
+            "04003001",
+            "74050001",
+            "04002001",
+            "04298000",
+            "63808088",
+            "a8080000",
+            "688e80ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "688ec0ff",
+            "68830000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14168,
+          "program_id": 52739,
+          "observed": {
+            "name": "multiple_commands_still_one_each_round",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 33
+              },
+              {
+                "kind": "read",
+                "value": 34
+              }
+            ]
+          }
+        },
+        {
+          "name": "pending_and_live_commands_two_rounds",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000b00",
+            "88000bc0",
+            "88000cc0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e80ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000a00",
+            "04003001",
+            "74050001",
+            "04002001",
+            "04298000",
+            "63808088",
+            "a8080000",
+            "688e80ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "688ec0ff",
+            "68830000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14168,
+          "program_id": 52740,
+          "observed": {
+            "name": "pending_and_live_commands_two_rounds",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 32
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 36
+              },
+              {
+                "kind": "read",
+                "value": 37
+              }
+            ]
+          }
+        },
+        {
+          "name": "step_three_command_wraparound",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000b00",
+            "88000bc0",
+            "88000cc0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b00fa",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e80ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000a00",
+            "04003001",
+            "74050003",
+            "04002001",
+            "04298000",
+            "63808088",
+            "a8080000",
+            "688e80ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "688ec0ff",
+            "68830000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14278,
+          "program_id": 52741,
+          "observed": {
+            "name": "step_three_command_wraparound",
+            "ready": 0,
+            "upload_status": 250,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 250
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 253
+              },
+              {
+                "kind": "read",
+                "value": 0
+              }
+            ]
+          }
+        },
+        {
+          "name": "initially_live_then_pending_control",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000b00",
+            "88000bc0",
+            "88000cc0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0020",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688ec0ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000a00",
+            "04003001",
+            "74050001",
+            "04002001",
+            "04298000",
+            "63808088",
+            "a8080000",
+            "688e80ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "688ec0ff",
+            "68830000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14176,
+          "program_id": 52742,
+          "observed": {
+            "name": "initially_live_then_pending_control",
+            "ready": 0,
+            "upload_status": 32,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 35
+              },
+              {
+                "kind": "read",
+                "value": 36
+              }
+            ]
+          }
+        },
+        {
+          "name": "three_command_rounds_step_seven",
+          "words": [
+            "88000200",
+            "880004c0",
+            "880005c0",
+            "880006c0",
+            "880007c0",
+            "88000b00",
+            "88000bc0",
+            "88000cc0",
+            "c5636808",
+            "688e00ff",
+            "eb620000",
+            "6821d9ff",
+            "742b0083",
+            "04002001",
+            "04298000",
+            "63808088",
+            "688e80ff",
+            "68830000",
+            "88000480",
+            "688e00ff",
+            "742b00e1",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e2",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e3",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "741d0001",
+            "8c000a00",
+            "04003001",
+            "74050007",
+            "04002001",
+            "04298000",
+            "63808088",
+            "a8080000",
+            "688e80ff",
+            "68830000",
+            "63808088",
+            "a8080000",
+            "688ec0ff",
+            "68830000",
+            "a8080000",
+            "688e00ff",
+            "742b00e6",
+            "62808088",
+            "a8080000",
+            "688e00ff",
+            "742b00e7",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 14363,
+          "program_id": 52743,
+          "observed": {
+            "name": "three_command_rounds_step_seven",
+            "ready": 0,
+            "upload_status": 131,
+            "program_readback": true,
+            "reads": [],
+            "host_sequence": [
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 131
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 138
+              },
+              {
+                "kind": "exchange",
+                "data": 0,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "exchange",
+                "data": 1,
+                "command": 35
+              },
+              {
+                "kind": "read",
+                "value": 145
+              },
+              {
+                "kind": "read",
+                "value": 152
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

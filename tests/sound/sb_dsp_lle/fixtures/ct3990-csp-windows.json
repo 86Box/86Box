@@ -1,0 +1,54 @@
+{
+  "reference": "Creative CT3990, CT1748-SBP, DSP 4.13, CSP 1.0",
+  "method": "Native PIO replay of inspected original driver memory probes, under Debian Linux; no Windows driver was loaded",
+  "nt_driver": {
+    "archive": "AWENTPNP.EXE",
+    "source": "https://apajalista.net/id?id=49870",
+    "file": "CSPMANNT.SYS",
+    "sha256": "f5fa3102b8586e69cd607e77fdf66d766da4227d0595e327ff185ef0e043b190",
+    "image_base": "0x10000",
+    "probe_address": "0x107a1"
+  },
+  "early_driver": {
+    "archive": "SB16WU.ZIP / sb16wu.exe",
+    "source": "https://files.mpoli.fi/hardware/SOUND/CLABS/SB16WU.ZIP",
+    "file": "CSP.SYS",
+    "version": "1.09.06",
+    "sha256": "af1e6d52cecc49cbe5e884f6a706c6dd7c74b3fc0ab34558993dc6af65e17c5d",
+    "probe_file_offset": "0xca4"
+  },
+  "result": {
+    "nt": {
+      "before": [
+        0,
+        16,
+        0,
+        68
+      ],
+      "complement": [
+        255,
+        239,
+        255,
+        187
+      ],
+      "restore": [
+        0,
+        16,
+        0,
+        68
+      ],
+      "pass": true
+    },
+    "early_win31": {
+      "before": 0,
+      "after_complement": 0,
+      "after_restore": 0,
+      "pass": false
+    },
+    "restored": true,
+    "restore_attempts": 1,
+    "final_reset": 0,
+    "error": 0
+  },
+  "limits": "Memory probe only; does not establish Windows installation, CSP execution or audio compatibility. Early held-mode single-byte probe fails on both this physical card and the model."
+}

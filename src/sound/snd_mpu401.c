@@ -1329,6 +1329,10 @@ void
 mpu401_write(uint16_t addr, uint8_t val, void *priv)
 {
     mpu_t *mpu = (mpu_t *) priv;
+    if (mpu->uart_write) {
+        mpu->uart_write(mpu->uart_priv, addr & 1, val);
+        return;
+    }
 
     cycles -= io_delay;
 
@@ -1353,6 +1357,8 @@ uint8_t
 mpu401_read(uint16_t addr, void *priv)
 {
     mpu_t  *mpu = (mpu_t *) priv;
+    if (mpu->uart_read)
+        return mpu->uart_read(mpu->uart_priv, addr & 1);
     uint8_t ret = 0;
 
     cycles -= io_delay;
@@ -1706,6 +1712,20 @@ mpu401_set_status_clear(mpu_t *mpu, uint8_t mask)
 }
 
 void
+mpu401_set_uart_backend(mpu_t *mpu, uint8_t (*read)(void *, uint8_t),
+                       void (*write)(void *, uint8_t, uint8_t), void (*reset)(void *), void *priv)
+{
+    /* Keep bus/PnP decoding on mpu_t; a card MCU may own the UART hardware.
+       Its serial input is registered once by the owning card. */
+    midi_in_handler(0, MPU401_InputMsg, MPU401_InputSysex, MPU401_InputQueueRemain, mpu);
+    midi_tx_reset(&mpu->tx);
+    mpu->uart_read = read;
+    mpu->uart_write = write;
+    mpu->uart_reset = reset;
+    mpu->uart_priv = priv;
+}
+
+void
 mpu401_change_addr(mpu_t *mpu, uint16_t addr)
 {
     if (mpu == NULL)
@@ -1881,6 +1901,10 @@ mpu401_pc98_write(uint16_t port, uint8_t value, void *priv)
 void
 mpu401_reset(mpu_t *mpu)
 {
+    if (mpu->uart_reset) {
+        mpu->uart_reset(mpu->uart_priv);
+        return;
+    }
     timer_disable(&mpu->mpu401_eoi_callback);
     MPU401_ClrQueue(mpu);
     MPU401_Reset(mpu);
