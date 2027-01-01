@@ -2128,11 +2128,14 @@ x86_int_sw_rm(int num)
     if (cpu_state.abrt)
         return 1;
 
-    /* The program sees VIF as its IF, and IOPL 3, as with PUSHF; IRET takes
-       VIF back from there */
-    pushed = (cpu_state.flags & ~I_FLAG) | 0x3000;
-    if (cpu_state.eflags & VIF_FLAG)
-        pushed |= I_FLAG;
+    /* Below IOPL 3 the program sees VIF as its IF, and IOPL 3, as with PUSHF;
+       IRET takes VIF back from there */
+    pushed = cpu_state.flags;
+    if (IOPL != 3) {
+        pushed = (pushed & ~I_FLAG) | 0x3000;
+        if (cpu_state.eflags & VIF_FLAG)
+            pushed |= I_FLAG;
+    }
     writememw(ss, ((SP - 2) & 0xFFFF), pushed);
 
     if (cpu_state.abrt)
@@ -2146,7 +2149,10 @@ x86_int_sw_rm(int num)
 
     SP -= 6;
 
-    cpu_state.eflags &= ~VIF_FLAG;
+    if (IOPL == 3)
+        cpu_state.flags &= ~I_FLAG;
+    else
+        cpu_state.eflags &= ~VIF_FLAG;
     cpu_state.flags &= ~T_FLAG;
     cpu_state.pc = new_pc;
     cpu_use_exec ? loadcs(new_cs) : loadcs_2386(new_cs);
