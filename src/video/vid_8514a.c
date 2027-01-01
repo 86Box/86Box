@@ -230,6 +230,8 @@ ibm8514_log(void *priv, const char *format, ...)
             case 0x1f:                                                                                 \
                 if (dev->bpp)                                                                          \
                     dest_dat = SATURATE_W((src_dat + dest_dat) >> 1);                                  \
+                else if (ATI_GRAPHICS_ULTRA && ((src_dat + dest_dat) > 0xff)) /*measured on a card*/   \
+                    dest_dat = 0xff;                                                                   \
                 else                                                                                   \
                     dest_dat = SATURATE_B((src_dat + dest_dat) >> 1);                                  \
                 break;                                                                                 \

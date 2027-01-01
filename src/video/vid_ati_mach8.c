@@ -393,6 +393,17 @@ mach_frgd_sel(mach_t *mach, ibm8514_t *dev)
     return sel;
 }
 
+/* Graphics Ultra (measured on a real card; Mach32 guide, PATT_DATA): a linear monochrome
+   pattern is PATT_LENGTH + 1 bits taken from PATT_DATA_10 onward, starting at PATT_INDEX and
+   not aligned to the destination. The low byte of a word comes first, bit 7 of a byte first. */
+static int
+mach_mono_patt_bit(mach_t *mach, int i)
+{
+    int pos = (mach->accel.patt_idx + i) % (mach->accel.patt_len + 1);
+
+    return (mach->accel.mono_pattern_normal[pos >> 3] >> (7 - (pos & 7))) & 1;
+}
+
 static void
 mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint32_t cpu_dat, UNUSED(svga_t *svga), mach_t *mach, ibm8514_t *dev)
 {
@@ -420,6 +431,8 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
     int16_t       clip_r    = dev->accel.clip_right;
     int           compat_scan = 0;
     int           x_mask      = -1;
+    int           dl_poly     = 0;
+    int           dl_poly_x   = 0;
     uint32_t      scan_pitch  = 0;
     uint32_t      scan_offset = 0;
 
@@ -1242,6 +1255,8 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                             mix = mach->accel.mono_pattern[dev->accel.dy & 7][dev->accel.dx & 7];
                         else if ((dev->accel_bpp == 24) && (frgd_sel == 5))
                             mix = 0x01;
+                        else if (ATI_GRAPHICS_ULTRA) /*every row starts at PATT_INDEX*/
+                            mix = mach_mono_patt_bit(mach, dev->accel.sx);
                         else {
                             if (!dev->accel.temp_cnt) {
                                 dev->accel.temp_cnt = 8;
@@ -1529,7 +1544,7 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                            position at its end: TEST.COM's next host-data blit starts there. */
                         if (mach->accel.dp_config != 0x6011) {
                             if ((mono_src == 2) || (mono_src == 3) || (mach->accel.dp_config & 0x02) ||
-                                (frgd_sel == 3) || (bkgd_sel == 3))
+                                (!ATI_GRAPHICS_ULTRA && ((frgd_sel == 3) || (bkgd_sel == 3))))
                                 return;
                         }
                         if ((mono_src == 1) && (frgd_sel == 5) && (dev->accel_bpp == 24))
@@ -1546,6 +1561,9 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
             /* 8514/A-compatible pitch (reset by 4AE8h or MEM_CNTL, left by a GE_PITCH write) plots X
                modulo 1024 (ATI guide pp. 8-21, 8-22): TEST.COM sequence 2 sub-test 22 on the real card. */
             x_mask = ((ATI_GRAPHICS_ULTRA || ATI_8514A_ULTRA) && mach->accel.compat_pitch) ? 0x3ff : -1;
+            /* Graphics Ultra (measured on a real card, as on the 8514/A path): LINEDRAW_OPT bit 1 is POLY_MODE, a
+               boundary line writing the last pixel of each scan line it crosses, X clamped to the left scissor. */
+            dl_poly = ATI_GRAPHICS_ULTRA && (mach->accel.linedraw_opt & 0x02);
             if (!cpu_input) {
                 dev->accel.cx = dev->accel.cur_x;
                 dev->accel.cy = dev->accel.cur_y;
@@ -1771,6 +1789,9 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                                 break;
                         }
 
+                        dl_poly_x = dev->accel.cx;
+                        if (dl_poly && (dev->accel.cx < clip_l))
+                            dev->accel.cx = clip_l;
                         if ((dev->accel.cx >= clip_l) &&
                             (dev->accel.cx <= clip_r) &&
                             (dev->accel.cy >= clip_t) &&
@@ -1803,14 +1824,14 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                                         break;
                                 }
 
-                                if (mach->accel.linedraw_opt & 0x02) {
+                                if ((mach->accel.linedraw_opt & 0x02) && !dl_poly) {
                                     READ(mach->accel.src_ge_offset + (dev->accel.cy * mach->accel.src_pitch) + (dev->accel.cx & x_mask), poly_src);
                                     poly_src = ((poly_src & rd_mask) == rd_mask);
                                     if (poly_src)
                                         mach->accel.poly_fill ^= 1;
                                 }
 
-                                if (mach->accel.poly_fill || !(mach->accel.linedraw_opt & 0x02)) {
+                                if (dl_poly || mach->accel.poly_fill || !(mach->accel.linedraw_opt & 0x02)) {
                                     READ(mach->accel.dst_ge_offset + (dev->accel.cy * mach->accel.dst_pitch) + (dev->accel.cx & x_mask), dest_dat);
 
                                     switch (compare_mode) {
@@ -1852,7 +1873,8 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                                         dest_dat = (dest_dat & wrt_mask) | (old_dest_dat & ~wrt_mask);
                                     }
 
-                                    if (mach->accel.dp_config & 0x10) {
+                                    if ((mach->accel.dp_config & 0x10) &&
+                                        (!dl_poly || (dev->accel.sx >= mach->accel.width) || (mach->accel.err >= 0))) {
                                         if (mach->accel.linedraw_opt & 0x04) {
                                             if (dev->accel.sx < mach->accel.width) {
                                                 WRITE(mach->accel.dst_ge_offset + (dev->accel.cy * mach->accel.dst_pitch) + (dev->accel.cx & x_mask), dest_dat);
@@ -1866,6 +1888,8 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                         } else if (ATI_MACH32)
                             mach->accel.clip_overrun = ((mach->accel.clip_overrun + 1) & 0x0f);
 
+                        if (dl_poly)
+                            dev->accel.cx = dl_poly_x;
                         if (dev->accel.sx >= mach->accel.width) {
                             if (cpu_input) {
                                 dev->force_busy = 0;
@@ -2045,6 +2069,9 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                                 break;
                         }
 
+                        dl_poly_x = dev->accel.cx;
+                        if (dl_poly && (dev->accel.cx < clip_l))
+                            dev->accel.cx = clip_l;
                         if ((dev->accel.cx >= clip_l) &&
                             (dev->accel.cx <= clip_r) &&
                             (dev->accel.cy >= clip_t) &&
@@ -2077,14 +2104,14 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                                         break;
                                 }
 
-                                if (mach->accel.linedraw_opt & 0x02) {
+                                if ((mach->accel.linedraw_opt & 0x02) && !dl_poly) {
                                     READ(mach->accel.src_ge_offset + (dev->accel.cy * mach->accel.src_pitch) + (dev->accel.cx & x_mask), poly_src);
                                     poly_src = ((poly_src & rd_mask) == rd_mask);
                                     if (poly_src)
                                         mach->accel.poly_fill ^= 1;
                                 }
 
-                                if (mach->accel.poly_fill || !(mach->accel.linedraw_opt & 0x02)) {
+                                if (dl_poly || mach->accel.poly_fill || !(mach->accel.linedraw_opt & 0x02)) {
                                     READ(mach->accel.dst_ge_offset + (dev->accel.cy * mach->accel.dst_pitch) + (dev->accel.cx & x_mask), dest_dat);
 
                                     switch (compare_mode) {
@@ -2140,6 +2167,8 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                         } else if (ATI_MACH32)
                             mach->accel.clip_overrun = ((mach->accel.clip_overrun + 1) & 0x0f);
 
+                        if (dl_poly)
+                            dev->accel.cx = dl_poly_x;
                         if (dev->accel.sx >= mach->accel.width) {
                             if (cpu_input) {
                                 dev->force_busy = 0;
@@ -2192,7 +2221,7 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                every pixel. Take the data path, the pitch and the offset from the
                8514/A side whenever the extended one has no draw enabled. */
             /* Graphics Ultra (measured on a real card): only the order of the DP_CONFIG and FRGD_MIX writes decides. */
-            compat_scan = mach->accel.dp_compat && !(mach->accel.dp_config & 0x10);
+            compat_scan = mach->accel.dp_compat && (ATI_GRAPHICS_ULTRA || !(mach->accel.dp_config & 0x10));
             if (compat_scan) {
                 frgd_sel    = dev->accel.frgd_sel;
                 bkgd_sel    = dev->accel.bkgd_sel;
@@ -2440,7 +2469,7 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
             if (mono_src == 1) {
                 count               = mach->accel.width;
                 mix_dat             = mach->accel.mono_pattern_normal[0];
-                dev->accel.temp_cnt = 8; /*Graphics Ultra: pattern bit number*/
+                dev->accel.temp_cnt = ATI_GRAPHICS_ULTRA ? 0 : 8; /*Graphics Ultra: pattern bit number*/
             }
 
 
@@ -2450,6 +2479,10 @@ mach_accel_start(int cmd_type, int cpu_input, int count, uint32_t mix_dat, uint3
                         mix = 1;
                         break;
                     case 1:
+                        if (ATI_GRAPHICS_ULTRA) {
+                            mix = mach_mono_patt_bit(mach, dev->accel.temp_cnt++);
+                            break;
+                        }
                         if (!dev->accel.temp_cnt) {
                             dev->accel.temp_cnt = 8;
                             mix_dat >>= 8;
@@ -5138,8 +5171,9 @@ mach_accel_out_fifo(mach_t *mach, svga_t *svga, ibm8514_t *dev, uint16_t port, u
         case 0xc6ee:
             mach_log(mach->log, "C6EE.\n");
             /* Graphics Ultra (measured on a real card; Mach32 guide, EXT_SHORT_STROKE): two IBM
-               short stroke vectors, bits 15:8 first, each drawn as an extended degree-mode line
-               with the DP_CONFIG data path - colour patterns included. A move vector only moves. */
+               short stroke vectors, bits 15:8 first, each drawn as an extended line with the DP_CONFIG
+               data path - colour patterns included. The direction bits take LINEDRAW_OPT's DIR_TYPE:
+               degrees with bit 3 set, octant bits (YDIR, YMAJOR, XDIR) with it clear. A move vector only moves. */
             if (len == 2) {
                 uint16_t opt = mach->accel.linedraw_opt;
 
@@ -5155,7 +5189,7 @@ mach_accel_out_fifo(mach_t *mach, svga_t *svga, ibm8514_t *dev, uint16_t port, u
                         dev->accel.cur_y = (dev->accel.cur_y + (sy[ssv >> 5] * n)) & 0x7ff;
                         continue;
                     }
-                    mach->accel.linedraw_opt = (opt & ~0xe8) | (ssv & 0xe0) | 0x08;
+                    mach->accel.linedraw_opt = (opt & ~0xe0) | (ssv & 0xe0);
                     mach->accel.bres_count   = n;
                     mach->accel.cmd_type     = 1;
                     dev->data_available      = 0;
@@ -6016,7 +6050,9 @@ mach_accel_in_call(uint16_t port, mach_t *mach, svga_t *svga, ibm8514_t *dev, in
         case 0x42e8:
         case 0x42e9:
             if (!(port & 1)) {
-                if ((dev->subsys_cntl & INT_VSY) && !(dev->subsys_stat & INT_VSY)) {
+                /* SUBSYS_CNTL bit 0 is VBLANK_ACK, not an enable; on the Graphics Ultra the status
+                   bit is set only by the vertical blank itself (ATI guide p. 8-18, M8A2 on a card). */
+                if (!ATI_GRAPHICS_ULTRA && (dev->subsys_cntl & INT_VSY) && !(dev->subsys_stat & INT_VSY)) {
                     if (ATI_MACH32) {
                         if (dev->vc == svga->dispend)
                             temp |= INT_VSY;
@@ -7935,6 +7971,12 @@ mach_combo_vblank_start(void *priv)
 }
 
 static void
+mach_vga_vblank_start(svga_t *svga)
+{
+    mach_vblank_start((mach_t *) svga->priv, svga);
+}
+
+static void
 ati8514_vblank_start(void *priv)
 {
     svga_t *svga = (svga_t *) priv;
@@ -8574,6 +8616,9 @@ mach8_init(const device_t *info)
 
     dev->accel_out_fifo       = mach_combo_accel_out_fifo;
     dev->vblank_start         = mach_combo_vblank_start;
+    /* The Graphics Ultra latches VBLANK in SUBSYS_STAT while the VGA side drives the display too. */
+    if (ATI_GRAPHICS_ULTRA)
+        svga->vblank_start = mach_vga_vblank_start;
 
     svga->adv_flags |= FLAG_PANNING_ATI;
     for (int i = 0; i < 9; i++)
