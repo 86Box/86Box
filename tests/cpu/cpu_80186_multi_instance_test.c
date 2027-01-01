@@ -22,6 +22,7 @@
 #include <86box/io.h>
 #include <86box/i8018x.h>
 #include "cpu.h"
+#include <86box/pic.h>
 
 /* Minimal standalone stubs when linking without full 86Box. */
 #ifndef TEST_FULL_LINK
@@ -360,7 +361,141 @@ main(void)
     CHECK(cpu_state.seg_cs.base == 0x08000u);
     CHECK(cpu_state.flags == 0x0246u);
 
+    /* Verify alignment contract for dynamically allocated 808x CPUs. */
+    CHECK(((uintptr_t) cpu_a % _Alignof(x86_cpu_t)) == 0);
+    CHECK(((uintptr_t) cpu_b % _Alignof(x86_cpu_t)) == 0);
+
+    /* Verify mid-REP MOVSB interrupt restart IP and completion across bus NMI,
+       direct NMI, and direct interrupt injection (plus odd-sized malloc skew). */
+    ba->ram[0x100] = 0xf3; /* REP */
+    ba->ram[0x101] = 0xa4; /* MOVSB */
+    ba->ram[0x102] = 0xf4; /* HLT */
+    memcpy(ba->ram + 4 * 0x20, ba->ram + 4 * 2, 4);
+    void *skew_ptrs[3] = { NULL, NULL, NULL };
+    for (int k = 0; k < 3; k++) {
+        skew_ptrs[k] = malloc(17);
+        x86_cpu_t *c = x86_808x_create(&cfg, &bus_a);
+        CHECK(c != NULL);
+        CHECK(((uintptr_t) c % _Alignof(x86_cpu_t)) == 0);
+        c->_state.seg_cs.seg  = 0;
+        c->_state.seg_cs.base = 0;
+        c->_state.seg_ds.seg  = 0;
+        c->_state.seg_ds.base = 0;
+        c->_state.seg_es.seg  = 0;
+        c->_state.seg_es.base = 0;
+        c->_state.seg_ss.seg  = 0;
+        c->_state.seg_ss.base = 0;
+        c->_state.flags       = 0x202;
+        c->_state.regs[1].w   = 32;     /* CX */
+        c->_state.regs[4].w   = 0x4000; /* SP */
+        c->_state.regs[6].w   = 0x2000; /* SI */
+        c->_state.regs[7].w   = 0x3000; /* DI */
+        memset(ba->ram + 0x2000, 0x55, 32);
+        memset(ba->ram + 0x3000, 0, 32);
+        ba->nmi_line = 0;
+        x86_808x_set_ip(c, 0x100);
+        x86_808x_exec(c, 130);
+        unsigned left = c->_state.regs[1].w;
+        CHECK(c->_x808x.repeating && c->_x808x.in_rep && left > 0 && left < 32);
+        if (k == 0)
+            ba->nmi_line = 1;
+        else if (k == 1)
+            x86_808x_nmi(c);
+        else
+            x86_808x_interrupt(c, 0x20);
+        x86_808x_exec(c, 1800);
+        CHECK(b_read_mem_w(0x4000 - 6, ba) == 0x0100u);
+        CHECK(c->_state.regs[1].w == 0u);
+        CHECK(memcmp(ba->ram + 0x2000, ba->ram + 0x3000, 32) == 0);
+        x86_808x_destroy(c);
+    }
+    for (int k = 0; k < 3; k++)
+        free(skew_ptrs[k]);
+
+    /* Verify direct NMI/INT wake-up from HLT resumes at IP after HLT. */
+    ba->ram[0x100] = 0xf4; /* HLT */
+    ba->ram[0x101] = 0xb8; /* MOV AX, 0x1234 */
+    ba->ram[0x102] = 0x34;
+    ba->ram[0x103] = 0x12;
+    ba->ram[0x104] = 0xf4; /* HLT */
+    for (int k = 0; k < 2; k++) {
+        x86_cpu_t *c = x86_808x_create(&cfg, &bus_a);
+        CHECK(c != NULL);
+        CHECK(((uintptr_t) c % _Alignof(x86_cpu_t)) == 0);
+        c->_state.seg_cs.seg  = 0;
+        c->_state.seg_cs.base = 0;
+        c->_state.seg_ss.seg  = 0;
+        c->_state.seg_ss.base = 0;
+        c->_state.flags       = 0x202;
+        c->_state.regs[0].w   = 0;
+        c->_state.regs[4].w   = 0x4000;
+        ba->nmi_line = 0;
+        x86_808x_set_ip(c, 0x100);
+        x86_808x_exec(c, 60);
+        CHECK(c->_x808x.repeating && c->_x808x.in_rep == 0);
+        if (k == 0)
+            x86_808x_nmi(c);
+        else
+            x86_808x_interrupt(c, 0x20);
+        x86_808x_exec(c, 200);
+        CHECK(b_read_mem_w(0x4000 - 6, ba) == 0x0101u);
+        CHECK(c->_state.regs[0].w == 0x1234u);
+        x86_808x_destroy(c);
+    }
+
+    /* Verify NEC V20/V30 ES: REP MOVSB (3-byte prefix+opcode) rewinds IP by 3. */
+    x86_808x_config_t nec_cfg = cfg;
+    nec_cfg.is_nec = 1;
+    ba->ram[0x100] = 0x26; /* ES: */
+    ba->ram[0x101] = 0xf3; /* REP */
+    ba->ram[0x102] = 0xa4; /* MOVSB */
+    ba->ram[0x103] = 0xf4; /* HLT */
+    for (int k = 0; k < 2; k++) {
+        x86_cpu_t *c = x86_808x_create(&nec_cfg, &bus_a);
+        CHECK(c != NULL);
+        CHECK(((uintptr_t) c % _Alignof(x86_cpu_t)) == 0);
+        c->_state.seg_cs.seg  = 0;
+        c->_state.seg_cs.base = 0;
+        c->_state.seg_ds.seg  = 0;
+        c->_state.seg_ds.base = 0;
+        c->_state.seg_es.seg  = 0;
+        c->_state.seg_es.base = 0;
+        c->_state.seg_ss.seg  = 0;
+        c->_state.seg_ss.base = 0;
+        c->_state.flags       = 0x202;
+        c->_state.regs[1].w   = 32;
+        c->_state.regs[4].w   = 0x4000;
+        c->_state.regs[6].w   = 0x2000;
+        c->_state.regs[7].w   = 0x3000;
+        memset(ba->ram + 0x2000, 0xA5, 32);
+        memset(ba->ram + 0x3000, 0, 32);
+        ba->nmi_line = 0;
+        x86_808x_set_ip(c, 0x100);
+        x86_808x_exec(c, 130);
+        unsigned left = c->_state.regs[1].w;
+        CHECK(c->_x808x.repeating && c->_x808x.in_rep && c->_x808x.ovr_seg != NULL && left > 0 && left < 32);
+        if (k == 0)
+            x86_808x_nmi(c);
+        else
+            x86_808x_interrupt(c, 0x20);
+        x86_808x_exec(c, 1800);
+        CHECK(b_read_mem_w(0x4000 - 6, ba) == 0x0100u);
+        CHECK(c->_state.regs[1].w == 0u);
+        CHECK(memcmp(ba->ram + 0x2000, ba->ram + 0x3000, 32) == 0);
+        x86_808x_destroy(c);
+    }
+
+    /* Verify standalone PCB ext_ack does not clobber host PIC pending state. */
+    cascade = 0;
+    pic.int_pending = 1;
+    CHECK(pic_any_pending() == 1);
+    i8018x_pcb_set_ext_ack(ba->pcb, 0, b_int_ack, ba);
+    CHECK(pic_any_pending() == 1);
+    x86_808x_attach_i8018x_pcb(cpu_a, NULL);
     i8018x_pcb_destroy_standalone(ba->pcb);
+    CHECK(pic_any_pending() == 1);
+    pic.int_pending = 0;
+
     i8018x_pcb_destroy_standalone(bb->pcb);
     x86_808x_destroy(cpu_a);
     x86_808x_destroy(cpu_b);
@@ -372,7 +507,6 @@ main(void)
 }
 
 /* --- Minimal host stubs for standalone linking --- */
-#include <86box/pic.h>
 #include <86box/timer.h>
 #include <stdarg.h>
 

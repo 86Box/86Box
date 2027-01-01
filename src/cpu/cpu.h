@@ -1137,6 +1137,7 @@ extern int        cpu_get_count(void);
 extern void       cpu_switch(x86_cpu_t *target);
 extern x86_cpu_t *cpu_ap_create(int ap_index, uint8_t lapic_id);
 extern void       cpu_ap_reset(x86_cpu_t *ap, int hard);
+extern void       cpu_reset_descriptor_tables(x86_cpu_t *cpu, int reset_all);
 extern void       cpu_ap_destroy_all(void);
 extern void       cpu_notify_irq(uint8_t lapic_index);
 extern void       cpu_notify_irq_all(void);

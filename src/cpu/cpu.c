@@ -195,13 +195,13 @@ cpu_ap_create(int ap_index, uint8_t lapic_id)
     if (cpu_instances[ap_index] != NULL)
         return cpu_instances[ap_index];
 
-    ap = (x86_cpu_t *) calloc(1, sizeof(x86_cpu_t));
+    ap = x86_cpu_alloc();
     if (ap == NULL)
         return NULL;
 
     mmu = cpu_mmu_alloc();
     if (mmu == NULL) {
-        free(ap);
+        x86_cpu_free(ap);
         return NULL;
     }
 
@@ -327,9 +327,33 @@ cpu_ap_create(int ap_index, uint8_t lapic_id)
 }
 
 void
+cpu_reset_descriptor_tables(x86_cpu_t *cpu, int reset_all)
+{
+    if (cpu == NULL)
+        return;
+
+    memset(&cpu->_idt, 0, sizeof(cpu->_idt));
+    cpu->_idt.limit = cpu->_is386 ? 0x03ff : 0xffff;
+
+    if (cpu->_is586 || reset_all) {
+        /* Pentium on (and AP / full table reset): GDTR and IDTR base 0,
+           limit FFFFh; LDTR and TR selector 0, base 0, limit FFFFh. */
+        if (cpu->_is586 || !cpu->_is386)
+            cpu->_idt.limit = 0xffff;
+        memset(&cpu->_gdt, 0, sizeof(cpu->_gdt));
+        cpu->_gdt.limit = 0xffff;
+        memset(&cpu->_ldt, 0, sizeof(cpu->_ldt));
+        cpu->_ldt.limit = 0xffff;
+        memset(&cpu->_seg_tr, 0, sizeof(cpu->_seg_tr));
+        cpu->_seg_tr.limit = 0xffff;
+    }
+}
+
+void
 cpu_ap_reset(x86_cpu_t *ap, int hard)
 {
     x86_cpu_t *saved;
+    uint32_t   saved_smbase;
 
     if (ap == NULL)
         return;
@@ -337,6 +361,7 @@ cpu_ap_reset(x86_cpu_t *ap, int hard)
     saved = cpu_cur;
     cpu_switch(ap);
 
+    saved_smbase = ap->_state._smbase;
     memset(&ap->_state, 0, sizeof(ap->_state));
     ap->_state.seg_cs.seg        = 0xf000;
     ap->_state.seg_cs.base       = 0xffff0000;
@@ -363,24 +388,65 @@ cpu_ap_reset(x86_cpu_t *ap, int hard)
     ap->_state.pc                = 0xfff0;
     ap->_state.flags             = 0x0002;
     ap->_state.CR0.l             = 0x60000010;
-    ap->_cur_status              = 0;
-    ap->_use32                   = 0;
-    ap->_stack32                 = 0;
-    ap->_nmi_enable              = 1;
-    ap->_cr2                     = 0;
-    ap->_cr3                     = 0;
-    ap->_cr4                     = 0;
+    if (ap->_cpu_s != NULL)
+        ap->_state.regs[2].l = ap->_cpu_s->edx_reset;
+    ap->_cur_status = 0;
+#ifdef USE_DYNAREC
+    ap->_cur_status |= CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTFLATES | CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDESS | CPU_STATUS_NOTWIDE0DS | CPU_STATUS_NOTWIDE0SS;
+#endif
+    ap->_codegen_flat_ds        = 0;
+    ap->_codegen_flat_ss        = 0;
+    ap->_codegen_flat_es        = 0;
+    ap->_codegen_wide_ds        = 0;
+    ap->_codegen_wide_ss        = 0;
+    ap->_use32                  = 0;
+    ap->_stack32                = 0;
+    ap->_oldcpl                 = 0;
+    ap->_cpl_override           = 0;
+    ap->_trap                   = 0;
+    ap->_in_lock                = 0;
+    ap->_alt_access             = 0;
+    ap->_end_block_after_ins    = 0;
+    ap->_rf_flag_no_clear       = 0;
+    ap->_prefetch_prefixes      = 0;
+    ap->_cpu_old_paging         = 0;
+    ap->_nmi_enable             = 1;
+    ap->_fpu_ferr               = 0;
+    ap->_fpu_ignne              = 0;
+    ap->_cgate16                = 0;
+    ap->_cgate32                = 0;
+    ap->_cgate_task             = 0;
+    ap->_call_far_a_pending     = 0;
+    memset(&ap->_call_gate_undo, 0, sizeof(ap->_call_gate_undo));
+    ap->_cr2                    = 0;
+    ap->_cr3                    = 0;
+    ap->_cr4                    = 0;
     memset(ap->_dr, 0, sizeof(ap->_dr));
-    ap->_dr[6] = 0xffff0ff0;
-    ap->_dr[7] = 0x00000400;
-    ap->_gdt.limit = 0xffff;
-    ap->_idt.limit = 0xffff;
-    ap->_ldt.limit = 0xffff;
-    ap->_seg_tr.limit = 0xffff;
+    ap->_dr[6]                  = (ap->_is586 || !ap->_is386) ? 0xffff0ff0 : 0xffff1ff0;
+    ap->_dr[7]                  = 0x00000400;
+    cpu_reset_descriptor_tables(ap, 1);
+    ap->_smm._in_sys            = 0;
+    ap->_smm._smi_latched       = 0;
+    ap->_smm._smm_in_hlt        = 0;
+    ap->_smm._smi_block         = 0;
+    ap->_smm._smm_rsm_restart   = 0;
+    /* Preserve irq (cleared only by the CPU loop once interrupt sources read
+       empty), link_stop, debugger, and override_dynarec. */
+    ap->_events.flush_pending   = 0;
+    ap->_events.init            = 0;
+    ap->_events.ne              = 0;
+    ap->_events.dr_armed        = 0;
+    ap->_events.halted          = 0;
+    ap->_events.nmi_req         = 0;
+    ap->_events.stpclk          = 0;
     if (hard) {
         memset(&ap->_fpu, 0, sizeof(ap->_fpu));
         memset(&ap->_msr, 0, sizeof(ap->_msr));
         cpu_tr_reset();
+        if (ap->_is486)
+            ap->_state._smbase = ap->_is_am486dxl ? 0x00060000 : 0x00030000;
+    } else {
+        ap->_state._smbase = saved_smbase;
     }
     ap->_wait_for_sipi = 1;
     ap->_started       = 0;
@@ -407,7 +473,7 @@ cpu_ap_destroy_all(void)
             cpu_mmu_free(ap->_mmu);
             ap->_mmu = NULL;
         }
-        free(ap);
+        x86_cpu_free(ap);
         cpu_instances[i] = NULL;
     }
     cpu_count = 1;

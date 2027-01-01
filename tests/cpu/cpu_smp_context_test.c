@@ -110,6 +110,44 @@ main(void)
     CHECK(ap2->_readlookup2[10] == (uintptr_t) LOOKUP_INV);
 
     cpu_switch(&cpu_bsp);
+
+    /* Verify alignment contract for BSP and dynamically allocated APs. */
+    CHECK(((uintptr_t) &cpu_bsp % _Alignof(x86_cpu_t)) == 0);
+    CHECK(((uintptr_t) ap1 % _Alignof(x86_cpu_t)) == 0);
+    CHECK(((uintptr_t) ap2 % _Alignof(x86_cpu_t)) == 0);
+
+    /* Verify AP hard reset clears descriptor bases/selectors/access, trap,
+       and transient events while preserving irq (owned by the CPU loop). */
+    ap1->_gdt.base        = 0x11111000u;
+    ap1->_idt.base        = 0x22222000u;
+    ap1->_ldt.base        = 0x33333000u;
+    ap1->_ldt.seg         = 0x0018u;
+    ap1->_seg_tr.base     = 0x44444000u;
+    ap1->_seg_tr.seg      = 0x0020u;
+    ap1->_seg_tr.access   = 0x89u;
+    ap1->_trap            = 1;
+    ap1->_events.nmi_req  = 1;
+    ap1->_events.halted   = 1;
+    ap1->_events.irq      = 1;
+    cpu_ap_reset(ap1, 1);
+    CHECK(ap1->_gdt.base == 0u && ap1->_gdt.limit == 0xffffu);
+    CHECK(ap1->_idt.base == 0u && ap1->_idt.limit == 0xffffu);
+    CHECK(ap1->_ldt.base == 0u && ap1->_ldt.seg == 0u && ap1->_ldt.limit == 0xffffu);
+    CHECK(ap1->_seg_tr.base == 0u && ap1->_seg_tr.seg == 0u && ap1->_seg_tr.access == 0u && ap1->_seg_tr.limit == 0xffffu);
+    CHECK(ap1->_trap == 0);
+    CHECK(ap1->_events.nmi_req == 0);
+    CHECK(ap1->_events.halted == 0);
+    CHECK(ap1->_events.irq == 1);
+
+    /* Verify AP soft/INIT reset also clears descriptor table bases and limits. */
+    ap1->_gdt.base  = 0x55555000u;
+    ap1->_gdt.limit = 0x00ffu;
+    ap1->_idt.base  = 0x66666000u;
+    ap1->_idt.limit = 0x01ffu;
+    cpu_ap_reset(ap1, 0);
+    CHECK(ap1->_gdt.base == 0u && ap1->_gdt.limit == 0xffffu);
+    CHECK(ap1->_idt.base == 0u && ap1->_idt.limit == 0xffffu);
+
     cpu_ap_destroy_all();
     CHECK(cpu_get_count() == 1);
 

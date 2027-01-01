@@ -1759,6 +1759,16 @@ check_interrupts(x86_cpu_t *cpu, int nec_hlt)
     }
 }
 
+static void
+rep_rewind_ip(x86_cpu_t *cpu)
+{
+    pfq_clear(cpu);
+    if (cpu_is_nec && (ovr_seg != NULL))
+        set_ip(cpu, (uint16_t) (cpu_state.pc - 3));
+    else
+        set_ip(cpu, (uint16_t) (cpu_state.pc - 2));
+}
+
 static int
 rep_action(x86_cpu_t *cpu, int bits)
 {
@@ -1770,11 +1780,7 @@ rep_action(x86_cpu_t *cpu, int bits)
     t = CX;
     if (irq_pending(cpu, 0) && (repeating != 0)) {
         cpu_808x_access(cpu, 71, bits);
-        pfq_clear(cpu);
-        if (cpu_is_nec && (ovr_seg != NULL))
-            set_ip(cpu, cpu_state.pc - 3);
-        else
-            set_ip(cpu, cpu_state.pc - 2);
+        rep_rewind_ip(cpu);
         t = 0;
     }
     if (t == 0) {
@@ -3900,7 +3906,7 @@ x86_808x_exec_instruction(x86_cpu_t *cpu)
 x86_cpu_t *
 x86_808x_create(const x86_808x_config_t *cfg, const cpu_bus_t *bus)
 {
-    x86_cpu_t *cpu = (x86_cpu_t *) calloc(1, sizeof(x86_cpu_t));
+    x86_cpu_t *cpu = x86_cpu_alloc();
     if (cpu == NULL)
         return NULL;
 
@@ -3942,7 +3948,7 @@ x86_808x_create(const x86_808x_config_t *cfg, const cpu_bus_t *bus)
 void
 x86_808x_destroy(x86_cpu_t *cpu)
 {
-    free(cpu);
+    x86_cpu_free(cpu);
 }
 
 void
@@ -3952,14 +3958,31 @@ x86_808x_attach_i8018x_pcb(x86_cpu_t *cpu, struct i8018x_pcb_t *pcb)
         cpu->_i8018x_pcb = pcb;
 }
 
+static void
+x86_808x_prepare_direct_interrupt(x86_cpu_t *cpu)
+{
+    /* Mirror rep_action()'s restart-IP preparation when interrupting an
+       in-progress REP string instruction directly. Keep HLT wake-up
+       separate: HLT sets repeating with in_rep == 0 (or opcode 0xf4) and
+       must resume at the instruction following HLT. */
+    if ((repeating != 0) && (in_rep != 0) && (cpu_opcode != 0xf4))
+        rep_rewind_ip(cpu);
+
+    repeating  = 0;
+    completed  = 1;
+    in_rep     = 0;
+    rep_c_flag = 0;
+    ovr_seg    = NULL;
+    in_lock    = 0;
+    clear_lock = 0;
+}
+
 void
 x86_808x_nmi(x86_cpu_t *cpu)
 {
     if (cpu == NULL)
         return;
-    repeating  = 0;
-    completed  = 1;
-    ovr_seg    = NULL;
+    x86_808x_prepare_direct_interrupt(cpu);
     nmi_enable = 0;
     if (use_custom_nmi_vector)
         custom_nmi(cpu);
@@ -3991,9 +4014,7 @@ void
 x86_808x_interrupt(x86_cpu_t *cpu, uint16_t addr)
 {
     if (cpu != NULL) {
-        repeating = 0;
-        completed = 1;
-        ovr_seg   = NULL;
+        x86_808x_prepare_direct_interrupt(cpu);
         interrupt(cpu, addr);
     }
 }

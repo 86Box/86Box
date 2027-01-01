@@ -15,6 +15,8 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "i8080.h"
 #include "x87_sf_state.h"
@@ -520,6 +522,46 @@ _Static_assert(offsetof(x86_cpu_t, _fpu) + sizeof(fpu_state_t) < 4096,
                "x86_cpu_t._fpu must lie within 4096 bytes of offset 0");
 _Static_assert(offsetof(x86_cpu_t, _hot_end_marker) < 4096,
                "x86_cpu_t hot block must lie within 4096 bytes for ARM64 imm12");
+_Static_assert(_Alignof(x86_cpu_t) >= 64,
+               "x86_cpu_t must be at least 64-byte aligned");
 #endif
+
+/* Zero-initialized dynamic allocation honoring x86_cpu_t's declared alignment.
+   Uses over-allocation + stored raw pointer so it works identically across
+   Linux, macOS, Windows (UCRT/MSVC), C11, and C++17 without feature-macro
+   or header-order issues. */
+static inline x86_cpu_t *
+x86_cpu_alloc(void)
+{
+#ifdef __cplusplus
+    const size_t align = alignof(x86_cpu_t);
+#elif defined(_MSC_VER) && (!defined(__STDC_VERSION__) || __STDC_VERSION__ < 201112L)
+    const size_t align = __alignof(x86_cpu_t);
+#else
+    const size_t align = _Alignof(x86_cpu_t);
+#endif
+    void     *raw;
+    uintptr_t addr;
+
+    raw = calloc(1, sizeof(x86_cpu_t) + align + sizeof(void *));
+    if (raw == NULL)
+        return NULL;
+
+    addr = ((uintptr_t) raw + sizeof(void *) + (align - 1u)) & ~(uintptr_t) (align - 1u);
+    memcpy((unsigned char *) addr - sizeof(void *), &raw, sizeof(raw));
+    return (x86_cpu_t *) addr;
+}
+
+static inline void
+x86_cpu_free(x86_cpu_t *cpu)
+{
+    void *raw;
+
+    if (cpu == NULL)
+        return;
+
+    memcpy(&raw, (const unsigned char *) cpu - sizeof(void *), sizeof(raw));
+    free(raw);
+}
 
 #endif /* EMU_CPU_CONTEXT_H */

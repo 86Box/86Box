@@ -664,7 +664,8 @@ i8018x_pcb_set_ext_ack(struct i8018x_pcb_t *pcb, int line, ext_ack_t ack, void *
     pcb->ext_ack[line]      = ack;
     pcb->ext_ack_priv[line] = priv;
 
-    i8018x_pcb_cascade = (pcb->ext_ack[0] != NULL) || (pcb->ext_ack[1] != NULL);
+    if (!pcb->standalone && (pcb == i8018x_pcb_current))
+        i8018x_pcb_cascade = (pcb->ext_ack[0] != NULL) || (pcb->ext_ack[1] != NULL);
 }
 
 /* Rate of the TIMERIN pin, in CPU clocks per edge. Only timers 0 and 1 have
@@ -700,7 +701,7 @@ i8018x_pcb_pic_irq(uint16_t num, int set, void *priv)
 void
 i8018x_pcb_set_irq_map(struct i8018x_pcb_t *pcb, int pic_irq, int line)
 {
-    if ((pcb == NULL) || (pic_irq < 0) || (line < 0) || (line > 3))
+    if ((pcb == NULL) || pcb->standalone || (pic_irq < 0) || (line < 0) || (line > 3))
         return;
 
     for (int i = 0; i < I8018X_ICU_IRQ_MAP; i++) {
@@ -1279,7 +1280,7 @@ static const dma_ctrl_t i8018x_pcb_dma_ops = {
 void
 i8018x_pcb_set_dma_channels(struct i8018x_pcb_t *dev, int dma0_ch, int dma1_ch)
 {
-    if (dev == NULL)
+    if ((dev == NULL) || dev->standalone)
         return;
 
     dma_set_controller(NULL, NULL);

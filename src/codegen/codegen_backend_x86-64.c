@@ -1982,16 +1982,16 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
         rx_rm(block, 0, 0, 0x89, REG_R11, REG_RBP, seg_disp + (int32_t) offsetof(x86seg, checked));
         rx_rm(block, 0, 0, 0x89, REG_RAX, REG_RBP, seg_disp + (int32_t) offsetof(x86seg, null_sel));
         if (seg == &cpu_state.seg_ds) {
-            rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_flat_ds);
+            rx_lea_cpu(block, REG_R9, &codegen_flat_ds);
             rx_rm(block, 0, 0, 0x89, REG_RAX, REG_R9, 0);
-            rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_wide_ds);
+            rx_lea_cpu(block, REG_R9, &codegen_wide_ds);
             rx_rm(block, 0, 0, 0x89, REG_RAX, REG_R9, 0);
         } else if (seg == &cpu_state.seg_es) {
-            rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &codegen_flat_es);
+            rx_lea_cpu(block, REG_R9, &codegen_flat_es);
             rx_rm(block, 0, 0, 0x89, REG_RAX, REG_R9, 0);
         }
         if ((seg == &cpu_state.seg_ds) || (seg == &cpu_state.seg_es)) {
-            rx_mov_ri64(block, REG_R9, (uint64_t) (uintptr_t) &cpu_cur_status);
+            rx_lea_cpu(block, REG_R9, &cpu_cur_status);
             rx_rm(block, 0, 0, 0x0fb7, REG_R11, REG_R9, 0);
             rx_alu_ri(block, 0, 4, REG_R11, 0xffff & ~bits);
             rx_rr(block, 0, 0, 0x09, REG_R11, REG_R10);

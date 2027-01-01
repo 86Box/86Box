@@ -556,24 +556,9 @@ reset_common(int hard, int src)
             flushmmucache();
         }
     }
-    idt.base        = 0;
     cpu_state.flags = 2;
-    cpu_trap            = 0;
-
-    idt.limit = is386 ? 0x03ff : 0xffff;
-    if (is586) {
-        /* Pentium on: GDTR and IDTR base 0 limit FFFFh; LDTR and TR
-           selector 0, base 0, limit FFFFh */
-        idt.limit = 0xffff;
-        gdt.base  = 0;
-        gdt.limit = 0xffff;
-        ldt.seg   = 0;
-        ldt.base  = 0;
-        ldt.limit = 0xffff;
-        cpu_tr.seg    = 0;
-        cpu_tr.base   = 0;
-        cpu_tr.limit  = 0xffff;
-    }
+    cpu_trap        = 0;
+    cpu_reset_descriptor_tables(cpu_cur, 0);
     /* EDX: the processor's signature after RESET and INIT alike (386 DX PRM,
        1990, 10.1; Intel486 DX data sheet, Table 6.2; Pentium Vol. 1, Jul
        1995, Table 4-2; SDM 1999 Vol. 3, Table 8-1), set here, when the
