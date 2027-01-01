@@ -83,7 +83,7 @@ ctest --test-dir build --output-on-failure --no-tests=error -R '^(pc98_|PC98_118
 | [CPU bus](cpu/pc98/CMakeLists.txt), [DMA](dma/pc98/CMakeLists.txt) and [mouse](device/pc98/CMakeLists.txt) | `pc98_cpu_bus`, `pc98_dma`, `pc98_mouse` |
 | [Floppy controller](floppy/pc98/CMakeLists.txt), [drive lifecycle](floppy/lifecycle/CMakeLists.txt) and [D88](floppy/d88/CMakeLists.txt) | `pc98_floppy`, `pc98_floppy_dma`, `pc98_vx_external`, `pc98_floppy_lifecycle`, `pc98_d88` |
 | [SASI configuration](config/pc98/CMakeLists.txt), [disks and IDE](disk/pc98/CMakeLists.txt) | `pc98_sasi_config`, `pc98_disk`, `pc98_ide_channels` |
-| [PC-9801-55](scsi/pc98/CMakeLists.txt) and [SC-98II](#wd33c93b-controller-and-sc-98ii-adapter) | `pc98_scsi`, `sc98`, `wd33c93b` |
+| [PC-9801-55](scsi/pc98/CMakeLists.txt) and [SC-98II](#wd33c93b-controller-and-sc-98ii-adapter) | `pc98_scsi`, `pc98_scsi_disk`, `sc98`, `wd33c93b` |
 | [Graphics and window accelerators](video/pc98/CMakeLists.txt) | `pc98_graphics`, `pc98_wab_cirrus`, `pc98_ga1280a` |
 | [Sound](sound/pc98/CMakeLists.txt), [PC-9801-118](sound/pc98_118/CMakeLists.txt) and [MPU](sound/mpu_pc98/CMakeLists.txt) | `pc98_sound`, `pc98_118`, `PC98_118_DeviceConfig` (Qt), `pc98_mpu` |
 

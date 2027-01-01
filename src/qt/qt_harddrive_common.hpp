@@ -40,6 +40,14 @@ QString                     lptBridgeName(int bridge);
 bool                        lptPortEnabled(int port);
 void                        populateSpeeds(QAbstractItemModel *model, SettingsCompleter *sc, int bus, int channel = -1);
 const char                 *scsiBusOwnerInternalName(int channel);
+/**
+ * @brief The bus for a PC-98 image with 256-byte sectors.
+ *
+ * @param bus The bus selected now. It is kept if it is SCSI and the machine
+ *            has a NEC SCSI card, or if the machine has neither that nor a
+ *            SASI controller; some onboard IDE takes these images too.
+ */
+int                         pc98Bus256(int bus);
 QString                     BusChannelName(uint8_t bus, uint8_t channel);
 /**
  * @brief Names a bus and channel without the channel's owner.

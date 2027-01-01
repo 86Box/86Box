@@ -811,11 +811,8 @@ SettingsHarddisks::on_pushButtonConfigure_clicked()
     if (!idx.isValid())
         return;
 
-    const uint32_t bus      = idx.siblingAtColumn(ColumnBus).data(DataBus).toUInt();
-    const int      channel  = idx.siblingAtColumn(ColumnBus).data(DataBusChannel).toInt();
-    const uint32_t speed    = idx.siblingAtColumn(ColumnBus).data(DataSpeedPreset).toUInt();
-    const bool     forceNec = (bus == HDD_BUS_SCSI) &&
-                              hdd_scsi_controller_requires_nec_scsi1(Harddrives::scsiBusOwnerInternalName(channel));
+    const uint32_t bus   = idx.siblingAtColumn(ColumnBus).data(DataBus).toUInt();
+    const uint32_t speed = idx.siblingAtColumn(ColumnBus).data(DataSpeedPreset).toUInt();
     if (!genericHDD(bus, speed))
         return;
 
@@ -823,13 +820,10 @@ SettingsHarddisks::on_pushButtonConfigure_clicked()
     dialog.setWindowTitle(tr("[Generic HDD] Device Configuration"));
     auto *layout = new QFormLayout(&dialog);
     util::setupFormLayout(layout);
-    auto *vendor = new QLineEdit(forceNec ? QStringLiteral("NEC")
-                                          : idx.siblingAtColumn(ColumnBus).data(DataCustomVendor).toString(),
-                                 &dialog);
+    auto *vendor = new QLineEdit(idx.siblingAtColumn(ColumnBus).data(DataCustomVendor).toString(), &dialog);
     auto *product = new QLineEdit(idx.siblingAtColumn(ColumnBus).data(DataCustomModel).toString(), &dialog);
     auto *version = new QLineEdit(idx.siblingAtColumn(ColumnBus).data(DataCustomVersion).toString(), &dialog);
     vendor->setMaxLength(8);
-    vendor->setEnabled(!forceNec);
     product->setMaxLength(40);
     version->setMaxLength(4);
     layout->addRow(tr("Brand:"), vendor);
@@ -842,7 +836,7 @@ SettingsHarddisks::on_pushButtonConfigure_clicked()
 
     if (dialog.exec() == QDialog::Accepted) {
         const auto col = idx.siblingAtColumn(ColumnBus);
-        model->setData(col, forceNec ? QStringLiteral("NEC") : vendor->text(), DataCustomVendor);
+        model->setData(col, vendor->text(), DataCustomVendor);
         model->setData(col, product->text(), DataCustomModel);
         model->setData(col, version->text(), DataCustomVersion);
     }

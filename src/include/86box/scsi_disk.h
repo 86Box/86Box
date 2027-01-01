@@ -33,7 +33,7 @@ typedef struct scsi_disk_t {
 
     uint8_t            id;
     uint8_t            cur_lun;
-    uint8_t            pad0;
+    uint8_t            is_nec; /* A NEC drive, with the mode pages that the PC-98 BIOSes expect. */
     uint8_t            pad1;
 
     uint16_t           max_transfer_len;
