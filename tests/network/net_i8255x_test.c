@@ -7,6 +7,7 @@ static int         irq_line;
 static int         frames_sent;
 static int         failures;
 static eepro100_t *nic;
+static pc_timer_t *eeprom_timer;
 
 uint64_t    tsc;
 uint64_t    TIMER_USEC = 1ULL << 32;
@@ -86,7 +87,32 @@ int device_get_config_mac(UNUSED(const char *s), UNUSED(int def)) { return 0x123
 void device_set_config_mac(UNUSED(const char *s), UNUSED(int val)) { }
 const char *device_get_config_bios(UNUSED(const char *s)) { return ""; }
 uint32_t device_get_bios_local(UNUSED(const device_t *dev), UNUSED(const char *internal_name)) { return 0; }
+int device_get_instance(void) { return 1; }
+void *log_open(UNUSED(const char *name)) { return NULL; }
+void log_close(UNUSED(void *priv)) { }
+void log_out(UNUSED(void *priv), UNUSED(const char *fmt), UNUSED(va_list ap)) { }
+void log_warning(UNUSED(void *priv), UNUSED(const char *fmt), ...) { }
+void fatal(UNUSED(const char *fmt), ...) { abort(); }
+FILE *nvr_fopen(UNUSED(char *name), UNUSED(char *mode)) { return NULL; }
 /* clang-format on */
+
+void *
+device_add_inst_params(const device_t *dev, int inst, void *params)
+{
+    CHECK(dev == &nmc93cxx_device);
+    CHECK(inst == device_get_instance() + 4);
+    CHECK(((nmc93cxx_eeprom_params_t *) params)->type == NMC_93C46_x16_64);
+    device_t child = *dev;
+    child.local    = (uintptr_t) params;
+    return child.init(&child);
+}
+
+void
+timer_on_auto(pc_timer_t *timer, double period)
+{
+    CHECK(period > 0);
+    eeprom_timer = timer;
+}
 
 static void
 start(const device_t *dev)
@@ -99,6 +125,8 @@ start(const device_t *dev)
 static void
 stop(void)
 {
+    nmc93cxx_device.close(nic->eeprom);
+    eeprom_timer = NULL;
     nic_close(nic);
 }
 
@@ -475,14 +503,24 @@ test_dump(void)
     stop();
 }
 
-static uint16_t
-read_eeprom(uint8_t word)
+static void
+test_flash_dword(void)
 {
-    uint32_t cmd = (6 << 22) | (word << 16); /* start, read, address */
+    start(&i82558b_onboard_device);
+    /* EEPROM control at 0Eh is the upper word of a dword at 0Ch. */
+    eepro100_write4(nic, SCBflash, (EEPROM_CS << 16) | 0x1234);
+    CHECK(eepro100_read2(nic, SCBeeprom) == (EEPROM_CS | EEPROM_DO));
+    CHECK(eepro100_read4(nic, SCBflash) == (((EEPROM_CS | EEPROM_DO) << 16) | 0x1234));
+    stop();
+}
+
+static uint16_t
+eeprom_transfer(uint32_t cmd, int bits)
+{
     uint16_t val = 0;
 
     eepro100_write1(nic, SCBeeprom, EEPROM_CS);
-    for (int i = 25; i >= 0; i--) {
+    for (int i = bits - 1; i >= 0; i--) {
         uint8_t out = EEPROM_CS | ((cmd & BIT(i)) ? EEPROM_DI : 0);
 
         eepro100_write1(nic, SCBeeprom, out);
@@ -491,6 +529,62 @@ read_eeprom(uint8_t word)
     }
     eepro100_write1(nic, SCBeeprom, 0);
     return val;
+}
+
+static uint16_t
+read_eeprom(uint8_t word)
+{
+    /* Leading zero, start, READ, six address bits and 16 data clocks. */
+    return eeprom_transfer((6 << 22) | (word << 16), 26);
+}
+
+static void
+finish_eeprom_write(void)
+{
+    eepro100_write2(nic, SCBeeprom, EEPROM_CS);
+    CHECK(!(eepro100_read2(nic, SCBeeprom) & EEPROM_DO));
+    CHECK(eeprom_timer != NULL);
+    if (eeprom_timer)
+        eeprom_timer->callback(eeprom_timer->priv);
+    eeprom_timer = NULL;
+    CHECK(eepro100_read2(nic, SCBeeprom) & EEPROM_DO);
+    eepro100_write2(nic, SCBeeprom, 0);
+}
+
+static void
+test_eeprom_programming(void)
+{
+    const uint8_t  broadcast[6] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+    const uint32_t write_cmd    = (5 << 22) | (0x0a << 16) | 0x4081; /* Clear WoL, set bit 0. */
+
+    start(&i82558b_onboard_device);
+    CHECK(!memcmp(nic->mac, nic->bia, sizeof(nic->mac)));
+    CHECK(read_eeprom(0x0a) == 0x40a0);
+    eeprom_transfer(write_cmd, 25); /* Write protected at power-on. */
+    CHECK(eeprom_timer == NULL);
+    CHECK(read_eeprom(0x0a) == 0x40a0);
+
+    eeprom_transfer(0x130, 9); /* EWEN */
+    eeprom_transfer(write_cmd, 25);
+    finish_eeprom_write();
+    CHECK(read_eeprom(0x0a) == 0x4081);
+    nic_reset(nic);
+    CHECK(!memcmp(nic->mac, broadcast, sizeof(nic->mac)));
+
+    eeprom_transfer(0x1ca, 9); /* ERASE word Ah */
+    finish_eeprom_write();
+    CHECK(read_eeprom(0x0a) == 0xffff);
+    eeprom_transfer(0x100, 9); /* EWDS */
+    eeprom_transfer(write_cmd, 25);
+    CHECK(read_eeprom(0x0a) == 0xffff);
+
+    /* Selective reset must drop CS in the middle of a command. */
+    eepro100_write1(nic, SCBeeprom, EEPROM_CS);
+    eepro100_write1(nic, SCBeeprom, EEPROM_CS | EEPROM_DI | EEPROM_SK);
+    nic_selective_reset(nic);
+    CHECK(eepro100_read2(nic, SCBeeprom) == EEPROM_DO);
+    CHECK(read_eeprom(6) == 0x0701);
+    stop();
 }
 
 static void
@@ -502,6 +596,9 @@ test_phy_identification(const device_t *dev, uint8_t controller)
     for (int i = 0; i < EEPROM_SIZE; i++)
         sum += read_eeprom(i);
     CHECK(sum == 0xbaba);
+    CHECK(read_eeprom(0) == 0xaa00);
+    CHECK(read_eeprom(1) == 0x1200);
+    CHECK(read_eeprom(2) == 0x5634);
     CHECK((read_eeprom(5) >> 8) == controller);
     CHECK(read_eeprom(5) & 0x0001);
     CHECK(((read_eeprom(6) >> 8) & 0x3f) == 7);
@@ -531,6 +628,8 @@ main(void)
     test_loopback();
     test_interrupt_masks();
     test_dump();
+    test_flash_dword();
+    test_eeprom_programming();
     test_phy_identification(&i82557b_onboard_device, 0x01);
     test_phy_identification(&i82558b_onboard_device, 0x40);
 
