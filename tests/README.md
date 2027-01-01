@@ -118,6 +118,7 @@ ctest --test-dir build/pc98-video --output-on-failure --no-tests=error
 | Area | CTest names or prefixes |
 | --- | --- |
 | [x87](cpu/CMakeLists.txt) | `x87_f2xm1_tests`, `x87_underflow_tests`, `x87_fyl2x_tests`, `x87_8087_status_tests` |
+| [POP SS](cpu/CMakeLists.txt) | `pop_ss_tests` |
 | [CPU](cpu/CMakeLists.txt) | `iretd_real_mode_386_tests`, `iretd_real_mode_2386_tests`, `call_gate_params_tests`, `enter_test`, `enter_xlat_limit_test` |
 | [CPU timing](../src/cpu/tests/CMakeLists.txt) | `timing-regression`, `timing-pairs`, `throughput-control`, `k5-` |
 | [Intel 386EX DMA](chipset/CMakeLists.txt) | `Intel386EX.DMA` |

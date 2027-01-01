@@ -785,6 +785,17 @@ POP_SEG_OPS(ES, &cpu_state.seg_es)
 POP_SEG_OPS(FS, &cpu_state.seg_fs)
 POP_SEG_OPS(GS, &cpu_state.seg_gs)
 
+/* A Pentium raises only SP when POP SS goes from a 32-bit to a 16-bit stack
+   (Pentium Developer's Manual, Volume 3, 1995, POP, Notes). The Pentium
+   OverDrive for 486 boards behaves like the Pentium (its data sheet, 7.1). For
+   other types no source was found, they are left as they were. */
+static __inline void
+pop_ss_keep_esp_high(uint32_t old_esp)
+{
+    if (!stack32 && (cpu_is_p5() || (cpu_s->cpu_type == CPU_P24T)))
+        ESP = (old_esp & 0xffff0000) | SP;
+}
+
 static int
 opPOP_SS_w(uint32_t fetchdat)
 {
@@ -798,6 +809,7 @@ opPOP_SS_w(uint32_t fetchdat)
         ESP = temp_esp;
         return 1;
     }
+    pop_ss_keep_esp_high(temp_esp);
     CLOCK_CYCLES(is486 ? 3 : 7);
     PREFETCH_RUN(is486 ? 3 : 7, 1, -1, 0, 0, 1, 0, 0);
 
@@ -830,6 +842,7 @@ opPOP_SS_l(uint32_t fetchdat)
         ESP = temp_esp;
         return 1;
     }
+    pop_ss_keep_esp_high(temp_esp);
     CLOCK_CYCLES(is486 ? 3 : 7);
     PREFETCH_RUN(is486 ? 3 : 7, 1, -1, 0, 0, 1, 0, 0);
 
