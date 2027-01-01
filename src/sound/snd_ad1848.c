@@ -394,6 +394,80 @@ ad1848_set_source(ad1848_t *ad1848, void *src)
     sound_source_set_rate(ad1848->src, (double) ad1848->freq);
 }
 
+/* The InterWave's codec is not a CS4231 in every register (InterWave Programmer's
+   Guide, chapter 13; read back on a real UltraSound PnP): some bits are not there,
+   some are mode 3's alone, and the formats, the configuration and the record format
+   take a write only with the mode change enable bit. These are the bits of the
+   indexed register that a write changes now. */
+static uint8_t
+ad1848_iw_write_mask(const ad1848_t *ad1848)
+{
+    const int mode3 = ad1848->iw_mode3;
+
+    switch (ad1848->index) {
+        case 8:
+            return ad1848->mce ? 0xff : 0x00;
+
+        case 9: /* the two enables are free */
+            return ad1848->mce ? 0xcf : 0x03;
+
+        case 10:
+            return 0xca;
+
+        case 16:
+            return mode3 ? 0xf1 : 0xc1;
+
+        case 17:
+            return mode3 ? 0xf7 : 0x01;
+
+        case 22 ... 23: /* the microphone's gain, the output attenuation and */
+        case 25:        /* the variable frequency are mode 3's: what mode 3   */
+        case 27:        /* wrote stays in effect in the other modes           */
+        case 29:
+            return mode3 ? 0xff : 0x00;
+
+        case 26:
+            return mode3 ? 0xff : 0xdf;
+
+        case 28: /* mode 2 has the format alone, at the playback rate */
+            return ad1848->mce ? (mode3 ? 0xff : 0xf0) : 0x00;
+
+        default:
+            break;
+    }
+
+    return 0xff;
+}
+
+/* What those registers read as in mode 2, where most of mode 3's is hidden: the
+   output attenuation's place is the CS4231's version register. */
+static uint8_t
+ad1848_iw_mode2_read(const ad1848_t *ad1848, uint8_t val)
+{
+    switch (ad1848->index) {
+        case 17:
+            return val & 0x01;
+
+        case 22 ... 23:
+            return 0x00;
+
+        case 25:
+        case 27:
+            return 0x80;
+
+        case 26:
+            return val & 0xdf;
+
+        case 28:
+            return val & 0xf0;
+
+        default:
+            break;
+    }
+
+    return val;
+}
+
 uint8_t
 ad1848_read(uint16_t addr, void *priv)
 {
@@ -408,8 +482,17 @@ ad1848_read(uint16_t addr, void *priv)
 
         case 1:
             ret = ad1848->regs[ad1848->index];
+            if ((ad1848->type == AD1848_TYPE_INTERWAVE) && !ad1848->iw_mode3)
+                ret = ad1848_iw_mode2_read(ad1848, ret);
             switch (ad1848->index) {
                 case 11:
+                    if (ad1848->type == AD1848_TYPE_INTERWAVE) {
+                        /* The calibration bit is an emulation: up when the mode
+                           change enable bit falls with I9 bit 3 set, down once
+                           this register has been read. */
+                        ad1848->regs[11] &= ~0x20;
+                        break;
+                    }
                     ret ^= 0x20;
                     ad1848->regs[ad1848->index] = ret;
                     break;
@@ -507,11 +590,21 @@ ad1848_write(uint16_t addr, uint8_t val, void *priv)
                 ad1848->index = val & 0x0f; /* ad1848/cs4248 mode TODO: some variants/clones DO NOT mirror, just ignore the writes? */
             if (ad1848->type >= AD1848_TYPE_CS4236B)
                 ad1848->regs[23] &= ~0x08; /* clear XRAE */
+            if ((ad1848->type == AD1848_TYPE_INTERWAVE) && ad1848->mce && !(val & 0x40) && (ad1848->regs[9] & 0x08))
+                ad1848->regs[11] |= 0x20; /* the calibration that is not done */
             ad1848->trd = val & 0x20;
             ad1848->mce = val & 0x40;
             break;
 
         case 1:
+            if (ad1848->type == AD1848_TYPE_INTERWAVE) {
+                const uint8_t mask = ad1848_iw_write_mask(ad1848);
+
+                /* a format written in mode 1 has bit 7 clear */
+                if ((ad1848->index == 8) && !(ad1848->regs[12] & 0x40))
+                    val &= 0x7f;
+                val = (val & mask) | (ad1848->regs[ad1848->index] & ~mask);
+            }
             switch (ad1848->index) {
                 case 10:
                     if (ad1848->type < AD1848_TYPE_CS4232)
@@ -572,6 +665,10 @@ ad1848_write(uint16_t addr, uint8_t val, void *priv)
                     goto readonly_i;
 
                 case 12:
+                    /* The InterWave enters its mode 3 on 6Ch alone: bit 5 is
+                       low after any other value. */
+                    if ((ad1848->type == AD1848_TYPE_INTERWAVE) && (val != 0x6c))
+                        val &= ~0x20;
                     if (ad1848->type >= AD1848_TYPE_CS4248) {
                         ad1848->regs[12] = 0x80 | (val & 0x60) | (ad1848->regs[12] & 0x0f);
                         if ((ad1848->type >= AD1848_TYPE_CS4231) && (ad1848->type < AD1848_TYPE_CS4235)) {

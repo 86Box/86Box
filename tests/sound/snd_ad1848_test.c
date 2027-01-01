@@ -1,0 +1,382 @@
+/*
+ * 86Box    A hypervisor and IBM PC system emulator that specializes in
+ *          running old operating systems and software designed for IBM
+ *          PC systems and compatibles from 1981 through fairly recent
+ *          system designs based on the PCI bus.
+ *
+ *          This file is part of the 86Box distribution.
+ *
+ *          The InterWave's codec: its registers are written and read
+ *          through the codec's ports as a probe did it on a real Gravis
+ *          UltraSound PnP, and read back as that card did.
+ *
+ *          The rest of the emulator is stubbed: only the timers are
+ *          real.
+ *
+ * Authors: Andreas Zdziarstek (https://github.com/gmcn42)
+ *
+ *          Copyright 2027 Andreas Zdziarstek.
+ */
+#include <stdlib.h>
+
+#include "../../src/sound/snd_ad1848.c"
+
+#include <86box/mem.h>
+#include <86box/plat_unused.h>
+
+static unsigned checks;
+static unsigned failures;
+
+#define CHECK(expr)                                                        \
+    do {                                                                   \
+        checks++;                                                          \
+        if (!(expr)) {                                                     \
+            if (failures < 20)                                             \
+                fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expr); \
+            failures++;                                                    \
+        }                                                                  \
+    } while (0)
+
+uint64_t     tsc;
+vga_window_t vga_window;
+int          sound_pos_global;
+
+static ad1848_t codec;
+
+/* What the codec needs to come up. */
+void
+fatal(const char *fmt, ...)
+{
+    va_list ap;
+
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    abort();
+}
+
+void
+rivatimer_init(void)
+{
+}
+
+void
+picint_common(UNUSED(uint16_t num), UNUSED(int level), UNUSED(int set), UNUSED(uint8_t *irq_state))
+{
+}
+
+int
+dma_channel_read(UNUSED(int channel))
+{
+    return DMA_NODATA;
+}
+
+int
+dma_channel_write(UNUSED(int channel), UNUSED(uint16_t val))
+{
+    return 0;
+}
+
+void
+sound_source_set_rate(UNUSED(void *src), UNUSED(double rate))
+{
+}
+
+void
+sound_set_cd_audio_filter(UNUSED(void (*filter)(int channel, double *buffer, void *priv)), UNUSED(void *priv))
+{
+}
+
+void *
+fifo_init(UNUSED(int len))
+{
+    return NULL;
+}
+
+int
+fifo_get_count(UNUSED(void *priv))
+{
+    return 0;
+}
+
+int
+fifo_get_full(UNUSED(void *priv))
+{
+    return 0;
+}
+
+int
+fifo_get_empty(UNUSED(void *priv))
+{
+    return 1;
+}
+
+uint8_t
+fifo_read(UNUSED(void *priv))
+{
+    return 0;
+}
+
+void
+fifo_write(UNUSED(uint8_t val), UNUSED(void *priv))
+{
+}
+
+/* The codec's ports: index, data, status. */
+static void
+wr(const int index, const int val, const int mce)
+{
+    ad1848_write(0, index | (mce ? 0x40 : 0x00), &codec);
+    ad1848_write(1, val, &codec);
+}
+
+static uint8_t
+rd(const int index, const int mce)
+{
+    ad1848_write(0, index | (mce ? 0x40 : 0x00), &codec);
+
+    return ad1848_read(1, &codec);
+}
+
+static void
+set_mode(const int mode)
+{
+    wr(12, (mode == 3) ? 0x6c : ((mode == 2) ? 0x40 : 0x00), 0);
+}
+
+/* The registers of the card as its own software had left them, read in mode
+   3; the card was in mode 2. */
+static const uint8_t card_found[32] = {
+    0xc0, 0xc0, 0x08, 0x08, 0x0a, 0x0a, 0x02, 0x02, 0x0b, 0x00, 0x00, 0x00, 0xea, 0xfc, 0x00, 0x1f,
+    0x81, 0x02, 0x0a, 0x0a, 0x00, 0x00, 0x8a, 0x8a, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00
+};
+
+static void
+put_back(void)
+{
+    set_mode(3);
+    for (int i = 0; i < 32; i++) {
+        if ((i != 11) && (i != 12) && (i != 24))
+            wr(i, card_found[i], 1);
+    }
+    wr(12, 0x4a, 0);
+    ad1848_write(0, 0x00, &codec);
+}
+
+/* Each register but I12 was written with 00h, FFh, A5h and 5Ah and read back
+   after each, first without and then with the mode change enable bit (index
+   bit 6), in each mode. The probe never set the enables (I9 bits 1-0) nor
+   the interrupt enable (I10 bit 1). Most registers read back what was
+   written; these are the card's others. In mode 1 index bit 4 is not there,
+   so 24 to 28 are 8 to 12 again: I25 sets the enables that way, and I28
+   leaves mode 1 with its second value. */
+static const struct {
+    uint8_t mode;
+    uint8_t index;
+    uint8_t got[8];
+    uint8_t unsure; /* bits not compared */
+} card_regs[] = {
+    // clang-format off
+    { 1,  8, { 0x0b, 0x0b, 0x0b, 0x0b, 0x00, 0x7f, 0x25, 0x5a }, 0x00 },
+    { 1,  9, { 0x00, 0x00, 0x00, 0x00, 0x00, 0xcc, 0x84, 0x48 }, 0x00 },
+    { 1, 10, { 0x00, 0xc8, 0x80, 0x48, 0x00, 0xc8, 0x80, 0x48 }, 0x00 },
+    { 1, 11, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }, 0x00 },
+    { 1, 24, { 0x0b, 0x0b, 0x0b, 0x0b, 0x00, 0x7f, 0x25, 0x5a }, 0x00 },
+    { 1, 25, { 0x00, 0x03, 0x01, 0x02, 0x00, 0xcf, 0x85, 0x4a }, 0x00 },
+    { 1, 26, { 0x00, 0xca, 0x80, 0x4a, 0x00, 0xca, 0x80, 0x4a }, 0x00 },
+    /* bit 4 of I11 is the DMA request that I25 has raised: not emulated */
+    { 1, 27, { 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10 }, 0x10 },
+    { 1, 28, { 0x8a, 0x00, 0x00, 0x00, 0x00, 0xf0, 0xa0, 0x50 }, 0x00 },
+    { 2,  8, { 0x0b, 0x0b, 0x0b, 0x0b, 0x00, 0xff, 0xa5, 0x5a }, 0x00 },
+    { 2,  9, { 0x00, 0x00, 0x00, 0x00, 0x00, 0xcc, 0x84, 0x48 }, 0x00 },
+    { 2, 10, { 0x00, 0xc8, 0x80, 0x48, 0x00, 0xc8, 0x80, 0x48 }, 0x00 },
+    { 2, 11, { 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10 }, 0x10 },
+    { 2, 16, { 0x00, 0xc1, 0x81, 0x40, 0x00, 0xc1, 0x81, 0x40 }, 0x00 },
+    { 2, 17, { 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x01, 0x00 }, 0x00 },
+    /* the card read CDh once on each of these two: taken as 00h */
+    { 2, 22, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }, 0x00 },
+    { 2, 23, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }, 0x00 },
+    { 2, 24, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }, 0x00 },
+    { 2, 25, { 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80 }, 0x00 },
+    /* bit 5 is mode 3's and read as the value just written most times */
+    { 2, 26, { 0x00, 0xff, 0x85, 0x5a, 0x00, 0xff, 0xa5, 0x5a }, 0x20 },
+    { 2, 27, { 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80 }, 0x00 },
+    { 2, 28, { 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0xa0, 0x50 }, 0x00 },
+    { 2, 29, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }, 0x00 },
+    { 3,  8, { 0x0b, 0x0b, 0x0b, 0x0b, 0x00, 0xff, 0xa5, 0x5a }, 0x00 },
+    { 3,  9, { 0x00, 0x00, 0x00, 0x00, 0x00, 0xcc, 0x84, 0x48 }, 0x00 },
+    { 3, 10, { 0x00, 0xc8, 0x80, 0x48, 0x00, 0xc8, 0x80, 0x48 }, 0x00 },
+    { 3, 11, { 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10 }, 0x10 },
+    { 3, 16, { 0x00, 0xf1, 0xa1, 0x50, 0x00, 0xf1, 0xa1, 0x50 }, 0x00 },
+    { 3, 17, { 0x00, 0xf7, 0xa5, 0x52, 0x00, 0xf7, 0xa5, 0x52 }, 0x00 },
+    { 3, 24, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }, 0x00 },
+    { 3, 28, { 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xa5, 0x5a }, 0x00 },
+    // clang-format on
+};
+
+static void
+interwave_registers(void)
+{
+    static const uint8_t pattern[4] = { 0x00, 0xff, 0xa5, 0x5a };
+
+    put_back();
+    /* I9 has bit 3 set after a reset: the calibration bit came up with the
+       first fall of the mode change enable bit */
+    (void) rd(11, 0);
+    for (int mode = 1; mode <= 3; mode++) {
+        for (int i = 0; i < 32; i++) {
+            const uint8_t *card   = NULL;
+            uint8_t        unsure = 0x00;
+            const uint8_t  keep   = (i == 9) ? 0xfc : ((i == 10) ? 0xfd : 0xff);
+
+            if (i == 12)
+                continue;
+            for (size_t c = 0; c < (sizeof(card_regs) / sizeof(card_regs[0])); c++) {
+                if ((card_regs[c].mode == mode) && (card_regs[c].index == i)) {
+                    card   = card_regs[c].got;
+                    unsure = card_regs[c].unsure;
+                }
+            }
+            set_mode(mode);
+            for (int n = 0; n < 8; n++) {
+                const int mce = (n >= 4);
+
+                wr(i, pattern[n & 3] & keep, mce);
+                CHECK(!((rd(i, mce) ^ (card ? card[n] : pattern[n & 3])) & ~unsure));
+            }
+            wr(i, card_found[i], 1);
+            ad1848_write(0, 0x00, &codec);
+        }
+
+        /* the mode register's other bits are not written; the values here
+           leave mode 3, which 6Ch alone enters */
+        set_mode(mode);
+        CHECK(rd(12, 0) == ((mode == 1) ? 0x8a : ((mode == 2) ? 0xca : 0xea)));
+        for (int n = 0; n < 4; n++) {
+            static const uint8_t other[4] = { 0x00, 0x1f, 0x8f, 0x9f };
+
+            wr(12, other[n] | ((mode == 1) ? 0x00 : ((mode == 2) ? 0x40 : 0x60)), 0);
+            CHECK(rd(12, 0) == ((mode == 1) ? 0x8a : 0xca));
+        }
+
+        /* the index register, and index bit 4 in mode 1 */
+        set_mode(mode);
+        for (int n = 0; n < 6; n++) {
+            static const uint8_t index[6] = { 0x00, 0x1f, 0x20, 0x40, 0x80, 0xff };
+            static const uint8_t card1[6] = { 0x00, 0x0f, 0x20, 0x40, 0x00, 0x6f };
+            static const uint8_t card2[6] = { 0x00, 0x1f, 0x20, 0x40, 0x00, 0x7f };
+
+            ad1848_write(0, index[n], &codec);
+            CHECK(ad1848_read(0, &codec) == ((mode == 1) ? card1[n] : card2[n]));
+        }
+        ad1848_write(0, 0x00, &codec);
+        wr(2, 0x11, 0);
+        wr(18, 0x0c, 0);
+        CHECK(rd(2, 0) == ((mode == 1) ? 0x0c : 0x11));
+        CHECK(rd(18, 0) == 0x0c);
+        put_back();
+    }
+    for (int i = 0; i < 32; i++) {
+        if ((i != 11) && (i != 12) && (i != 24)) {
+            set_mode(3);
+            CHECK(rd(i, 0) == card_found[i]);
+        }
+    }
+    put_back();
+}
+
+/* What mode 3's registers are in the other modes, how mode 3 is entered, and
+   the calibration bit: a second probe on the same card. */
+static void
+interwave_modes(void)
+{
+    static const uint8_t mode_val[11]  = { 0x6c, 0xec, 0x2c, 0x20, 0x60, 0x64, 0x68, 0x6d, 0x7c, 0x4c, 0x0c };
+    static const uint8_t mode_card[11] = { 0xea, 0xca, 0x8a, 0x8a, 0xca, 0xca, 0xca, 0xca, 0xca, 0xca, 0x8a };
+    static const uint8_t index[9]      = { 16, 17, 22, 23, 25, 26, 27, 28, 29 };
+    static const uint8_t in_mode3[9]   = { 0xb1, 0xa7, 0x15, 0x0a, 0x0b, 0x25, 0x14, 0x5b, 0x33 };
+    static const uint8_t in_mode2[9]   = { 0x00, 0x00, 0x1f, 0x1f, 0x1f, 0x00, 0x1f, 0x00, 0xff };
+    /* I29 read CCh here and its value in the next row: not compared */
+    static const uint8_t card_mode2[9] = { 0xb1, 0x01, 0x00, 0x00, 0x80, 0x05, 0x80, 0x50, 0xcc };
+    /* I23 read CCh: taken as 00h */
+    static const uint8_t card_wrote[9] = { 0x30, 0x00, 0x00, 0x00, 0x80, 0x00, 0x80, 0x00, 0x33 };
+    static const uint8_t card_back[9]  = { 0x30, 0xa6, 0x15, 0x0a, 0x0b, 0x20, 0x14, 0x0b, 0x33 };
+
+    put_back();
+    for (int n = 0; n < 11; n++) {
+        wr(12, mode_val[n], 0);
+        CHECK(rd(12, 0) == mode_card[n]);
+    }
+
+    /* With I9 bit 3 set, I11 bit 5 is up after the mode change enable bit
+       falls, until I11 is read; a status read does not take it down. */
+    set_mode(2);
+    wr(9, 0x08, 1);
+    ad1848_write(0, 0x00, &codec);
+    CHECK(rd(11, 0) == 0x20);
+    CHECK(rd(11, 0) == 0x00);
+    CHECK(rd(11, 0) == 0x00);
+    wr(9, 0x08, 1);
+    ad1848_write(0, 0x00, &codec);
+    (void) ad1848_read(2, &codec);
+    CHECK(rd(11, 0) == 0x20);
+    CHECK(rd(11, 0) == 0x00);
+    wr(9, 0x00, 1);
+    ad1848_write(0, 0x00, &codec);
+    CHECK(rd(11, 0) == 0x00);
+    CHECK(rd(11, 0) == 0x00);
+
+    set_mode(3);
+    for (int n = 0; n < 9; n++)
+        wr(index[n], in_mode3[n], 1);
+    ad1848_write(0, 0x00, &codec);
+    for (int n = 0; n < 9; n++)
+        CHECK(rd(index[n], 0) == in_mode3[n]);
+    set_mode(2);
+    for (int n = 0; n < 8; n++)
+        CHECK(rd(index[n], 0) == card_mode2[n]);
+    for (int n = 0; n < 9; n++)
+        wr(index[n], in_mode2[n], 1);
+    ad1848_write(0, 0x00, &codec);
+    for (int n = 0; n < 9; n++)
+        CHECK(rd(index[n], 0) == card_wrote[n]);
+    set_mode(3);
+    for (int n = 0; n < 9; n++)
+        CHECK(rd(index[n], 0) == card_back[n]);
+    set_mode(1);
+    set_mode(3);
+    for (int n = 0; n < 9; n++)
+        CHECK(rd(index[n], 0) == card_back[n]);
+
+    /* the format's bit 7 stays through mode 1, which cannot set it */
+    wr(8, 0xcb, 1);
+    ad1848_write(0, 0x00, &codec);
+    CHECK(rd(8, 0) == 0xcb);
+    set_mode(1);
+    CHECK(rd(8, 0) == 0xcb);
+    set_mode(2);
+    CHECK(rd(8, 0) == 0xcb);
+    set_mode(1);
+    wr(8, 0x0b, 1);
+    ad1848_write(0, 0x00, &codec);
+    CHECK(rd(8, 0) == 0x0b);
+    set_mode(3);
+    CHECK(rd(8, 0) == 0x0b);
+    put_back();
+}
+
+int
+main(void)
+{
+    /* 100 timer units to the microsecond */
+    TIMER_USEC = 100ULL << 32;
+    timer_init();
+
+    ad1848_init(&codec, AD1848_TYPE_INTERWAVE);
+
+    interwave_registers();
+    interwave_modes();
+
+    printf("%u checks, %u failures\n", checks, failures);
+
+    return failures ? 1 : 0;
+}
