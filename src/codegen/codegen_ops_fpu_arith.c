@@ -59,6 +59,7 @@ extern int x87_dyn_ftst_nan(uint32_t imm);
 #define FDIV_KIND(k)       ((k) << 11)
 #define FDIV_PC24          0x2000
 #define FDIV_POP           0x20000
+#define FDIV_PC64          0x40000
 
 /* The kind of a memory operand: a single (with its segment register, ES CS
    SS DS FS GS from bit 14, for x87_dyn_fdiv_denormal, which reads a single
@@ -122,10 +123,11 @@ fdiv_rc(ir_data_t *ir)
 
 /* The divide itself. On arm64 and x86-64 the common case runs in the block, as
    x87_divide_fast finishes it: both operands loaded, the precision 24 bits
-   (the block's class) or 53 bits (checked here: 64 bits keeps the software
-   divide's double rounding), the host quotient inside the window and not a
-   power of two (UOP_FDIV_JSLOW_DEST), its PE and C1 formed from the exact
-   remainder and PE masked (UOP_FDIV_FLAGS_JSLOW_DEST); the status word and
+   (the block's class), or 53 or 64 bits (the one the block is compiled under,
+   checked here), the host quotient inside the window and not a power of two
+   (UOP_FDIV_JSLOW_DEST), its PE and C1 formed from the exact remainder, at 64
+   bits the exact quotient clear of the boundaries where rounding twice
+   differs, and PE masked (UOP_FDIV_FLAGS_JSLOW_DEST); the status word and
    the tag are set as x87_dyn_fdiv sets them, and each path records the
    FPU pointers itself. Anything else goes to the call, which joins the
    block after the fast path's writes have been written back (the jumps are
@@ -143,6 +145,7 @@ fdiv_divide(ir_data_t *ir, uint32_t next_pc, uint32_t imm)
     int       jump_slow;
     int       jump_flags;
     int       jump_end;
+    uint32_t  flags_imm  = imm;
 
     if (cpu_state.npxc & 0xc00) {
         fdiv_call(ir, next_pc, imm);
@@ -152,8 +155,15 @@ fdiv_divide(ir_data_t *ir, uint32_t next_pc, uint32_t imm)
     if (cpu_state.npxc & 0x300) {
         uop_MOVZX(ir, IREG_temp2, IREG_NPXC);
         uop_AND_IMM(ir, IREG_temp2, IREG_temp2, 0x300);
-        jump_pc = uop_CMP_IMM_JNZ_DEST(ir, IREG_temp2, 0x200);
-    }
+        /* The precision the block is compiled under, 64 or 53 bits, checked
+           as it runs */
+        if ((cpu_state.npxc & 0x300) == 0x300) {
+            jump_pc = uop_CMP_IMM_JNZ_DEST(ir, IREG_temp2, 0x300);
+            flags_imm |= FDIV_PC64;
+        } else
+            jump_pc = uop_CMP_IMM_JNZ_DEST(ir, IREG_temp2, 0x200);
+    } else
+        flags_imm |= FDIV_PC24;
     /* An empty register or an extended denormal (TAG_DENORMAL, DE) goes to
        the call */
     if (!(imm & FDIV_MEM_NUM)) {
@@ -168,7 +178,7 @@ fdiv_divide(ir_data_t *ir, uint32_t next_pc, uint32_t imm)
     }
     uop_FDIV(ir, IREG_temp0_D, num, den);
     jump_slow  = uop_FDIV_JSLOW_DEST(ir, num, den, IREG_temp0_D, imm);
-    jump_flags = uop_FDIV_FLAGS_JSLOW_DEST(ir, IREG_temp1, IREG_temp0_D, num, den, imm | ((cpu_state.npxc & 0x300) ? 0 : FDIV_PC24));
+    jump_flags = uop_FDIV_FLAGS_JSLOW_DEST(ir, IREG_temp1, IREG_temp0_D, num, den, flags_imm);
     uop_FROUND_PC(ir, IREG_temp0_D);
     uop_MOV(ir, IREG_ST(dest), IREG_temp0_D);
     uop_AND_IMM(ir, IREG_NPXS, IREG_NPXS, ~FPU_SW_C1);

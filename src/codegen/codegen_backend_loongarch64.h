@@ -319,6 +319,8 @@ void host_loong64_MULH_W(codeblock_t *block, int dst_reg, int src_a_reg, int src
 void host_loong64_MULH_WU(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
 void host_loong64_MULW_D_W(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
 void host_loong64_DIV_WU(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
+void host_loong64_DIV_D(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
+void host_loong64_DIV_DU(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
 
 /*Loads / stores. GPR destinations. Offsets are byte displacements from the
   base register; si12, ldptr and mov_imm+ldx fallbacks are selected
