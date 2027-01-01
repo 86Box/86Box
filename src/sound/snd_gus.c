@@ -443,9 +443,11 @@ typedef struct gus_t {
     uint8_t  lfo_cur_ramp_voice  : 5;
     uint8_t  lfo_cur_ramp_mode   : 1;
 
-    /* InterWave memory banking */
+    /* InterWave memory banking: what each bank holds, and where each
+       256 KB of the address range lies in ram */
     uint32_t iw_bank_mask[4];
-    uint8_t  iw_mem_512;
+    uint32_t iw_map_base[64];
+    uint32_t iw_map_mask[64];
 
     /* CD-ROM enable */
     uint8_t  iw_atapi;
@@ -512,6 +514,74 @@ static double iw_input_gain_vols_4bits[16];
 
 void    gus_write(uint16_t addr, uint8_t val, void *priv);
 uint8_t gus_read(uint16_t addr, void *priv);
+
+/* The sizes of the InterWave's four memory banks, in units of 256 KB, for
+   the sixteen values of its DRAM configuration (LMCFI, 52h, bits 3-0: "DRAM
+   Configuration Selection" in the programmer's guide). With 13 to 15 no
+   bank answers. */
+static const uint8_t gus_iw_bank_units[16][4] = {
+    { 1,  0,  0,  0  },
+    { 1,  1,  0,  0  },
+    { 1,  1,  1,  1  },
+    { 1,  4,  0,  0  },
+    { 1,  4,  4,  4  },
+    { 1,  1,  4,  0  },
+    { 1,  1,  4,  4  },
+    { 4,  0,  0,  0  },
+    { 4,  4,  0,  0  },
+    { 4,  4,  4,  4  },
+    { 16, 0,  0,  0  },
+    { 16, 16, 0,  0  },
+    { 16, 16, 16, 16 },
+    { 0,  0,  0,  0  },
+    { 0,  0,  0,  0  },
+    { 0,  0,  0,  0  }
+};
+
+/* Lays the InterWave's memory out as its DRAM configuration says. The chip
+   puts the banks one after the other, each as long as the configuration
+   names it, and hands the address to the bank as it is: a bank that holds
+   less shows it again and again, an empty one and the addresses behind the
+   last bank show nothing. gus->ram holds the four banks 4 MB apart, which
+   is where 0Ch puts them.
+
+   A real UltraSound PnP with 256 KB, 256 KB, 1 MB and 1 MB: with 0Ch the
+   four are 4 MB apart; with 06h, as Gravis' IWINIT leaves it, 256 KB is the
+   second bank's start, 512 KB the middle of the third, 1 MB its start and
+   1.5 MB the middle of the fourth. The register is 0000h after power-on,
+   which leaves the first 256 KB, and a reset of the synthesizer (4Ch) does
+   not change it. The port at 3X7, DMA and the synthesizer go the same way,
+   in the GF1 mode too, whose addresses behind the last bank read 00h. */
+static void
+gus_iw_map_ram(gus_t *gus)
+{
+    const uint8_t *units = gus_iw_bank_units[gus->lmc_dma_conf & 0x0f];
+    int            slot  = 0;
+
+    for (int b = 0; b < 4; b++) {
+        for (int c = 0; c < units[b]; c++) {
+            gus->iw_map_base[slot] = gus->iw_bank_mask[b] ? ((uint32_t) b << 22) : gus->gus_end_ram;
+            gus->iw_map_mask[slot] = gus->iw_bank_mask[b];
+            slot++;
+        }
+    }
+    for (; slot < 64; slot++) {
+        gus->iw_map_base[slot] = gus->gus_end_ram;
+        gus->iw_map_mask[slot] = 0;
+    }
+}
+
+/* Where an address of the sample memory lies in gus->ram: gus_end_ram or
+   more where no memory answers. */
+static uint32_t
+gus_ram_at(const gus_t *gus, uint32_t addr)
+{
+    if (gus->type != GUS_INTERWAVE)
+        return addr;
+
+    addr &= gus->iw_enhanced ? 0xffffff : 0xfffff;
+    return gus->iw_map_base[addr >> 18] | (addr & gus->iw_map_mask[addr >> 18]);
+}
 
 /* The InterWave without its enhanced mode (19h bit 0): it is a GF1 with 14
    to 32 voices, the voices' mode and upper address registers are held at
@@ -1052,19 +1122,18 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
 
                 case 0x51: /* LMC 16-bit access */
                     if (gus->type == GUS_INTERWAVE) {
-                        uint32_t addr16 = gus->addr & 0xfffffe;
-                        if (addr16 < gus->gus_end_ram) {
-                            if ((gus->lmc_ctrl & 0x0c) == 0x08)
-                                gus->ram[addr16] = val ^ 0x80;
-                            else
-                                gus->ram[addr16] = val;
-                        }
+                        const uint32_t at = gus_ram_at(gus, gus->addr & 0xfffffe);
+
+                        if (at < gus->gus_end_ram)
+                            gus->ram[at] = ((gus->lmc_ctrl & 0x0c) == 0x08) ? (val ^ 0x80) : val;
                     }
                     break;
 
                 case 0x52: /* LMC Configuration */
-                    if (gus->type == GUS_INTERWAVE)
+                    if (gus->type == GUS_INTERWAVE) {
                         gus->lmc_dma_conf = (gus->lmc_dma_conf & 0xFF00) | val;
+                        gus_iw_map_ram(gus);
+                    }
                     break;
 
                 case 0x54: /* LMC Record FIFO Base */
@@ -1295,32 +1364,7 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                                     else
                                         gus_addr = (gus->dmaaddr & 0xc0000) |
                                                    ((gus->dmaaddr & 0x1ffff) << 1);
-
-                                    if (gus->type == GUS_INTERWAVE && gus->iw_enhanced) {
-                                        switch (gus_addr & 0xc00000) {
-                                            case 0:
-                                                gus_addr &= gus->iw_bank_mask[0];
-                                                break;
-                                            case 0x400000:
-                                                if (!gus->iw_bank_mask[1])
-                                                    gus_addr = gus->gus_end_ram;
-                                                else
-                                                    gus_addr &= (0x400000 | gus->iw_bank_mask[1]);
-                                                break;
-                                            case 0x800000:
-                                                if (!gus->iw_bank_mask[2])
-                                                    gus_addr = gus->gus_end_ram;
-                                                else
-                                                    gus_addr &= (0x800000 | gus->iw_bank_mask[2]);
-                                                break;
-                                            case 0xc00000:
-                                                if (!gus->iw_bank_mask[3])
-                                                    gus_addr = gus->gus_end_ram;
-                                                else
-                                                    gus_addr &= (0xc00000 | gus->iw_bank_mask[3]);
-                                                break;
-                                        }
-                                    }
+                                    gus_addr = gus_ram_at(gus, gus_addr);
 
                                     if (gus_addr < gus->gus_end_ram)
                                         d                 = gus->ram[gus_addr];
@@ -1334,33 +1378,10 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                                     if (dma_result == DMA_NODATA)
                                         break;
                                 } else {
-                                    if (gus->type == GUS_INTERWAVE && gus->iw_enhanced) {
-                                        switch (gus->dmaaddr & 0xc00000) {
-                                            case 0:
-                                                gus->dmaaddr &= gus->iw_bank_mask[0];
-                                                break;
-                                            case 0x400000:
-                                                if (!gus->iw_bank_mask[1])
-                                                    gus->dmaaddr = gus->gus_end_ram;
-                                                else
-                                                    gus->dmaaddr &= (0x400000 | gus->iw_bank_mask[1]);
-                                                break;
-                                            case 0x800000:
-                                                if (!gus->iw_bank_mask[2])
-                                                    gus->dmaaddr = gus->gus_end_ram;
-                                                else
-                                                    gus->dmaaddr &= (0x800000 | gus->iw_bank_mask[2]);
-                                                break;
-                                            case 0xc00000:
-                                                if (!gus->iw_bank_mask[3])
-                                                    gus->dmaaddr = gus->gus_end_ram;
-                                                else
-                                                    gus->dmaaddr &= (0xc00000 | gus->iw_bank_mask[3]);
-                                                break;
-                                        }
-                                    }
-                                    if (gus->dmaaddr < gus->gus_end_ram)
-                                        d = gus->ram[gus->dmaaddr];
+                                    const uint32_t at = gus_ram_at(gus, gus->dmaaddr);
+
+                                    if (at < gus->gus_end_ram)
+                                        d = gus->ram[at];
                                     else
                                         d = 0x00;
 
@@ -1401,6 +1422,7 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                                        UltraSound (board 3.7) on DMA 7. */
                                     if (val & 0x80)
                                         d ^= (val & 0x40) ? 0x8000 : 0x8080;
+                                    gus_addr = gus_ram_at(gus, gus_addr);
 
                                     if (gus_addr < gus->gus_end_ram)
                                         gus->ram[gus_addr]     = d & 0xff;
@@ -1411,11 +1433,13 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                                     /* On an 8-bit channel the high byte of
                                        16-bit data is the one at the odd
                                        address (gf1.v: every other byte). */
+                                    const uint32_t at = gus_ram_at(gus, gus->dmaaddr);
+
                                     if ((val & 0x80) && (!(val & 0x40) || (gus->dmaaddr & 1)))
                                         d ^= 0x80;
 
-                                    if (gus->dmaaddr < gus->gus_end_ram)
-                                        gus->ram[gus->dmaaddr] = d;
+                                    if (at < gus->gus_end_ram)
+                                        gus->ram[at] = d;
                                 }
                                 gus->dmaaddr++;
                                 if (gus->type == GUS_INTERWAVE && gus->iw_enhanced)
@@ -1528,7 +1552,9 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     }
                     if (gus->type == GUS_INTERWAVE && !(reset_old & 0x01) && (val & 0x01)) {
                         gus_log(gus->log, "InterWave reset to GUS-compatible mode!\n");
-                        gus->lmc_dma_conf = 0;
+                        /* The memory configuration (52h) stays: a real
+                           UltraSound PnP reads 0086h before, during and
+                           after this reset. */
                         gus->lmc_ctrl &= 0xfc; /* Clear Auto-increment and DRAM/ROM select bits */
                         gus->synth_global = 0;
                         gus_iw_gf1_mode(gus);
@@ -1552,16 +1578,13 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
 
                 case 0x51: /* LMC 16-bit access */
                     if (gus->type == GUS_INTERWAVE) {
-                        uint32_t addr16 = gus->addr & 0xfffffe;
-                        if (addr16 + 1 < gus->gus_end_ram) {
-                            if ((gus->lmc_ctrl & 0x0c) == 0x0c)
-                                gus->ram[addr16 + 1] = val ^ 0x80;
-                            else
-                                gus->ram[addr16 + 1] = val;
-                        }
+                        const uint32_t at = gus_ram_at(gus, gus->addr | 1);
+
+                        if (at < gus->gus_end_ram)
+                            gus->ram[at] = ((gus->lmc_ctrl & 0x0c) == 0x0c) ? (val ^ 0x80) : val;
                         if (gus->lmc_ctrl & 1)
                             gus->addr += 2;
-                        gus->addr &= (gus->gus_end_ram - 1);
+                        gus->addr &= 0xffffff;
                     }
                     break;
 
@@ -1652,17 +1675,16 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                 gus->global++;
             break;
         case 0x307: /*DRAM access*/
-            if (gus->addr < gus->gus_end_ram) {
-                uint32_t gus_addr_mask = (gus->type == GUS_INTERWAVE && gus->iw_enhanced) ? 0xffffff : 0xfffff;
-                if (gus->type == GUS_INTERWAVE && gus->lmc_ctrl & 0x08)
-                    gus->ram[gus->addr & gus_addr_mask] = val ^ 0x80;
-                else
-                    gus->ram[gus->addr & gus_addr_mask] = val;
-            }
+        {
+            const uint32_t at = gus_ram_at(gus, gus->addr);
+
+            if (at < gus->gus_end_ram)
+                gus->ram[at] = ((gus->type == GUS_INTERWAVE) && (gus->lmc_ctrl & 0x08)) ? (val ^ 0x80) : val;
             if (gus->lmc_ctrl & 1)
                 gus->addr++;
             gus_log(gus->log, "GUS write: port = %04X, val = %02X, gus_addr = %08X\n", addr, val, gus->addr);
             break;
+        }
         case 0x208:
         case 0x388:
             gus->adcommand = val;
@@ -2143,37 +2165,13 @@ gus_read(uint16_t addr, void *priv)
                 case 0x51: /* LMC 16-bit access */
                     if (gus->type == GUS_INTERWAVE) {
                         uint32_t addr16 = gus->addr & 0xfffffe;
-                        if (!(gus->lmc_ctrl & 0x02)) {
-                            switch (addr16 & 0xc00000) {
-                                case 0:
-                                    addr16 &= gus->iw_bank_mask[0];
-                                    break;
-                                case 0x400000:
-                                    if (!gus->iw_bank_mask[1])
-                                        addr16 = gus->gus_end_ram;
-                                    else
-                                        addr16 &= (0x400000 | gus->iw_bank_mask[1]);
-                                    break;
-                                case 0x800000:
-                                    if (!gus->iw_bank_mask[2])
-                                        addr16 = gus->gus_end_ram;
-                                    else
-                                        addr16 &= (0x800000 | gus->iw_bank_mask[2]);
-                                    break;
-                                case 0xc00000:
-                                    if (!gus->iw_bank_mask[3])
-                                        addr16 = gus->gus_end_ram;
-                                    else
-                                        addr16 &= (0xc00000 | gus->iw_bank_mask[3]);
-                                    break;
-                            }
+
+                        if (gus->lmc_ctrl & 0x02)
+                            val = (addr16 < gus->gus_end_rom) ? gus->rom[addr16] : 0;
+                        else {
+                            addr16 = gus_ram_at(gus, addr16);
+                            val    = (addr16 < gus->gus_end_ram) ? gus->ram[addr16] : 0;
                         }
-                        if (gus->lmc_ctrl & 0x02 && (addr16) <= gus->gus_end_rom)
-                            val = gus->rom[addr16];
-                        else if (addr16 < gus->gus_end_ram)
-                            val = gus->ram[addr16];
-                        else
-                            val = 0;
                     } else
                         val = 0;
                     return val;
@@ -2325,42 +2323,17 @@ gus_read(uint16_t addr, void *priv)
 
                 case 0x51: /* LMC 16-bit access */
                     if (gus->type == GUS_INTERWAVE) {
-                        uint32_t addr16 = gus->addr & 0xfffffe;
-                        if (!(gus->lmc_ctrl & 0x02)) {
-                            switch (addr16 & 0xc00000) {
-                                case 0:
-                                    addr16 &= gus->iw_bank_mask[0];
-                                    break;
-                                case 0x400000:
-                                    if (!gus->iw_bank_mask[1])
-                                        addr16 = gus->gus_end_ram;
-                                    else
-                                        addr16 &= (0x400000 | gus->iw_bank_mask[1]);
-                                    break;
-                                case 0x800000:
-                                    if (!gus->iw_bank_mask[2])
-                                        addr16 = gus->gus_end_ram;
-                                    else
-                                        addr16 &= (0x800000 | gus->iw_bank_mask[2]);
-                                    break;
-                                case 0xc00000:
-                                    if (!gus->iw_bank_mask[3])
-                                        addr16 = gus->gus_end_ram;
-                                    else
-                                        addr16 &= (0xc00000 | gus->iw_bank_mask[3]);
-                                    break;
-                            }
+                        uint32_t addr16 = gus->addr | 1;
+
+                        if (gus->lmc_ctrl & 0x02)
+                            val = (addr16 < gus->gus_end_rom) ? gus->rom[addr16] : 0;
+                        else {
+                            addr16 = gus_ram_at(gus, addr16);
+                            val    = (addr16 < gus->gus_end_ram) ? gus->ram[addr16] : 0;
                         }
-                        if (gus->lmc_ctrl & 0x02 && (addr16 + 1) <= gus->gus_end_rom)
-                            val = gus->rom[addr16 + 1];
-                        else if (addr16 + 1 < gus->gus_end_ram)
-                            val = gus->ram[addr16 + 1];
-                        else
-                            val = 0;
                         if (gus->lmc_ctrl & 1)
                             gus->addr += 2;
-                        if (!(gus->lmc_ctrl & 0x02))
-                            gus->addr &= (gus->gus_end_ram - 1);
+                        gus->addr &= 0xffffff;
                     } else
                         val = 0;
                     return val;
@@ -2469,40 +2442,13 @@ gus_read(uint16_t addr, void *priv)
         case 0x307: /*DRAM access*/
         {
             uint32_t addr8 = gus->addr;
-            if (gus->type == GUS_INTERWAVE && gus->iw_enhanced && !(gus->lmc_ctrl & 0x02)) {
-                addr8 &= (gus->gus_end_ram - 1);
-                switch (addr8 & 0xc00000) {
-                    case 0:
-                        addr8 &= gus->iw_bank_mask[0];
-                        break;
-                    case 0x400000:
-                        if (!gus->iw_bank_mask[1])
-                            addr8 = gus->gus_end_ram;
-                        else
-                            addr8 &= (0x400000 | gus->iw_bank_mask[1]);
-                        break;
-                    case 0x800000:
-                        if (!gus->iw_bank_mask[2])
-                            addr8 = gus->gus_end_ram;
-                        else
-                            addr8 &= (0x800000 | gus->iw_bank_mask[2]);
-                        break;
-                    case 0xc00000:
-                        if (!gus->iw_bank_mask[3])
-                            addr8 = gus->gus_end_ram;
-                        else
-                            addr8 &= (0xc00000 | gus->iw_bank_mask[3]);
-                        break;
-                }
+
+            if ((gus->type == GUS_INTERWAVE) && (gus->lmc_ctrl & 0x02))
+                val = (addr8 < gus->gus_end_rom) ? gus->rom[addr8] : 0;
+            else {
+                addr8 = gus_ram_at(gus, addr8);
+                val   = (addr8 < gus->gus_end_ram) ? gus->ram[addr8] : 0;
             }
-            else if (!(gus->lmc_ctrl & 0x02))
-                addr8 &= 0xfffff;
-            if (gus->type == GUS_INTERWAVE && gus->lmc_ctrl & 0x02  && addr8 <= gus->gus_end_rom)
-                val = gus->rom[addr8];
-            else if ((gus->iw_enhanced && addr8 < gus->gus_end_ram) || (!gus->iw_mem_512 && addr8 < gus->gus_end_ram) || (!gus->iw_enhanced && gus->iw_mem_512 && addr8 < 0x80000))
-                val = gus->ram[addr8];
-            else
-                val = 0;
             if (gus->lmc_ctrl & 1)
                 gus->addr++;
             if (gus->type == GUS_INTERWAVE && gus->lmc_ctrl & 0x02)
@@ -3073,21 +3019,22 @@ static const uint16_t gus_iw_pan_att[16] = {
 static int32_t
 gus_iw_sample(const gus_t *gus, const int d, uint32_t addr)
 {
-    const uint32_t mask = gus->iw_enhanced ? 0xffffff : 0xfffff;
-    const int      rom  = gus->iw_enhanced && (gus->synth_mode[d] & 0x80);
-    const uint8_t *mem  = rom ? gus->rom : gus->ram;
-    const uint32_t end  = rom ? gus->gus_end_rom : gus->gus_end_ram;
+    const int      rom = gus->iw_enhanced && (gus->synth_mode[d] & 0x80);
+    const uint8_t *mem = rom ? gus->rom : gus->ram;
+    const uint32_t end = rom ? gus->gus_end_rom : gus->gus_end_ram;
 
     if (gus->ctrl[d] & 4) {
         /* a 16-bit voice counts in words: inside its 256 KB bank in the
            GF1 mode */
         addr = gus->iw_enhanced ? ((addr & 0x7fffff) << 1) : ((addr & 0xc0000) | ((addr << 1) & 0x3fffe));
-        if (((addr + 1) & mask) >= end)
+        if (!rom)
+            addr = gus_ram_at(gus, addr);
+        if ((addr + 1) >= end)
             return 0;
-        return gus_sample16(mem, addr, mask);
+        return gus_sample16(mem, addr, 0xffffffff);
     }
 
-    addr &= mask;
+    addr = rom ? (addr & 0xffffff) : gus_ram_at(gus, addr);
     if (addr >= end)
         return 0;
     if (gus->iw_enhanced && (gus->synth_mode[d] & 0x40))
@@ -3516,11 +3463,11 @@ gus_iw_lfo_frame(gus_t *gus)
 {
     const int      v    = gus->lfo_cur_voice;
     const int      freq = gus->lfo_cur_mode;
-    const uint32_t at   = ((uint32_t) (gus->lfo_base & 0x3fff) << 10) | (v << 5) | (freq << 4);
+    const uint32_t at   = gus_ram_at(gus, ((uint32_t) (gus->lfo_base & 0x3fff) << 10) | (v << 5) | (freq << 4));
 
     if (!(v & 3) && !freq) {
         /* the depth of one LFO: all 64 in turn, one every 8 frames */
-        const uint32_t ramp = ((uint32_t) (gus->lfo_base & 0x3fff) << 10) | (gus->lfo_cur_ramp_voice << 5) | (gus->lfo_cur_ramp_mode << 4);
+        const uint32_t ramp = gus_ram_at(gus, ((uint32_t) (gus->lfo_base & 0x3fff) << 10) | (gus->lfo_cur_ramp_voice << 5) | (gus->lfo_cur_ramp_mode << 4));
 
         if ((ramp + 15) < gus->gus_end_ram) {
             const int which = (gus->ram[ramp + 1] & 0x40) ? 14 : 10;
@@ -4678,6 +4625,11 @@ gus_reset(void *priv)
 
     memset(gus->ram, 0x00, (gus->gus_end_ram));
 
+    /* the InterWave's memory configuration as after power-on: one bank of
+       256 KB (a real UltraSound PnP reads 0000h from 52h then) */
+    gus->lmc_dma_conf = 0;
+    gus_iw_map_ram(gus);
+
     gus->synth_global = 0;
     gus_iw_power_on(gus);
 
@@ -5152,13 +5104,11 @@ gus_pnp_init(const device_t *info)
 
     for (uint16_t i = 0; i < 4; i++)
         gus->iw_bank_mask[i] = 0;
-    gus->iw_mem_512 = 0;
     switch (gus_ram) {
         case 0:
             break;
         case 1: /* 512KB: 256KB in banks 0/1 */
             gus->iw_bank_mask[0] = gus->iw_bank_mask[1] = 0x3ffff;
-            gus->iw_mem_512 = 1;
             break;
         case 2: /* 1MB: 1MB in bank 0 */
             gus->iw_bank_mask[0] = 0xfffff;
@@ -5184,6 +5134,7 @@ gus_pnp_init(const device_t *info)
             gus->iw_bank_mask[2] = gus->iw_bank_mask[3] = 0xfffff;
             break;
     }
+    gus_iw_map_ram(gus);
 
     for (c = 0; c < 32; c++) {
         gus->ctrl[c]  = 1;

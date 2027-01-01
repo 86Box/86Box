@@ -481,6 +481,17 @@ card_reset(void)
     run_frames(2);
 }
 
+/* Tells the test's card, a classic one, to be an InterWave: its 4 MB are the
+   chip's first memory bank, and the DRAM configuration (52h) names that, as
+   the card's set-up program would. */
+static void
+card_is_interwave(void)
+{
+    gus->type            = GUS_INTERWAVE;
+    gus->iw_bank_mask[0] = gus->gus_end_ram - 1;
+    reg16(0x52, 0x000a);
+}
+
 /* What the card plays on the left for a voice that loops over one sample
    value, at full volume and panned all the way to the left. */
 static int32_t
@@ -1318,7 +1329,7 @@ timers(void)
        these checks; its output is left alone meanwhile (the codec behind an
        InterWave is not in the test). */
     timer_set_callback(&gus->samp_timer, gus_poll_wave);
-    gus->type = GUS_INTERWAVE;
+    card_is_interwave();
     timer_start(0x00);
     timer_start(0x80);
     reg8(0x45, 0x00);
@@ -1520,7 +1531,7 @@ interwave_voices(void)
 
     card_reset();
     timer_set_callback(&gus->samp_timer, count_frame_interwave);
-    gus->type = GUS_INTERWAVE;
+    card_is_interwave();
     /* as after power-on: in its GF1 mode, every voice's mode register at
        its default */
     gus_iw_power_on(gus);
@@ -1821,10 +1832,8 @@ interwave_mix(void)
     int32_t r;
 
     card_reset();
-    gus->type = GUS_INTERWAVE;
+    card_is_interwave();
     gus_iw_power_on(gus);
-    /* one bank of memory, for the enhanced mode's reads of it */
-    gus->iw_bank_mask[0] = gus->gus_end_ram - 1;
     poke(0, 0);
     poke(1, 0);
     for (int i = 0; i < 16; i++) {
@@ -2108,7 +2117,7 @@ static void
 interwave_registers(void)
 {
     card_reset();
-    gus->type = GUS_INTERWAVE;
+    card_is_interwave();
     gus_iw_power_on(gus);
     voice(9);
     reg8(0x00, 0x03);
@@ -2263,6 +2272,258 @@ interwave_registers(void)
     run_frames(200);
 }
 
+/* The InterWave's memory port with all 24 bits of the address. */
+static void
+poke24(const uint32_t addr, const uint8_t val)
+{
+    reg16(0x43, addr & 0xffff);
+    reg8(0x44, addr >> 16);
+    port_out(0x307, val);
+}
+
+static uint8_t
+peek24(const uint32_t addr)
+{
+    reg16(0x43, addr & 0xffff);
+    reg8(0x44, addr >> 16);
+
+    return port_in(0x307);
+}
+
+/* The InterWave's memory is four banks, which its DRAM configuration (52h
+   bits 3-0) puts one after the other, each as long as the configuration
+   names it; the address goes to the bank as it is. What a real UltraSound
+   PnP with 256 KB, 256 KB, 1 MB and 1 MB shows: with 0Ch the banks are 4 MB
+   apart and repeat what they hold; with 06h (as Gravis' IWINIT leaves it)
+   and the others the same cells are found where the table says; the GF1
+   mode goes the same way and reads 00h behind the last bank; a reset of the
+   synthesizer leaves the register alone; DMA, the LFOs' data and a voice's
+   samples go through the same layout. The test's card is a classic one,
+   told to be such an InterWave here, with memory for the four banks. */
+static void
+interwave_memory(void)
+{
+    static const uint8_t data[8] = { 0x35, 0x32, 0x3b, 0x20, 0x29, 0x16, 0x1f, 0x04 };
+    const uint32_t       kb      = 1024;
+    const uint32_t       mb      = 1024 * 1024;
+    uint8_t *const       ram     = gus->ram;
+    const uint32_t       end     = gus->gus_end_ram;
+    int32_t              l;
+    int32_t              r;
+
+    card_reset();
+    /* the DMA latch, as a classic card takes it: DMA 7 */
+    port_out(0x200, 0x0b);
+    port_out(0x20b, 0x45);
+    gus->ram             = calloc(1, 16 * mb);
+    gus->gus_end_ram     = 16 * mb;
+    gus->type            = GUS_INTERWAVE;
+    gus->iw_bank_mask[0] = gus->iw_bank_mask[1] = 0x3ffff;
+    gus->iw_bank_mask[2] = gus->iw_bank_mask[3] = 0xfffff;
+    gus_iw_power_on(gus);
+    reg8(0x19, 0x01);
+
+    /* the banks 4 MB apart, a marker in every quarter megabyte there is */
+    reg16(0x52, 0x008c);
+    poke24(0, 0x21);
+    poke24(4 * mb, 0x29);
+    for (uint32_t q = 0; q < 4; q++) {
+        poke24((8 * mb) + (q * 256 * kb), 0x31 + q);
+        poke24((12 * mb) + (q * 256 * kb), 0x39 + q);
+    }
+    CHECK(peek24(256 * kb) == 0x21);
+    CHECK(peek24((4 * mb) - (256 * kb)) == 0x21);
+    CHECK(peek24(5 * mb) == 0x29);
+    CHECK(peek24((8 * mb) + (768 * kb)) == 0x34);
+    CHECK(peek24(9 * mb) == 0x31);
+    CHECK(peek24((15 * mb) + (256 * kb)) == 0x3a);
+
+    /* 06h: 256 KB, 256 KB, 1 MB, 1 MB */
+    reg16(0x52, 0x0086);
+    CHECK(peek24(0) == 0x21);
+    CHECK(peek24(256 * kb) == 0x29);
+    CHECK(peek24(512 * kb) == 0x33);
+    CHECK(peek24(768 * kb) == 0x34);
+    CHECK(peek24(mb) == 0x31);
+    CHECK(peek24(mb + (256 * kb)) == 0x32);
+    CHECK(peek24(mb + (512 * kb)) == 0x3b);
+    CHECK(peek24(2 * mb) == 0x39);
+    CHECK(peek24((2 * mb) + (256 * kb)) == 0x3a);
+    /* 02h: four of 256 KB */
+    reg16(0x52, 0x0082);
+    CHECK(peek24(256 * kb) == 0x29);
+    CHECK(peek24(512 * kb) == 0x33);
+    CHECK(peek24(768 * kb) == 0x3c);
+    /* 04h: 256 KB and three of 1 MB */
+    reg16(0x52, 0x0084);
+    CHECK(peek24(256 * kb) == 0x29);
+    CHECK(peek24(mb) == 0x29);
+    CHECK(peek24(mb + (256 * kb)) == 0x32);
+    CHECK(peek24(2 * mb) == 0x31);
+    CHECK(peek24((2 * mb) + (256 * kb)) == 0x3a);
+    CHECK(peek24(3 * mb) == 0x39);
+    /* 05h: 256 KB, 256 KB, 1 MB */
+    reg16(0x52, 0x0085);
+    CHECK(peek24(512 * kb) == 0x33);
+    CHECK(peek24(mb) == 0x31);
+    CHECK(peek24(mb + (256 * kb)) == 0x32);
+    /* 08h and 09h: two and four of 1 MB */
+    reg16(0x52, 0x0088);
+    CHECK(peek24(768 * kb) == 0x21);
+    CHECK(peek24(mb) == 0x29);
+    reg16(0x52, 0x0089);
+    CHECK(peek24(mb) == 0x29);
+    CHECK(peek24((2 * mb) + (512 * kb)) == 0x33);
+    CHECK(peek24((3 * mb) + (768 * kb)) == 0x3c);
+    /* 0Bh: two of 4 MB */
+    reg16(0x52, 0x008b);
+    CHECK(peek24((4 * mb) - (256 * kb)) == 0x21);
+    CHECK(peek24(4 * mb) == 0x29);
+    /* 01h: two of 256 KB, and 00h: one */
+    reg16(0x52, 0x0081);
+    CHECK(peek24(0) == 0x21);
+    CHECK(peek24(256 * kb) == 0x29);
+
+    /* the GF1 mode: the same layout; behind the last bank 00h is read and
+       nothing written */
+    reg16(0x52, 0x0086);
+    reg8(0x19, 0x00);
+    CHECK(peek(0x00000) == 0x21);
+    CHECK(peek(0x40000) == 0x29);
+    CHECK(peek(0x80000) == 0x33);
+    CHECK(peek(0xc0000) == 0x34);
+    reg16(0x52, 0x0081);
+    CHECK(peek(0x40000) == 0x29);
+    CHECK(peek(0x80000) == 0x00);
+    CHECK(peek(0xc0000) == 0x00);
+    reg16(0x52, 0x0080);
+    CHECK(peek(0x00000) == 0x21);
+    CHECK(peek(0x40000) == 0x00);
+    poke(0x00020, 0x71);
+    poke(0x40020, 0x72);
+    CHECK(peek(0x00020) == 0x71);
+    CHECK(peek(0x40020) == 0x00);
+    reg8(0x19, 0x01);
+    reg16(0x52, 0x008c);
+    CHECK(peek24(0x20) == 0x71);
+    CHECK(peek24((4 * mb) + 0x20) == 0x00);
+
+    /* a reset of the synthesizer leaves the register as it is */
+    reg16(0x52, 0x0086);
+    reg8(0x4c, 0x00);
+    run_frames(2);
+    port_out(0x303, 0x52);
+    CHECK((port_in(0x304) | (port_in(0x305) << 8)) == 0x0086);
+    reg8(0x4c, 0x01);
+    run_frames(2);
+    port_out(0x303, 0x52);
+    CHECK((port_in(0x304) | (port_in(0x305) << 8)) == 0x0086);
+    reg8(0x4c, 0x03);
+    CHECK(peek(0x40000) == 0x29);
+
+    /* DMA on a 16-bit channel. The GF1 mode, word 8000h of the second and
+       of the third 256 KB: the second bank's 10000h, the third's 90000h.
+       The enhanced mode, word 110000h: byte 220000h, the fourth bank's
+       20000h. */
+    test_dma_data = data;
+    test_dma_len  = sizeof(data);
+    test_dma_wide = 1;
+    test_dma_pos  = 0;
+    reg16(0x42, 0x4800);
+    reg8(0x41, 0x21);
+    run_frames(8);
+    (void) global8(0x41);
+    test_dma_pos = 0;
+    reg16(0x42, 0x8800);
+    reg8(0x41, 0x21);
+    run_frames(8);
+    (void) global8(0x41);
+    reg8(0x19, 0x01);
+    test_dma_pos = 0;
+    reg8(0x50, 0x10);
+    reg16(0x42, 0x1000);
+    reg8(0x41, 0x21);
+    run_frames(8);
+    (void) global8(0x41);
+    reg8(0x41, 0x00);
+    reg16(0x52, 0x008c);
+    for (unsigned i = 0; i < sizeof(data); i++) {
+        CHECK(peek24((4 * mb) + 0x10000 + i) == data[i]);
+        CHECK(peek24((8 * mb) + 0x90000 + i) == data[i]);
+        CHECK(peek24((12 * mb) + 0x20000 + i) == data[i]);
+    }
+    CHECK(peek24(0x10000) == 0x00);
+    CHECK(peek24(0x50000) == 0x00);
+
+    /* the LFOs' data at 1 MB + 8000h with 06h is the third bank's 8000h:
+       the volume LFO of voice 0 from 0 in steps of 400h reads 00h, 07h,
+       0Fh, and its position goes back to where it came from */
+    for (int i = 0; i < 32; i++)
+        poke24((8 * mb) + 0x8000 + i, 0x00);
+    poke24((8 * mb) + 0x8000 + 10, 0xff);
+    poke24((8 * mb) + 0x8000 + 11, 0x1f);
+    poke24((8 * mb) + 0x8000 + 1, 0x84);
+    reg16(0x52, 0x0086);
+    reg16(0x1a, (mb + 0x8000) >> 10);
+    voice(0);
+    reg8(0x15, 0x00);
+    reg8(0x18, 0x00);
+    reg8(0x19, 0x03);
+    run_frames(64);
+    CHECK(rd8(0x18) == 0x00);
+    run_frames(64);
+    CHECK(rd8(0x18) == 0x07);
+    run_frames(64);
+    CHECK(rd8(0x18) == 0x0f);
+    reg8(0x19, 0x01);
+    reg8(0x18, 0x00);
+    reg16(0x1a, 0x0000);
+    CHECK(peek24(mb + 0x8000 + 9) == 0x0c);
+    reg16(0x52, 0x008c);
+    CHECK(peek24((8 * mb) + 0x8000 + 9) == 0x0c);
+    CHECK(peek24(0x8000 + 9) == 0x00);
+
+    /* a voice on a sample of the second bank and of the third: there with
+       06h, not with 0Ch, where the address is the first bank's 10000h */
+    poke24((4 * mb) + 0x10000, 0x40);
+    poke24((4 * mb) + 0x10001, 0x40);
+    poke24((8 * mb) + 0x90000, 0x40);
+    poke24((8 * mb) + 0x90001, 0x40);
+    reg16(0x52, 0x0086);
+    interwave_held(0x50000, 0, 0xfff, 0, &l, &r);
+    CHECK(l == 16352);
+    interwave_held(0x90000, 0, 0xfff, 0, &l, &r);
+    CHECK(l == 16352);
+    reg16(0x52, 0x008c);
+    playing(&l, &r);
+    CHECK(l == 0);
+    interwave_held(0x50000, 0, 0xfff, 0, &l, &r);
+    CHECK(l == 0);
+    reg16(0x52, 0x0086);
+    playing(&l, &r);
+    CHECK(l == 16352);
+    /* and in the GF1 mode */
+    reg8(0x19, 0x00);
+    interwave_held(0x90000, 0, 0xfff, 0, &l, &r);
+    CHECK(l == 16352);
+    reg16(0x52, 0x0081);
+    playing(&l, &r);
+    CHECK(l == 0);
+
+    reg16(0x52, 0x0000);
+    free(gus->ram);
+    gus->ram         = ram;
+    gus->gus_end_ram = end;
+    for (int b = 0; b < 4; b++)
+        gus->iw_bank_mask[b] = 0;
+    gus->type = GUS_CLASSIC;
+    port_out(0x200, 0x0b);
+    port_out(0x20b, 0x00);
+    port_out(0x200, 0x08);
+    card_reset();
+    run_frames(200);
+}
+
 /* Bytes put into the card's memory by DMA (register 41h: bit 0 go, bit 2
    16-bit channel, bit 5 IRQ at the end, bit 6 16-bit data, bit 7 invert;
    42h the address). The invert bit flips the top bit of every sample: of each
@@ -2323,7 +2584,7 @@ dma_upload(void)
        test's card is a classic one, told to be an InterWave here. */
     port_out(0x200, 0x0b);
     port_out(0x20b, 0x45);
-    gus->type = GUS_INTERWAVE;
+    card_is_interwave();
     for (uint32_t a = 0x2000 - 2; a < (0x2000 + sizeof(data) + 2); a++)
         poke(a, 0xee);
     test_dma_data = data;
@@ -2481,7 +2742,7 @@ midi_port(void)
        UltraSound PnP does: the 17th is lost and sets the overrun bit, which
        the first read takes away. The test's card is a classic one, told to
        be an InterWave for these checks. */
-    gus->type = GUS_INTERWAVE;
+    card_is_interwave();
     port_out(0x200, 0x2b);
     port_out(0x300, 0x03);
     port_out(0x300, 0x00);
@@ -2575,6 +2836,7 @@ main(void)
     interwave_voices();
     interwave_mix();
     interwave_registers();
+    interwave_memory();
     dac_holds();
     beyond_the_count();
     single_voices();
