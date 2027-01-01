@@ -27,6 +27,10 @@
 #    define RM_OP_SHR 0x28
 #    define RM_OP_SAR 0x38
 
+#    define RM_OP_NEG  0x18
+#    define RM_OP_DIV  0x30
+#    define RM_OP_IDIV 0x38
+
 /*Move to a new code chunk now if size bytes might not fit in this one, so
   code emitted next, up to size bytes, stays in one chunk.*/
 void
@@ -928,6 +932,47 @@ void
 host_x86_IMUL64_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
 {
     emit_rr(block, 0, 1, 0, 2, 0x0faf, dst_reg, src_reg); /*IMUL dst_reg, src_reg (64-bit)*/
+}
+void
+host_x86_DIV32_REG(codeblock_t *block, int src_reg)
+{
+    emit_ext(block, 0, 0, 0, 1, 0xf7, RM_OP_DIV, src_reg, 0, 0); /*DIV src_reg: EDX:EAX*/
+}
+void
+host_x86_IDIV32_REG(codeblock_t *block, int src_reg)
+{
+    emit_ext(block, 0, 0, 0, 1, 0xf7, RM_OP_IDIV, src_reg, 0, 0); /*IDIV src_reg: EDX:EAX*/
+}
+void
+host_x86_CDQ(codeblock_t *block)
+{
+    codegen_alloc_bytes(block, 1);
+    codegen_addbyte(block, 0x99); /*CDQ*/
+}
+void
+host_x86_NEG64_REG(codeblock_t *block, int dst_reg)
+{
+    emit_ext(block, 0, 1, 0, 1, 0xf7, RM_OP_NEG, dst_reg, 0, 0); /*NEG dst_reg (64-bit)*/
+}
+void
+host_x86_ADD64_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0, 1, 0, 1, 0x01, src_reg, dst_reg); /*ADD dst_reg, src_reg (64-bit)*/
+}
+void
+host_x86_OR64_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0, 1, 0, 1, 0x09, src_reg, dst_reg); /*OR dst_reg, src_reg (64-bit)*/
+}
+void
+host_x86_CMOVcc32_REG_REG(codeblock_t *block, int cc, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0, 0, 0, 2, 0x0f40 | (cc & 0xf), dst_reg, src_reg); /*CMOVcc dst_reg, src_reg*/
+}
+void
+host_x86_CMOVcc64_REG_REG(codeblock_t *block, int cc, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0, 1, 0, 2, 0x0f40 | (cc & 0xf), dst_reg, src_reg); /*CMOVcc dst_reg, src_reg (64-bit)*/
 }
 void
 host_x86_MOVSXD_REG_REG(codeblock_t *block, int dst_reg, int src_reg)

@@ -319,6 +319,12 @@ void host_arm64_UBFX(codeblock_t *block, int dst_reg, int src_reg, int lsb, int 
 void host_arm64_UBFX_X(codeblock_t *block, int dst_reg, int src_reg, int lsb, int width);
 
 void host_arm64_UDIV(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_UDIVX(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_SDIV(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_SDIVX(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
+void host_arm64_SBFX_X(codeblock_t *block, int dst_reg, int src_reg, int lsb, int width);
+void host_arm64_CNEGX_LT(codeblock_t *block, int dst_reg, int src_reg);
+void host_arm64_ADDX_REG_LSL(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg, int shift);
 
 void host_arm64_UQADD_V8B(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);
 void host_arm64_UQADD_V4H(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg);

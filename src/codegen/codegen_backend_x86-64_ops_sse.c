@@ -115,6 +115,14 @@ host_x86_DIVSD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
     codegen_alloc_bytes(block, 4);
     codegen_addbyte4(block, 0xf2, 0x0f, 0x5e, 0xc0 | src_reg | (dst_reg << 3));
 }
+/*FMA3. XMM0-XMM7 only, as the rest here*/
+void
+host_x86_VFNMADD231SD_XREG_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg_a, int src_reg_b)
+{
+    codegen_alloc_bytes(block, 5);
+    codegen_addbyte3(block, 0xc4, 0xe2, 0x81 | ((~src_reg_a & 0xf) << 3));
+    codegen_addbyte2(block, 0xbd, 0xc0 | src_reg_b | (dst_reg << 3)); /*VFNMADD231SD dst_reg, src_reg_a, src_reg_b: dst -= a * b, rounded once*/
+}
 void
 host_x86_DIVSS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
 {

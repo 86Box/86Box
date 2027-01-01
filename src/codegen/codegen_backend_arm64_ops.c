@@ -248,6 +248,11 @@
 #    define OPCODE_UQSUB_V4H          (0x2e602c00)
 #    define OPCODE_UQXTN_V8B_8H       (0x2e214800)
 #    define OPCODE_UDIV               (0x1ac00800)
+#    define OPCODE_UDIVX              (0x9ac00800)
+#    define OPCODE_SDIV               (0x1ac00c00)
+#    define OPCODE_SDIVX              (0x9ac00c00)
+#    define OPCODE_SBFX_X             (0x93400000)
+#    define OPCODE_CSNEGX             (0xda800400)
 #    define OPCODE_UQXTN_V4H_4S       (0x2e614800)
 #    define OPCODE_URHADD_V8B         (0x2e201400)
 #    define OPCODE_USHL_D             (0x7ee04400)
@@ -2189,6 +2194,38 @@ void
 host_arm64_UDIV(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg)
 {
     codegen_addlong(block, OPCODE_UDIV | Rd(dst_reg) | Rn(src_n_reg) | Rm(src_m_reg));
+}
+
+void
+host_arm64_UDIVX(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg)
+{
+    codegen_addlong(block, OPCODE_UDIVX | Rd(dst_reg) | Rn(src_n_reg) | Rm(src_m_reg));
+}
+void
+host_arm64_SDIV(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg)
+{
+    codegen_addlong(block, OPCODE_SDIV | Rd(dst_reg) | Rn(src_n_reg) | Rm(src_m_reg));
+}
+void
+host_arm64_SDIVX(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg)
+{
+    codegen_addlong(block, OPCODE_SDIVX | Rd(dst_reg) | Rn(src_n_reg) | Rm(src_m_reg));
+}
+void
+host_arm64_SBFX_X(codeblock_t *block, int dst_reg, int src_reg, int lsb, int width)
+{
+    codegen_addlong(block, OPCODE_SBFX_X | Rd(dst_reg) | Rn(src_reg) | IMMR(lsb & 63) | IMMS((lsb + width - 1) & 63));
+}
+/*dst = (the last signed comparison said less) ? -src : src*/
+void
+host_arm64_CNEGX_LT(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_addlong(block, OPCODE_CSNEGX | CSEL_COND(COND_GE) | Rd(dst_reg) | Rn(src_reg) | Rm(src_reg));
+}
+void
+host_arm64_ADDX_REG_LSL(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg, int shift)
+{
+    codegen_addlong(block, OPCODE_ADDX_LSL | Rd(dst_reg) | Rn(src_n_reg) | Rm(src_m_reg) | DATPROC_SHIFT(shift));
 }
 
 void

@@ -91,6 +91,8 @@
 #    define OPCODE_MULH_WU           0x001d0000
 #    define OPCODE_MULW_D_W          0x001f0000
 #    define OPCODE_DIV_WU            0x00210000
+#    define OPCODE_DIV_D             0x00220000
+#    define OPCODE_DIV_DU            0x00230000
 #    define OPCODE_ALSL_D            0x002c0000
 
 /*LBT x86 extension ops (emitted only when loong64_has_lbt_x86).*/
@@ -594,6 +596,16 @@ void
 host_loong64_MULW_D_W(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)
 {
     codegen_addlong(block, OPCODE_MULW_D_W | Rd(dst_reg) | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_DIV_D(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_DIV_D | Rd(dst_reg) | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_DIV_DU(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_DIV_DU | Rd(dst_reg) | Rj(src_a_reg) | Rk(src_b_reg));
 }
 void
 host_loong64_DIV_WU(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)

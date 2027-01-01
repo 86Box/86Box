@@ -1027,6 +1027,20 @@ codegen_fpu_guard_stack(ir_data_t *ir, uint32_t fetchdat, uint32_t op_32, uint32
     }
 }
 
+/* FLD and FSTP of an 80-bit operand: compiled only for a value the
+   conversion uops take (UOP_F80_FITS, UOP_DOUBLE_NORMAL), fits_reg holding 1;
+   the interpreter converts the others, and tags an extended denormal. */
+void
+codegen_fpu_guard_fits(ir_data_t *ir, uint32_t fetchdat, uint32_t op_32, uint32_t interp_pc, x86seg *target_seg, int fits_reg)
+{
+    int jump_uop;
+
+    codegen_accumulate_flush(ir);
+    jump_uop = uop_GUARD_JZ_DEST(ir, fits_reg, 1);
+    codegen_fpu_handover(ir, fetchdat, op_32, interp_pc, target_seg);
+    uop_set_jump_dest(ir, jump_uop);
+}
+
 /* FIST and FISTP: compiled only for lo < ST(0) < hi, which rounds into the
    integer's range in any rounding mode; a NaN (unordered), or a value at
    or past a bound, goes to the interpreter, which raises the invalid
