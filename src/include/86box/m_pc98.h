@@ -75,9 +75,17 @@ enum {
 };
 
 static inline int
-pc98_da_board_mhz(int mode)
+pc98_da_uses_low_clock(int mode)
 {
-    return (mode == PC98_DA_MODE_16 || mode == PC98_DA_MODE_V) ? 16 : 20;
+    return mode == PC98_DA_MODE_16 || mode == PC98_DA_MODE_V;
+}
+
+/* The 386 CLK2 input matches the 39.3216/31.9488 MHz oscillator
+ * markings. The base CPU clock is CLK2 divided by two. */
+static inline uint32_t
+pc98_da_board_hz(int mode)
+{
+    return pc98_da_uses_low_clock(mode) ? 15974400u : 19660800u;
 }
 
 #define PC98_KBD_CFG_486 0x01u
