@@ -159,8 +159,8 @@ Units include `gpu-tuple-reload`, `inline-pace`, `agp-oracle`,
 `vga-decode`, `lanegap`, `lanegap-16mb`, `gpu2d-verify`, `x64legs`,
 `synctel`, `yuv-border`, `clamp-border`, `texture-alpha`, `dither-init`, `color-widen`,
 `palette16`, `mip-level`, `corner-cut`, `sec-persp`,
-`sec-only`, `dst-1555-4444`, `zoff-tfog`, `stipple-fast`, and the optional
-`lanegap-expectedfail`.
+`sec-only`, `dst-1555-4444`, `zoff-tfog`, `float-color`, `tfog-rule`,
+`stipple-fast`, and the optional `lanegap-expectedfail`.
 
 `inline-pace` checks serial primitive pixels, deferred and self-aliasing
 draws, failed staging and a controlled emulation speed window.

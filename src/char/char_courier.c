@@ -423,6 +423,24 @@ is_imodem(const char *firmware)
     return !strncmp(firmware, COURIER_IMODEM, strlen(COURIER_IMODEM));
 }
 
+int
+courier_line_connected(const char *line)
+{
+    return atoi(line) != COURIER_LINE_NONE;
+}
+
+int
+courier_line_outside(const char *line)
+{
+    return atoi(line) == COURIER_LINE_OUTSIDE;
+}
+
+int
+courier_line_sip(const char *line)
+{
+    return atoi(line) == COURIER_LINE_SIP;
+}
+
 /* instance is where its lamps are, -1 for a modem without. */
 static char_courier_t *
 courier_create(const device_t *info, int instance, const char *nvr_name, int internal)

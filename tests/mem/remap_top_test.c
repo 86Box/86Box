@@ -1,7 +1,7 @@
 /* Exercise relocated RAM through the production memory bus and page table. */
 #include "../../src/mem/mem.c"
 
-uint32_t    mem_size;
+uint32_t    mem_size, cr4;
 cpu_state_t cpu_state;
 int         cpu_16bitbus, is286 = 1, is6117, cpu_use_exec;
 int         cpu_pc98_hooks;

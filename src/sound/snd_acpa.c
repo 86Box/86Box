@@ -114,6 +114,8 @@ typedef struct acpa_t {
     int16_t  in_l;
     int16_t  in_r;
     int16_t  in_mic;
+    uint32_t line_noise;
+    int      loopback_noise;
 
     void *source;
 } acpa_t;
@@ -212,6 +214,27 @@ acpa_blocks_start(acpa_t *dev)
     dev->pos = 0;
 }
 
+static int16_t
+acpa_loopback_sample(acpa_t *dev, int left, int16_t l, int16_t r)
+{
+    const int16_t dac = left ? l : r;
+
+    if (sound_in_line_connected())
+        return left ? dev->in_l : dev->in_r;
+    if (!dev->loopback_noise)
+        return dac;
+
+    /* Each converter is rated at 80 dB SNR. The two uncorrelated floors
+       combine to about 3.3 LSB RMS. */
+    dev->line_noise = dev->line_noise * 1664525u + 1013904223u;
+    const int sample = dac + (int) (dev->line_noise >> 29) - (int) ((dev->line_noise >> 26) & 7);
+    if (sample > 32767)
+        return 32767;
+    if (sample < -32768)
+        return -32768;
+    return (int16_t) sample;
+}
+
 static void
 acpa_sample_tick(acpa_t *dev)
 {
@@ -229,11 +252,13 @@ acpa_sample_tick(acpa_t *dev)
             int16_t v;
 
             acpa_adc_next(dev);
-            if (dev->ad_chan) { /* Stereo, 44.1 kHz per channel */
-                v = (dev->pos & 1) ? dev->in_r : dev->in_l;
-            } else if (dev->inp_sel) /* Line right */
-                v = dev->in_r;
-            else /* Microphone */
+            const int left = dev->ad_chan && (dev->pos & 1);
+
+            if (left || dev->inp_sel) {
+                /* Stereo ADC words are right first. A plug opens the
+                   normally closed LL/LR out -> in self-test contacts. */
+                v = acpa_loopback_sample(dev, left, l, r);
+            } else /* Microphone */
                 v = dev->in_mic;
             dev->sample[SM_ADC + idx] = (uint16_t) v;
         }
@@ -318,10 +343,10 @@ acpa_dsp_io_write(void *priv, UNUSED(uint8_t port), uint16_t val)
     dev->ad_chan   = (val >> 8) & 1;
     dev->mike_gain = (val >> 9) & 1;
 
-    if (!(val & 0x10)) { /* SPB IAK */
-        dev->dsp_status &= ~7;
+    /* SPB IAK acknowledges INT0, not the source bits. IBM's interrupt
+       handler samples these after acknowledging the pin. */
+    if (!(val & 0x10))
         c25_clear_int(&dev->dsp, C25_INT0);
-    }
     if (!(val & 0x20)) { /* TMS IAK */
         dev->tms_int_ack = 1;
         c25_clear_int(&dev->dsp, C25_INT1);
@@ -334,6 +359,7 @@ acpa_dsp_io_write(void *priv, UNUSED(uint8_t port), uint16_t val)
         acpa_blocks_start(dev);
 
     if (dev->enable != old_en) {
+        dev->dsp_status &= dev->enable;
         if (!old_en && dev->enable)
             acpa_blocks_start(dev);
         if (dev->enable & ~old_en & 7) {
@@ -564,8 +590,9 @@ acpa_init(UNUSED(const device_t *info))
 {
     acpa_t *dev = calloc(1, sizeof(acpa_t));
 
-    dev->tick_period  = (double) TIMER_USEC * (1000000.0 / ACPA_SAMPLE_RATE);
-    dev->cyc_per_tick = ACPA_DSP_CYCLES / ACPA_SAMPLE_RATE;
+    dev->tick_period    = (double) TIMER_USEC * (1000000.0 / ACPA_SAMPLE_RATE);
+    dev->cyc_per_tick   = ACPA_DSP_CYCLES / ACPA_SAMPLE_RATE;
+    dev->loopback_noise = device_get_config_int("loopback_noise");
 
     dev->pos_regs[0] = 0x6c;
     dev->pos_regs[1] = 0x6e;
@@ -602,6 +629,23 @@ acpa_close(void *priv)
     free(dev);
 }
 
+static const device_config_t acpa_config[] = {
+  // clang-format off
+    {
+        .name           = "loopback_noise",
+        .description    = "Add loopback noise for diagnostics",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+  // clang-format on
+};
+
 const device_t acpa_mca_device = {
     .name          = "IBM M-ACPA/A (Audio Capture & Playback Adapter)",
     .internal_name = "acpa_mca",
@@ -613,5 +657,5 @@ const device_t acpa_mca_device = {
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = acpa_config
 };

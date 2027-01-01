@@ -24,15 +24,22 @@
 
 /* The extended dependency tables. Laid out as opcode_deps and its siblings in
    codegen_timing_common.c, they add what those leave out: a bit per flag read
-   and written, the register operands of the 0F map, with WIDE_REG, WIDE_RM and
-   BYTE_RM where the opcode's parity gives the wrong width, a table per member
-   of the 0F 00, 0F 01 and 0F BA groups, and the x87 stack reads and pushes.
+   and written, the registers of the string instructions, XLAT and POPA, the
+   register operands of the 0F map, with WIDE_REG, WIDE_RM and BYTE_RM where the
+   opcode's parity gives the wrong width, a table per member of the 0F 00, 0F 01
+   and 0F BA groups, and the x87 stack reads and pushes.
 
-   A model reads one set or the other. The opcode_deps tables are the ones the
-   existing models were tuned against and stay as they are; moving a model onto
-   these moves its figures. A table the two sets would hold identically exists
+   The K5 reads this set, and the Pentium its two opcode maps and the 0F BA
+   group. The opcode_deps tables are the ones the other models were tuned
+   against; moving a model onto these moves its figures. A table the two sets would hold identically exists
    once, as opcode_deps_*, and codegen_timing_common.h maps its opcode_xdeps_*
    name onto it. */
+
+/* A string operation reads and moves on its address registers */
+#define STR_SI    (SRCDEP_ESI | DSTDEP_ESI | SRCDEP_DF)
+#define STR_DI    (SRCDEP_EDI | DSTDEP_EDI | SRCDEP_DF)
+/* POPA reads ESP, and writes every register but ESP from the stack */
+#define POPA_DEPS (IMPL_ESP | DSTDEP_EAX | DSTDEP_ECX | DSTDEP_EDX | DSTDEP_EBX | DSTDEP_EBP | DSTDEP_ESI | DSTDEP_EDI)
 
 uint64_t opcode_xdeps[256] = {
     // clang-format off
@@ -94,12 +101,12 @@ uint64_t opcode_xdeps[256] = {
         DSTDEP_ESP | IMPL_ESP, DSTDEP_EBP | IMPL_ESP, DSTDEP_ESI | IMPL_ESP, DSTDEP_EDI | IMPL_ESP,
 
 /*      PUSHA                   POPA                                       BOUND                 ARPL*/
-/*60*/  IMPL_ESP,               IMPL_ESP,                                  0,                    DSTDEP_ZF,
+/*60*/  IMPL_ESP,               POPA_DEPS,                                 0,                    DSTDEP_ZF,
         0,                      0,                                         0,                    0,
 /*      PUSH imm                IMUL -- writes CF and OF, the rest undefined*/
         IMPL_ESP | HAS_IMM1632, DSTDEP_REG | MODRM | DSTDEP_CF | DSTDEP_OF, IMPL_ESP | HAS_IMM8, DSTDEP_REG | MODRM | DSTDEP_CF | DSTDEP_OF,
 /*      INSB                    INSW                                       OUTSB                 OUTSW*/
-        SRCDEP_DF,              SRCDEP_DF,                                 SRCDEP_DF,            SRCDEP_DF,
+        SRCDEP_EDX | STR_DI,    SRCDEP_EDX | STR_DI,                       SRCDEP_EDX | STR_SI,  SRCDEP_EDX | STR_SI,
 
 /*      Jcc rel8*/
 /*70*/  SRCDEP_CC_O,   SRCDEP_CC_O,   SRCDEP_CC_B,   SRCDEP_CC_B,
@@ -127,14 +134,14 @@ uint64_t opcode_xdeps[256] = {
 
 /*      MOV                      MOV                      MOV                      MOV*/
 /*a0*/  DSTDEP_EAX,              DSTDEP_EAX,              SRCDEP_EAX,              SRCDEP_EAX,
-/*      Every string operation reads the direction flag. Their ESI, EDI and ECX
-        dependencies are still missing here, which is a separate gap.
+/*      Every string operation reads the direction flag. That REP uses ECX is
+        not said here: the entry does not know about the prefix.
         MOVSB                      MOVSW                      CMPSB                      CMPSW*/
-        SRCDEP_DF,                 SRCDEP_DF,                 SRCDEP_DF | DSTDEP_FLAGS,  SRCDEP_DF | DSTDEP_FLAGS,
+        STR_SI | STR_DI,           STR_SI | STR_DI,           STR_SI | STR_DI | DSTDEP_FLAGS, STR_SI | STR_DI | DSTDEP_FLAGS,
 /*      TEST                       TEST                       STOSB                      STOSW*/
-        SRCDEP_EAX | DSTDEP_FLAGS, SRCDEP_EAX | DSTDEP_FLAGS, SRCDEP_DF,                 SRCDEP_DF,
+        SRCDEP_EAX | DSTDEP_FLAGS, SRCDEP_EAX | DSTDEP_FLAGS, SRCDEP_EAX | STR_DI,       SRCDEP_EAX | STR_DI,
 /*      LODSB                      LODSW                      SCASB                      SCASW*/
-        SRCDEP_DF,                 SRCDEP_DF,                 SRCDEP_DF | DSTDEP_FLAGS,  SRCDEP_DF | DSTDEP_FLAGS,
+        DSTDEP_EAX | STR_SI,       DSTDEP_EAX | STR_SI,       SRCDEP_EAX | STR_DI | DSTDEP_FLAGS, SRCDEP_EAX | STR_DI | DSTDEP_FLAGS,
 
 /*      MOV*/
 /*b0*/  DSTDEP_EAX | HAS_IMM8,    DSTDEP_ECX | HAS_IMM8,    DSTDEP_EDX | HAS_IMM8,    DSTDEP_EBX | HAS_IMM8,
@@ -144,8 +151,8 @@ uint64_t opcode_xdeps[256] = {
 
 /*                                                      RET imm                   RET*/
 /*c0*/  0,                       0,                     SRCDEP_ESP | DSTDEP_ESP,  IMPL_ESP,
-/*      LES                      LDS                    MOV                       MOV*/
-        DSTDEP_REG | MODRM,      DSTDEP_REG | MODRM,    MODRM | HAS_IMM8,         MODRM | HAS_IMM1632,
+/*      LES                            LDS                    MOV                       MOV*/
+        DSTDEP_REG | WIDE_REG | MODRM, DSTDEP_REG | MODRM,    MODRM | HAS_IMM8,         MODRM | HAS_IMM1632,
 /*      ENTER                    LEAVE                  RETF                      RETF*/
         IMPL_ESP,                IMPL_ESP,              IMPL_ESP,                 IMPL_ESP,
 /*      INT3                     INT                    INTO                      IRET*/
@@ -153,7 +160,7 @@ uint64_t opcode_xdeps[256] = {
 
 /*d0*/  0,                       0,                       0,                      0,
 /*      AAM                                     AAD                                     SETALC                    XLAT*/
-        SRCDEP_EAX | DSTDEP_EAX | DSTDEP_FLAGS, SRCDEP_EAX | DSTDEP_EAX | DSTDEP_FLAGS, SRCDEP_EAX | SRCDEP_CF,   SRCDEP_EAX | SRCDEP_EBX,
+        SRCDEP_EAX | DSTDEP_EAX | DSTDEP_FLAGS, SRCDEP_EAX | DSTDEP_EAX | DSTDEP_FLAGS, DSTDEP_EAX | SRCDEP_CF,   SRCDEP_EAX | SRCDEP_EBX | DSTDEP_EAX,
         0,                       0,                       0,                      0,
         0,                       0,                       0,                      0,
 
@@ -246,12 +253,12 @@ uint64_t opcode_xdeps_mod3[256] = {
         DSTDEP_ESP | IMPL_ESP, DSTDEP_EBP | IMPL_ESP, DSTDEP_ESI | IMPL_ESP, DSTDEP_EDI | IMPL_ESP,
 
 /*      PUSHA                   POPA                                                    BOUND                 ARPL*/
-/*60*/  IMPL_ESP,               IMPL_ESP,                                               0,                    DSTDEP_ZF,
+/*60*/  IMPL_ESP,               POPA_DEPS,                                              0,                    DSTDEP_ZF,
         0,                      0,                                                      0,                    0,
 /*      PUSH imm                IMUL -- writes CF and OF, the rest undefined*/
         IMPL_ESP | HAS_IMM1632, DSTDEP_REG | SRCDEP_RM | MODRM | DSTDEP_CF | DSTDEP_OF, IMPL_ESP | HAS_IMM8,  DSTDEP_REG | SRCDEP_RM | MODRM | DSTDEP_CF | DSTDEP_OF,
 /*      INSB                    INSW                                                    OUTSB                 OUTSW*/
-        SRCDEP_DF,              SRCDEP_DF,                                              SRCDEP_DF,            SRCDEP_DF,
+        SRCDEP_EDX | STR_DI,    SRCDEP_EDX | STR_DI,                                    SRCDEP_EDX | STR_SI,  SRCDEP_EDX | STR_SI,
 
 /*      Jcc rel8*/
 /*70*/  SRCDEP_CC_O,   SRCDEP_CC_O,   SRCDEP_CC_B,   SRCDEP_CC_B,
@@ -265,7 +272,7 @@ uint64_t opcode_xdeps_mod3[256] = {
 /*      MOV                             MOV                             MOV                                                       MOV*/
         SRCDEP_REG | DSTDEP_RM | MODRM, SRCDEP_REG | DSTDEP_RM | MODRM, SRCDEP_RM | DSTDEP_REG | MODRM,                           SRCDEP_RM | DSTDEP_REG | MODRM,
 /*      MOV from seg                    LEA                             MOV to seg                                                POP*/
-        DSTDEP_RM | MODRM,              DSTDEP_REG | MODRM,             SRCDEP_RM | MODRM,                                        IMPL_ESP | DSTDEP_RM | MODRM,
+        DSTDEP_RM | WIDE_RM | MODRM,    DSTDEP_REG | MODRM,             SRCDEP_RM | WIDE_RM | MODRM,                              IMPL_ESP | DSTDEP_RM | MODRM,
 
 /*      NOP                                                XCHG                                                XCHG                                              XCHG*/
 /*90*/  0,                                                 SRCDEP_EAX | DSTDEP_EAX | SRCDEP_ECX | DSTDEP_ECX, SRCDEP_EAX | DSTDEP_EAX | SRCDEP_EDX | DSTDEP_EDX, SRCDEP_EAX | DSTDEP_EAX | SRCDEP_EBX | DSTDEP_EBX,
@@ -279,14 +286,14 @@ uint64_t opcode_xdeps_mod3[256] = {
 
 /*      MOV                      MOV                      MOV                      MOV*/
 /*a0*/  DSTDEP_EAX,              DSTDEP_EAX,              SRCDEP_EAX,              SRCDEP_EAX,
-/*      Every string operation reads the direction flag. Their ESI, EDI and ECX
-        dependencies are still missing here, which is a separate gap.
+/*      Every string operation reads the direction flag. That REP uses ECX is
+        not said here: the entry does not know about the prefix.
         MOVSB                      MOVSW                      CMPSB                      CMPSW*/
-        SRCDEP_DF,                 SRCDEP_DF,                 SRCDEP_DF | DSTDEP_FLAGS,  SRCDEP_DF | DSTDEP_FLAGS,
+        STR_SI | STR_DI,           STR_SI | STR_DI,           STR_SI | STR_DI | DSTDEP_FLAGS, STR_SI | STR_DI | DSTDEP_FLAGS,
 /*      TEST                       TEST                       STOSB                      STOSW*/
-        SRCDEP_EAX | DSTDEP_FLAGS, SRCDEP_EAX | DSTDEP_FLAGS, SRCDEP_DF,                 SRCDEP_DF,
+        SRCDEP_EAX | DSTDEP_FLAGS, SRCDEP_EAX | DSTDEP_FLAGS, SRCDEP_EAX | STR_DI,       SRCDEP_EAX | STR_DI,
 /*      LODSB                      LODSW                      SCASB                      SCASW*/
-        SRCDEP_DF,                 SRCDEP_DF,                 SRCDEP_DF | DSTDEP_FLAGS,  SRCDEP_DF | DSTDEP_FLAGS,
+        DSTDEP_EAX | STR_SI,       DSTDEP_EAX | STR_SI,       SRCDEP_EAX | STR_DI | DSTDEP_FLAGS, SRCDEP_EAX | STR_DI | DSTDEP_FLAGS,
 
 /*      MOV*/
 /*b0*/  DSTDEP_EAX | HAS_IMM8,    DSTDEP_ECX | HAS_IMM8,    DSTDEP_EDX | HAS_IMM8,    DSTDEP_EBX | HAS_IMM8,
@@ -296,8 +303,8 @@ uint64_t opcode_xdeps_mod3[256] = {
 
 /*                                                      RET imm                         RET*/
 /*c0*/  0,                       0,                     SRCDEP_ESP | DSTDEP_ESP,        IMPL_ESP,
-/*      LES                      LDS                    MOV                             MOV*/
-        DSTDEP_REG | MODRM,      DSTDEP_REG | MODRM,    DSTDEP_RM | MODRM | HAS_IMM8,   DSTDEP_RM | MODRM | HAS_IMM1632,
+/*      LES                            LDS                    MOV                             MOV*/
+        DSTDEP_REG | WIDE_REG | MODRM, DSTDEP_REG | MODRM,    DSTDEP_RM | MODRM | HAS_IMM8,   DSTDEP_RM | MODRM | HAS_IMM1632,
 /*      ENTER                    LEAVE                  RETF                            RETF*/
         IMPL_ESP,                IMPL_ESP,              IMPL_ESP,                       IMPL_ESP,
 /*      INT3                     INT                    INTO                            IRET*/
@@ -305,7 +312,7 @@ uint64_t opcode_xdeps_mod3[256] = {
 
 /*d0*/  0,                       0,                       0,                      0,
 /*      AAM                                     AAD                                     SETALC                    XLAT*/
-        SRCDEP_EAX | DSTDEP_EAX | DSTDEP_FLAGS, SRCDEP_EAX | DSTDEP_EAX | DSTDEP_FLAGS, SRCDEP_EAX | SRCDEP_CF,   SRCDEP_EAX | SRCDEP_EBX,
+        SRCDEP_EAX | DSTDEP_EAX | DSTDEP_FLAGS, SRCDEP_EAX | DSTDEP_EAX | DSTDEP_FLAGS, DSTDEP_EAX | SRCDEP_CF,   SRCDEP_EAX | SRCDEP_EBX | DSTDEP_EAX,
         0,                       0,                       0,                      0,
         0,                       0,                       0,                      0,
 
@@ -329,6 +336,9 @@ uint64_t opcode_xdeps_mod3[256] = {
     // clang-format on
 };
 
+#undef STR_SI
+#undef STR_DI
+#undef POPA_DEPS
 #undef ALU_RM_R
 #undef ALU_R_RM
 #undef ALU_A_I8
@@ -725,6 +735,7 @@ uint64_t opcode_xdeps_shift_cl_mod3[8] = {
    NOT is the one member that writes no flags. MUL and IMUL write only the
    carry and the overflow; DIV and IDIV leave every status flag undefined,
    which still means the hardware writes them. */
+#define ACC_BYTE     (SRCDEP_EAX | DSTDEP_EAX) /* the byte forms leave EDX alone */
 #define MULDIV_A     (SRCDEP_EAX | DSTDEP_EAX | DSTDEP_EDX)
 #define DIV_A        (SRCDEP_EAX | SRCDEP_EDX | DSTDEP_EAX | DSTDEP_EDX)
 #define MUL_FLAGS    (DSTDEP_CF | DSTDEP_OF)
@@ -734,7 +745,7 @@ uint64_t opcode_xdeps_f6[8] = {
 /*      TEST                              TEST                              NOT                             NEG*/
         MODRM | DSTDEP_FLAGS,             MODRM | DSTDEP_FLAGS,             MODRM,                          MODRM | DSTDEP_FLAGS,
 /*      MUL                               IMUL                              DIV                             IDIV*/
-        MULDIV_A | MODRM | MUL_FLAGS,     MULDIV_A | MODRM | MUL_FLAGS,     DIV_A | MODRM | DSTDEP_FLAGS,   DIV_A | MODRM | DSTDEP_FLAGS
+        ACC_BYTE | MODRM | MUL_FLAGS,     ACC_BYTE | MODRM | MUL_FLAGS,     ACC_BYTE | MODRM | DSTDEP_FLAGS,   ACC_BYTE | MODRM | DSTDEP_FLAGS
     // clang-format on
 };
 uint64_t opcode_xdeps_f6_mod3[8] = {
@@ -742,7 +753,7 @@ uint64_t opcode_xdeps_f6_mod3[8] = {
 /*      TEST                                          TEST                                          NOT                             NEG*/
         SRCDEP_RM | MODRM | DSTDEP_FLAGS,             SRCDEP_RM | MODRM | DSTDEP_FLAGS,             SRCDEP_RM | DSTDEP_RM | MODRM,  SRCDEP_RM | DSTDEP_RM | MODRM | DSTDEP_FLAGS,
 /*      MUL                                           IMUL                                          DIV                                          IDIV*/
-        MULDIV_A | SRCDEP_RM | MODRM | MUL_FLAGS,     MULDIV_A | SRCDEP_RM | MODRM | MUL_FLAGS,     DIV_A | SRCDEP_RM | MODRM | DSTDEP_FLAGS,    DIV_A | MODRM | DSTDEP_FLAGS
+        ACC_BYTE | SRCDEP_RM | MODRM | MUL_FLAGS,     ACC_BYTE | SRCDEP_RM | MODRM | MUL_FLAGS,     ACC_BYTE | SRCDEP_RM | MODRM | DSTDEP_FLAGS,    ACC_BYTE | SRCDEP_RM | MODRM | DSTDEP_FLAGS
     // clang-format on
 };
 uint64_t opcode_xdeps_f7[8] = {
@@ -758,10 +769,11 @@ uint64_t opcode_xdeps_f7_mod3[8] = {
 /*      TEST                                          TEST                                          NOT                             NEG*/
         SRCDEP_RM | MODRM | DSTDEP_FLAGS,             SRCDEP_RM | MODRM | DSTDEP_FLAGS,             SRCDEP_RM | DSTDEP_RM | MODRM,  SRCDEP_RM | DSTDEP_RM | MODRM | DSTDEP_FLAGS,
 /*      MUL                                           IMUL                                          DIV                                          IDIV*/
-        MULDIV_A | SRCDEP_RM | MODRM | MUL_FLAGS,     MULDIV_A | SRCDEP_RM | MODRM | MUL_FLAGS,     DIV_A | SRCDEP_RM | MODRM | DSTDEP_FLAGS,    DIV_A | MODRM | DSTDEP_FLAGS
+        MULDIV_A | SRCDEP_RM | MODRM | MUL_FLAGS,     MULDIV_A | SRCDEP_RM | MODRM | MUL_FLAGS,     DIV_A | SRCDEP_RM | MODRM | DSTDEP_FLAGS,    DIV_A | SRCDEP_RM | MODRM | DSTDEP_FLAGS
     // clang-format on
 };
 
+#undef ACC_BYTE
 #undef MULDIV_A
 #undef DIV_A
 #undef MUL_FLAGS

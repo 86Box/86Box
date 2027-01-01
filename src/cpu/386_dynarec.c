@@ -129,8 +129,7 @@ fetch_ea_32_long(uint32_t rmdat)
         uint32_t addr = easeg + cpu_state.eaaddr;
         if (readlookup2[addr >> 12] != (uintptr_t) -1)
             eal_r = (uint32_t *) (readlookup2[addr >> 12] + addr);
-        if (writelookup2[addr >> 12] != (uintptr_t) -1)
-            eal_w = (uint32_t *) (writelookup2[addr >> 12] + addr);
+        eal_w = fetch_ea_w(addr);
     }
 }
 
@@ -165,8 +164,7 @@ fetch_ea_16_long(uint32_t rmdat)
         uint32_t addr = easeg + cpu_state.eaaddr;
         if (readlookup2[addr >> 12] != (uintptr_t) -1)
             eal_r = (uint32_t *) (readlookup2[addr >> 12] + addr);
-        if (writelookup2[addr >> 12] != (uintptr_t) -1)
-            eal_w = (uint32_t *) (writelookup2[addr >> 12] + addr);
+        eal_w = fetch_ea_w(addr);
     }
 }
 

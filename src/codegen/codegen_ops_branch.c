@@ -737,9 +737,19 @@ static int
 ropJP_common(UNUSED(codeblock_t *block), ir_data_t *ir, uint32_t dest_addr, UNUSED(uint32_t next_pc))
 {
     int jump_uop;
+    int pf_reg;
 
-    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp0, jit_PF_SET);
-    jump_uop = uop_CMP_IMM_JZ_DEST(ir, IREG_temp0, 0);
+#ifdef CODEGEN_BACKEND_HAS_LBT_FLAGS
+    if (codegen_flags_changed && flags_res_valid()) {
+        codegen_flags_known_use(ir, 0);
+        uop_TEST_SET(ir, IREG_temp0, IREG_flags_res_B, UOP_CC_NP);
+        jump_uop = uop_CMP_IMM_JNZ_DEST(ir, IREG_temp0, 0);
+    } else
+#endif
+    {
+        pf_reg   = codegen_flags_jcc_read(ir, P_FLAG);
+        jump_uop = uop_CMP_IMM_JZ_DEST(ir, pf_reg, 0);
+    }
     jcc_exit(ir, dest_addr);
     uop_set_jump_dest(ir, jump_uop);
     return 0;
@@ -748,9 +758,19 @@ static int
 ropJNP_common(UNUSED(codeblock_t *block), ir_data_t *ir, uint32_t dest_addr, UNUSED(uint32_t next_pc))
 {
     int jump_uop;
+    int pf_reg;
 
-    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp0, jit_PF_SET);
-    jump_uop = uop_CMP_IMM_JNZ_DEST(ir, IREG_temp0, 0);
+#ifdef CODEGEN_BACKEND_HAS_LBT_FLAGS
+    if (codegen_flags_changed && flags_res_valid()) {
+        codegen_flags_known_use(ir, 0);
+        uop_TEST_SET(ir, IREG_temp0, IREG_flags_res_B, UOP_CC_NP);
+        jump_uop = uop_CMP_IMM_JZ_DEST(ir, IREG_temp0, 0);
+    } else
+#endif
+    {
+        pf_reg   = codegen_flags_jcc_read(ir, P_FLAG);
+        jump_uop = uop_CMP_IMM_JNZ_DEST(ir, pf_reg, 0);
+    }
     jcc_exit(ir, dest_addr);
     uop_set_jump_dest(ir, jump_uop);
     return 0;
@@ -1383,6 +1403,12 @@ setcc_value(ir_data_t *ir, int cc)
             }
 
         case 0xa: /*P*/
+#ifdef CODEGEN_BACKEND_HAS_LBT_FLAGS
+            if (codegen_flags_changed && flags_res_valid()) {
+                uop_TEST_SET(ir, IREG_temp0, IREG_flags_res_B, UOP_CC_P ^ neg);
+                return;
+            }
+#endif
             uop_CALL_FUNC_RESULT(ir, IREG_temp0, jit_PF_SET);
             uop_TEST_SET(ir, IREG_temp0, IREG_temp0, UOP_CC_NZ ^ neg);
             return;

@@ -25,6 +25,16 @@
 #include <86box/version.h>
 #include <86box/cdrom.h>
 
+/* CDR-260 M16A, 5692h: 256 settings select 40 attenuator words at 56A8h.
+ * Approximate the unmeasured analogue gain linearly between mute and full. */
+static double
+nec260_volume_gain(uint8_t volume)
+{
+    const unsigned step = (volume * 16u) / 103u;
+
+    return step / 39.0;
+}
+
 /**
  * @name Row speed macros
  *
@@ -200,12 +210,8 @@ const struct cdrom_drive_types_s cdrom_drive_types[] = {
     { "NEC",             "CD-ROM DRIVE 5",    "1.02", "",          "nec_5",            BUS_TYPE_SCSI,    1, 36, 0, { -1, -1, -1, -1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 1,  0,  0) } }, /* NEC CDR-52 SCSI-1 for PC-98x1 */
     { "NEC",             "CD-ROM DRIVE:211",  "1.00", "",          "nec_211",          BUS_TYPE_SCSI,    2, 36, 0, { -1, -1, -1, -1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 3,  0,  0) } },
     { "NEC",             "CD-ROM DRIVE:25",   "1.0a", "",          "nec_25",           BUS_TYPE_SCSI,    1, 36, 0, { -1, -1, -1, -1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 2,  0,  0) } },
-    /* NEC CDR-251 MultiSpin 4X4: four-slot ATAPI changer (firmware identity tentative). */
-    { "NEC",             "CDR-C251",          "4.09", "",          "nec_251",          BUS_TYPE_IDE,     0, 36, 0, {  3, -1, -1,  2 }, "NEC                 CD-ROM DRIVE:251", NULL, "CD-ROM DRIVE:251", { CDROM_SPEEDS_CD( 4,  0,  0) } },
-    /* NEC CDR-4300A MultiSpin 6X4: same 4-slot ATAPI mechanism, 6x read speed. */
-    { "NEC",             "CDR-4300A",         "3.18", "",          "nec_4300a",        BUS_TYPE_IDE,     0, 36, 0, {  3, -1, -1,  2 }, "NEC                 CD-ROM DRIVE:252", NULL, "CD-ROM DRIVE:252", { CDROM_SPEEDS_CD( 6,  0,  0) } },
-    { "NEC",             "CD-ROM DRIVE:260",  "1.00", "",          "nec_260_early",    BUS_TYPE_IDE,     1, 36, 1, {  0, -1, -1,  1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 2,  0,  0) }, .single_sector_pio = 1, .audio_hold = 1, .legacy_atapi = 1 },
-    { "NEC",             "CD-ROM DRIVE:260",  "1.01", "",          "nec_260",          BUS_TYPE_IDE,     1, 36, 1, {  0, -1, -1,  1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 4,  0,  0) }, .single_sector_pio = 1, .audio_hold = 1, .legacy_atapi = 1 },
+    { "NEC",             "CD-ROM DRIVE:260",  "1.01", "",          "nec_260",          BUS_TYPE_IDE,     1, 36, 1, {  0, -1, -1,  1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 2,  0,  0) }, .single_sector_pio = 1, .audio_hold = 1, .legacy_atapi = 1, .volume_gain = nec260_volume_gain },
+    { "NEC",             "CD-ROM DRIVE:260",  "1.06", "",          "nec_260_106",      BUS_TYPE_IDE,     1, 36, 1, {  0, -1, -1,  1 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 2,  0,  0) }, .single_sector_pio = 1, .audio_hold = 1, .legacy_atapi = 1 },
     { "NEC",             "CD-ROM DRIVE:272",  "3.02", "",          "nec_272",          BUS_TYPE_IDE,     0, 36, 0, {  0, -1, -1,  4 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 4,  0,  0) } },
     { "NEC",             "CD-ROM DRIVE:273",  "4.20", "",          "nec_273_early",    BUS_TYPE_IDE,     0, 36, 0, {  2, -1, -1,  4 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 4,  0,  0) } },
     { "NEC",             "CD-ROM DRIVE:273",  "4.25", "",          "nec_273",          BUS_TYPE_IDE,     0, 36, 0, {  3, -1, -1,  4 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD( 4,  0,  0) } },
@@ -221,6 +227,10 @@ const struct cdrom_drive_types_s cdrom_drive_types[] = {
     { "NEC",             "CDR-1801A",         "J111", "",          "nec_1801a",        BUS_TYPE_IDE,     0, 36, 0, {  4,  2,  2,  2 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD(24,  0,  0) } },
     { "NEC",             "CDR-1900A",         "1.00", "",          "nec_1900a",        BUS_TYPE_IDE,     0, 36, 0, {  4,  2,  2,  4 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD(32,  0,  0) } },
     { "NEC",             "CDR-3002A",         "C000", "",          "nec_3002a",        BUS_TYPE_IDE,     0, 36, 0, {  4,  2,  2,  4 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD(52,  0,  0) } },
+    /* NEC CDR-4300A MultiSpin 6X4: same 4-slot ATAPI mechanism, 6x read speed. */
+    { "NEC",             "CDR-4300A",         "3.18", "",          "nec_4300a",        BUS_TYPE_IDE,     0, 36, 0, {  3, -1, -1,  2 }, "NEC                 CD-ROM DRIVE:252", NULL, "CD-ROM DRIVE:252", { CDROM_SPEEDS_CD( 6,  0,  0) } },
+    /* NEC CDR-251 MultiSpin 4X4: four-slot ATAPI changer (firmware identity tentative). */
+    { "NEC",             "CDR-C251",          "4.09", "",          "nec_251",          BUS_TYPE_IDE,     0, 36, 0, {  3, -1, -1,  2 }, "NEC                 CD-ROM DRIVE:251", NULL, "CD-ROM DRIVE:251", { CDROM_SPEEDS_CD( 4,  0,  0) } },
     { "NEC",             "HR-1100A",          "1.00", "",          "nec_hr1100a",      BUS_TYPE_IDE,     0, 36, 0, {  4,  2,  2,  5 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD(32,  0,  0), CDROM_SPEEDS_DVD( 8), CDROM_SPEEDS_DVDRAM( 5,  0), CDROM_SPEEDS_HDDVD( 2) } }, /* verified: 32x CD / 8x DVD / 5x DVD-RAM / 2x HD DVD (NEC announcement) */
     { "NEC",             "ND-1300A",          "1.0B", "",          "nec_d1300a",       BUS_TYPE_IDE,     0, 36, 0, {  4,  2,  2,  4 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD(40, 16, 10), CDROM_SPEEDS_DVD(12) } }, /* verified: 12x max DVD-ROM (5-12x CAV) / 40x CD / 16x CD-R / 10x CD-RW (NEC specification) */
     { "NEC",             "ND-3500A",          "2.1A", "",          "nec_d3500a",       BUS_TYPE_IDE,     0, 36, 0, {  4,  2,  2,  4 }, NULL,                     NULL,       NULL,               { CDROM_SPEEDS_CD(48, 48, 24), CDROM_SPEEDS_DVD(16) } }, /* verified: 16x DVD-ROM / 48x CD / 48x CD-R / 24x CD-RW (cdrinfo review) */

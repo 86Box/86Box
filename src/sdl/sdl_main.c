@@ -28,6 +28,8 @@
 #ifdef USE_SDL_IMGUI_UI
 #    include "sdl_hotkey.h"
 #    include "sdl_ui.h"
+#    include "sdl_ui_media.h"
+#    include "sdl_ui_menu.h"
 #    include "sdl_ui_modal.h"
 #endif
 
@@ -306,11 +308,11 @@ static int flag_osd_open         = 0;
 static int reinit_pending        = 0; /* a device reset came while sdl_can_reinit() said no */
 #endif
 
-/* In fullscreen the guest always has the mouse. */
+/* In fullscreen the guest has the mouse, unless the UI is shown there. */
 static int
 guest_has_mouse(void)
 {
-    return mouse_capture || video_fullscreen;
+    return mouse_capture || (video_fullscreen && !fullscreen_ui_visible);
 }
 
 /* Event thread only. */
@@ -321,11 +323,14 @@ sdl_open_osd(void)
 
     if (flag_osd_open)
         return;
+#ifdef USE_SDL_IMGUI_UI
+    sdl_ui_close_menus();
+#endif
     /* osd_open() ignores the event. */
     flag_osd_open = osd_open(dummy);
 }
 
-/* Look for the keys that open the OSD.
+/* Look for the keys that open the OSD; they work with a menu open too.
    Returns 1 when this event was the last one of them. */
 static int
 handle_osd_keys(const SDL_Event *event)
@@ -389,10 +394,13 @@ sdl_update_fullscreen(void)
     }
     if (!sdl_can_reinit())
         return;
+#ifndef USE_SDL_IMGUI_UI
+    /* With the UI, a hotkey from the settings does this. */
     if (video_fullscreen && keyboard_isfsexit()) {
         sdl_set_fs(0);
         video_fullscreen = 0;
     }
+#endif
     if (fullscreen_pending) {
         sdl_set_fs(video_fullscreen);
         fullscreen_pending = 0;
@@ -473,6 +481,10 @@ main(int argc, char **argv)
         video_fullscreen = 1;
 
     sdl_initho();
+
+#ifdef USE_SDL_IMGUI_UI
+    sdl_ui_media_init();
+#endif
 
     /* Fire up the machine. */
     pc_reset_hard_init();
@@ -611,11 +623,28 @@ main(int argc, char **argv)
                     case SDL_EVENT_MOUSE_BUTTON_DOWN:
                     case SDL_EVENT_MOUSE_BUTTON_UP:
                         {
+#ifdef USE_SDL_IMGUI_UI
+                            /* A click is only one on the image when it began there, and
+                               without the guest having the mouse. */
+                            static int click_began = 0;
+                            const int  clicked     = click_began;
+
+                            if (event.button.button == SDL_BUTTON_LEFT)
+                                click_began = SDLCompat_IsButtonDown(&event) && !guest_has_mouse();
+#else
+                            const int clicked = 1;
+#endif
                             if ((event.button.button == SDL_BUTTON_LEFT)
                                 && !guest_has_mouse()
                                 && !SDLCompat_IsButtonDown(&event)
+                                && clicked
                                 && mouse_inside) {
-                                plat_mouse_capture(1);
+#ifdef USE_SDL_IMGUI_UI
+                                if (video_fullscreen)
+                                    sdl_ui_toggle_fullscreen_ui();
+                                else
+#endif
+                                    plat_mouse_capture(1);
                                 break;
                             }
                             if (mouse_capture && (sdl_mouse_buttonmask(event.button.button) & mouse_get_release_buttons()) && !video_fullscreen) {
@@ -691,12 +720,22 @@ main(int argc, char **argv)
 
 check_flags:
         sdl_update_window();
+#ifdef USE_SDL_IMGUI_UI
+        sdl_ui_media_update();
+        /* What was picked from a menu can't run in the middle of the frame. */
+        sdl_ui_menu_run_command();
+        sdl_apply_window_height();
+#endif
         /* Drawing the OSD can ask it to close -- posting a message does -- so
          * finish that here instead of waiting for the next input event. */
         if (flag_osd_open && osd_take_pending_close())
             flag_osd_open = 0;
         sdl_update_fullscreen();
         if (exit_event) {
+#ifdef USE_SDL_IMGUI_UI
+            /* Quitting from a message box about an image that was just mounted. */
+            sdl_ui_media_update();
+#endif
             do_stop();
             break;
         }

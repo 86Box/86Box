@@ -912,6 +912,11 @@ lpt_ditto_load(const char *path, int read_only)
         read_only = 1;
     }
 
+    /* The prefix stays there, so the image comes back write-protected. */
+    if (ditto_live_tape_idx >= 0)
+        snprintf(tape_drives[ditto_live_tape_idx].image_path, sizeof(tape_drives[ditto_live_tape_idx].image_path),
+                 "%s%s", read_only ? "wp://" : "", path);
+
     dev->readonly = !!read_only;
     ditto_image_load(dev, path);
 
@@ -924,11 +929,8 @@ lpt_ditto_load(const char *path, int read_only)
     } else
         dev->qic_status &= ~QIC_STATUS_CARTRIDGE_PRESENT;
 
-    if (ditto_live_tape_idx >= 0) {
-        strncpy(tape_drives[ditto_live_tape_idx].image_path, path, MAX_IMAGE_PATH_LEN - 1);
-        tape_drives[ditto_live_tape_idx].image_path[MAX_IMAGE_PATH_LEN - 1] = 0x00;
+    if (ditto_live_tape_idx >= 0)
         tape_drives[ditto_live_tape_idx].read_only = dev->readonly;
-    }
 
     ditto_log("Ditto: loaded %s%s\n", path,
               dev->image_loaded ? (dev->readonly ? " (read-only)" : "") : " (failed)");

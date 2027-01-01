@@ -238,6 +238,8 @@ add_library(ui STATIC
     qt_deviceconfig.ui
     qt_couriersettings.cpp
     qt_couriersettings.hpp
+    qt_deviceconfig_depends.cpp
+    qt_deviceconfig_depends.hpp
     qt_deviceconfig_pc98_118.cpp
     qt_deviceconfig_pc98_118.hpp
     qt_joystickconfiguration.cpp
@@ -816,6 +818,7 @@ if(BUILD_TESTING)
         endif()
     endif()
     add_test(NAME PC98_118_DeviceConfig COMMAND pc98_118_deviceconfig_tests)
+
     add_executable(sb_dsp_lle_deviceconfig_tests ../../tests/qt/sb_dsp_lle_deviceconfig_test.cpp)
     target_include_directories(sb_dsp_lle_deviceconfig_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(sb_dsp_lle_deviceconfig_tests PRIVATE Qt${QT_MAJOR}::Widgets)
@@ -828,4 +831,22 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME SB_DSP_LLE_DeviceConfig COMMAND sb_dsp_lle_deviceconfig_tests)
 
+    add_executable(deviceconfig_depends_tests
+        ../../tests/qt/deviceconfig_depends_test.cpp
+        qt_deviceconfig_depends.cpp qt_deviceconfig_depends.hpp
+    )
+    target_include_directories(deviceconfig_depends_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    target_link_libraries(deviceconfig_depends_tests PRIVATE Qt${QT_MAJOR}::Widgets)
+    if(QT_STATIC)
+        if(USE_QT6)
+            qt_import_plugins(deviceconfig_depends_tests INCLUDE Qt6::QOffscreenIntegrationPlugin)
+        else()
+            qt5_import_plugins(deviceconfig_depends_tests INCLUDE Qt5::QOffscreenIntegrationPlugin)
+        endif()
+    endif()
+    add_test(NAME DeviceConfig_Depends COMMAND deviceconfig_depends_tests)
 endif()

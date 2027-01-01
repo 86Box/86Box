@@ -1725,7 +1725,7 @@ svga_do_render(svga_t *svga)
 static void
 svga_latch_panning(svga_t *svga)
 {
-    if (svga->hoverride || svga->border_override || ((svga->adv_flags & FLAG_PANNING_ATI) && svga->panning_blank)) {
+    if (svga->hoverride || svga->border_override || (svga->adv_flags & FLAG_NO_PANNING) || ((svga->adv_flags & FLAG_PANNING_ATI) && svga->panning_blank)) {
         svga->scrollcache = 0;
         svga->half_pixel  = 0;
 
@@ -1886,7 +1886,7 @@ svga_poll(void *priv)
         video_lightpen_hsync(svga->monitor);
 
         if (svga->adv_flags & FLAG_PANNING_ATI) {
-            if (svga->panning_blank || svga->border_override) {
+            if (svga->panning_blank || svga->border_override || (svga->adv_flags & FLAG_NO_PANNING)) {
                 svga->scrollcache = 0;
                 svga->half_pixel  = 0;
 

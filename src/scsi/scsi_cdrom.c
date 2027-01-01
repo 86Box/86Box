@@ -183,6 +183,26 @@ static const mode_sense_pages_t scsi_cdrom_ms_pages_default = {
                  0x00,                                0x00, 0x00, 0x00                         } }
 };
 
+/* NEC CDR-260 M16A (1.01), MODE SENSE tables at 41CAh and 4202h.
+ * Page 0Fh predates the ATAPI 2Ah capabilities page. Both speed fields
+ * are 0161h (353 kB/s, 2x). There are no saved pages. */
+static const mode_sense_pages_t scsi_cdrom_ms_pages_default_nec260 = {
+    { [0x01] = { GPMODE_R_W_ERROR_PAGE, 0x06, 0x00, 0x0f },
+      [0x0d] = { GPMODE_CDROM_PAGE, 0x06, 0x00, 0x09, 0x00, 0x3c, 0x00, 0x4b },
+      [0x0e] = { GPMODE_CDROM_AUDIO_PAGE, 0x0e, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00,
+                 0x01, 0xff, 0x02, 0xff },
+      [0x0f] = { 0x0f, 0x0e, 0x00, 0x00, 0xe7, 0x3f, 0x00, 0x00,
+                 0x01, 0x61, 0x00, 0x28, 0x01, 0x00, 0x01, 0x61 } }
+};
+
+static const mode_sense_pages_t scsi_cdrom_ms_pages_changeable_nec260 = {
+    { [0x01] = { GPMODE_R_W_ERROR_PAGE, 0x06, 0x01, 0xff },
+      [0x0d] = { GPMODE_CDROM_PAGE, 0x06, 0x00, 0x0f },
+      [0x0e] = { GPMODE_CDROM_AUDIO_PAGE, 0x0e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                 0x03, 0xff, 0x03, 0xff },
+      [0x0f] = { 0x0f, 0x0e } }
+};
+
 static const mode_sense_pages_t scsi_cdrom_ms_pages_default_scsi = {
     { [0x00] = { GPMODE_UNIT_ATN_PAGE,                0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 },     /* Guesswork */
       [0x01] = { GPMODE_R_W_ERROR_PAGE,               0x06, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00 },
@@ -420,6 +440,16 @@ scsi_cdrom_on_ide(const cdrom_t *drv)
 }
 
 static int
+scsi_cdrom_is_nec260(const cdrom_t *drv)
+{
+    if (!scsi_cdrom_on_ide(drv))
+        return 0;
+
+    const char *name = cdrom_get_internal_name(drv->type);
+    return !strcmp(name, "nec_260") || !strcmp(name, "nec_260_106");
+}
+
+static int
 scsi_cdrom_ide_channel(const cdrom_t *drv)
 {
     return (drv->bus_type == CDROM_BUS_LPT) ? ide_lpt_channel(drv->res & (PARALLEL_MAX - 1)) :
@@ -512,6 +542,23 @@ scsi_cdrom_get_channel(void *priv, const int channel)
     return ret;
 }
 
+/* M16A 55ADh / M25E 560Bh: both selectors feed one DSP mute mask.
+ * M16A also turns down the individual attenuator for a disabled port. */
+static uint32_t
+scsi_cdrom_nec260_get_channel(void *priv, const int channel)
+{
+    const scsi_cdrom_t *dev = (scsi_cdrom_t *) priv;
+    if (!dev)
+        return channel + 1;
+
+    const uint8_t *p = dev->ms_pages_saved.pages[GPMODE_CDROM_AUDIO_PAGE];
+
+    if (dev->ms_pages_changeable.pages[GPMODE_CDROM_AUDIO_PAGE][9] && !p[channel ? 10 : 8])
+        return 0;
+
+    return (p[8] | p[10]) & (1u << channel);
+}
+
 static uint32_t
 scsi_cdrom_get_volume(void *priv, const int channel)
 {
@@ -528,6 +575,22 @@ static void
 scsi_cdrom_mode_sense_load(scsi_cdrom_t *dev)
 {
     char  file_name[512] = { 0 };
+
+    if (scsi_cdrom_is_nec260(dev->drv)) {
+        dev->ms_page_flags       = GPMODEP_R_W_ERROR_PAGE | GPMODEP_CDROM_PAGE | GPMODEP_CDROM_AUDIO_PAGE |
+                                   (1ULL << 0x0f) | GPMODEP_ALL_PAGES;
+        dev->ms_pages_default    = scsi_cdrom_ms_pages_default_nec260;
+        dev->ms_pages_changeable = scsi_cdrom_ms_pages_changeable_nec260;
+        if (!strcmp(cdrom_get_internal_name(dev->drv->type), "nec_260_106")) {
+            /* M25E keeps both 0161h speeds but has no programmable volume. */
+            dev->ms_pages_default.pages[0x0f][5]  = 0x27;
+            dev->ms_pages_default.pages[0x0f][11] = 0x02;
+            dev->ms_pages_changeable.pages[GPMODE_CDROM_AUDIO_PAGE][9]  = 0;
+            dev->ms_pages_changeable.pages[GPMODE_CDROM_AUDIO_PAGE][11] = 0;
+        }
+        dev->ms_pages_saved = dev->ms_pages_default;
+        return;
+    }
 
     memset(&dev->ms_pages_saved, 0x00, sizeof(mode_sense_pages_t));
     memcpy(&dev->ms_pages_saved, &dev->ms_pages_default,
@@ -695,7 +758,7 @@ scsi_cdrom_mode_sense(const scsi_cdrom_t *dev, uint8_t *buf, uint32_t pos,
         if ((page == GPMODE_ALL_PAGES) || (page == i)) {
             const uint8_t msplen = scsi_cdrom_mode_sense_read(dev, pgctl, i, 1);
 
-            if ((dev->ms_page_flags & (1LL << ((uint64_t) i))) && msplen) {
+            if ((dev->ms_page_flags & (1ULL << ((uint64_t) i))) && msplen) {
                 buf[pos++]           = scsi_cdrom_mode_sense_read(dev, pgctl, i, 0);
                 buf[pos++]           = msplen;
 
@@ -1928,7 +1991,10 @@ scsi_cdrom_pre_execution_check(scsi_cdrom_t *dev, const uint8_t *cdb)
         return 0;
     }
 
-    if (!(scsi_cdrom_command_flags[cdb[0]] & IMPLEMENTED)) {
+    /* Both CDR-260 dispatchers only implement the ten-byte mode commands. */
+    if (!(scsi_cdrom_command_flags[cdb[0]] & IMPLEMENTED) ||
+        (((cdb[0] == GPCMD_MODE_SELECT_6) || (cdb[0] == GPCMD_MODE_SENSE_6)) &&
+         scsi_cdrom_is_nec260(dev->drv))) {
         scsi_cdrom_log(dev->log, "Attempting to execute unknown command %02X over %s\n",
                        cdb[0], (dev->drv->bus_type == CDROM_BUS_SCSI) ? "SCSI" : "ATAPI");
 
@@ -4726,6 +4792,11 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
 
         case GPCMD_MODE_SENSE_6:
         case GPCMD_MODE_SENSE_10:
+            /* The CDR-260 rejects page zero and saved values (PC = 3). */
+            if (scsi_cdrom_is_nec260(dev->drv) && (!cdb[2] || ((cdb[2] & 0xc0) == 0xc0))) {
+                scsi_cdrom_invalid_field(dev, cdb[2]);
+                break;
+            }
             scsi_cdrom_set_phase(dev, SCSI_PHASE_DATA_IN);
 
             if (scsi_cdrom_on_ide(dev->drv))
@@ -4746,7 +4817,7 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
                if applicable, the block descriptor.
              */
             if (!cdb[2] || (dev->ms_page_flags &
-                            (1LL << (uint64_t) (cdb[2] & 0x3f)))) {
+                            (1ULL << (uint64_t) (cdb[2] & 0x3f)))) {
                 memset(dev->buffer, 0, len);
                 alloc_length = len;
 
@@ -4851,6 +4922,10 @@ scsi_cdrom_command(scsi_common_t *sc, const uint8_t *cdb)
 
         case GPCMD_MODE_SELECT_6:
         case GPCMD_MODE_SELECT_10:
+            if (scsi_cdrom_is_nec260(dev->drv) && (((cdb[1] & 0x11) != 0x10) || cdb[7])) {
+                scsi_cdrom_invalid_field(dev, cdb[7] ? cdb[7] : cdb[1]);
+                break;
+            }
             scsi_cdrom_set_phase(dev, SCSI_PHASE_DATA_OUT);
 
             if (dev->current_cdb[0] == GPCMD_MODE_SELECT_6) {
@@ -6334,6 +6409,66 @@ scsi_cdrom_philips_subchannel(scsi_cdrom_t *dev, const uint8_t format)
     }
 }
 
+/* M16A 5453h / M25E 54DAh stage the entire MODE SELECT list before
+ * changing any settings. The audio page accepts more than its changeable
+ * mask suggests, including SOTC and both volume bytes on M25E. */
+static int
+scsi_cdrom_nec260_mode_select(scsi_cdrom_t *dev, unsigned len)
+{
+    const uint8_t *buf   = dev->buffer;
+    const uint8_t *error = NULL;
+    const uint8_t *cd    = NULL;
+    const uint8_t *audio = NULL;
+
+    if (len < 8 || buf[0] || buf[1] || buf[3] || buf[4] || buf[5] || buf[6] || buf[7])
+        return 0;
+
+    for (unsigned pos = 8; pos < len; ) {
+        const uint8_t *p = &buf[pos];
+        const unsigned size = (p[0] == GPMODE_CDROM_AUDIO_PAGE) ? 16 : 8;
+
+        if ((size > len - pos) || (p[1] != size - 2))
+            return 0;
+
+        switch (p[0]) {
+            case GPMODE_R_W_ERROR_PAGE:
+                if (p[4] || p[5] || p[6] || p[7])
+                    return 0;
+                error = p;
+                break;
+            case GPMODE_CDROM_PAGE:
+                if (p[2] || (p[3] > 15) || memcmp(p + 4, dev->ms_pages_default.pages[GPMODE_CDROM_PAGE] + 4, 4))
+                    return 0;
+                cd = p;
+                break;
+            case GPMODE_CDROM_AUDIO_PAGE:
+                if (((p[2] != 0x04) && (p[2] != 0x06)) || p[3] || p[4] || p[5] || p[6] || p[7] ||
+                    (p[8] > 2) || (p[10] > 2) || p[12] || p[13] || p[14] || p[15])
+                    return 0;
+                audio = p;
+                break;
+            default:
+                return 0;
+        }
+        pos += size;
+    }
+
+    if (error) {
+        dev->ms_pages_saved.pages[GPMODE_R_W_ERROR_PAGE][2] = error[2] & 1;
+        dev->ms_pages_saved.pages[GPMODE_R_W_ERROR_PAGE][3] = error[3];
+    }
+    if (cd)
+        dev->ms_pages_saved.pages[GPMODE_CDROM_PAGE][3] = cd[3];
+    if (audio) {
+        uint8_t *saved = dev->ms_pages_saved.pages[GPMODE_CDROM_AUDIO_PAGE];
+        memcpy(saved, audio, 16);
+        if (!dev->ms_pages_changeable.pages[GPMODE_CDROM_AUDIO_PAGE][9])
+            saved[9] = saved[11] = 0xff;
+    }
+
+    return 1;
+}
+
 /* The command second phase function, needed for Mode Select. */
 static uint8_t
 scsi_cdrom_phase_data_out(scsi_common_t *sc)
@@ -6363,6 +6498,14 @@ scsi_cdrom_phase_data_out(scsi_common_t *sc)
                 param_list_len = dev->current_cdb[7];
                 param_list_len <<= 8;
                 param_list_len |= dev->current_cdb[8];
+                if (scsi_cdrom_is_nec260(dev->drv)) {
+                    if (!scsi_cdrom_nec260_mode_select(dev, param_list_len)) {
+                        scsi_cdrom_invalid_field_pl(dev, 0);
+                        scsi_cdrom_buf_free(dev);
+                        return 0;
+                    }
+                    break;
+                }
             } else {
                 hdr_len        = 4;
                 param_list_len = dev->current_cdb[4];
@@ -6766,7 +6909,7 @@ scsi_cdrom_drive_reset(const int c)
 
     drv->insert        = scsi_cdrom_insert;
     drv->get_volume    = scsi_cdrom_get_volume;
-    drv->get_channel   = scsi_cdrom_get_channel;
+    drv->get_channel   = scsi_cdrom_is_nec260(drv) ? scsi_cdrom_nec260_get_channel : scsi_cdrom_get_channel;
     drv->close         = scsi_cdrom_close;
     drv->insert_blank     = scsi_cdrom_insert_blank;
 

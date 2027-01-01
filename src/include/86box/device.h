@@ -176,6 +176,14 @@ typedef struct _device_config_ {
     const device_config_spinner_t    spinner;
     const device_config_selection_t  selection[64];
     const device_config_bios_t       bios[32];
+
+    /* For an option or a group that depends on the choice in another option before it, a
+       list or a CONFIG_BINARY: the name of that, and whether a value of it, as text, has a
+       use for this one. That is the number in decimal, or the internal name of a ROM. If
+       it has none, or the other option is not shown, neither is this one, and it keeps
+       its setting. */
+    const char                      *depends_on;
+    int                            (*applies)(const char *value);
 } device_config_t;
 
 typedef struct _device_ {

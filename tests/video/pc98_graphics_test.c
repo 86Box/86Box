@@ -354,11 +354,9 @@ rdat_refill_and_abort(void)
             f.ram[i] = (uint16_t) (0xb000 + i);
         figs(&f.g, 0, 2, 19, 8, 8, 0x3fff, 0x3fff);
         cmd(&f.g, (uint8_t) (0xa0 | (type << 3)), NULL, 0);
-        /* The ROM dispatches reserved A8h to the same DBINL/DBINH
-         * pair as A0h. The high-level decoder returns one byte. */
-        bool word = type == 0 || (use_microcode && type == 1);
-        CHECK(f.g.fifo_count == (word ? 15 : 16) && (gdc_status() & UPD7220_SR_DRDY));
-        if (word) {
+        /* A8h uses the same two-byte FIFO refill as A0h. */
+        CHECK(f.g.fifo_count == (type < 2 ? 15 : 16) && (gdc_status() & UPD7220_SR_DRDY));
+        if (type < 2) {
             CHECK(upd7220_read(&f.g, 1) == 0);
             CHECK(!(gdc_status() & UPD7220_SR_DRDY));
             upd7220_advance(&f.g, 3);
@@ -687,9 +685,12 @@ long_parameter_stream(void)
             CHECK(f.g.ra[8] == 0 && f.g.ra[15] == 7);
     }
     CHECK(f.g.param_ptr == sizeof(f.g.pr));
-    /* Only the high-level parser guarantees that excess writes are ignored. */
-    if (!use_microcode)
-        CHECK(f.g.ra[8] == 0 && f.g.ra[15] == 7);
+    /* The parser saturates but the four-bit PRAM pointer keeps wrapping.
+     * Writes 284..299 are the last complete window, starting at RA4. */
+    CHECK(f.g.ra_addr == 4);
+    for (unsigned i = 284; i < 300; i++)
+        CHECK(f.g.ra[(8 + i) & 15] == (uint8_t) i);
+    CHECK(f.g.pattern == 0x2120);
     uint8_t p = 17;
     cmd(&f.g, 0x47, &p, 1);
     CHECK(f.g.pitch == 17);
@@ -1654,6 +1655,8 @@ gdc_models(void)
         pc98_video_reset(&v);
         CHECK(v.text_gdc.model == models[i].chip && v.graph_gdc.model == models[i].chip);
         CHECK(v.text_gdc.wmask == 0xffff && v.graph_gdc.wmask == 0xffff);
+        CHECK(!!(v.graph_gdc.options & UPD7220_OPT_CURD_HIGH) == enhanced);
+        CHECK(!(v.text_gdc.options & UPD7220_OPT_CURD_HIGH));
         pc98_video_destroy(&v);
     }
 }
