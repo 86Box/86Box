@@ -20,8 +20,9 @@ and forty-eight overflow and reversal programs bring the total to 1103 programs.
 The BSC product fixture adds 176 programs, and the foreground multiplier
 replacement fixture adds 144. Sixty-four short-separation condition-code
 programs and forty-eight nonzero-seed condition-code programs bring the
-combined reference to 1535 programs
-and their physical output bytes. Capture and
+combined reference to 1535 programs. Eight FIFO control and status programs
+bring the combined reference to 1543 programs and their physical output bytes.
+Capture and
 native-source hashes identify each group. The second group preserves an
 unsuccessful immediate restoration; a separate follow-up restored and compared
 all 2048 bytes successfully. Subsequent groups record their successful
@@ -31,7 +32,7 @@ the later probes.
 
 A separate [peripheral timing fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-peripheral-timing.json)
 contains 20 host-timed counter observations. They are not additional passes
-of the untimed evaluator and do not increase its 1535-program comparison count.
+of the untimed evaluator and do not increase its 1543-program comparison count.
 
 ## Instruction sources and limits
 
@@ -253,7 +254,12 @@ the corresponding value bit. Mask bit 7 updates SAT from value bit 7;
 68210080h clears it and 68218080h sets it. A zero mask leaves the queued
 values intact. The foreground multiplier and mailbox-interrupt observations
 below extend support for D1FFh/D9FFh controls; they do not establish every
-control field or interrupt interaction.
+control field or interrupt interaction. The later
+[FIFO control fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-fifo-control-reference.json)
+replays eight older programs with 6821D1FFh or 6821D9FFh after two FIFO writes.
+Both controls produced status 0168h and CCR 017Fh, with each output byte read
+four times. The native source contains the transmitted packets, while the capture
+records host replies but no byte-for-byte upload memory readback.
 
 The optional evaluator supports these narrow controls and separated FIFO
 value transfers. It conservatively requires eight intervening instructions

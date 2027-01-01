@@ -51,7 +51,8 @@ class DiagnosticSubsetTests(unittest.TestCase):
                      'ct3990-csp-multiplier-bsc-reference.json',
                      'ct3990-csp-multiplier-pipeline-reference.json',
                      'ct3990-csp-multiplier-short-flags-reference.json',
-                     'ct3990-csp-multiplier-retained-flags-reference.json'):
+                     'ct3990-csp-multiplier-retained-flags-reference.json',
+                     'ct3990-csp-fifo-control-reference.json'):
             with self.subTest(fixture=name):
                 compared = subset.compare_reference(FIXTURES / name)
                 self.assertTrue(compared)
