@@ -31,6 +31,13 @@ if(BUILD_TESTING)
 
     add_executable(pop_ss_tests pop_ss_test.c)
     target_include_directories(pop_ss_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    target_compile_options(pop_ss_tests PRIVATE -Wno-unused-function)
+    add_test(NAME pop_ss_tests COMMAND pop_ss_tests)
+
     # Both interpreters' handlers: the headers define the same names
     foreach(variant 386 2386)
         add_executable(iretd_real_mode_${variant}_tests iretd_real_mode_test.c)
@@ -84,8 +91,6 @@ if(BUILD_TESTING)
         ${PROJECT_SOURCE_DIR}/src/cpu
         ${PROJECT_BINARY_DIR}/src/include
     )
-    target_compile_options(pop_ss_tests PRIVATE -Wno-unused-function)
-    add_test(NAME pop_ss_tests COMMAND pop_ss_tests)
     # Only two of the ops it includes are run. At -O0 GCC keeps the others,
     # which do not link here
     target_compile_options(msr_fault_tests PRIVATE -O1 -Wno-unused-function)
