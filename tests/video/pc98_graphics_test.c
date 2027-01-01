@@ -565,8 +565,10 @@ nec_unsigned_vector_d1(void)
 {
     const uint8_t sync[] = { 2, 62, 0x43, 12, 0x42, 7, 0x90, 0x65 };
     const uint8_t cursor[] = { 0, 0, 0 };
+    const uint8_t pitch = 64;
     init_gdc();
     cmd(&f.g, 0x0f, sync, sizeof(sync));
+    cmd(&f.g, 0x47, &pitch, 1); /* PH from SYNC plus 64 words. */
     cmd(&f.g, 0x49, cursor, sizeof(cursor));
     CHECK(f.g.pitch == 320);
     figs(&f.g, 1, 0, 5500, 2900, 0x3fff + 1 - 2600, 8400, 0x3fff);
@@ -824,11 +826,11 @@ nec_sync_counts(void)
 
     init_gdc();
     cmd(&f.g, 0x0f, sync, sizeof(sync));
-    CHECK(f.g.aw == 80 && f.g.pitch == 80);
+    CHECK(f.g.aw == 80 && f.g.pitch == 0x4e);
     CHECK(f.g.al == 400 && f.g.vfp == 7 && f.g.vbp == 25 && f.g.vs == 2);
 
     cmd(&f.g, 0x00, reset, sizeof(reset));
-    CHECK(f.g.aw == 256 && f.g.pitch == 256);
+    CHECK(f.g.aw == 256 && f.g.pitch == 0x1ff);
     CHECK(f.g.al == 1024 && f.g.vfp == 64 && f.g.vbp == 64 && f.g.vs == 32);
     CHECK(f.g.vh == 1);
 }

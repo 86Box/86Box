@@ -321,8 +321,10 @@ timing_byte(upd7220_t *g, unsigned p, uint8_t data)
             break;
         case 2:
             g->aw = (data & 0xfe) + 2;
-            /* V200: 25h/26h/27h give three distinct RDAT strides. */
-            g->pitch = (g->pitch & 0x100) | (g->model == upd72020 ? data : g->aw & 0xff);
+            /* SYNC/RESET P2 and PITCH share the low-byte load on the 7220/A
+             * (control ROM 18h and 0Fh). Only the display width is biased.
+             * V200: 25h/26h/27h give three distinct RDAT strides. */
+            g->pitch = (g->pitch & 0x100) | data;
             break;
         case 3:
             g->hs = (data & 0x1f) + 1;

@@ -126,9 +126,9 @@ sync_and_pitch(void)
     CHECK(g.aw == 40 && g.hfp == 4 && g.hs == 3 && g.hbp == 5);
     CHECK(g.al == 480 && g.vfp == 1 && g.vs == 4 && g.vbp == 21 && g.pitch == 80);
 
-    /* A whole SYNC loads PITCH from AW. */
+    /* P2 loads the raw pitch, while the display width includes the bias. */
     cmd(0x0f, sync, sizeof(sync));
-    CHECK(g.pitch == 40 && g.de);
+    CHECK(g.aw == 40 && g.pitch == 0x26 && g.de);
     param(0x47, 84);
 
     /* Changing only P1 leaves the raster position and the pitch alone. */
@@ -520,7 +520,7 @@ model_commands(void)
         int enhanced = models[i] == upd72020;
         upd7220_init(&g, models[i], NULL, rd, wr);
         cmd(0x0f, sync, sizeof(sync));
-        CHECK(g.aw == 40 && g.pitch == (original ? 40 : enhanced ? 294 : 296));
+        CHECK(g.aw == 40 && g.pitch == (original ? 0x26 : 0x126));
         CHECK(g.draw_wait_enabled == !original && g.vh == !original && g.vl == !original);
         param(0x4b, 0x40);
         CHECK(g.ce == !original);
@@ -557,6 +557,43 @@ check_readback(uint8_t op, uint32_t address, uint16_t expected_mask)
         upd7220_advance(&g, 4);
     }
     CHECK(!(upd7220_read(&g, 0) & UPD7220_SR_DRDY));
+}
+
+/* RDAT98 1.8 page 2 on the PC-9821V200, with the same P2 load on the 7220/A.
+ * A command ending after P1 leaves the programmed pitch alone. */
+static void
+rdat_sync_pitch(upd7220_model_t model)
+{
+    static const uint8_t ops[] = { 0x00, 0x0e };
+    static const struct {
+        uint8_t count, pitch;
+    } cases[] = { { 1, 0x50 }, { 2, 0x25 }, { 2, 0x26 }, { 2, 0x27 } };
+
+    upd7220_init(&g, model, NULL, rd, wr);
+    for (unsigned i = 0; i < sizeof(ops); i++) {
+        for (unsigned j = 0; j < sizeof(cases) / sizeof(cases[0]); j++) {
+            const uint8_t p = cases[j].pitch;
+            const uint8_t timing[] = { 2, p };
+            const uint8_t bytes[] = { 0, 0x80, p, p ^ 0x80 };
+
+            ram[0x7e00] = 0x8000;
+            ram[0x7e00 + p] = p | ((p ^ 0x80) << 8);
+            param(0x47, 0x50);
+            cmd(ops[i], timing, cases[j].count);
+            cursor(0x7e00, 0);
+            mask(0xffff);
+            figs(0, 2, 0);
+            send(0xa0, NULL, 0);
+            for (unsigned k = 0; k < sizeof(bytes); k++) {
+                upd7220_advance(&g, 32);
+                CHECK(upd7220_read(&g, 0) & UPD7220_SR_DRDY);
+                CHECK(upd7220_read(&g, 1) == bytes[k]);
+            }
+            upd7220_advance(&g, 32);
+            CHECK(!(upd7220_read(&g, 0) & UPD7220_SR_DRDY));
+            check_readback(0xe0, 0x7e00 + 2 * p, 0xffff);
+        }
+    }
 }
 
 /* CURD after graphics reads on the EC 1834 COL and PC-9821V200.
@@ -980,7 +1017,7 @@ partial_timing(upd7220_model_t model)
             cmd(reset ? 0x00 : 0x0e, edit, n);
             unsigned ph = model == upd7220a && n < 5 ? 0x100 : 0;
             CHECK(g.mode == 0x20 && g.aw == (n >= 2 ? 54 : 40));
-            CHECK(g.pitch == (ph | (n >= 2 ? 54 : 0x50)));
+            CHECK(g.pitch == (ph | (n >= 2 ? edit[1] : 0x50)));
             CHECK(g.hs == (n >= 3 ? 7 : 3) && g.vs == (n >= 4 ? 9 : n >= 3 ? 17 : 20));
             CHECK(g.hfp == (n >= 4 ? 8 : 4) && g.hbp == (n >= 5 ? 10 : 5));
             CHECK(g.vfp == (n >= 6 ? 7 : 1));
@@ -1356,6 +1393,9 @@ main(void)
     rdat_steps(upd7220, 0);
     rdat_steps(upd7220a, 2);
     rdat_steps(upd7220a, 0);
+    rdat_sync_pitch(upd7220);
+    rdat_sync_pitch(upd7220a);
+    rdat_sync_pitch(upd72020);
     rdat_horizontal(upd7220);
     rdat_horizontal(upd7220a);
     rdat_horizontal(upd72020);
