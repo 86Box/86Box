@@ -4,7 +4,6 @@ add_executable(imfc_tests
     ../../../src/sound/snd_imfc.c
     ../../../src/sound/z80/z80_wrap.c
     ../../../src/device/pc98_ppi8255.c
-    ../../../src/pit_exact.c
     ../../../src/sound/ymfm/ymfm_opm.cpp)
 target_include_directories(imfc_tests PRIVATE
     ../../../src/include

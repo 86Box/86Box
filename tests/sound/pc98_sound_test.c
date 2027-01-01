@@ -20,6 +20,8 @@
 #include <86box/rom.h>
 #include <86box/sound.h>
 #include <86box/timer.h>
+#include <86box/pit.h>
+#include "cpu.h"
 #include <86box/snd_ad1848.h>
 #include <86box/snd_pc98_wsn.h>
 #include <86box/filters.h>
@@ -305,6 +307,26 @@ void
 timer_stop(pc_timer_t *t)
 {
     timer_disable(t);
+}
+
+/* Stand-ins for what the fast PIT takes from the rest of the emulator. One
+   tick of the test clock is a microsecond. */
+double      cpuclock = 1000000.0;
+uint64_t    PITCONST;
+int         isa_cycles;
+pit_intf_t  pit_devs[2];
+void       *pit_ps2_watchdog;
+cpu_state_t cpu_state;
+void        timer_process(void) {}
+void        io_handler(uint8_t set, uint16_t base, uint16_t size, uint8_t (*rb)(uint16_t, void *), uint16_t (*rw)(uint16_t, void *), uint32_t (*rl)(uint16_t, void *), void (*wb)(uint16_t, uint8_t, void *), void (*ww)(uint16_t, uint16_t, void *), void (*wl)(uint16_t, uint32_t, void *), void *priv)
+{
+    (void) set; (void) base; (void) size; (void) rb; (void) rw; (void) rl; (void) wb; (void) ww; (void) wl; (void) priv;
+}
+void *
+device_add_inst(const device_t *dev, int inst)
+{
+    (void) inst;
+    return dev->init(dev);
 }
 void
 timer_on_auto(pc_timer_t *t, double us)

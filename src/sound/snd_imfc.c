@@ -44,11 +44,13 @@
 #include <86box/midi.h>
 #include <86box/pc98_ppi8255.h>
 #include <86box/pic.h>
-#include <86box/pit_exact.h>
 #include <86box/rom.h>
 #include <86box/serial.h>
 #include <86box/sound.h>
 #include <86box/timer.h>
+#include <86box/pit.h>
+#include <86box/pit_fast.h>
+#include <86box/video.h>
 #include <86box/plat_unused.h>
 
 #include "snd_imfc_opp.h"
@@ -101,7 +103,8 @@ typedef struct imfc_t {
     imfc_opp_t    *opp;
     pc98_ppi8255_t piu_pc;
     pc98_ppi8255_t piu_imf;
-    pitx_device_t  pit;
+    pitf_t        *pit;
+    int            pit_ctrl_write;
     void          *usart;
     void          *snd_src;
 
@@ -112,9 +115,6 @@ typedef struct imfc_t {
     uint8_t        tcr;
     uint8_t        timer_a_q;
     uint8_t        timer_b_q;
-    uint8_t        prev_out0;
-    uint8_t        prev_out1;
-    uint8_t        prev_out2;
     int            pc_irq_asserted;
     uint8_t        z80_irq_state;
 
@@ -122,11 +122,6 @@ typedef struct imfc_t {
     double         z80_cycles;
     int            z80_in_sync;
     pc_timer_t     z80_timer;
-
-    uint64_t       pit_tsc;
-    double         pit_ticks_frac;
-    uint8_t        pit_c0_phase;
-    pc_timer_t     pit_timer;
 
     midi_t         midi_tx_stream;
     serial_backend_t midi_be;
@@ -137,223 +132,6 @@ typedef struct imfc_t {
     int            midi_rx_sysex;
     pc_timer_t     midi_rx_timer;
 } imfc_t;
-
-/* ------------------------------------------------------------------ */
-/* Exact lazy 8253 advance & next-event calculation (2 MHz base tick) */
-/* ------------------------------------------------------------------ */
-
-static inline uint32_t
-pitx_reload_val(const pitx_channel_t *c)
-{
-    return c->count_register ? c->count_register : 0x10000u;
-}
-
-static inline void
-pitx_sync_latch(pitx_channel_t *c)
-{
-    if (!c->count_latched)
-        c->output_latch = (c->counting_element == 0x10000u) ? 0u : (uint16_t) c->counting_element;
-}
-
-/* Maximum number of safe single-channel ticks that can be collapsed in O(1)
-   without crossing any output edge or state transition. Returns 0 if the next
-   tick must run through pitx_tick_channel(). */
-static uint64_t
-pitx_fast_skip_count(const pitx_channel_t *c, uint64_t limit)
-{
-    if (limit <= 1 || c->bcd || !c->gate || c->state != PITX_COUNTING)
-        return 0;
-
-    const uint32_t ce = c->counting_element;
-    if (ce < 2u || ce > 0x10000u)
-        return 0;
-
-    uint64_t safe = 0;
-    switch (c->mode) {
-        case 0u:
-            /* Hits 0 after `ce` ticks. */
-            safe = (uint64_t) (ce - 1u);
-            break;
-        case 2u:
-            /* Hits 1 (OUT falls) after `ce - 1` ticks. */
-            if (ce > 2u)
-                safe = (uint64_t) (ce - 2u);
-            break;
-        case 3u:
-            if ((c->count_register & 1u) && (ce & 1u))
-                return 0; /* odd 8253 step (-1 or -3) */
-            if (ce >= 4u)
-                safe = (uint64_t) ((ce / 2u) - 1u);
-            break;
-        case 4u:
-            /* Hits 0 (OUT strobe low) after `ce` ticks. */
-            safe = (uint64_t) (ce - 1u);
-            break;
-        default:
-            return 0;
-    }
-
-    return (safe < limit) ? safe : limit;
-}
-
-static void
-pitx_fast_skip_apply(pitx_channel_t *c, uint64_t n)
-{
-    if (n == 0)
-        return;
-
-    if (c->mode == 3u)
-        c->counting_element -= (uint32_t) (n * 2u);
-    else
-        c->counting_element -= (uint32_t) n;
-
-    c->clocks += n;
-    pitx_sync_latch(c);
-}
-
-/* Number of ticks until the next output transition of channel `c`, or 0 if
-   unknown/inactive (caller should fall back to 1 or ignore). */
-static uint64_t
-pitx_ticks_to_edge(const pitx_channel_t *c)
-{
-    if (c->bcd || !c->gate)
-        return 0;
-
-    if (c->state == PITX_LOAD_NEXT || c->state == PITX_RELOAD_NEXT || c->state == PITX_STROBE_RECOVER)
-        return 1;
-
-    if (c->state != PITX_COUNTING)
-        return 0;
-
-    const uint32_t ce = c->counting_element;
-    switch (c->mode) {
-        case 0u:
-            if (c->output)
-                return 0; /* already high; stays high until reprogrammed */
-            return (ce == 0u || ce == 0x10000u) ? 0x10000u : ce;
-        case 2u:
-            if (ce >= 2u && ce <= 0x10000u)
-                return ce - 1u;
-            return 1;
-        case 3u:
-            if ((c->count_register & 1u) && (ce & 1u))
-                return 1;
-            if (ce >= 2u && ce <= 0x10000u)
-                return ce / 2u;
-            return 1;
-        case 4u:
-            return (ce == 0u || ce == 0x10000u) ? 0x10000u : ce;
-        default:
-            return 1;
-    }
-}
-
-/* Exact ticks for one falling edge of OUT2 when CH2 is in steady periodic
-   Mode 2 or Mode 3 (binary, gate high, reload >= 2). Returns 0 if not in a
-   simple periodic state. */
-static uint32_t
-pitx_c2_period_if_steady(const pitx_channel_t *c2)
-{
-    if (c2->bcd || !c2->gate || c2->state != PITX_COUNTING)
-        return 0;
-
-    const uint32_t reload = pitx_reload_val(c2);
-    if (reload < 2u)
-        return 0;
-
-    if (c2->mode == 2u)
-        return reload;
-    if (c2->mode == 3u)
-        return reload; /* One high half + one low half = reload clocks per falling edge. */
-
-    return 0;
-}
-
-static void
-pitx_advance_single_ch(pitx_device_t *pit, unsigned ch, uint64_t ticks,
-                       uint8_t *prev_out, void (*on_rise)(void *), void *priv)
-{
-    pitx_channel_t *c = &pit->channel[ch];
-    while (ticks > 0) {
-        const uint64_t skip = pitx_fast_skip_count(c, ticks);
-        if (skip > 0) {
-            pitx_fast_skip_apply(c, skip);
-            ticks -= skip;
-            continue;
-        }
-        pitx_tick_channel(pit, ch);
-        ticks--;
-        const uint8_t out = c->output ? 1u : 0u;
-        if (!(*prev_out) && out && on_rise)
-            on_rise(priv);
-        *prev_out = out;
-    }
-}
-
-void
-imfc_pit_advance_ticks(pitx_device_t *pit, uint8_t *c0_phase,
-                       uint8_t *prev_out0, uint8_t *prev_out1, uint8_t *prev_out2,
-                       uint64_t ticks_2mhz,
-                       void (*on_out0_rise)(void *), void (*on_out1_rise)(void *),
-                       void *priv)
-{
-    if (ticks_2mhz == 0)
-        return;
-
-    /* Counter 0 runs at 500 kHz = 2 MHz / 4. */
-    const uint64_t total_c0 = (uint64_t) (*c0_phase) + ticks_2mhz;
-    const uint64_t c0_ticks = total_c0 >> 2;
-    *c0_phase               = (uint8_t) (total_c0 & 3u);
-    if (c0_ticks > 0)
-        pitx_advance_single_ch(pit, 0u, c0_ticks, prev_out0, on_out0_rise, priv);
-
-    /* Counter 2 runs at 2 MHz; falling edge of OUT2 clocks Counter 1. */
-    pitx_channel_t *c2 = &pit->channel[2];
-    pitx_channel_t *c1 = &pit->channel[1];
-    uint64_t        rem = ticks_2mhz;
-
-    while (rem > 0) {
-        /* If CH2 is at a steady periodic phase and CH1 can skip multiple
-           clocks safely, jump whole CH2 periods in O(1). */
-        const uint32_t period = pitx_c2_period_if_steady(c2);
-        if (period >= 2u && rem >= period) {
-            const uint64_t full_periods = rem / period;
-            const uint64_t c1_skip      = pitx_fast_skip_count(c1, full_periods);
-            if (c1_skip > 0) {
-                pitx_fast_skip_apply(c1, c1_skip);
-                c2->clocks += c1_skip * period;
-                rem -= c1_skip * period;
-                continue;
-            }
-            /* If CH1 is idle/waiting, fast-skip CH2 whole periods too. */
-            if (c1->state == PITX_WAIT_COUNT || c1->state == PITX_WAIT_GATE ||
-                c1->state == PITX_DONE || (c1->mode == 0u && c1->output)) {
-                c2->clocks += full_periods * period;
-                rem -= full_periods * period;
-                continue;
-            }
-        }
-
-        const uint64_t skip2 = pitx_fast_skip_count(c2, rem);
-        if (skip2 > 0) {
-            pitx_fast_skip_apply(c2, skip2);
-            rem -= skip2;
-            continue;
-        }
-
-        pitx_tick_channel(pit, 2u);
-        rem--;
-        const uint8_t out2 = c2->output ? 1u : 0u;
-        if (*prev_out2 && !out2) {
-            pitx_tick_channel(pit, 1u);
-            const uint8_t out1 = c1->output ? 1u : 0u;
-            if (!(*prev_out1) && out1 && on_out1_rise)
-                on_out1_rise(priv);
-            *prev_out1 = out1;
-        }
-        *prev_out2 = out2;
-    }
-}
 
 /* ------------------------------------------------------------------ */
 /* Interrupt & TCR/TSR helpers                                        */
@@ -411,80 +189,47 @@ imfc_on_out1_rise(void *priv)
     }
 }
 
+/* Control word writes put OUT into its initial level, which is not an edge
+   the card sees. */
 static void
-imfc_pit_sync(imfc_t *dev)
+imfc_pit_out0(int new_out, int old_out, void *priv)
 {
-    const uint64_t now     = tsc;
-    const uint64_t elapsed = now - dev->pit_tsc;
-    dev->pit_tsc           = now;
-    if (!elapsed)
-        return;
+    imfc_t *dev = ((pitf_t *) priv)->dev_priv;
 
-    dev->pit_ticks_frac += (double) elapsed * 4294967296.0 * (IMFC_PIT_FAST_HZ / 1000000.0) / (double) TIMER_USEC;
-    if (dev->pit_ticks_frac >= 1.0) {
-        const uint64_t ticks = (uint64_t) dev->pit_ticks_frac;
-        dev->pit_ticks_frac -= (double) ticks;
-        imfc_pit_advance_ticks(&dev->pit, &dev->pit_c0_phase,
-                               &dev->prev_out0, &dev->prev_out1, &dev->prev_out2,
-                               ticks, imfc_on_out0_rise, imfc_on_out1_rise, dev);
-    }
+    if (!dev->pit_ctrl_write && !old_out && new_out)
+        imfc_on_out0_rise(dev);
 }
 
 static void
-imfc_pit_schedule(imfc_t *dev)
+imfc_pit_out1(int new_out, int old_out, void *priv)
 {
-    uint64_t best = 0;
+    imfc_t *dev = ((pitf_t *) priv)->dev_priv;
 
-    if (dev->tcr & TCR_TAE) {
-        const uint64_t c0_edge = pitx_ticks_to_edge(&dev->pit.channel[0]);
-        if (c0_edge > 0) {
-            const uint64_t t2 = (c0_edge * 4u) - (uint64_t) dev->pit_c0_phase;
-            if (best == 0 || t2 < best)
-                best = t2;
-        }
-    }
+    if (!dev->pit_ctrl_write && !old_out && new_out)
+        imfc_on_out1_rise(dev);
+}
 
-    if (dev->tcr & TCR_TBE) {
-        const pitx_channel_t *c2 = &dev->pit.channel[2];
-        const pitx_channel_t *c1 = &dev->pit.channel[1];
-        const uint64_t        c1_edge = pitx_ticks_to_edge(c1);
-        const uint32_t        c2_per  = pitx_c2_period_if_steady(c2);
-        if (c1_edge > 0 && c2_per > 0) {
-            /* Approximate to the next CH2 edge first, or full periods if CH1
-               has > 1 tick left; over-scheduling is never harmful as
-               imfc_pit_sync advances exact ticks. */
-            const uint64_t c2_edge = pitx_ticks_to_edge(c2);
-            uint64_t       t2      = c2_edge;
-            if (c1_edge > 1u && c2_per >= 2u) {
-                const uint64_t est = (c1_edge - 1u) * (uint64_t) c2_per;
-                if (est > t2)
-                    t2 = est;
-            }
-            if (t2 > 0 && (best == 0 || t2 < best))
-                best = t2;
-        } else if (c1_edge > 0 && c2->state == PITX_COUNTING && c2->gate) {
-            const uint64_t c2_edge = pitx_ticks_to_edge(c2);
-            if (c2_edge > 0 && (best == 0 || c2_edge < best))
-                best = c2_edge;
-        }
-    }
+/* The falling edge of OUT2 clocks counter 1. */
+static void
+imfc_pit_out2(int new_out, int old_out, void *priv)
+{
+    pitf_t *pit = priv;
+    imfc_t *dev = pit->dev_priv;
 
-    if (best > 0) {
-        double us = (double) best * (1000000.0 / IMFC_PIT_FAST_HZ);
-        if (us < 0.5)
-            us = 0.5;
-        timer_on_auto(&dev->pit_timer, us);
-    } else {
-        timer_disable(&dev->pit_timer);
-    }
+    if (!dev->pit_ctrl_write && old_out && !new_out)
+        pit_fast_intf.ctr_clock(pit, 1);
 }
 
 static void
-imfc_pit_timer_cb(void *priv)
+imfc_set_pit_clock(imfc_t *dev)
 {
-    imfc_t *dev = (imfc_t *) priv;
-    imfc_pit_sync(dev);
-    imfc_pit_schedule(dev);
+    pit_fast_intf.set_pit_const(dev->pit, (uint64_t) ((cpuclock / IMFC_PIT_FAST_HZ) * 4294967296.0));
+}
+
+static void
+imfc_speed_changed(void *priv)
+{
+    imfc_set_pit_clock((imfc_t *) priv);
 }
 
 /* ------------------------------------------------------------------ */
@@ -521,7 +266,6 @@ imfc_z80_sync_io(imfc_t *dev)
         update_tsc();
 #endif
     imfc_z80_sync(dev);
-    imfc_pit_sync(dev);
 }
 
 static void
@@ -807,7 +551,7 @@ imfc_read(uint16_t port, void *priv)
         case 0x4:
         case 0x5:
         case 0x6:
-            return pitx_data_read(&dev->pit, off - 4u);
+            return pit_fast_intf.read((uint16_t) (off - 4u), dev->pit);
         case 0xc:
         case 0xd:
         case 0xe:
@@ -838,15 +582,12 @@ imfc_write(uint16_t port, uint8_t val, void *priv)
         case 0x4:
         case 0x5:
         case 0x6:
-            pitx_data_write(&dev->pit, off - 4u, val);
-            imfc_pit_schedule(dev);
+            pit_fast_intf.write((uint16_t) (off - 4u), val, dev->pit);
             break;
         case 0x7:
-            pitx_control_write(&dev->pit, val);
-            dev->prev_out0 = pitx_get_output(&dev->pit, 0u) ? 1u : 0u;
-            dev->prev_out1 = pitx_get_output(&dev->pit, 1u) ? 1u : 0u;
-            dev->prev_out2 = pitx_get_output(&dev->pit, 2u) ? 1u : 0u;
-            imfc_pit_schedule(dev);
+            dev->pit_ctrl_write = 1;
+            pit_fast_intf.write(3, val, dev->pit);
+            dev->pit_ctrl_write = 0;
             break;
         case 0x8:
         case 0x9:
@@ -860,7 +601,6 @@ imfc_write(uint16_t port, uint8_t val, void *priv)
             /* TCR.EXT8 drives uPD71051 active-low /DSR. */
             i8251_set_dsr(dev->usart, !(val & TCR_EXT8));
             imfc_update_pc_irq(dev);
-            imfc_pit_schedule(dev);
             break;
         default:
             break;
@@ -914,7 +654,6 @@ imfc_reset(void *priv)
     imfc_t *dev = (imfc_t *) priv;
 
     dev->in_reset = 1;
-    timer_disable(&dev->pit_timer);
     timer_disable(&dev->midi_rx_timer);
 
     dev->tcr       = 0;
@@ -927,16 +666,10 @@ imfc_reset(void *priv)
     z80_cpu_reset(dev->cpu);
     imfc_opp_reset(dev->opp);
 
-    pitx_reset(&dev->pit, PITX_8253);
-    pitx_set_gate(&dev->pit, 0u, true);
-    pitx_set_gate(&dev->pit, 1u, true);
-    pitx_set_gate(&dev->pit, 2u, true);
-    dev->prev_out0      = 0;
-    dev->prev_out1      = 0;
-    dev->prev_out2      = 0;
-    dev->pit_c0_phase   = 0;
-    dev->pit_ticks_frac = 0.0;
-    dev->pit_tsc        = tsc;
+    pitf_device_reset(dev->pit);
+    pit_fast_intf.set_using_timer(dev->pit, 1, 0); /* clocked by OUT2 */
+    for (int i = 0; i < 3; i++)
+        pit_fast_intf.set_gate(dev->pit, i, 1);
 
     i8251_reset_chip(dev->usart);
     i8251_set_clock(dev->usart, IMFC_USART_CLOCK);
@@ -1009,8 +742,15 @@ imfc_init(const device_t *info)
     i8251_set_status_callbacks(dev->usart, dev, imfc_midi_rxrdy_cb, NULL, NULL);
 
     timer_add(&dev->z80_timer, imfc_z80_timer_cb, dev, 0);
-    timer_add(&dev->pit_timer, imfc_pit_timer_cb, dev, 0);
     timer_add(&dev->midi_rx_timer, imfc_midi_rx_tick, dev, 0);
+
+    dev->pit           = device_add_inst(&i8253_ext_io_fast_device, -1);
+    dev->pit->dev_priv = dev;
+    pit_fast_intf.set_clock_div(dev->pit, 0, 4); /* CH0 = CH2 / 4 (500 kHz) */
+    imfc_set_pit_clock(dev);
+    pit_fast_intf.set_out_func(dev->pit, 0, imfc_pit_out0);
+    pit_fast_intf.set_out_func(dev->pit, 1, imfc_pit_out1);
+    pit_fast_intf.set_out_func(dev->pit, 2, imfc_pit_out2);
 
     imfc_reset(dev);
 
@@ -1039,7 +779,6 @@ imfc_close(void *priv)
         return;
 
     timer_disable(&dev->z80_timer);
-    timer_disable(&dev->pit_timer);
     timer_disable(&dev->midi_rx_timer);
 
     if (dev->receive_input)
@@ -1126,7 +865,7 @@ const device_t imfc_device = {
     .close         = imfc_close,
     .reset         = imfc_reset,
     .available     = imfc_available,
-    .speed_changed = NULL,
+    .speed_changed = imfc_speed_changed,
     .force_redraw  = NULL,
     .config        = imfc_config
 };
