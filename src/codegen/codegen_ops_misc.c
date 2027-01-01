@@ -930,6 +930,96 @@ ropSTD(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED
     return op_pc;
 }
 
+/*Whether LAR takes a descriptor whose type and DPL are in desc (opLAR): not an
+  interrupt or trap gate, and visible from the CPL and RPL unless it is a
+  conforming code segment. A 286 has no recompiler*/
+static int
+lar_valid(uint32_t sel, uint32_t desc)
+{
+    const int dpl = (desc >> 13) & 3;
+
+    if (!(desc & 0x1000) && !((0x1a3e >> ((desc >> 8) & 0xf)) & 1))
+        return 0;
+    return ((desc & 0x1c00) == 0x1c00) || ((dpl >= CPL) && (dpl >= (int) (sel & 3)));
+}
+
+/*LAR of the selector sel into register reg, 32-bit if bit 3 of it is set, as
+  opLAR does it. Returns 1 if reading the descriptor faulted*/
+static uint32_t
+lar_run(uint32_t sel, uint32_t reg)
+{
+    const uint32_t limit = (sel & 4) ? ldt.limit : gdt.limit;
+    const uint32_t addr  = ((sel & 4) ? ldt.base : gdt.base) + (sel & ~7) + 4;
+    uint32_t       desc  = 0;
+    int            valid;
+
+    flags_rebuild();
+    if (!(sel & 0xfffc)) {
+        cpu_state.flags &= ~Z_FLAG;
+        return 0;
+    }
+    valid = (sel | 7) <= limit;
+    if (valid) {
+        cpl_override = 1;
+        /*One read does for both of opLAR's when it is aligned*/
+        if (addr & 3) {
+            desc = readmemw(0, addr);
+            if (!cpu_state.abrt && lar_valid(sel, desc) && (reg & 8))
+                desc = readmeml(0, addr);
+        } else
+            desc = readmeml(0, addr);
+        cpl_override = 0;
+        if (cpu_state.abrt)
+            return 1;
+        valid = lar_valid(sel, desc);
+    }
+    if (valid) {
+        if (reg & 8)
+            cpu_state.regs[reg & 7].l = desc & 0xffff00;
+        else
+            cpu_state.regs[reg & 7].w = desc & 0xff00;
+        cpu_state.flags |= Z_FLAG;
+    } else
+        cpu_state.flags &= ~Z_FLAG;
+    return 0;
+}
+
+uint32_t
+ropLAR(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
+{
+    const int dest_reg = (fetchdat >> 3) & 7;
+    int       sel_reg;
+
+    /*#UD in real and V86 mode*/
+    if (!(msw & 1) || (cpu_state.eflags & VM_FLAG))
+        return 0;
+
+    codegen_mark_code_present(block, cs + op_pc, 1);
+    uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
+    if ((fetchdat & 0xc0) == 0xc0)
+        sel_reg = IREG_16(fetchdat & 7);
+    else {
+        x86seg *target_seg = codegen_generate_ea(ir, op_ea_seg, fetchdat, op_ssegs, &op_pc, op_32, 0);
+
+        codegen_check_seg_read(block, ir, target_seg);
+        CHECK_SEG_LIMITS(block, ir, target_seg, IREG_eaaddr, 1);
+        uop_MEM_LOAD_REG(ir, IREG_temp0_W, ireg_seg_base(target_seg), IREG_eaaddr);
+        sel_reg = IREG_temp0_W;
+    }
+    uop_LOAD_FUNC_ARG_REG(ir, 0, sel_reg);
+    uop_LOAD_FUNC_ARG_IMM(ir, 1, dest_reg | ((op_32 & 0x100) ? 8 : 0));
+    /*The registers stay loaded, but for the ones it can have changed*/
+    uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp1, lar_run);
+    codegen_exit_on_one(ir, IREG_temp1);
+    uop_MOV_REG_PTR(ir, IREG_32(dest_reg), &cpu_state.regs[dest_reg].l);
+    uop_MOV_REG_PTR(ir, IREG_cycles, &cpu_state._cycles);
+    uop_MOVZX_REG_PTR_16(ir, IREG_flags, &cpu_state.flags);
+    uop_MOV_IMM(ir, IREG_flags_op, FLAGS_UNKNOWN);
+    codegen_flags_unknown_from(ir);
+
+    return op_pc + 1;
+}
+
 uint32_t
 ropPREFETCH(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
 {

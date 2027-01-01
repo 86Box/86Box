@@ -32,3 +32,11 @@ void codegen_accumulate_timing(struct ir_data_t *ir);
 void codegen_accumulate_jump(struct ir_data_t *ir, int scale, int fallback);
 int  codegen_accumulate_unroll(struct ir_data_t *ir, int first, int start, int branch);
 void codegen_accumulate_copy(struct ir_data_t *ir, int pos);
+/*The uop just generated calls a function that runs the instruction being
+  compiled several times over. The cycles one more run of it charges, in a
+  block of its own as when the block is left and entered again for each, are
+  added to the uop's immediate, shifted left by shift, at the block's end.
+  Only with codegen_accumulate_again_room()*/
+int  codegen_accumulate_again_room(void);
+void codegen_accumulate_again(struct ir_data_t *ir, int shift);
+void codegen_accumulate_again_apply(struct ir_data_t *ir);

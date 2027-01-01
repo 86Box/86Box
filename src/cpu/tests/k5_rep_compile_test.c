@@ -17,6 +17,10 @@
  *          keeps the compiled routine and the figure it always had: 3 for
  *          MOVS and 4 for STOS on the 486 path, 4 and 5 otherwise.
  *
+ *          REP CMPS is a call to a C loop instead, and is likewise compiled
+ *          for every processor but the K5, which pays the loop's entry only
+ *          once.
+ *
  *          The handlers are compiled in from codegen_ops_rep.c itself, with
  *          what that file reaches in a Release or Debug build defined here,
  *          and driven the way the recompiler drives them. On a host whose
@@ -29,6 +33,7 @@
  */
 #include "codegen_ops_rep.c"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,6 +48,10 @@ int            is_k5;
 int            cpu_block_end;
 int            max_version_refcount;
 int            codegen_reg_in_place;
+int            codegen_flags_changed;
+int            cpu_cyrix_alignment;
+int            timing_misaligned;
+int            trap;
 x86seg        *op_ea_seg;
 void          *codegen_rep_rout[2][3][2];
 uint64_t       dirty_ir_regs[2];
@@ -66,6 +75,19 @@ void
 codegen_accumulate_flush(ir_data_t *ir)
 {
     (void) ir;
+}
+
+int
+codegen_accumulate_again_room(void)
+{
+    return 1;
+}
+
+void
+codegen_accumulate_again(ir_data_t *ir, int shift)
+{
+    (void) ir;
+    (void) shift;
 }
 
 int
@@ -99,11 +121,14 @@ uint32_t       addr64a[8];
 uint32_t       addr64a_2[8];
 cpu_events_t   cpu_events;
 uint8_t        high_page;
+int            is_compare;
 int            mem_held_num;
 uint32_t       mem_logical_addr;
 uintptr_t      mmut_hit_r;
+uintptr_t      mmut_hit_r2;
 uintptr_t      mmut_hit_w;
 uint32_t       mmut_hit_r_page;
+uint32_t       mmut_hit_r2_page;
 uint32_t       mmut_hit_w_page;
 uint32_t       rammask;
 page_t        *page_lookup[1048576];
@@ -377,6 +402,17 @@ static const struct {
     { "AMD-K5",           1, 1, 0, 0 },
 };
 
+static const struct {
+    const char *name;
+    rop_t       rop;
+    uint8_t     opcode;
+} compares[] = {
+    { "REPNE CMPSB", ropREPNE_CMPS, 0xa6 },
+    { "REPNE CMPSW", ropREPNE_CMPS, 0xa7 },
+    { "REPE CMPSB",  ropREPE_CMPS,  0xa6 },
+    { "REPE CMPSW",  ropREPE_CMPS,  0xa7 },
+};
+
 static ir_data_t ir;
 
 /* The figure in the call the handler emitted, 0 when it compiled nothing. */
@@ -390,6 +426,22 @@ run(rop_t rop, uint8_t opcode, uint32_t op_32, uint32_t *ret)
             return (int) (ir.uops[i].imm_data >> 24);
     }
     return 0;
+}
+
+/* Whether the handler compiled REP CMPS: one call, with the offset of the
+   source's segment in cpu_state as its immediate. */
+static int
+run_cmps(rop_t rop, uint8_t opcode, uint32_t op_32, uint32_t *ret)
+{
+    int calls = 0;
+
+    memset(&ir, 0, sizeof(ir));
+    *ret = rop(NULL, &ir, opcode, 0, op_32, 0x1000);
+    for (int i = 0; i < ir.wr_pos; i++) {
+        if ((ir.uops[i].type & UOP_MASK) == (UOP_CALL_INSTRUCTION_FUNC & UOP_MASK))
+            calls += (ir.uops[i].imm_data == offsetof(cpu_state_t, seg_ds)) ? 1 : 2;
+    }
+    return calls;
 }
 
 int
@@ -424,12 +476,26 @@ main(void)
             if ((got[0] != want) || (got[1] != want))
                 failed++;
         }
+        for (size_t h = 0; h < sizeof(compares) / sizeof(compares[0]); h++) {
+            const int want = !is_k5;
+            int       got[2];
+
+            for (int a32 = 0; a32 < 2; a32++) {
+                got[a32] = run_cmps(compares[h].rop, compares[h].opcode, a32 ? 0x300 : 0, &ret);
+                if ((ret != 0) != want)
+                    failed++;
+            }
+            printf("%-18s %-11s %4i %5i %5i%s\n", cpus[c].name, compares[h].name, got[0], got[1], want,
+                   ((got[0] != want) || (got[1] != want)) ? "   MISMATCH" : "");
+            if ((got[0] != want) || (got[1] != want))
+                failed++;
+        }
     }
 
-    if (!compiled) {
+    if (!compiled && !failed) {
         printf("SKIP -- this host's backend compiles no REP string routine.\n");
         return SKIP;
     }
-    printf("%s\n", failed ? "FAIL" : "PASS -- the K5 takes the interpreter's REP op, every other processor its old figure.");
+    printf("%s\n", failed ? "FAIL" : "PASS -- the K5 takes the interpreter's REP op, every other processor its old figure; REP CMPS likewise.");
     return failed ? 1 : 0;
 }
