@@ -134,51 +134,69 @@ rex_prefix(int w, int reg, int index, int base)
 static inline void
 check_byte_reg(uint8_t rex, int reg)
 {
-    if (rex && (reg >= 4) && (reg < 8))
+    if (UNLIKELY(rex && (reg >= 4) && (reg < 8)))
         fatal("x86-64 codegen: byte register %i used with a REX prefix\n", reg);
 }
 
 /*Prefix, REX and opcode (one to three bytes, most significant first), with
   room reserved for tail_len more bytes so the instruction never straddles
-  two code blocks.*/
-static inline void
-emit_head(codeblock_t *block, uint8_t prefix, uint8_t rex, int op_len, uint32_t op, int tail_len)
+  two code blocks. Returns pointer to where the tail bytes go.*/
+static inline uint8_t *
+emit_head_ptr(codeblock_t *block, uint8_t prefix, uint8_t rex, int op_len, uint32_t op, int tail_len)
 {
+    uint8_t *p;
+
     codegen_alloc_bytes(block, (prefix ? 1 : 0) + (rex ? 1 : 0) + op_len + tail_len);
+    p = &block_write_data[block_pos];
     if (prefix)
-        codegen_addbyte(block, prefix);
+        *p++ = prefix;
     if (rex)
-        codegen_addbyte(block, rex);
+        *p++ = rex;
     if (op_len > 2)
-        codegen_addbyte(block, op >> 16);
+        *p++ = (uint8_t) (op >> 16);
     if (op_len > 1)
-        codegen_addbyte(block, op >> 8);
-    codegen_addbyte(block, op);
+        *p++ = (uint8_t) (op >> 8);
+    *p++ = (uint8_t) op;
+    return p;
 }
 
 static inline void
-emit_imm(codeblock_t *block, int imm_len, uint32_t imm)
+emit_head(codeblock_t *block, uint8_t prefix, uint8_t rex, int op_len, uint32_t op, int tail_len)
+{
+    uint8_t *p = emit_head_ptr(block, prefix, rex, op_len, op, tail_len);
+
+    block_pos = (int) (p - block_write_data);
+}
+
+static inline uint8_t *
+emit_imm_ptr(uint8_t *p, int imm_len, uint32_t imm)
 {
     if (imm_len == 1)
-        codegen_addbyte(block, imm);
-    else if (imm_len == 2)
-        codegen_addword(block, imm);
-    else if (imm_len == 4)
-        codegen_addlong(block, imm);
+        *p++ = (uint8_t) imm;
+    else if (imm_len == 2) {
+        *(uint16_t *) p = (uint16_t) imm;
+        p += 2;
+    } else if (imm_len == 4) {
+        *(uint32_t *) p = imm;
+        p += 4;
+    }
+    return p;
 }
 
 /*Register to register: ModRM.reg = reg, ModRM.rm = rm.*/
 static inline void
 emit_rr(codeblock_t *block, uint8_t prefix, int w, int is_byte, int op_len, uint32_t op, int reg, int rm)
 {
-    uint8_t rex = rex_prefix(w, reg, 0, rm);
+    uint8_t  rex = rex_prefix(w, reg, 0, rm);
+    uint8_t *p;
 
     if (is_byte) {
         check_byte_reg(rex, reg);
         check_byte_reg(rex, rm);
     }
-    emit_head(block, prefix, rex, op_len, op, 1);
-    codegen_addbyte(block, 0xc0 | ((reg & 7) << 3) | (rm & 7));
+    p    = emit_head_ptr(block, prefix, rex, op_len, op, 1);
+    *p++ = (uint8_t) (0xc0 | ((reg & 7) << 3) | (rm & 7));
+    block_pos = (int) (p - block_write_data);
 }
 
 /*Register operand with an opcode extension in ModRM.reg (ext is already
@@ -186,13 +204,15 @@ emit_rr(codeblock_t *block, uint8_t prefix, int w, int is_byte, int op_len, uint
 static inline void
 emit_ext(codeblock_t *block, uint8_t prefix, int w, int is_byte, int op_len, uint32_t op, int ext, int rm, int imm_len, uint32_t imm)
 {
-    uint8_t rex = rex_prefix(w, 0, 0, rm);
+    uint8_t  rex = rex_prefix(w, 0, 0, rm);
+    uint8_t *p;
 
     if (is_byte)
         check_byte_reg(rex, rm);
-    emit_head(block, prefix, rex, op_len, op, 1 + imm_len);
-    codegen_addbyte(block, 0xc0 | ext | (rm & 7));
-    emit_imm(block, imm_len, imm);
+    p    = emit_head_ptr(block, prefix, rex, op_len, op, 1 + imm_len);
+    *p++ = (uint8_t) (0xc0 | ext | (rm & 7));
+    p    = emit_imm_ptr(p, imm_len, imm);
+    block_pos = (int) (p - block_write_data);
 }
 
 /*Memory operand [base + index << shift + disp]. base NO_BASE is an absolute
@@ -201,14 +221,15 @@ static inline void
 emit_mem(codeblock_t *block, uint8_t prefix, int w, int is_byte, int op_len, uint32_t op, int reg,
          int base, int index, int shift, int32_t disp, int disp_mode, int imm_len, uint32_t imm)
 {
-    uint8_t rex     = rex_prefix(w, reg, (index == NO_INDEX) ? 0 : index, (base == NO_BASE) ? 0 : base);
-    int     use_sib = (index != NO_INDEX) || (base == NO_BASE) || ((base & 7) == 4);
-    int     mod;
-    int     disp_len;
+    uint8_t  rex     = rex_prefix(w, reg, (index == NO_INDEX) ? 0 : index, (base == NO_BASE) ? 0 : base);
+    int      use_sib = (index != NO_INDEX) || (base == NO_BASE) || ((base & 7) == 4);
+    int      mod;
+    int      disp_len;
+    uint8_t *p;
 
     if (is_byte)
         check_byte_reg(rex, reg);
-    if ((index != NO_INDEX) && ((index & 15) == 4))
+    if (UNLIKELY((index != NO_INDEX) && ((index & 15) == 4)))
         fatal("x86-64 codegen: RSP can not be an index register\n");
 
     if (base == NO_BASE) {
@@ -225,15 +246,18 @@ emit_mem(codeblock_t *block, uint8_t prefix, int w, int is_byte, int op_len, uin
         disp_len = 0;
     }
 
-    emit_head(block, prefix, rex, op_len, op, 1 + use_sib + disp_len + imm_len);
-    codegen_addbyte(block, (mod << 6) | ((reg & 7) << 3) | (use_sib ? 4 : (base & 7)));
+    p    = emit_head_ptr(block, prefix, rex, op_len, op, 1 + use_sib + disp_len + imm_len);
+    *p++ = (uint8_t) ((mod << 6) | ((reg & 7) << 3) | (use_sib ? 4 : (base & 7)));
     if (use_sib)
-        codegen_addbyte(block, (shift << 6) | (((index == NO_INDEX) ? 4 : (index & 7)) << 3) | ((base == NO_BASE) ? 5 : (base & 7)));
+        *p++ = (uint8_t) ((shift << 6) | (((index == NO_INDEX) ? 4 : (index & 7)) << 3) | ((base == NO_BASE) ? 5 : (base & 7)));
     if (disp_len == 1)
-        codegen_addbyte(block, disp);
-    else if (disp_len == 4)
-        codegen_addlong(block, disp);
-    emit_imm(block, imm_len, imm);
+        *p++ = (uint8_t) disp;
+    else if (disp_len == 4) {
+        *(uint32_t *) p = (uint32_t) disp;
+        p += 4;
+    }
+    p         = emit_imm_ptr(p, imm_len, imm);
+    block_pos = (int) (p - block_write_data);
 }
 
 /* A no-base disp32 normally sign-extends in 64-bit address mode. Use the
@@ -255,10 +279,12 @@ emit_abs32(codeblock_t *block, uint8_t prefix, int w, int is_byte, int op_len, u
 static inline void
 emit_opreg(codeblock_t *block, uint8_t prefix, int w, int is_byte, uint8_t op, int reg, int imm_len, uint32_t imm)
 {
-    uint8_t rex = rex_prefix(w, 0, 0, reg);
+    uint8_t  rex = rex_prefix(w, 0, 0, reg);
+    uint8_t *p;
 
     if (is_byte)
         check_byte_reg(rex, reg);
-    emit_head(block, prefix, rex, 1, op | (reg & 7), imm_len);
-    emit_imm(block, imm_len, imm);
+    p         = emit_head_ptr(block, prefix, rex, 1, op | (reg & 7), imm_len);
+    p         = emit_imm_ptr(p, imm_len, imm);
+    block_pos = (int) (p - block_write_data);
 }

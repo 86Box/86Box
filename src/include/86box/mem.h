@@ -259,7 +259,9 @@ typedef struct page_t {
 
     /*byte_dirty_mask and byte_code_present_mask are this page's own, not
       those of another page it aliases*/
-    uint8_t byte_masks_own;
+    uint8_t  byte_masks_own;
+    /*Number of other pages aliasing this page's byte_dirty_mask*/
+    uint16_t alias_refs;
 
     uint64_t *byte_dirty_mask;
     uint64_t *byte_code_present_mask;
@@ -511,6 +513,7 @@ extern uint8_t *getpccache(uint32_t a);
 extern int      cpu_fetch_device;
 extern uint64_t mmutranslatereal(uint32_t addr, int rw);
 extern uint32_t mmutranslatereal32(uint32_t addr, int rw);
+extern uint32_t mem_get_phys_slow(uint32_t addr);
 extern void     addreadlookup(uint32_t virt, uint32_t phys);
 extern void     addreadlookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr);
 extern uint64_t mem_fetch_lookup(uint32_t addr);
@@ -691,7 +694,6 @@ mem_ram_addr(uint32_t addr)
 static __inline uint32_t
 get_phys(uint32_t addr)
 {
-    uint64_t  pa64;
     uintptr_t held;
 
     /*A page-unaligned get_phys_phys is codegen_flush()'s tag: no entry*/
@@ -709,16 +711,8 @@ get_phys(uint32_t addr)
         get_phys_phys = ((uintptr_t) readlookup2[addr >> 12] + (addr & ~0xfff)) - (uintptr_t) ram;
     else if (mem_held_num && !(readlookup_flags[addr >> 12] & READLOOKUP_MOVED) && ((held = mem_held_read(addr)) != (uintptr_t) -1))
         get_phys_phys = (held + (addr & ~0xfff)) - (uintptr_t) ram;
-    else {
-        pa64 = mmutranslatereal(addr, 0);
-        if (pa64 > 0xffffffffULL)
-            get_phys_phys = 0xffffffff;
-        else
-            get_phys_phys = (uint32_t) pa64;
-        get_phys_phys = (get_phys_phys & rammask) & ~0xfff;
-        if (!cpu_state.abrt && mem_addr_is_ram(get_phys_phys))
-            addreadlookup_remapped(get_phys_virt, get_phys_phys, mem_ram_addr(get_phys_phys));
-    }
+    else
+        get_phys_phys = mem_get_phys_slow(addr);
 
     return get_phys_phys | (addr & 0xfff);
 }

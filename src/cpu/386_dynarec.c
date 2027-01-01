@@ -749,6 +749,32 @@ codeblock_pc_cs(const codeblock_t *block)
     return pc_cs;
 }
 
+/* Last compiled, clean, single-page block dispatched by exec386_dynarec_dyn().
+   When the next entry hits the same (virt, cs, status, cr0.PG, link_epoch,
+   link_gen, phys_page, TOP), skip hash/tree lookup and re-validation. */
+#ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+static struct {
+    uint32_t     virt;
+    uint32_t     _cs;
+    uint32_t     phys_page;
+    uint32_t     link_epoch;
+    uint32_t     link_gen;
+    uint32_t     cr0_pg;
+    uint16_t     status;
+    uint8_t      top_mask;
+    uint8_t      top;
+    codeblock_t *block;
+} dyn_last_block;
+#endif
+
+static inline int
+codeblock_matches_key(const codeblock_t *block, uint64_t key, uint32_t phys_addr)
+{
+    return (codeblock_pc_cs(block) == key) && (block->phys == phys_addr) &&
+           !((block->status ^ cpu_cur_status) & CPU_STATUS_FLAGS) &&
+           ((block->status & cpu_cur_status & CPU_STATUS_MASK) == (cpu_cur_status & CPU_STATUS_MASK));
+}
+
 /* dbg is the dispatch loop's constant: with the option on, the mark and
    compile passes clear RF before each instruction and after it unless the
    op keeps it (rf_flag_no_clear), as the interpreted loop does; compiled
@@ -761,26 +787,18 @@ __attribute__((always_inline)) static inline void
 #endif
 exec386_dynarec_dyn(const int dbg)
 {
-    uint32_t start_pc  = 0;
-    uint32_t phys_addr = get_phys(cs + cpu_state.pc);
-    int      hash;
+    uint32_t     start_pc  = 0;
+    uint32_t     phys_addr;
+    int          hash;
     codeblock_t *block;
-    int valid_block = 0;
+    int          valid_block = 0;
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     /* Only a path that ends in compiled code sets it again. */
     codegen_link_slot_t *from = link_from;
+    int                  from_linked_fast = 0;
 
     link_from = NULL;
 #    endif
-
-    /* Code in device memory (a BIOS copying a routine into video memory) is
-       fetched through the device's read handlers, and nothing tracks writes
-       there, so it is interpreted every time rather than kept in a block. */
-    if (!cpu_state.abrt && (_mem_exec[phys_addr >> MEM_GRANULARITY_BITS] == NULL)) {
-        exec386_dynarec_int();
-        return;
-    }
-    cpu_fetch_device = 0;
 
     /* Refresh before the lookup AND before a fresh compile: the old
        dynarec skips the lookup on an empty hash slot, and the new block
@@ -790,6 +808,66 @@ exec386_dynarec_dyn(const int dbg)
     uint16_t fpu_status = ((cpu_state.npxc & 0x300) ? 0 : CPU_STATUS_FPU_PC24) | ((cpu_state.npxc & 0xc00) ? CPU_STATUS_FPU_RC_NZ : 0);
     if ((cpu_cur_status & (CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ)) != fpu_status)
         cpu_cur_status = (cpu_cur_status & ~(CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ)) | fpu_status;
+
+#    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+    /* Direct-link fast path: when the previous block returned to C for a
+       timer/slice check with a slot already validated at the current epoch,
+       state, and TOP, skip get_phys(), hash/tree lookup, re-validation, and
+       codegen_link_patch(). */
+    if (from && from->entry && !cpu_state.abrt &&
+        (from->exit_pc == cpu_state.pc) && (from->exit_cs == cs) &&
+        from->epoch && (from->epoch == cpu_state.link_epoch) &&
+        (from->state == CODEGEN_LINK_STATE(cpu_cur_status, cpu_state.npxc, cr0)) &&
+        !from->two_page && !((cpu_state.TOP ^ from->top) & from->top_mask) &&
+        !(get_phys_phys & 0xfff) &&
+        !__atomic_load_n(&cpu_events.link_stop, __ATOMIC_RELAXED) &&
+        !(from->block->flags & CODEBLOCK_CHECKED)) {
+        const uint32_t virt = cs + cpu_state.pc;
+
+        cpu_fetch_device = 0;
+        get_phys_virt    = virt;
+        get_phys_phys    = from->phys_page;
+        phys_addr        = from->phys_page | (virt & 0xfff);
+        block            = from->block;
+        valid_block      = 1;
+        from_linked_fast = 1;
+        goto run_block;
+    }
+
+    /* Last-block MRU fast path: skip hash/tree lookup and re-validation when
+       the same clean single-page block is re-entered at the same link_epoch. */
+    {
+        const uint32_t virt = cs + cpu_state.pc;
+
+        if (!cpu_state.abrt && dyn_last_block.block &&
+            (dyn_last_block.virt == virt) && (dyn_last_block._cs == cs) &&
+            (dyn_last_block.status == cpu_cur_status) &&
+            (dyn_last_block.cr0_pg == (cr0 & 0x80000000u)) &&
+            (dyn_last_block.link_epoch == cpu_state.link_epoch) &&
+            (dyn_last_block.link_gen == dyn_last_block.block->link_gen) &&
+            !((cpu_state.TOP ^ dyn_last_block.top) & dyn_last_block.top_mask) &&
+            !((virt ^ get_phys_virt) & ~0xfff) &&
+            (get_phys_phys == dyn_last_block.phys_page) &&
+            !__atomic_load_n(&cpu_events.link_stop, __ATOMIC_RELAXED)) {
+            cpu_fetch_device = 0;
+            phys_addr        = dyn_last_block.phys_page | (virt & 0xfff);
+            block            = dyn_last_block.block;
+            valid_block      = 1;
+            goto run_block;
+        }
+    }
+#    endif
+
+    phys_addr = get_phys(cs + cpu_state.pc);
+
+    /* Code in device memory (a BIOS copying a routine into video memory) is
+       fetched through the device's read handlers, and nothing tracks writes
+       there, so it is interpreted every time rather than kept in a block. */
+    if (!cpu_state.abrt && (_mem_exec[phys_addr >> MEM_GRANULARITY_BITS] == NULL)) {
+        exec386_dynarec_int();
+        return;
+    }
+    cpu_fetch_device = 0;
 
     hash  = BLOCK_HASH(phys_addr, cpu_cur_status);
     block = &codeblock[codeblock_hash[hash]];
@@ -804,20 +882,49 @@ exec386_dynarec_dyn(const int dbg)
         /* Block must match current CS, PC, code segment size,
            and physical address. The physical address check will
            also catch any page faults at this stage */
-        valid_block = (codeblock_pc_cs(block) == key) && (block->phys == phys_addr) && !((block->status ^ cpu_cur_status) & CPU_STATUS_FLAGS) && ((block->status & cpu_cur_status & CPU_STATUS_MASK) == (cpu_cur_status & CPU_STATUS_MASK));
+        valid_block = codeblock_matches_key(block, key, phys_addr);
         if (!valid_block) {
-            /* Walk page tree to see if we find the correct block. Whatever
-               the page's code-present bits say: a flush clears them over the
-               blocks it puts on the dirty list, which stay in the tree, and
-               the hash finds such a block whenever no other one took its
-               slot. */
-            codeblock_t *new_block = codeblock_tree_find(phys_addr, cs, cs + cpu_state.pc);
-            if (new_block) {
-                valid_block = (codeblock_pc_cs(new_block) == key) && (new_block->phys == phys_addr) && !((new_block->status ^ cpu_cur_status) & CPU_STATUS_FLAGS) && ((new_block->status & cpu_cur_status & CPU_STATUS_MASK) == (cpu_cur_status & CPU_STATUS_MASK));
-                if (valid_block) {
-                    block = new_block;
-                    codeblock_hash[hash] = get_block_nr(block);
+            /* Check the two secondary ways before walking the per-page BST. */
+            uint32_t *h2 = codeblock_hash2[hash];
+            uint32_t  b0 = h2[0];
+
+            if (b0 && codeblock_matches_key(&codeblock[b0], key, phys_addr)) {
+                h2[0]                = codeblock_hash[hash];
+                codeblock_hash[hash] = b0;
+                block                = &codeblock[b0];
+                valid_block          = 1;
+                codegen_link_epoch_move();
+            } else {
+                uint32_t b1 = h2[1];
+
+                if (b1 && codeblock_matches_key(&codeblock[b1], key, phys_addr)) {
+                    h2[1]                = codeblock_hash[hash];
+                    codeblock_hash[hash] = b1;
+                    block                = &codeblock[b1];
+                    valid_block          = 1;
                     codegen_link_epoch_move();
+                } else {
+                    /* Walk page tree to see if we find the correct block. Whatever
+                       the page's code-present bits say: a flush clears them over the
+                       blocks it puts on the dirty list, which stay in the tree, and
+                       the hash finds such a block whenever no other one took its
+                       slot. */
+                    codeblock_t *new_block = codeblock_tree_find(phys_addr, cs, cs + cpu_state.pc);
+                    if (new_block) {
+                        valid_block = codeblock_matches_key(new_block, key, phys_addr);
+                        if (valid_block) {
+                            const uint32_t old0 = codeblock_hash[hash];
+                            const uint32_t nr   = get_block_nr(new_block);
+
+                            if (old0 && (old0 != nr)) {
+                                h2[1] = h2[0];
+                                h2[0] = old0;
+                            }
+                            block                = new_block;
+                            codeblock_hash[hash] = nr;
+                            codegen_link_epoch_move();
+                        }
+                    }
                 }
             }
         }
@@ -959,12 +1066,29 @@ exec386_dynarec_dyn(const int dbg)
     if (valid_block && (block->flags & CODEBLOCK_WAS_RECOMPILED))
     {
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+        if (!(block->flags & (CODEBLOCK_IN_DIRTY_LIST | CODEBLOCK_HAS_PAGE2 | CODEBLOCK_CHECKED)) &&
+            !(block->page_mask & *block->dirty_mask) &&
+            !(get_phys_phys & 0xfff) &&
+            !(((cs + cpu_state.pc) ^ get_phys_virt) & ~0xfff) &&
+            (get_phys_phys == (phys_addr & ~0xfff))) {
+            dyn_last_block.virt       = cs + cpu_state.pc;
+            dyn_last_block._cs        = cs;
+            dyn_last_block.phys_page  = phys_addr & ~0xfff;
+            dyn_last_block.link_epoch = cpu_state.link_epoch;
+            dyn_last_block.link_gen   = block->link_gen;
+            dyn_last_block.cr0_pg     = cr0 & 0x80000000u;
+            dyn_last_block.status     = cpu_cur_status;
+            dyn_last_block.top_mask   = (block->flags & CODEBLOCK_STATIC_TOP) ? 7 : 0;
+            dyn_last_block.top        = (block->flags & CODEBLOCK_STATIC_TOP) ? block->TOP : 0;
+            dyn_last_block.block      = block;
+        }
+run_block:;
         codegen_link_slot_t *(*code)(void) = (void *) &block->data[BLOCK_START];
         /* Only codegen_init() and codegen_reset() change it. */
         const int link = codegen_block_link;
 
         /* from may predate the reset that turned linking off. */
-        if ((from != NULL) && link)
+        if ((from != NULL) && link && !from_linked_fast)
             codegen_link_patch(from, block, phys_addr);
 #    else
         void (*code)(void) = (void *) &block->data[BLOCK_START];

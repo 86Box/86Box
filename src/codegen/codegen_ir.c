@@ -295,13 +295,27 @@ flags_op_computes(int op)
     }
 }
 
+static int ir_has_late_limits;
+
 static void
 codegen_flags_dead_note_ops(ir_data_t *ir)
 {
+    ir_has_late_limits = 0;
+#ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+    codegen_link_exits = 1;
+#endif
     for (int c = 0; c < ir->wr_pos; c++) {
         const uop_t *uop = &ir->uops[c];
 
         flags_op_write[c] = 0;
+#ifdef CODEGEN_BACKEND_HAS_LATE_LIMITS
+        if (uop->late_limits)
+            ir_has_late_limits = 1;
+#endif
+#ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
+        if (((uop->type & UOP_MASK) == (UOP_JMP & UOP_MASK)) && (uop->p == codegen_exit_rout))
+            codegen_link_exits++;
+#endif
         if (ir_reg_is_invalid(uop->dest_reg_a) || (IREG_GET_REG(uop->dest_reg_a.reg) != IREG_GET_REG(IREG_flags_op)))
             continue;
         if (((uop->type & UOP_MASK) == (UOP_MOV_IMM & UOP_MASK)) && reg_is_native_size(uop->dest_reg_a) && (uop->imm_data <= FLAGS_SHRD32))
@@ -707,6 +721,23 @@ codegen_flags_dead_pass(ir_data_t *ir, int unroll_start, int unroll_end)
         }
     }
 
+    if (!flags_site_nr) {
+        /* Still populate flags_jump_dest[] for codegen_late_limits_pass() when needed. */
+        if (ir_has_late_limits && ir->nr_jump_uops) {
+            for (int c = 0; c < ir->wr_pos; c++) {
+                const uop_t *uop = &ir->uops[c];
+
+#ifdef CODEGEN_BACKEND_HAS_COLD_REGION
+                if (codegen_uop_uncounted[c])
+                    continue;
+#endif
+                if ((uop->type & UOP_TYPE_JUMP) && (uop->jump_dest_uop >= 0) && (uop->jump_dest_uop < ir->wr_pos))
+                    flags_jump_dest[uop->jump_dest_uop] = 1;
+            }
+        }
+        return;
+    }
+
     memset(flags_site_of, 0, sizeof(int16_t) * ir->wr_pos);
     for (int s = 0; s < flags_site_nr; s++) {
         flags_site[s].valid   = 0;
@@ -1035,15 +1066,13 @@ codegen_ir_compile(ir_data_t *ir, codeblock_t *block)
     codegen_reg_process_dead_list(ir);
     codegen_flags_dead_pass(ir, codegen_unroll_count ? codegen_unroll_start : 0, unroll_end);
 #ifdef CODEGEN_BACKEND_HAS_LATE_LIMITS
-    codegen_late_limits_pass(ir);
+    if (ir_has_late_limits)
+        codegen_late_limits_pass(ir);
 #endif
     block_write_data = codeblock_allocator_get_ptr(block->head_mem_block);
     block_pos        = 0;
 #ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     codegen_link_pc_known = 0;
-    codegen_link_exits    = 1;
-    for (c = 0; c < ir->wr_pos; c++)
-        codegen_link_exits += ((ir->uops[c].type & UOP_MASK) == (UOP_JMP & UOP_MASK)) && (ir->uops[c].p == codegen_exit_rout);
 #endif
     codegen_backend_prologue(block);
 #if defined(CODEGEN_BACKEND_HAS_COLD_REGION) && !defined(RELEASE_BUILD)

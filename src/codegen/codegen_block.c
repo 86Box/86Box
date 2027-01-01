@@ -30,6 +30,7 @@
 extern int codegen_record_faulted; /* 386_common.c */
 
 uint8_t *block_write_data = NULL;
+uint32_t codeblock_hash2[HASH_SIZE][2];
 
 int      codegen_flat_ds;
 int      codegen_flat_ss;
@@ -77,7 +78,7 @@ static void     delete_dirty_block(codeblock_t *block);
 static uint32_t block_dirty_list_head;
 static uint32_t block_dirty_list_tail;
 static int      dirty_list_size = 0;
-#define DIRTY_LIST_MAX_SIZE 64
+#define DIRTY_LIST_MAX_SIZE 256
 
 /*Each page's blocks also sit on one of 65 lists per page list
   (codeblock_t::chunk_key): 0-63 for a block whose dirty test reads only the
@@ -113,8 +114,8 @@ static uint64_t             block_list_stamp;
   mapping must be the one the version was compiled under: a version reads its
   immediates through pointers into it, and ROM and shadow RAM at one address
   can differ.*/
-#define BLOCK_VERSION_NR        8192
-#define BLOCK_VERSION_PER_BLOCK 16
+#define BLOCK_VERSION_NR        16384
+#define BLOCK_VERSION_PER_BLOCK 32
 
 enum {
     BLOCK_VERSION_FREE = 0,
@@ -205,6 +206,9 @@ static codeblock_t *block_checked_cooldown_block;
 static uint64_t     block_checked_cooldown;
 /*The checked block the loop is entering (codegen_block_check())*/
 static codeblock_t *block_checked_entering;
+/*A checked block whose bytes still match its current version across a dirty
+  flush in codegen_block_check(): kept valid instead of invalidated.*/
+static codeblock_t *block_checked_keep_block;
 static void         block_checked_invalidate(codeblock_t *block);
 
 /*Whether a checked block's bytes were written since its page was last
@@ -333,9 +337,24 @@ block_version_chunk_matches(uint32_t phys, const uint8_t *exec, uint64_t mask, c
     if (!fetch || (fetch != exec))
         return 0;
     fetch = &fetch[(phys & MEM_GRANULARITY_MASK) & ~0x3f];
-    for (int c = 0; c < 64; c++) {
-        if ((mask & ((uint64_t) 1 << c)) && (fetch[c] != code[c]))
-            return 0;
+    for (int w = 0; w < 8; w++) {
+        uint64_t bits = (mask >> (w * 8)) & 0xff;
+        uint64_t fw, cw, diff;
+
+        if (!bits)
+            continue;
+        memcpy(&fw, &fetch[w * 8], sizeof(fw));
+        memcpy(&cw, &code[w * 8], sizeof(cw));
+        diff = fw ^ cw;
+        if (!diff)
+            continue;
+        while (bits) {
+            const int b = __builtin_ctzll(bits);
+
+            if ((diff >> (b * 8)) & 0xff)
+                return 0;
+            bits &= bits - 1;
+        }
     }
     return 1;
 }
@@ -852,6 +871,7 @@ codegen_init(void)
 #endif
 
     codegen_backend_init();
+    memset(codeblock_hash2, 0, sizeof(codeblock_hash2));
     block_versions_init();
     block_free_list = 0;
     for (uint32_t c = 0; c < BLOCK_SIZE; c++)
@@ -887,6 +907,7 @@ codegen_reset(void)
 
     memset(codeblock, 0, BLOCK_SIZE * sizeof(codeblock_t));
     memset(codeblock_hash, 0, HASH_SIZE * sizeof(uint32_t));
+    memset(codeblock_hash2, 0, sizeof(codeblock_hash2));
     mem_reset_page_blocks();
     block_chunk_lists_nr   = 0;
     block_chunk_lists_free = 0;
@@ -1175,7 +1196,7 @@ remove_from_block_list(codeblock_t *block, UNUSED(uint32_t pc))
   interpret fallback (see page_t).*/
 #define SMC_THRASH_STRIKE_THRESHOLD 3
 #define SMC_THRASH_BASE_COOLDOWN    4096
-#define SMC_THRASH_MAX_STRIKES      8
+#define SMC_THRASH_MAX_STRIKES      11
 
 static void
 invalidate_block(codeblock_t *block)
@@ -1255,10 +1276,16 @@ invalidate_block(codeblock_t *block)
 static void
 delete_block(codeblock_t *block)
 {
-    uint32_t old_pc = block->pc;
+    uint32_t       old_pc   = block->pc;
+    const uint32_t block_nr = get_block_nr(block);
+    const int      h        = BLOCK_HASH(block->phys, block->status);
 
-    if (block == &codeblock[codeblock_hash[BLOCK_HASH(block->phys, block->status)]])
-        codeblock_hash[BLOCK_HASH(block->phys, block->status)] = BLOCK_INVALID;
+    if (codeblock_hash[h] == block_nr)
+        codeblock_hash[h] = BLOCK_INVALID;
+    if (codeblock_hash2[h][0] == block_nr)
+        codeblock_hash2[h][0] = BLOCK_INVALID;
+    if (codeblock_hash2[h][1] == block_nr)
+        codeblock_hash2[h][1] = BLOCK_INVALID;
 
 #ifndef RELEASE_BUILD
     if (!block->valid)
@@ -1280,8 +1307,15 @@ delete_block(codeblock_t *block)
 static void
 delete_dirty_block(codeblock_t *block)
 {
-    if (block == &codeblock[codeblock_hash[BLOCK_HASH(block->phys, block->status)]])
-        codeblock_hash[BLOCK_HASH(block->phys, block->status)] = BLOCK_INVALID;
+    const uint32_t block_nr = get_block_nr(block);
+    const int      h        = BLOCK_HASH(block->phys, block->status);
+
+    if (codeblock_hash[h] == block_nr)
+        codeblock_hash[h] = BLOCK_INVALID;
+    if (codeblock_hash2[h][0] == block_nr)
+        codeblock_hash2[h][0] = BLOCK_INVALID;
+    if (codeblock_hash2[h][1] == block_nr)
+        codeblock_hash2[h][1] = BLOCK_INVALID;
 
 #ifndef RELEASE_BUILD
     if (!block->valid)
@@ -1388,8 +1422,10 @@ check_flush_block(codeblock_t *block)
             invalidate_block(block);
     }
 #ifdef CODEGEN_BACKEND_HAS_ENTRY_CHECK
-    else if ((block->dirty_mask == &block_untracked_mask) && block->head_mem_block && block_checked_written(block))
-        block_checked_invalidate(block);
+    else if ((block->dirty_mask == &block_untracked_mask) && block->head_mem_block && block_checked_written(block)) {
+        if (block != block_checked_keep_block)
+            block_checked_invalidate(block);
+    }
 #endif
 }
 
@@ -1534,7 +1570,11 @@ codegen_block_init(uint32_t phys_addr)
 #endif
     block_current = get_block_nr(block);
 
-    block_num                 = BLOCK_HASH(phys_addr, cpu_cur_status);
+    block_num = BLOCK_HASH(phys_addr, cpu_cur_status);
+    if (codeblock_hash[block_num] && (codeblock_hash[block_num] != (uint32_t) block_current)) {
+        codeblock_hash2[block_num][1] = codeblock_hash2[block_num][0];
+        codeblock_hash2[block_num][0] = codeblock_hash[block_num];
+    }
     codeblock_hash[block_num] = block_current;
 #ifdef CODEGEN_BACKEND_HAS_ENTRY_CHECK
     if (block == block_checked_cooldown_block)
@@ -2015,7 +2055,8 @@ codegen_block_restore_version(codeblock_t *block)
         uint16_t         nr = *link;
         block_version_t *v  = &block_versions[nr];
 
-        if ((v->cs_sel != CS) || ((v->status ^ cpu_cur_status) & CPU_STATUS_FLAGS) ||
+        if (((v->flags & CODEBLOCK_HAS_FPU) && (v->cs_sel != CS)) ||
+            ((v->status ^ cpu_cur_status) & CPU_STATUS_FLAGS) ||
             ((v->status & cpu_cur_status & CPU_STATUS_MASK) != (cpu_cur_status & CPU_STATUS_MASK)) ||
             ((v->flags & CODEBLOCK_STATIC_TOP) && (v->TOP != (cpu_state.TOP & 7))) ||
             !block_version_chunk_matches(block->phys, v->exec, v->page_mask, v->code)) {
@@ -2113,7 +2154,8 @@ block_version_put_back(codeblock_t *block)
         uint16_t         nr = *link;
         block_version_t *v  = &block_versions[nr];
 
-        if ((v->cs_sel != CS) || ((v->status ^ cpu_cur_status) & CPU_STATUS_FLAGS) ||
+        if (((v->flags & CODEBLOCK_HAS_FPU) && (v->cs_sel != CS)) ||
+            ((v->status ^ cpu_cur_status) & CPU_STATUS_FLAGS) ||
             ((v->status & cpu_cur_status & CPU_STATUS_MASK) != (cpu_cur_status & CPU_STATUS_MASK)) ||
             ((v->flags & CODEBLOCK_STATIC_TOP) && (v->TOP != (cpu_state.TOP & 7))) ||
             !block_version_chunk_matches(block->phys, v->exec, v->page_mask, v->code)) {
@@ -2258,6 +2300,24 @@ codegen_block_check(codeblock_t *block)
     }
     if (same && !written)
         return 0;
+    /*A checked block whose bytes still match its compiled version after a
+      write (same bytes rewritten, or A->B->A before re-entry): flush the page
+      to clear dirty bits and invalidate other dirty blocks, but keep this
+      block valid without invalidating, counting an SMC strike, or recompiling.*/
+    if (same && written && (block->dirty_mask == &block_untracked_mask) && block->head_mem_block) {
+        page_t   *page   = &pages[block->phys >> 12];
+        const int offset = (block->phys >> PAGE_BYTE_MASK_SHIFT) & PAGE_BYTE_MASK_OFFSET_MASK;
+
+        block_checked_keep_block = block;
+        codegen_check_flush(page, page->dirty_mask, block->phys);
+        block_checked_keep_block = NULL;
+        if (page->mem != page_ff) {
+            page->byte_code_present_mask[offset] |= block->page_mask;
+            if (block->page_mask2)
+                page->byte_code_present_mask[offset + 1] |= block->page_mask2;
+        }
+        return 0;
+    }
     if (block->smc_cooldown_until > tsc)
         return -1;
 
@@ -2304,14 +2364,11 @@ codegen_block_version_check_ins(uint32_t addr)
         block_version_start_ok = 0;
         return;
     }
-    /*To the end of the snapshot: the decoders take any number of prefixes,
-      so an instruction is not bounded at 15 bytes here*/
-    if (memcmp(fetch, &block_version_start_code[offset], 128 - offset)) {
-        block_version_start_ok = 0;
-        return;
-    }
-    /*And it must end inside the snapshot: after its prefixes come at most 0F,
-      a second opcode byte, ModR/M, SIB, disp32 and imm32*/
+    /*Scan prefixes to bound this instruction: after its prefixes come at most
+      0F, a second opcode byte, ModR/M, SIB, disp32 and imm32 (12 bytes).
+      Comparing only the instruction's span avoids rejecting a version when
+      an earlier instruction in the block wrote to unrelated data later in
+      the 128-byte window.*/
     for (end = offset; end < 128; end++) {
         switch (block_version_start_code[end]) {
             case 0x26: case 0x2e: case 0x36: case 0x3e: case 0x64: case 0x65:
@@ -2322,7 +2379,11 @@ codegen_block_version_check_ins(uint32_t addr)
         }
         break;
     }
-    if ((end + 12) > 128)
+    if ((end + 12) > 128) {
+        block_version_start_ok = 0;
+        return;
+    }
+    if (memcmp(fetch, &block_version_start_code[offset], (end + 12) - offset))
         block_version_start_ok = 0;
 }
 

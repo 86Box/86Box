@@ -120,6 +120,9 @@ typedef struct codeblock_t {
 extern codeblock_t *codeblock;
 
 extern uint32_t *codeblock_hash;
+/*Two secondary ways per hash slot, checked on primary miss before walking the
+  per-page BST: absorbs hash collisions and shared-library linear aliases in O(1).*/
+extern uint32_t codeblock_hash2[][2];
 
 /*A block's entry in codeblock_hash[]. The FPU rounding and precision bits of
   the status are part of it: the same code compiled under two control words
@@ -165,27 +168,39 @@ get_block_nr(codeblock_t *block)
     return ((uintptr_t) block - (uintptr_t) codeblock) / sizeof(codeblock_t);
 }
 
-/*Blocks are keyed by CS base and physical address, but blocks with the same
-  key can still differ in their linear address (the same physical code mapped
-  at another address in another process, such as a shared library).
-  codeblock_tree_add() puts each later one to the right of an equal key, so
-  the walk has to go on past a key that matches until the linear address
-  matches too. Stopping at the first one never found the others: every
-  lookup that missed the hash slot then compiled the code again.*/
+/*Deterministic 64-bit mixed ordering key for the per-page BST so sequential
+  physical addresses and shared-library linear aliases distribute evenly
+  (O(log N) depth) instead of degenerating into a right-leaning linked list.*/
+static inline uint64_t
+codeblock_tree_key(uint32_t phys, uint32_t _cs, uint32_t pc)
+{
+    uint64_t k = ((uint64_t) (phys ^ (pc >> 12)) << 32) | (_cs ^ pc);
+
+    k ^= k >> 33;
+    k *= 0xff51afd7ed558ccdULL;
+    return k;
+}
+
+/*Blocks are keyed by a hash of (phys, CS base, linear pc). Equal keys (for
+  example, the same address under two CPU statuses) go to the right, so the
+  walk continues past a matching key until phys, _cs, pc and status all match.*/
 static inline codeblock_t *
 codeblock_tree_find(uint32_t phys, uint32_t _cs, uint32_t pc)
 {
-    codeblock_t *block;
-    uint64_t     a = _cs | ((uint64_t) phys << 32);
+    codeblock_t   *block;
+    const uint64_t a = codeblock_tree_key(phys, _cs, pc);
 
     if (!pages[phys >> 12].head)
         return NULL;
 
     block = &codeblock[pages[phys >> 12].head];
     while (block) {
-        uint64_t block_cmp = block->_cs | ((uint64_t) block->phys << 32);
+        const uint64_t block_cmp = codeblock_tree_key(block->phys, block->_cs, block->pc);
+
         if (a == block_cmp) {
-            if ((block->pc == pc) && !((block->status ^ cpu_cur_status) & CPU_STATUS_FLAGS) && ((block->status & cpu_cur_status & CPU_STATUS_MASK) == (cpu_cur_status & CPU_STATUS_MASK)))
+            if ((block->phys == phys) && (block->_cs == _cs) && (block->pc == pc) &&
+                !((block->status ^ cpu_cur_status) & CPU_STATUS_FLAGS) &&
+                ((block->status & cpu_cur_status & CPU_STATUS_MASK) == (cpu_cur_status & CPU_STATUS_MASK)))
                 break;
         }
         if (a < block_cmp)
@@ -200,8 +215,8 @@ codeblock_tree_find(uint32_t phys, uint32_t _cs, uint32_t pc)
 static inline void
 codeblock_tree_add(codeblock_t *new_block)
 {
-    codeblock_t *block = &codeblock[pages[new_block->phys >> 12].head];
-    uint64_t     a     = new_block->_cs | ((uint64_t) new_block->phys << 32);
+    codeblock_t   *block = &codeblock[pages[new_block->phys >> 12].head];
+    const uint64_t a     = codeblock_tree_key(new_block->phys, new_block->_cs, new_block->pc);
 
     if (!pages[new_block->phys >> 12].head) {
         pages[new_block->phys >> 12].head = get_block_nr(new_block);
@@ -212,7 +227,7 @@ codeblock_tree_add(codeblock_t *new_block)
 
         while (block) {
             old_block     = block;
-            old_block_cmp = old_block->_cs | ((uint64_t) old_block->phys << 32);
+            old_block_cmp = codeblock_tree_key(old_block->phys, old_block->_cs, old_block->pc);
 
             if (a < old_block_cmp)
                 block = block->left ? &codeblock[block->left] : NULL;

@@ -140,6 +140,8 @@ codegen_allocator_init(void)
     mem_block_free_list = 1;
 }
 
+#define MEM_BLOCK_EVICT_BATCH 256
+
 mem_block_t *
 codegen_allocator_allocate(mem_block_t *parent, int code_block)
 {
@@ -150,16 +152,39 @@ codegen_allocator_allocate(mem_block_t *parent, int code_block)
         if (mem_code_block_head == mem_code_block_tail) {
             fatal("Out of memory blocks!\n");
         } else {
-            mem_code_block_t* mem_code_block = mem_code_block_head;
-            while (mem_code_block) {
-                /* Capture next before deleting: codegen_delete_block() frees
-                   this node via remove_from_block_list(), which nulls its
-                   ->next, so reading it after would end the walk early. */
-                mem_code_block_t *next = mem_code_block->next;
-                if (code_block != mem_code_block->number) {
-                    codegen_delete_block(&codeblock[mem_code_block->number]);
+            const int usage_start = codegen_allocator_usage;
+
+            /* First flush any pages that already have dirty code blocks waiting
+               to be reclaimed. */
+            for (int tries = 0; tries < 16 && (usage_start - codegen_allocator_usage) < MEM_BLOCK_EVICT_BATCH; tries++) {
+                if (!codegen_purge_purgable_list())
+                    break;
+            }
+
+            /* Evict incrementally instead of wiping the entire JIT cache: pass 1
+               gives recently-used blocks a second chance, pass 2 evicts oldest
+               blocks until we have a small batch of free chunks to reuse. */
+            for (int pass = 0; pass < 2 && (!mem_block_free_list || (usage_start - codegen_allocator_usage) < MEM_BLOCK_EVICT_BATCH); pass++) {
+                mem_code_block_t *mem_code_block = mem_code_block_head;
+
+                while (mem_code_block) {
+                    /* Capture next before deleting: codegen_delete_block() frees
+                       this node via remove_from_block_list(), which nulls its
+                       ->next, so reading it after would end the walk early. */
+                    mem_code_block_t *next = mem_code_block->next;
+                    const int         num  = mem_code_block->number;
+
+                    if (num && (num != code_block)) {
+                        if (pass == 0 && codeblock[num].used) {
+                            codeblock[num].used = 0;
+                        } else {
+                            codegen_delete_block(&codeblock[num]);
+                            if (mem_block_free_list && ((usage_start - codegen_allocator_usage) >= MEM_BLOCK_EVICT_BATCH))
+                                break;
+                        }
+                    }
+                    mem_code_block = next;
                 }
-                mem_code_block = next;
             }
 
             if (mem_block_free_list)
