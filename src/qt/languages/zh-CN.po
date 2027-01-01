@@ -3027,7 +3027,7 @@ msgid "Quantizer:"
 msgstr "量化参数:"
 
 msgid " kbps"
-msgstr ""
+msgstr " kbps"
 
 msgid "Bitrate:"
 msgstr "码率:"
