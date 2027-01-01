@@ -3242,6 +3242,152 @@ interwave_emulation(void)
     card_reset();
 }
 
+/* The GF1's side of the same: what a flag comes up with and what the IRQ
+   line does is as on the InterWave (interwave_emulation()), what takes a
+   flag down is not. Step for step as on a real UltraSound (board 3.7) with
+   Gravis' ULTRINIT run (channel 1 on IRQ 7, channel 2 on IRQ 11), the lines
+   masked at the PC's interrupt controllers and read there:
+
+   - the data flag (2x8 bit 0, 2x6 bit 4) falls with a read of the AdLib
+     data register, and with nothing else;
+   - the flags of the writes to 2x6 and 2xC fall with 45h bit 5;
+   - the board's 2xE read interrupt (2xF bit 7; bit 7 of the 2xF read) falls
+     with a read of 2xE while the enable is off, and with nothing else. */
+static void
+gf1_emulation(void)
+{
+    uint8_t first;
+
+    card_reset();
+    gus->type = GUS_CLASSIC_37;
+    port_out(0x20f, 0x00);
+    port_out(0x200, 0x48);
+    port_out(0x20b, 0x2c);
+    port_out(0x200, 0x08);
+    reg8(0x45, 0x00);
+    timer_start(0x00);
+    timer_start(0x80);
+    port_in(0x20e);
+    port_in(0x209);
+    port_out(0x208, 0x00);
+    gus_update_int_status(gus);
+    CHECK(emu_state(0x00, 0x00, 0x02, 0));
+
+    /* the AdLib data flag */
+    port_out(0x208, 0x01);
+    port_out(0x209, 0x33);
+    CHECK(emu_state(0x00, 0x00, 0x02, 0));
+    reg8(0x45, 0x02);
+    CHECK(emu_state(0x00, 0x00, 0x02, 0));
+    port_out(0x209, 0x44);
+    CHECK(emu_state(0x10, 0x01, 0x02, 1));
+    port_in(0x20a);
+    reg8(0x45, 0x00);
+    CHECK(emu_state(0x10, 0x01, 0x02, 1));
+    reg8(0x45, 0x02);
+    timer_start(0x80);
+    CHECK(emu_state(0x10, 0x01, 0x02, 1));
+    CHECK((port_in(0x209) == 0x44) && emu_state(0x00, 0x00, 0x02, 0));
+    port_out(0x208, 0x01);
+    port_out(0x209, 0x55);
+    reg8(0x45, 0x00);
+    CHECK((port_in(0x209) == 0x55) && emu_state(0x00, 0x00, 0x02, 0));
+
+    /* the Sound Blaster flags */
+    port_out(0x206, 0x00);
+    port_out(0x20c, 0x5a);
+    CHECK(emu_state(0x00, 0x00, 0x02, 0));
+    reg8(0x45, 0x20);
+    CHECK(emu_state(0x00, 0x00, 0x02, 0));
+    port_out(0x206, 0x00);
+    CHECK(emu_state(0x10, 0x08, 0x02, 1));
+    port_in(0x209);
+    port_in(0x20c);
+    port_in(0x20e);
+    CHECK(emu_state(0x10, 0x08, 0x02, 1));
+    reg8(0x45, 0x00);
+    CHECK(emu_state(0x00, 0x00, 0x02, 0));
+    reg8(0x45, 0x20);
+    port_out(0x20c, 0x5a);
+    CHECK(emu_state(0x10, 0x10, 0x02, 1));
+    port_in(0x20c);
+    port_out(0x20d, 0x5a);
+    CHECK(emu_state(0x10, 0x10, 0x02, 1));
+    reg8(0x45, 0x02);
+    CHECK(emu_state(0x00, 0x00, 0x02, 0));
+    reg8(0x45, 0x00);
+
+    /* the 2xE read */
+    port_out(0x20f, 0x80);
+    port_in(0x20e);
+    CHECK(emu_state(0x00, 0x00, 0x82, 1));
+    reg8(0x45, 0x20);
+    reg8(0x45, 0x00);
+    port_out(0x20f, 0x00);
+    CHECK(emu_state(0x00, 0x00, 0x82, 1));
+    emu_clear();
+    port_out(0x20e, 0x99);
+    CHECK(emu_state(0x00, 0x00, 0x82, 1));
+    CHECK((port_in(0x20e) == 0x99) && emu_state(0x00, 0x00, 0x02, 0));
+
+    /* with a timer's interrupt: each goes its own way */
+    reg8(0x46, 0xff);
+    run_us(1000);
+    reg8(0x45, 0x06);
+    port_out(0x208, 0x01);
+    port_out(0x209, 0x66);
+    timer_start(0x01);
+    run_us(1000);
+    CHECK(emu_state(0x14, 0xc5, 0x02, 1));
+    port_out(0x208, 0x01);
+    port_in(0x209);
+    CHECK(emu_state(0x04, 0xc4, 0x02, 1));
+    reg8(0x45, 0x02);
+    CHECK(emu_state(0x00, 0xc0, 0x02, 0));
+    timer_start(0x00);
+    timer_start(0x80);
+    reg8(0x45, 0x00);
+    port_out(0x208, 0x00);
+
+    /* 2xF bit 1 is 2x0 bit 3 */
+    port_out(0x200, 0x00);
+    CHECK(port_in(0x20f) == 0x00);
+    port_out(0x200, 0x08);
+    CHECK(port_in(0x20f) == 0x02);
+
+    /* 2xC with 2xF bit 5, as on the InterWave */
+    port_out(0x20d, 0xc3);
+    CHECK(port_in(0x20c) == 0xc3);
+    port_out(0x20f, 0x20);
+    first = port_in(0x20c);
+    CHECK((first & 0x7f) == 0x43);
+    CHECK(port_in(0x20c) == (first ^ 0x80));
+    port_out(0x20d, 0xc3);
+    CHECK(port_in(0x20c) == first);
+    port_out(0x20f, 0x00);
+    CHECK((port_in(0x20c) == 0xc3) && (port_in(0x20c) == 0xc3));
+    port_out(0x20f, 0x20);
+    CHECK(port_in(0x20c) == (first ^ 0x80));
+    port_out(0x20f, 0x00);
+
+    /* sent to NMI (bit 7 of the interrupt control register) they leave
+       the IRQ line alone */
+    port_out(0x200, 0x48);
+    port_out(0x20b, 0xac);
+    port_out(0x200, 0x08);
+    test_nmis = 0;
+    reg8(0x45, 0x20);
+    port_out(0x206, 0x00);
+    CHECK((test_nmis == 1) && (port_in(0x206) == 0x10) && (port_in(0x208) == 0x08) && !test_irq_lines);
+    reg8(0x45, 0x00);
+    port_out(0x200, 0x48);
+    port_out(0x20b, 0x00);
+    port_out(0x200, 0x08);
+
+    gus->type = GUS_CLASSIC;
+    card_reset();
+}
+
 /* A global register of 16 bits, read at 3x4 and 3x5. */
 static uint16_t
 global16(const uint8_t reg)
@@ -4055,6 +4201,7 @@ main(void)
     interwave_effects();
     interwave_synth_switch();
     interwave_emulation();
+    gf1_emulation();
     interwave_globals();
     interwave_memory();
     dac_holds();

@@ -683,19 +683,27 @@ gus_voice_irq_ack(gus_t *gus)
     }
 }
 
-/* The InterWave's emulation interrupts (a write to the AdLib data register,
-   to 2x6 or 2xC, a read of 2xE, the general purpose registers) are levels on
-   IRQ channel 1, as a real UltraSound PnP shows with its two channels on
-   different IRQs: the line is up as long as one of their flags is. A flag
-   comes up only while its enable is set. Those with their enable in 45h fall
-   when it is cleared, those with it in 2xF by a write to 2xB index 5. */
+/* The AdLib and Sound Blaster emulation interrupts (a write to the AdLib data
+   register, to 2x6 or 2xC, a read of 2xE, the InterWave's general purpose
+   registers) are levels on IRQ channel 1: the line is up as long as one of
+   their flags is, and a flag comes up only while its enable is set. A real
+   UltraSound (board 3.7) and a real UltraSound PnP, each with its two IRQ
+   channels on different lines, agree on that. What takes a flag down:
+
+                            GF1 (board 3.7)            InterWave
+     data (2x8 bit 0)       a read of 2x9              45h bit 1 cleared
+     2x6, 2xC (bits 3, 4)   45h bit 5 cleared          the same
+     2xE read (2xF bit 7)   a read of 2xE with the     a write to 2xB
+                            enable (2xF bit 7) off     index 5
+     general purpose        (no such registers)        a write to 2xB
+                                                       index 5 */
 static int
 gus_emu_irq_level(const gus_t *gus)
 {
-    if ((gus->type != GUS_INTERWAVE) || gus->sb_nmi)
+    if (gus->sb_nmi)
         return 0;
 
-    return (gus->ad_status & 0x19) || (gus->usrr & 0xf8);
+    return (gus->ad_status & 0x19) || (gus->usrr & ((gus->type == GUS_INTERWAVE) ? 0xf8 : 0x80));
 }
 
 void
@@ -764,30 +772,27 @@ gus_update_int_status(gus_t *gus)
     }
 }
 
-/* An emulation interrupt: to NMI if the card sends them there. Otherwise the
-   InterWave holds its IRQ line up (gus_emu_irq_level()), and the GF1 cards'
-   is raised. */
+/* An emulation interrupt: to NMI if the card sends them there, or the IRQ
+   line goes up with the flag (gus_emu_irq_level()). */
 static void
 gus_emu_irq(gus_t *gus)
 {
     if (gus->sb_nmi)
         nmi_raise();
-    else if (gus->type == GUS_INTERWAVE)
+    else
         gus_update_int_status(gus);
-    else if (gus->irq != -1)
-        picint(1 << gus->irq);
 }
 
 /* A flag of the AdLib status register whose interrupt 45h enables: bit 0 for
    a write to the data register (45h bit 1), bits 3 and 4 for writes to 2x6
-   and 2xC (45h bit 5). The InterWave sets it only with the enable. */
+   and 2xC (45h bit 5). Without the enable there is no flag. */
 static void
 gus_emu_flag(gus_t *gus, const uint8_t flag, const uint8_t enable)
 {
-    if ((gus->sb_ctrl & enable) || (gus->type != GUS_INTERWAVE))
+    if (gus->sb_ctrl & enable) {
         gus->ad_status |= flag;
-    if (gus->sb_ctrl & enable)
         gus_emu_irq(gus);
+    }
 }
 
 void
@@ -1658,9 +1663,8 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                         gus->addr = (gus->addr & 0x0ffff) | ((val << 16) & 0xf0000);
                     break;
                 case 0x45: /*Timer control*/
-                    /* the InterWave's has six bits */
-                    if (gus->type == GUS_INTERWAVE)
-                        val &= 0x3f;
+                    /* six bits, on the GF1 and on the InterWave */
+                    val &= 0x3f;
                     /* without its enable a timer's IRQ is gone, from 2x6
                        and from bits 2 and 1 of 2x8 */
                     if (!(val & 4)) {
@@ -1673,7 +1677,9 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     }
                     if (!(val & 0x20))
                         gus->ad_status &= ~0x18;
-                    if (!(val & 0x02))
+                    /* the InterWave's data flag goes with its enable, the
+                       GF1's with a read of the data register */
+                    if (!(val & 0x02) && (gus->type == GUS_INTERWAVE))
                         gus->ad_status &= ~0x01;
                     gus->tctrl   = val;
                     gus->sb_ctrl = val;
@@ -1993,11 +1999,13 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     break;
                 case 5:
                     /* the flags of the 2xF read, and on the InterWave
-                       their interrupt with them */
-                    if (gus->type > GUS_CLASSIC)
+                       their interrupt with them; a GF1 board's 2xE flag
+                       is not among them (gus_emu_irq_level()) */
+                    if (gus->type == GUS_INTERWAVE) {
                         gus->usrr = 0;
-                    if (gus->type == GUS_INTERWAVE)
                         gus_update_int_status(gus);
+                    } else if (gus->type > GUS_CLASSIC)
+                        gus->usrr &= 0x80;
                     break;
                 case 6:
                     if (gus->type > GUS_CLASSIC && gus->type != GUS_INTERWAVE) {
@@ -2254,8 +2262,9 @@ gus_read(uint16_t addr, void *priv)
 
         case 0x206: /*IRQ status*/
             val = gus->irqstatus & ~0x10;
-            /* Handling for undocumented NMI status bit, needed by SBOS */
-            if (((gus->ad_status & 0x18) && (gus->sb_ctrl & 0x20)) || ((gus->ad_status & 0x01) && (gus->sb_ctrl & 0x02)))
+            /* Handling for undocumented NMI status bit, needed by SBOS: an
+               emulation flag is up (they only come up with their enables) */
+            if (gus->ad_status & 0x19)
                 val |= 0x10;
             /* Ensure the DMA TC bit *is* set if the ADC caused an IRQ */
             if (gus->adc_irq)
@@ -2267,14 +2276,14 @@ gus_read(uint16_t addr, void *priv)
             return val;
 
         case 0x20F:
-            /* The InterWave's: bit 0 reads 1, bit 1 is the enable of the
-               IRQ and DMA lines (2x0 bit 3), above them the flags. */
+            /* Bit 1 is the enable of the IRQ and DMA lines (2x0 bit 3), above
+               it are the flags; the InterWave's bit 0 reads 1. A real
+               UltraSound (board 3.7) reads 02h at rest, an UltraSound PnP
+               03h. */
             if ((gus->type == GUS_INTERWAVE) && (gus->iveri & 0x08))
                 val = gus->reg_ctrl; /* register read mode (5Bh bit 3) */
-            else if (gus->type == GUS_INTERWAVE)
-                val = gus->usrr | 0x01 | ((gus->latch_enable & 0x08) ? 0x02 : 0x00);
             else if (gus->type > GUS_CLASSIC)
-                val = gus->usrr;
+                val = gus->usrr | ((gus->type == GUS_INTERWAVE) ? 0x01 : 0x00) | ((gus->latch_enable & 0x08) ? 0x02 : 0x00);
             else
                 val = 0xff;
             break;
@@ -2681,22 +2690,24 @@ gus_read(uint16_t addr, void *priv)
 
         case 0x20c:
             val = gus->sb_2xc;
-            if (gus->type == GUS_INTERWAVE) {
-                /* The InterWave has a flip-flop that turns over with
-                   every read, and with 2xF bit 5 it is what bit 7 reads.
-                   What was written stays, and writes do not turn it (a
-                   real UltraSound PnP). */
-                gus->sb_2xc_toggle ^= 0x80;
-                if (gus->reg_ctrl & 0x20)
-                    val = (val & 0x7f) | gus->sb_2xc_toggle;
-            } else if (gus->reg_ctrl & 0x20)
-                gus->sb_2xc ^= 0x80;
+            /* A flip-flop turns over with every read, and with 2xF bit 5 it
+               is what bit 7 reads. What was written stays, and writes do
+               not turn it (a real UltraSound PnP and a real UltraSound,
+               board 3.7). */
+            gus->sb_2xc_toggle ^= 0x80;
+            if (gus->reg_ctrl & 0x20)
+                val = (val & 0x7f) | gus->sb_2xc_toggle;
             break;
         case 0x20e:
-            /* the read's own interrupt: 2xF bit 7 is all it needs */
-            if (gus->type == GUS_INTERWAVE && (gus->reg_ctrl & 0x80)) {
+            /* The read's own interrupt: 2xF bit 7 is all it needs. On the
+               GF1 boards with that port a read without the bit takes the
+               interrupt away again (gus_emu_irq_level()). */
+            if ((gus->type > GUS_CLASSIC) && (gus->reg_ctrl & 0x80)) {
                 gus->usrr |= 0x80;
                 gus_emu_irq(gus);
+            } else if ((gus->type > GUS_CLASSIC) && (gus->type != GUS_INTERWAVE) && (gus->usrr & 0x80)) {
+                gus->usrr &= ~0x80;
+                gus_update_int_status(gus);
             }
             gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, gus->sb_2xe);
             return gus->sb_2xe;
@@ -2715,10 +2726,17 @@ gus_read(uint16_t addr, void *priv)
             }
             break;
 
+        case 0x389:
+            if (((gus->type == GUS_ACE) && !device_get_config_int("adlib_ports")) || (gus->type == GUS_EXTREME) || (gus->type == GUS_VIPERMAX))
+                break;
+            fallthrough;
         case 0x209:
-            /* the InterWave's data flag stays until 45h bit 1 is cleared */
-            if (gus->type != GUS_INTERWAVE)
+            /* the read takes the GF1's data flag and its interrupt away; the
+               InterWave's stays until 45h bit 1 is cleared */
+            if ((gus->type != GUS_INTERWAVE) && (gus->ad_status & 0x01)) {
                 gus->ad_status &= ~0x01;
+                gus_update_int_status(gus);
+            }
 #ifdef OLD_NMI_BEHAVIOR
             nmi = 0;
 #endif /* OLD_NMI_BEHAVIOR */
@@ -2727,10 +2745,6 @@ gus_read(uint16_t addr, void *priv)
                control bits as they were written */
             if ((gus->type == GUS_INTERWAVE) && (gus->iveri & 0x08))
                 val = gus->ad_timer_ctrl;
-            break;
-        case 0x389:
-            if (((gus->type != GUS_ACE) || device_get_config_int("adlib_ports")) && (gus->type != GUS_EXTREME) && (gus->type != GUS_VIPERMAX))
-                val = gus->ad_data;
             break;
 
         case 0x20A:
