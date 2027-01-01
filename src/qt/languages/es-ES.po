@@ -1670,6 +1670,9 @@ msgstr "Sé lo que hago"
 msgid "Driver compatibility"
 msgstr "Compatibilidad de controladores"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "La configuración avanzada difiere de los valores predeterminados."
 
@@ -3341,47 +3344,11 @@ msgstr "Emular el retardo del cable MIDI"
 msgid "BIOS file"
 msgstr "Archivo de BIOS"
 
-msgid "BIOS file (ROM #1)"
-msgstr "Archivo de BIOS (ROM no. 1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "Archivo de BIOS (ROM no. 2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "Archivo de BIOS (ROM no. 3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "Archivo de BIOS (ROM no. 4)"
-
 msgid "BIOS address"
 msgstr "Dirección de BIOS"
 
-msgid "BIOS address (ROM #1)"
-msgstr "Dirección de BIOS (ROM no. 1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "Dirección de BIOS (ROM no. 2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "Dirección de BIOS (ROM no. 3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "Dirección de BIOS (ROM no. 4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "Habilitar escrituras para el ROM de extensión de BIOS"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "Habilitar escrituras para el ROM de extensión de BIOS (ROM no. 1)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "Habilitar escrituras para el ROM de extensión de BIOS (ROM no. 2)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "Habilitar escrituras para el ROM de extensión de BIOS (ROM no. 3)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "Habilitar escrituras para el ROM de extensión de BIOS (ROM no. 4)"
 
 msgid "Linear framebuffer base"
 msgstr "Base del búfer de trama lineal"
@@ -3437,17 +3404,29 @@ msgstr "Invertir colores"
 msgid "BIOS size"
 msgstr "Tamaño de BIOS"
 
-msgid "BIOS size (ROM #1)"
-msgstr "Tamaño de BIOS (ROM no. 1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "Tamaño de BIOS (ROM no. 2)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "Tamaño de BIOS (ROM no. 3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "Tamaño de BIOS (ROM no. 4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "Mapear a C0000-C7FFF como UMB"

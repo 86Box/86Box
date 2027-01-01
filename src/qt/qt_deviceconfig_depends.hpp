@@ -18,6 +18,8 @@
 #include <QByteArray>
 #include <QList>
 #include <QObject>
+#include <QPair>
+#include <QString>
 
 #include <functional>
 
@@ -31,11 +33,13 @@ class DeviceConfigDepends : public QObject {
 public:
     explicit DeviceConfigDepends(QObject *parent) : QObject(parent) { }
 
-    /* The option or group in the last row of the layout. */
-    void add(const _device_config_ *config, QFormLayout *layout);
+    /* The option or group in the last row of the layout, and its stored setting. */
+    void add(const _device_config_ *config, QFormLayout *layout, const QString &setting = QString());
     /* One that the dialog does not have, as a list of ROMs if none has its files. */
     void addMissing(const _device_config_ *config);
     void start();
+    /* Before the settings are saved: a file name can still be new if its field has the focus. */
+    void finish();
 
     /* What the dialog does after options were shown or left out. */
     std::function<void()> changed;
@@ -45,19 +49,26 @@ public:
 
 private:
     struct Option {
-        const _device_config_ *config;
-        QFormLayout           *layout;
-        QWidget               *field;    /* None if it is missing. */
-        int                    selector; /* The option that this depends on, or -1. */
-        bool                   used;
+        const _device_config_     *config;
+        QFormLayout               *layout;
+        QWidget                   *field;    /* None if it is missing. */
+        QString                    setting;  /* The ROM or file that is wanted. */
+        int                        selector; /* The option that this depends on, or -1. */
+        bool                       used;
+        QList<QPair<QString, int>> roms;     /* All of them. */
     };
     QList<Option> options;
+    bool          updating = false;
 
     int        choiceFor(const Option &option) const;
     QByteArray valueOf(const Option &option, int row) const;
     bool       applies(const Option &option, int row) const;
+    bool       fits(const Option &option, int row, const char *choice) const;
     bool       isLeftOut(const Option &option) const;
     void       show(Option &option);
+    void       listRoms(const Option &option);
+    void       checkFile(const Option &option);
+    void       selectFor(const Option &option);
     void       update(int selector);
 };
 

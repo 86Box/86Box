@@ -65,8 +65,9 @@ extern const nand_part_t nand_part_128mb;
 /* Opens an array of equal chips whose contents are in a file, which holds the
    pages in order, each with its spare area. The part has to stay as long as the
    array. The path should not be a relative one, as in 86Box these do not always
-   start from the same directory. Returns NULL if the file cannot be used, or if
-   an array has it already under this name. */
+   start from the same directory. Returns NULL if the file cannot be used, with
+   the reason in errno: EINVAL for a wrong size, or EBUSY if an array has it already
+   under this name. */
 extern nand_t *nand_open(const nand_part_t *part, int chips, const char *path);
 extern void    nand_close(nand_t *nand);
 

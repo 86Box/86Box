@@ -31,6 +31,7 @@ add_library(dev OBJECT
     courier_isa.c
     dell_jumper.c
     diskonchip.c
+    diskonchip_socket.c
     flash_nand.c
     gal16v8.c
     hasp.c

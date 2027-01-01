@@ -1690,6 +1690,9 @@ msgstr "我明瞭我正在做什麼"
 msgid "Driver compatibility"
 msgstr "驅動程式相容性"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "進階設定與預設值不同。"
 
@@ -3398,47 +3401,11 @@ msgstr "模擬 MIDI 連接線延遲"
 msgid "BIOS file"
 msgstr "BIOS 檔案"
 
-msgid "BIOS file (ROM #1)"
-msgstr "BIOS 檔案 (ROM 1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "BIOS 檔案 (ROM 2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "BIOS 檔案 (ROM 3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "BIOS 檔案 (ROM 4)"
-
 msgid "BIOS address"
 msgstr "BIOS 位址"
 
-msgid "BIOS address (ROM #1)"
-msgstr "BIOS 位址 (ROM 1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "BIOS 位址 (ROM 2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "BIOS 位址 (ROM 3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "BIOS 位址 (ROM 4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "啟用 BIOS 擴充 ROM 寫入"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "啟用 BIOS 擴充 ROM 寫入 (ROM 1)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "啟用 BIOS 擴充 ROM 寫入 (ROM 2)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "啟用 BIOS 擴充 ROM 寫入 (ROM 3)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "啟用 BIOS 擴充 ROM 寫入 (ROM 4)"
 
 msgid "Linear framebuffer base"
 msgstr "線性影格緩衝記憶體的起始位址"
@@ -3494,17 +3461,29 @@ msgstr "反轉色彩"
 msgid "BIOS size"
 msgstr "BIOS 大小"
 
-msgid "BIOS size (ROM #1)"
-msgstr "BIOS 大小 (ROM 1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "BIOS 大小 (ROM 2)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "BIOS 大小 (ROM 3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "BIOS 大小 (ROM 4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "映射 C0000-C7FFF 為 UMB"

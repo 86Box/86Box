@@ -181,9 +181,14 @@ typedef struct _device_config_ {
        list or a CONFIG_BINARY: the name of that, and whether a value of it, as text, has a
        use for this one. That is the number in decimal, or the internal name of a ROM. If
        it has none, or the other option is not shown, neither is this one, and it keeps
-       its setting. */
+       its setting.
+       With fits, such a value does not go with every choice in this one. For a CONFIG_BIOS,
+       that is the internal name of a ROM, and the list only has those that fit. For a
+       CONFIG_FNAME, it is the name of a file. There is a warning if it does not fit, and
+       choosing one selects the value if it goes with only one. */
     const char                      *depends_on;
     int                            (*applies)(const char *value);
+    int                            (*fits)(const char *value, const char *choice);
 } device_config_t;
 
 typedef struct _device_ {

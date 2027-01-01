@@ -822,6 +822,7 @@ if(BUILD_TESTING)
     add_executable(deviceconfig_depends_tests
         ../../tests/qt/deviceconfig_depends_test.cpp
         qt_deviceconfig_depends.cpp qt_deviceconfig_depends.hpp
+        qt_filefield.cpp qt_filefield.hpp qt_filefield.ui
     )
     target_include_directories(deviceconfig_depends_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}

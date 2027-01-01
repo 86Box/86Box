@@ -1746,6 +1746,9 @@ msgstr "Confirm că știu ce fac"
 msgid "Driver compatibility"
 msgstr "Compatibilitate drivere"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "Setările avansate diferă față de valorile implicite."
 
@@ -3534,47 +3537,11 @@ msgstr "Emulează întârzierea cablului MIDI"
 msgid "BIOS file"
 msgstr "Fișier BIOS"
 
-msgid "BIOS file (ROM #1)"
-msgstr "Fișier BIOS (ROM #1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "Fișier BIOS (ROM #2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "Fișier BIOS (ROM #3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "Fișier BIOS (ROM #4)"
-
 msgid "BIOS address"
 msgstr "Adresă BIOS"
 
-msgid "BIOS address (ROM #1)"
-msgstr "Adresă BIOS (ROM #1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "Adresă BIOS (ROM #2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "Adresă BIOS (ROM #3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "Adresă BIOS (ROM #4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "Activați scrierile în ROM-ul de extensie BIOS"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "Activați scrierile în ROM-ul de extensie BIOS (ROM #1)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "Activați scrierile în ROM-ul de extensie BIOS (ROM #2)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "Activați scrierile în ROM-ul de extensie BIOS (ROM #3)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "Activați scrierile în ROM-ul de extensie BIOS (ROM #4)"
 
 msgid "Linear framebuffer base"
 msgstr "Baza buffer de cadre liniar"
@@ -3630,17 +3597,29 @@ msgstr "Inversați culorile"
 msgid "BIOS size"
 msgstr "Dimensiune BIOS"
 
-msgid "BIOS size (ROM #1)"
-msgstr "Dimensiune BIOS (ROM #1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "Dimensiune BIOS (ROM #2)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "Dimensiune BIOS (ROM #3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "Dimensiune BIOS (ROM #4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "Mapați C0000-C7FFF ca UMB"

@@ -474,7 +474,9 @@ SettingsOtherPeripherals::onCurrentMachineChanged(int machineId)
         if (device_is_valid(card.dev, machineId)) {
             for (uint8_t i = 0; i < ISAROM_MAX; ++i) {
                 int row = isarom_rows[i].add(card.name, card.id);
-                scIsaRomCard[i]->addDevice(card.dev, card.name);
+                /* Without the device: its lists of ROMs are what a chip on the card can
+                   have on it, and no other names for the card. */
+                scIsaRomCard[i]->addDevice(nullptr, card.name);
 
                 if (card.id == preferredRomCards[i])
                     isarom_selectedRows[i] = row - isarom_removeRows_[i];

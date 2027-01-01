@@ -17,6 +17,7 @@
 #include "qt_filefield.hpp"
 #include "ui_qt_filefield.h"
 
+#include <QAction>
 #include <QFileDialog>
 
 FileField::FileField(QWidget *parent)
@@ -46,6 +47,15 @@ FileField::setFileName(const QString &fileName)
 {
     fileName_ = fileName;
     ui->label->setText(fileName);
+}
+
+void
+FileField::setWarning(const QString &warning)
+{
+    if (warning_ == nullptr)
+        warning_ = ui->label->addAction(QIcon(QStringLiteral(":/misc/qt/icons/warning.ico")), QLineEdit::TrailingPosition);
+    warning_->setVisible(!warning.isEmpty());
+    warning_->setToolTip(warning);
 }
 
 void

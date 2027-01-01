@@ -1719,6 +1719,9 @@ msgstr "Tiedän mitä olen tekemässä"
 msgid "Driver compatibility"
 msgstr "Ajuriyhteensopivuus"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "Lisäasetukset poikkeavat oletusarvoista."
 
@@ -3421,47 +3424,11 @@ msgstr "Emuloi MIDI-kaapelin viive"
 msgid "BIOS file"
 msgstr "BIOS-tiedosto"
 
-msgid "BIOS file (ROM #1)"
-msgstr "BIOS-tiedosto (ROM #1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "BIOS-tiedosto (ROM #2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "BIOS-tiedosto (ROM #3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "BIOS-tiedosto (ROM #4)"
-
 msgid "BIOS address"
 msgstr "BIOS-osoite"
 
-msgid "BIOS address (ROM #1)"
-msgstr "BIOS-osoite (ROM #1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "BIOS-osoite (ROM #2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "BIOS-osoite (ROM #3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "BIOS-osoite (ROM #4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "Salli BIOS-laajennuksen ROM-kirjoitukset"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "Salli BIOS-laajennuksen ROM-kirjoitukset (ROM #1)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "Salli BIOS-laajennuksen ROM-kirjoitukset (ROM #2)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "Salli BIOS-laajennuksen ROM-kirjoitukset (ROM #3)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "Salli BIOS-laajennuksen ROM-kirjoitukset (ROM #4)"
 
 msgid "Linear framebuffer base"
 msgstr "Lineaarisen kehyspuskurin perusosoite"
@@ -3517,17 +3484,29 @@ msgstr "Käänteiset värit"
 msgid "BIOS size"
 msgstr "BIOS:in koko"
 
-msgid "BIOS size (ROM #1)"
-msgstr "BIOS:in koko (ROM #1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "BIOS:in koko (ROM #2)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "BIOS:in koko (ROM #3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "BIOS:in koko (ROM #4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "Kartoita C0000-C7FFF UMB:nä"

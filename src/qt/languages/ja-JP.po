@@ -1670,6 +1670,9 @@ msgstr "内容を理解しています"
 msgid "Driver compatibility"
 msgstr "ドライバーの互換性"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "詳細設定が既定値と異なっています。"
 
@@ -3335,47 +3338,11 @@ msgstr "MIDIケーブルの遅延をエミュレートする"
 msgid "BIOS file"
 msgstr "BIOSファイル"
 
-msgid "BIOS file (ROM #1)"
-msgstr "BIOSファイル (ROM 1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "BIOSファイル (ROM 2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "BIOSファイル (ROM 3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "BIOSファイル (ROM 4)"
-
 msgid "BIOS address"
 msgstr "BIOSアドレス"
 
-msgid "BIOS address (ROM #1)"
-msgstr "BIOSアドレス (ROM 1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "BIOSアドレス (ROM 2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "BIOSアドレス (ROM 3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "BIOSアドレス (ROM 4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "BIOS拡張ROM書き込みを有効にする"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "BIOS拡張ROM書き込みを有効にする (ROM 1)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "BIOS拡張ROM書き込みを有効にする (ROM 2)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "BIOS拡張ROM書き込みを有効にする (ROM 3)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "BIOS拡張ROM書き込みを有効にする (ROM 4)"
 
 msgid "Linear framebuffer base"
 msgstr "線形フレームバッファのベースアドレス"
@@ -3431,17 +3398,29 @@ msgstr "色の反転"
 msgid "BIOS size"
 msgstr "BIOSサイズ"
 
-msgid "BIOS size (ROM #1)"
-msgstr "BIOSサイズ (ROM 1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "BIOSサイズ (ROM 2)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "BIOSサイズ (ROM 3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "BIOSサイズ (ROM 4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "C0000-C7FFFをUMBとしてマップ"

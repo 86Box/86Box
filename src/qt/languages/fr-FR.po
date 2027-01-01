@@ -1674,6 +1674,9 @@ msgstr "Je sais ce que je fais"
 msgid "Driver compatibility"
 msgstr "Compatibilité des pilotes"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "Les réglages avancés diffèrent de leurs valeurs par défaut."
 
@@ -3362,47 +3365,11 @@ msgstr "Émuler le délai du câble MIDI"
 msgid "BIOS file"
 msgstr "Fichier BIOS"
 
-msgid "BIOS file (ROM #1)"
-msgstr "Fichier BIOS (ROM 1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "Fichier BIOS (ROM 2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "Fichier BIOS (ROM 3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "Fichier BIOS (ROM 4)"
-
 msgid "BIOS address"
 msgstr "Adresse BIOS"
 
-msgid "BIOS address (ROM #1)"
-msgstr "Adresse BIOS (ROM 1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "Adresse BIOS (ROM 2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "Adresse BIOS (ROM 3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "Adresse BIOS (ROM 4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "Activer les écritures au ROM d'extension du BIOS"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "Activer les écritures au ROM d'extension du BIOS (ROM 1)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "Activer les écritures au ROM d'extension du BIOS (ROM 2)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "Activer les écritures au ROM d'extension du BIOS (ROM 3)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "Activer les écritures au ROM d'extension du BIOS (ROM 4)"
 
 msgid "Linear framebuffer base"
 msgstr "Base du tampon graphique linéaire"
@@ -3458,17 +3425,29 @@ msgstr "Inversion des couleurs"
 msgid "BIOS size"
 msgstr "Taille du BIOS"
 
-msgid "BIOS size (ROM #1)"
-msgstr "Taille du BIOS (ROM 1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "Taille du BIOS (ROM 2)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "Taille du BIOS (ROM 3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "Taille du BIOS (ROM 4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "Mapper C0000-C7FFF en tant qu'UMB"

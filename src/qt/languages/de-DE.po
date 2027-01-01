@@ -1670,6 +1670,9 @@ msgstr "Ich weiß, was ich tue"
 msgid "Driver compatibility"
 msgstr "Treiberkompatibilität"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "Erweiterte Einstellungen weichen von den Standardwerten ab."
 
@@ -3344,47 +3347,11 @@ msgstr "MIDI-Kabelverzögerung emulieren"
 msgid "BIOS file"
 msgstr "BIOS-Datei"
 
-msgid "BIOS file (ROM #1)"
-msgstr "BIOS-Datei (ROM #1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "BIOS-Datei (ROM #2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "BIOS-Datei (ROM #3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "BIOS-Datei (ROM #4)"
-
 msgid "BIOS address"
 msgstr "BIOS-Adresse"
 
-msgid "BIOS address (ROM #1)"
-msgstr "BIOS-Adresse (ROM #1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "BIOS-Adresse (ROM #2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "BIOS-Adresse (ROM #3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "BIOS-Adresse (ROM #4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "Schreiben in BIOS Erweiterungs ROMs zulassen"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "Schreiben in BIOS-Erweiterungs-ROMs (ROM #1) zulassen"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "Schreiben in BIOS-Erweiterungs-ROMs (ROM #2) zulassen"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "Schreiben in BIOS-Erweiterungs-ROMs (ROM #3) zulassen"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "Schreiben in BIOS-Erweiterungs-ROMs (ROM #4) zulassen"
 
 msgid "Linear framebuffer base"
 msgstr "Lineare Framebuffer-Basis"
@@ -3440,17 +3407,29 @@ msgstr "Farben invertieren"
 msgid "BIOS size"
 msgstr "BIOS-Größe"
 
-msgid "BIOS size (ROM #1)"
-msgstr "BIOS-Größe (ROM #1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "BIOS-Größe (ROM #2)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "BIOS-Größe (ROM #3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "BIOS-Größe (ROM #4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "C0000-C7FFF als UMB zuordnen"

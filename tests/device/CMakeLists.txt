@@ -233,7 +233,7 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
-    foreach(DOC_TEST diskonchip)
+    foreach(DOC_TEST diskonchip isarom)
         add_executable(${DOC_TEST}_tests ${DOC_TEST}_test.c)
         target_compile_definitions(${DOC_TEST}_tests PRIVATE _FILE_OFFSET_BITS=64 _LARGEFILE64_SOURCE=1)
         target_include_directories(${DOC_TEST}_tests PRIVATE

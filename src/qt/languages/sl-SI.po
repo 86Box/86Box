@@ -1674,6 +1674,9 @@ msgstr "Vem, kaj počnem"
 msgid "Driver compatibility"
 msgstr "Združljivost gonilnikov"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "Napredne nastavitve se razlikujejo od privzetih."
 
@@ -3356,47 +3359,11 @@ msgstr "Emuliraj zakasnitev kabla MIDI"
 msgid "BIOS file"
 msgstr "Datoteka BIOS-a"
 
-msgid "BIOS file (ROM #1)"
-msgstr "Datoteka BIOS-a (ROM št. 1)"
-
-msgid "BIOS file (ROM #2)"
-msgstr "Datoteka BIOS-a (ROM št. 2)"
-
-msgid "BIOS file (ROM #3)"
-msgstr "Datoteka BIOS-a (ROM št. 3)"
-
-msgid "BIOS file (ROM #4)"
-msgstr "Datoteka BIOS-a (ROM št. 4)"
-
 msgid "BIOS address"
 msgstr "Naslov BIOS-a"
 
-msgid "BIOS address (ROM #1)"
-msgstr "Naslov BIOS-a (ROM št. 1)"
-
-msgid "BIOS address (ROM #2)"
-msgstr "Naslov BIOS-a (ROM št. 2)"
-
-msgid "BIOS address (ROM #3)"
-msgstr "Naslov BIOS-a (ROM št. 3)"
-
-msgid "BIOS address (ROM #4)"
-msgstr "Naslov BIOS-a (ROM št. 4)"
-
 msgid "Enable BIOS extension ROM Writes"
 msgstr "Omogoči zapisovanje razširitev BIOS ROM-a"
-
-msgid "Enable BIOS extension ROM Writes (ROM #1)"
-msgstr "Omogoči pisanje v razširitveni ROM BIOS-a (ROM št. 1)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #2)"
-msgstr "Omogoči pisanje v razširitveni ROM BIOS-a (ROM št. 2)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #3)"
-msgstr "Omogoči pisanje v razširitveni ROM BIOS-a (ROM št. 3)"
-
-msgid "Enable BIOS extension ROM Writes (ROM #4)"
-msgstr "Omogoči pisanje v razširitveni ROM BIOS-a (ROM št. 4)"
 
 msgid "Linear framebuffer base"
 msgstr "Naslov linearnega pomnilnika"
@@ -3452,17 +3419,29 @@ msgstr "Invertiraj barve"
 msgid "BIOS size"
 msgstr "Velikost BIOS-a"
 
-msgid "BIOS size (ROM #1)"
-msgstr "Velikost BIOS-a (ROM št. 1)"
+msgid "ROM file"
+msgstr ""
 
-msgid "BIOS size (ROM #2)"
-msgstr "Velikost BIOS-a (ROM št. 2)"
+msgid "Socket 1"
+msgstr ""
 
-msgid "BIOS size (ROM #3)"
-msgstr "Velikost BIOS-a (ROM št. 3)"
+msgid "Socket 2"
+msgstr ""
 
-msgid "BIOS size (ROM #4)"
-msgstr "Velikost BIOS-a (ROM št. 4)"
+msgid "Socket 3"
+msgstr ""
+
+msgid "Socket 4"
+msgstr ""
+
+msgid "Initial firmware"
+msgstr ""
+
+msgid "None (erased)"
+msgstr ""
+
+msgid "DiskOnChip images"
+msgstr ""
 
 msgid "Map C0000-C7FFF as UMB"
 msgstr "Preslikaj C0000-C7FFF kot UMB"
