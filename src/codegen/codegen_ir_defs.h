@@ -459,7 +459,8 @@
 
 /*UOP_FADD_RC_S - dest_reg = (double)(float)(src_reg_a + src_reg_b), the sum
   rounded to 53 bits as the x87 RC (new_fp_control) says: FADD of memory with
-  RC other than nearest and 24-bit precision (x87_add_rc.h)*/
+  RC other than nearest and 24-bit precision (x87_add_rc.h). imm_data = the RC
+  as it is compiled; it may be another one as it runs*/
 #define UOP_FADD_RC_S (UOP_TYPE_PARAMS_REGS | 0xdb)
 
 /*UOP_FLAGS_REBUILD_LBT - dest_reg = EFLAGS bits (subset of 0x8d5) computed via
@@ -527,7 +528,12 @@
 /*UOP_F80_EXP - dest_reg (W) = the sign and exponent that go with it*/
 #define UOP_F80_EXP (UOP_TYPE_PARAMS_REGS | 0xed)
 
-#define UOP_MAX     0xee
+/*UOP_FROUND_RC_S - dest_reg = src_reg_a rounded to single as the x87 RC
+  (new_fp_control) says: UOP_FROUND_S with RC other than nearest
+  (x87_add_rc.h). imm_data as for UOP_FADD_RC_S*/
+#define UOP_FROUND_RC_S (UOP_TYPE_PARAMS_REGS | 0xee)
+
+#define UOP_MAX     0xef
 
 #define UOP_INVALID 0xff
 
@@ -1188,7 +1194,7 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
 #define uop_CMP_JZ_DEST(ir, src_reg_a, src_reg_b)                uop_gen_reg_src2(UOP_CMP_JZ_DEST, ir, src_reg_a, src_reg_b)
 
 #define uop_FADD(ir, dst_reg, src_reg_a, src_reg_b)              uop_gen_reg_dst_src2(UOP_FADD, ir, dst_reg, src_reg_a, src_reg_b)
-#define uop_FADD_RC_S(ir, dst_reg, src_reg_a, src_reg_b)         uop_gen_reg_dst_src2(UOP_FADD_RC_S, ir, dst_reg, src_reg_a, src_reg_b)
+#define uop_FADD_RC_S(ir, dst_reg, src_reg_a, src_reg_b, rc)     uop_gen_reg_dst_src2_imm(UOP_FADD_RC_S, ir, dst_reg, src_reg_a, src_reg_b, rc)
 #define uop_FCOM(ir, dst_reg, src_reg_a, src_reg_b)              uop_gen_reg_dst_src2(UOP_FCOM, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_FCOM_SIGNED_ZERO(ir, dst_reg, src_reg_a, src_reg_b)  uop_gen_reg_dst_src2(UOP_FCOM_SIGNED_ZERO, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_FCOM_CHKCOP(ir, dst_reg, src_reg_a, src_reg_b, signed_zero) uop_gen_reg_dst_src2_imm(UOP_FCOM_CHKCOP, ir, dst_reg, src_reg_a, src_reg_b, signed_zero)
@@ -1200,6 +1206,7 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
 #define uop_FCHS(ir, dst_reg, src_reg)                           uop_gen_reg_dst_src1(UOP_FCHS, ir, dst_reg, src_reg)
 #define uop_FSQRT(ir, dst_reg, src_reg)                          uop_gen_reg_dst_src1(UOP_FSQRT, ir, dst_reg, src_reg)
 #define uop_FROUND_S(ir, dst_reg, src_reg)                       uop_gen_reg_dst_src1(UOP_FROUND_S, ir, dst_reg, src_reg)
+#define uop_FROUND_RC_S(ir, dst_reg, src_reg, rc)                uop_gen_reg_dst_src_imm(UOP_FROUND_RC_S, ir, dst_reg, src_reg, rc)
 #define uop_FTST(ir, dst_reg, src_reg)                           uop_gen_reg_dst_src1(UOP_FTST, ir, dst_reg, src_reg)
 
 #if defined __ARM_EABI__ || defined _ARM_ || defined _M_ARM || defined __aarch64__ || defined _M_ARM64 || defined __loongarch_lp64

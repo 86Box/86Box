@@ -3825,6 +3825,30 @@ codegen_FROUND_S(codeblock_t *block, uop_t *uop)
 
     return 0;
 }
+static double
+codegen_round_rc_s(double x)
+{
+    return x87_round_s_rc(x, cpu_state.new_fp_control & 3);
+}
+/*Round to single in the control word's directed RC (x87_round_s_rc)*/
+static int
+codegen_FROUND_RC_S(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (REG_IS_D(dest_size) && REG_IS_D(src_size_a)) {
+        host_loong64_FMOV_D(block, REG_F0, src_reg_a);
+        host_loong64_call(block, (void *) codegen_round_rc_s); /*in REG_V_TEMP*/
+        if (dest_reg != REG_V_TEMP)
+            host_loong64_FMOV_D(block, dest_reg, REG_V_TEMP);
+    } else
+        fatal("codegen_FROUND_RC_S %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
+
+    return 0;
+}
 
 /*Emit the x87 C0/C2/C3 nibble for a compare of src_a vs src_b into the
   W-size GPR dest:
@@ -4925,6 +4949,7 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_FTST & UOP_MASK]             = codegen_FTST,
     [UOP_FSQRT & UOP_MASK]            = codegen_FSQRT,
     [UOP_FROUND_S & UOP_MASK]         = codegen_FROUND_S,
+    [UOP_FROUND_RC_S & UOP_MASK]      = codegen_FROUND_RC_S,
     [UOP_FP_ENTER & UOP_MASK]         = codegen_FP_ENTER,
     [UOP_FP_ENTER_ORDERED & UOP_MASK] = codegen_FP_ENTER,
     [UOP_MMX_ENTER & UOP_MASK]        = codegen_MMX_ENTER,

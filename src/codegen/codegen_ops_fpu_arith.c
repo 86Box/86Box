@@ -22,13 +22,18 @@
    result to single. This resolves at compile time: the block key
    (CPU_STATUS_FPU_PC24) or codegen_fpu_rc_nearest's (codegen_fpu_rc_any's)
    check holds npxc's precision to what it is now.
-   Rounding control: only FADD and FIADD of memory (fadd_mem) and the FDIV
-   family honour it, as interpreted; both take a directed RC as it is when
-   they run. The rest round to nearest whatever RC says. */
-#define uop_FROUND_PC(ir, reg)                \
-    do {                                      \
-        if (!(cpu_state.npxc & 0x300))        \
-            uop_FROUND_S(ir, reg, reg);       \
+   Rounding control: FADD and FIADD of memory (fadd_mem) and the FDIV family
+   honour it at every precision, as interpreted. The rest form the double to
+   nearest whatever RC says, and round that to single by it. All take a
+   directed RC as it is when they run. */
+#define uop_FROUND_PC(ir, reg)                                             \
+    do {                                                                   \
+        if (!(cpu_state.npxc & 0x300)) {                                   \
+            if (cpu_state.npxc & 0xc00)                                    \
+                uop_FROUND_RC_S(ir, reg, reg, (cpu_state.npxc >> 10) & 3); \
+            else                                                           \
+                uop_FROUND_S(ir, reg, reg);                                \
+        }                                                                  \
     } while (0)
 
 /* The compare of FCOM, FCOMP and FCOMPP, x87_compare() in the interpreter.
@@ -622,7 +627,7 @@ fadd_mem(ir_data_t *ir)
 {
 #ifdef CODEGEN_BACKEND_HAS_FADD_RC_S
     if (cpu_state.npxc & 0xc00) {
-        uop_FADD_RC_S(ir, IREG_ST(0), IREG_ST(0), IREG_temp0_D);
+        uop_FADD_RC_S(ir, IREG_ST(0), IREG_ST(0), IREG_temp0_D, (cpu_state.npxc >> 10) & 3);
         return;
     }
 #endif
