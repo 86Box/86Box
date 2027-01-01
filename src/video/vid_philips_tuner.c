@@ -1,24 +1,28 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Philips FI1216 MK2 (1997-03-13), FM1236 (1997-02-03) and FI1236 MK2 tuner modules.
+/* Philips FI1216 MK2 (1997-03-13), FM1216, FM1236 (1997-02-03) and FI1236 MK2
+ * tuner modules.
  * The guest programs the PLL over I2C. The VM's virtual TV stations (tv_station.h)
  * broadcast in the RF system of the VM's video standard; with none set up the VM
  * video input is the one station, on the RF channel set in the VM's video input
  * settings (video_input_rf_channel). The tuner receives the station nearest its
  * PLL frequency and switches its card's video input consumer to it.
- * The FI1216 receives B/G/H and the FM1236 M/N. On the Voodoo3 3500 PAL,
- * its 3dfxV3TV WDM driver also tunes PAL-D/K with a 40.125 MHz picture IF.
- * The FI1236 MK2 (1996-03-19) receives M/N with the FM1236's TV programming:
- * the same address byte, divider (N = 16 * (fRF + fIF), picture IF
- * 45.75 MHz), control byte, band ports P7, P5
- * and P4 and status byte (FI1236MK2 datasheet, pp. 2, 12-14). It has no FM
+ * The FI1216 and FM1216 receive B/G/H and D/K; the FM1236 and FI1236 receive
+ * M/N. On the Voodoo3 3500 PAL, its 3dfxV3TV WDM driver also tunes the FI1216's
+ * PAL-D/K with a 40.125 MHz picture IF. The FI1236 MK2 (1996-03-19) receives
+ * M/N with the FM1236's TV programming: the same address byte, divider
+ * (N = 16 * (fRF + fIF), picture IF 45.75 MHz), control byte, band ports P7,
+ * P5 and P4 and status byte (FI1236MK2 datasheet, pp. 2, 12-14). It has no FM
  * radio and no power-down port: P0-P2 are plain outputs, read back as I0-I2.
- * The Bt8xx boards' generic tuner (PHILIPS_TUNER_AUTO) stands for the region's
- * model and receives every system.
- * The FM1236 also receives FM radio (port P2 set, low band, 10.7 MHz IF): the
- * VM's virtual FM stations (fm_radio.h). So does the generic tuner when its card
- * fits an FM model (the Bt8xx boards: their tuner ID strap or EEPROM names one). In FM mode the ADC reads the field
- * strength with port P0 clear and the AFC with P0 set, as 3dfx VPXTuner.dll
- * expects (SetRadioFreq, GetRadioSignalStrength). */
+ * The FMxxxx models include the FM IF and demodulator: port P2 selects FM
+ * radio (low band, 10.7 MHz IF), while the FIxxxx models are TV-only and P2 is
+ * a plain output. The PLL step selected by the control byte (62.5 or 50 kHz)
+ * changes frequency resolution, not whether the tuner has FM hardware.
+ * The Bt8xx boards' explicit Tuner option selects one of these models, or
+ * PHILIPS_TUNER_AUTO, which stands for the region's generic model and receives
+ * every TV system. An automatic tuner gets an FM receiver when the card fits
+ * one (its tuner ID strap or EEPROM names an FM model). In FM mode the ADC
+ * reads the field strength with port P0 clear and the AFC with P0 set, as 3dfx
+ * VPXTuner.dll expects (SetRadioFreq, GetRadioSignalStrength). */
 #include <stdint.h>
 #include <stdlib.h>
 
