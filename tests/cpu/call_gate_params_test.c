@@ -56,16 +56,17 @@ writememll_2386(uint32_t addr, uint32_t val)
 
 // What x86seg.c reaches outside itself; the CALL uses little of it.
 cpu_state_t      cpu_state;
+struct cpu_t    *cpu_s;
 cpu_events_t     cpu_events;
 call_gate_undo_t call_gate_undo;
 x86seg           gdt, ldt, idt, tr;
-uint32_t         abrt_error, call_far_a_addr, cr3, dr[8], use32;
+uint32_t         abrt_error, call_far_a_addr, cr3, cr4, dr[8], use32;
 uint16_t         call_far_a_word, cpu_cur_status, oldcs;
 uint8_t          high_page;
 uint64_t         cpu_CR4_mask;
 int              stack32, trap, optype, intgatesize, oldcpl, cpl_override, mem_held_num;
 int              cgate16, cgate32, cgate_task, cpu_block_end, cpu_16bitbus, cpu_use_exec, rf_flag_no_clear;
-int              is386 = 1, is486, is586, is_p6, isibm486, israpidcad, CPUID, cpu_debug_regs_486;
+int              is386 = 1, is486, is586, is_p6, is_pentium, isibm486, israpidcad, CPUID, cpu_debug_regs_486;
 int              call_far_a_pending, call_far_checks_eip_limit, call_far_stack_test, call_gate_fault_restores, far_load_order;
 int              int_frame_fault_restores, retf_checks_eip_limit, retf_stack_test, task_busy_undo, x86_int_sw_iopl_exempt;
 int              codegen_flat_ds, codegen_flat_es, codegen_flat_ss, codegen_wide_ds, codegen_wide_ss;

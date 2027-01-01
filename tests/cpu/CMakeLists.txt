@@ -109,6 +109,14 @@ if(BUILD_TESTING)
     )
     add_test(NAME vme_int_tests COMMAND vme_int_tests)
 
+    add_executable(vme_iret_tests vme_iret_test.c)
+    target_include_directories(vme_iret_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME vme_iret_tests COMMAND vme_iret_tests)
+
     add_executable(codegen_reuse_tests codegen_reuse_test.cpp)
     set(cpu_test_targets codegen_reuse_tests)
     foreach(target ${cpu_test_targets})
