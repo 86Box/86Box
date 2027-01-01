@@ -40,13 +40,12 @@ static int failures;
 
 static const device_t *board_device;
 static CPU             test_cpu = { .rspeed = 25000000 };
+CPU_DEFINE_TEST_STUB_INIT(._cpu_16bitbus = 1, ._cpu_s = &test_cpu);
 
 int             bios_only;
 int             dump_missing;
 int             gfxcard[GFXCARD_MAX];
 int             machine;
-int             cpu_16bitbus = 1;
-int             is6117;
 int             xi8088_bios_128kb;
 const machine_t machines[1];
 uint8_t        *ram;
@@ -54,13 +53,11 @@ uint8_t        *rom;
 uint32_t        biosaddr;
 uint32_t        biosmask;
 uint32_t        mem_size;
-uint32_t        mem_logical_addr;
 page_t         *pages;
 mem_mapping_t   ram_low_mapping;
 mem_mapping_t   ram_mid_mapping;
 mem_mapping_t   bios_mapping;
 mem_mapping_t   bios_high_mapping;
-CPU            *cpu_s = &test_cpu;
 rom_path_t      rom_paths;
 rom_path_t      asset_paths;
 
