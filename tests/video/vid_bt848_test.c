@@ -483,6 +483,7 @@ test_model_fm_line_out(const device_t *info)
     uint64_t now      = 1000;
     video_input_set_emu_time_override(true, now);
     bt848_t *dev = bt_init(info);
+    assert(dev->fm_radio);
     bt_w(dev, 0, 0x004, 2u << 5); /* RF. */
     bt_tuner_write(dev, 0x06, 0x33); /* divider 1587 = 0x633 */
     bt_tuner_write(dev, 0x8e, 0xa5); /* 62.5 kHz control, P2 */
@@ -509,6 +510,48 @@ test_model_fm_line_out(const device_t *info)
     fm_radio_station_count = 0;
     fm_radio_apply();
     video_input_set_emu_time_override(false, 0);
+}
+
+/* Explicit tuner models own FM capability; only Automatic uses the board
+   checkbox. A stale board option must not enable radio on a TV-only tuner. */
+static void
+test_model_fm_setting(const device_t *info)
+{
+    g_config_tuner    = PHILIPS_TUNER_FI1236;
+    g_config_fm_radio = 1;
+    bt848_t *dev = bt_init(info);
+    assert(!dev->fm_radio);
+    bt_close(dev);
+
+    g_config_tuner    = PHILIPS_TUNER_FI1216;
+    g_config_fm_radio = 1;
+    dev = bt_init(info);
+    assert(!dev->fm_radio);
+    bt_close(dev);
+
+    g_config_tuner    = PHILIPS_TUNER_FM1236;
+    g_config_fm_radio = 0;
+    dev = bt_init(info);
+    assert(dev->fm_radio);
+    bt_close(dev);
+
+    g_config_tuner    = PHILIPS_TUNER_FM1216;
+    g_config_fm_radio = 0;
+    dev = bt_init(info);
+    assert(dev->fm_radio);
+    bt_close(dev);
+
+    g_config_tuner    = PHILIPS_TUNER_AUTO;
+    g_config_fm_radio = 1;
+    dev = bt_init(info);
+    assert(dev->fm_radio);
+    bt_close(dev);
+
+    g_config_tuner    = PHILIPS_TUNER_AUTO;
+    g_config_fm_radio = 0;
+    dev = bt_init(info);
+    assert(!dev->fm_radio);
+    bt_close(dev);
 }
 
 #define PROG 0x1000u
@@ -824,6 +867,8 @@ main(void)
         test_tv_stations(&cx878a_device);
         test_model_fm_line_out(&bt848_device);
         test_model_fm_line_out(&cx878a_device);
+        test_model_fm_setting(&bt848_device);
+        test_model_fm_setting(&cx878a_device);
         test_rf_static(&bt848_device);
         test_rf_static(&cx878a_device);
         test_vreset_timing(&bt848_device);
