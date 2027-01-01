@@ -363,9 +363,9 @@ typedef struct {
 #define CPU_STATUS_USE32   (1 << 0)
 #define CPU_STATUS_STACK32 (1 << 1)
 #define CPU_STATUS_PMODE   (1 << 2)
-/* EFLAGS.VM, whatever CR0.PE is (a real-mode IRETD, RSM or LOADALL can
-   set VM with PE clear, and the interpreter's ops that test VM alone then
-   act on it); V86 mode is PMODE and V86 together */
+/* EFLAGS.VM, whatever CR0.PE is (RSM or LOADALL can set VM with PE clear,
+   and the interpreter's ops that test VM alone then act on it); V86 mode is
+   PMODE and V86 together */
 #define CPU_STATUS_V86     (1 << 3)
 #define CPU_STATUS_SMM     (1 << 4)
 /* x87 precision control = 24-bit: the double-based FPU must round

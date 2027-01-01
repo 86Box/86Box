@@ -295,16 +295,18 @@ opIRETD(UNUSED(uint32_t fetchdat))
             cpu_state.pc     = readmeml(ss, ESP);
             new_cs           = readmemw(ss, ESP + 4);
             cpu_state.flags  = (readmemw(ss, ESP + 8) & 0x7fd5) | 2;
-            cpu_state.eflags = readmemw(ss, ESP + 10) & cpu_eflags_implemented();
+            /* VM, VIF and VIP keep their values in real mode */
+            cpu_state.eflags = (cpu_state.eflags & (VM_FLAG | VIF_FLAG | VIP_FLAG)) |
+                               (readmemw(ss, ESP + 10) & (RF_FLAG | AC_FLAG | VID_FLAG) & cpu_eflags_implemented());
             ESP += 12;
         } else {
             cpu_state.pc     = readmeml(ss, SP);
             new_cs           = readmemw(ss, ((SP + 4) & 0xffff));
             cpu_state.flags  = (readmemw(ss, (SP + 8) & 0xffff) & 0x7fd5) | 2;
-            cpu_state.eflags = readmemw(ss, (SP + 10) & 0xffff) & cpu_eflags_implemented();
+            cpu_state.eflags = (cpu_state.eflags & (VM_FLAG | VIF_FLAG | VIP_FLAG)) |
+                               (readmemw(ss, (SP + 10) & 0xffff) & (RF_FLAG | AC_FLAG | VID_FLAG) & cpu_eflags_implemented());
             SP += 12;
         }
-        cpu_set_v86_status();
         op_loadcs(new_cs);
         cycles -= timing_iret_rm;
     }

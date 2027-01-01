@@ -821,22 +821,23 @@ iret_real(ir_data_t *ir, int is32)
     uop_MOV(ir, IREG_flags, IREG_temp2_W);
     uop_MOV_IMM(ir, IREG_flags_op, FLAGS_UNKNOWN);
     if (is32) {
-        /*The upper word where the CPU has the bits; ID when CPUID is on,
-          which a Cyrix CCR4 write can change under a compiled block, so it
-          is read here*/
+        /*RF, and AC where the CPU has it; ID when CPUID is on, which a Cyrix
+          CCR4 write can change under a compiled block, so it is read here.
+          VM, VIF and VIP keep their values in real mode*/
         uop_MOV_REG_PTR(ir, IREG_temp2, &CPUID);
         uop_TEST_SET(ir, IREG_temp2, IREG_temp2, UOP_CC_NZ);
         uop_SHL_IMM(ir, IREG_temp2, IREG_temp2, 5);
-        uop_OR_IMM(ir, IREG_temp2, IREG_temp2, cpu_eflags_implemented() & ~VID_FLAG);
-        uop_AND(ir, IREG_eflags, IREG_temp3_W, IREG_temp2_W);
+        uop_OR_IMM(ir, IREG_temp2, IREG_temp2, (RF_FLAG | AC_FLAG) & cpu_eflags_implemented());
+        uop_AND(ir, IREG_temp3_W, IREG_temp3_W, IREG_temp2_W);
+        uop_AND_IMM(ir, IREG_eflags, IREG_eflags, VM_FLAG | VIF_FLAG | VIP_FLAG);
+        uop_OR(ir, IREG_eflags, IREG_eflags, IREG_temp3_W);
         ADD_SP(ir, 12);
         uop_MOV(ir, IREG_pc, IREG_temp0);
     } else {
         ADD_SP(ir, 6);
         uop_MOVZX(ir, IREG_pc, IREG_temp0_W);
     }
-    /*The routine also loads the VM an IRETD can pop, and has the RF
-      handling*/
+    /*The routine also has the RF handling*/
     if (is32 || cpu_debug_regs_486) {
         uop_LOAD_FUNC_ARG_REG(ir, 0, IREG_temp1_W);
         uop_CALL_FUNC(ir, dynarec_iret_cs);
