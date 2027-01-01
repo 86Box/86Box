@@ -48,6 +48,11 @@ pitf_device_reset(UNUSED(pitf_t *dev))
     pit_resets++;
 }
 
+void
+pit_restart_timer(UNUSED(pit_t *dev))
+{
+}
+
 static uint8_t
 test_pit_read(uint16_t addr, UNUSED(void *priv))
 {

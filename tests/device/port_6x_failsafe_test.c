@@ -37,6 +37,7 @@ void  timer_enable(pc_timer_t *t) { (void) t; }
 void  timer_disable(pc_timer_t *t) { (void) t; }
 void  timer_add(pc_timer_t *t, void (*cb)(void *), void *priv, int start) { (void) t; (void) cb; (void) priv; (void) start; }
 void  picint_common(uint16_t num, int level, int set, uint8_t *state) { (void) num; (void) level; (void) set; (void) state; }
+void  pit_refresh_sync(void) { }
 int   fdd_get_flags(void *drive) { (void) drive; return 0; }
 int   video_is_mda(void) { return 0; }
 int   video_is_cga(void) { return 0; }
