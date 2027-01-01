@@ -771,8 +771,15 @@ extern int timing_retf_pm_outer;
 extern int timing_jmp_rm;
 extern int timing_jmp_pm;
 extern int timing_jmp_pm_gate;
+extern int timing_pf;
+extern int timing_gpf;
+extern int timing_task_switch;
+extern int timing_mov_cr0;
+extern int timing_mov_cr3;
+extern int timing_mov_cr3_paging;
 extern int timing_misaligned;
 extern int timing_misaligned_x87_state;
+extern int timing_lock;
 
 extern int      in_sys;
 extern int      unmask_a20_in_smm;

@@ -264,6 +264,10 @@ x86_doabrt(int x86_abrt)
            it firing again. The handler itself runs with RF clear. */
         cpu_state.eflags |= RF_FLAG;
         task_error_follows = 1;
+        if (x86_abrt == 14)
+            cycles -= timing_pf;
+        else if (x86_abrt == 13)
+            cycles -= timing_gpf;
         op_pmodeint(x86_abrt, 0);
         task_error_follows = 0;
         cpu_state.eflags &= ~RF_FLAG;
@@ -3627,6 +3631,8 @@ taskswitch286(uint16_t seg, uint16_t *segdat, int is32)
             return;
         }
     }
+
+    cycles -= timing_task_switch;
 
     /* Commit: from here a fault is taken in the new task */
     tr.seg     = seg;

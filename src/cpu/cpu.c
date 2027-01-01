@@ -311,8 +311,17 @@ int timing_retf_pm_outer;
 int timing_jmp_rm;
 int timing_jmp_pm;
 int timing_jmp_pm_gate;
+/* What these cost more than an interrupt, a far call or IRET, and the MOV's own
+   clocks: only set where it is known */
+int timing_pf;
+int timing_gpf;
+int timing_task_switch;
+int timing_mov_cr0;
+int timing_mov_cr3;
+int timing_mov_cr3_paging;
 int timing_misaligned;
 int timing_misaligned_x87_state;
+int timing_lock; /* what a locked access costs more than a plain one */
 
 uint32_t cpu_features;
 uint32_t cpu_fast_off_flags;
@@ -1582,7 +1591,15 @@ cpu_set(void)
 
     memset(&msr, 0, sizeof(msr));
 
+    timing_pf             = 0;
+    timing_gpf            = 0;
+    timing_task_switch    = 0;
+    timing_mov_cr0        = 0;
+    timing_mov_cr3        = 0;
+    timing_mov_cr3_paging = 0;
+
     timing_misaligned   = 0;
+    timing_lock         = 0;
     cpu_cyrix_alignment = 0;
     cpu_cpurst_on_sr    = 0;
     cpu_CR4_mask        = 0;
@@ -2247,7 +2264,29 @@ cpu_set(void)
             timing_jmp_pm             = 3;
             timing_jmp_pm_gate        = 18;
 
+            /* Measured on a Pentium MMX, as a mean of ring 0 and 3, of CALL and a
+               task gate, and of the way there and back. MOV to CR0 takes 22
+               clocks there and in the manual (241430). MOV to CR3 takes 18.9
+               there without paging, the manual says 21. Here each page looked
+               up again behind it costs 9 more (mem.c), without paging too, so
+               its price is the one with which a guest sees 18.5. With paging it
+               is the manual's 46, though the manual does not say what that
+               second figure is for: measured are 73, the TLB refill included. */
+            timing_pf             = 70;
+            timing_gpf            = 20;
+            timing_task_switch    = 104;
+            timing_mov_cr0        = 16;
+            timing_mov_cr3        = 8;
+            timing_mov_cr3_paging = 40;
+
             timing_misaligned = 3;
+
+            /* A locked access goes to the bus, also when the data are in a cache
+               (241428, 6.4.3). A Pentium MMX 233 waits 4.5 bus clocks for it.
+               The bus of the OverDrive for the 486 is another one, and not
+               measured. */
+            if (cpu_s->cpu_type != CPU_P24T)
+                timing_lock = (int) ceil(4.5 * cpu_s->multi);
 
             cpu_features = CPU_FEATURE_RDTSC | CPU_FEATURE_MSR | CPU_FEATURE_CR4 | CPU_FEATURE_VME;
             if (cpu_s->cpu_type == CPU_PENTIUMMMX)

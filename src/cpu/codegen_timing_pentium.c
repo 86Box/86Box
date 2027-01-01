@@ -105,6 +105,8 @@ static uint64_t *u_pipe_deps;
 
 static uint32_t regmask_modified;
 
+static int lock_prefix;
+
 static int fpu_latency;
 static int fpu_st_latency[8];
 
@@ -684,7 +686,7 @@ static uint64_t opcode_timings_p6_d9_mod3[64] = {
 /*      opFPREM                                                                                             opFSQRT                                           opFSINCOS*/
         PAIR_NP | FPU_CYCLES(64,2,2),                     INVALID,                                          PAIR_NP | FPU_CYCLES(70,69,2),                    PAIR_NP | FPU_CYCLES(89,2,2),
 /*      opFRNDINT                                         opFSCALE                                          opFSIN                                            opFCOS*/
-        PAIR_NP | FPU_CYCLES(9,0,0),                      PAIR_NP | FPU_CYCLES(20,5,0),                     PAIR_NP | FPU_CYCLES(65,2,2),                     PAIR_NP | FPU_CYCLES(65,2,2)
+        PAIR_NP | FPU_CYCLES(19,0,0),                     PAIR_NP | FPU_CYCLES(20,5,0),                     PAIR_NP | FPU_CYCLES(65,2,2),                     PAIR_NP | FPU_CYCLES(65,2,2)
     // clang-format on
 };
 
@@ -809,8 +811,8 @@ static uint64_t opcode_timings_p6_df[8] = {
     // clang-format off
 /*      FILDiw                                                      FISTiw                          FISTPiw*/
         PAIR_NP | FPU_CYCLES(3,2,2),  INVALID,                      PAIR_NP | FPU_CYCLES(6,0,0),    PAIR_NP | FPU_CYCLES(6,0,0),
-/*                                    FILDiq                        FBSTP                           FISTPiq*/
-        INVALID,                      PAIR_NP | FPU_CYCLES(3,2,2),  PAIR_NP | FPU_CYCLES(148,0,0),  PAIR_NP | FPU_CYCLES(6,0,0)
+/*      FBLD                          FILDiq                        FBSTP                           FISTPiq*/
+        PAIR_NP | FPU_CYCLES(49,0,0), PAIR_NP | FPU_CYCLES(3,2,2),  PAIR_NP | FPU_CYCLES(148,0,0),  PAIR_NP | FPU_CYCLES(6,0,0)
     // clang-format on
 };
 static uint64_t opcode_timings_p6_df_mod3[8] = {
@@ -993,12 +995,15 @@ codegen_timing_pentium_start(void)
 {
     last_prefix = 0;
     prefixes    = 0;
+    lock_prefix = 0;
 }
 
 void
 codegen_timing_pentium_prefix(uint8_t prefix, uint32_t fetchdat)
 {
     prefixes++;
+    if (prefix == 0xf0)
+        lock_prefix = 1;
     if ((prefix & 0xf8) == 0xd8) {
         last_prefix = prefix;
         return;
@@ -1108,6 +1113,9 @@ codegen_instruction(uint64_t *timings, uint64_t *deps, uint8_t opcode, uint32_t 
     int instr_cycles;
     int latency = 0;
 
+    /*The x87 goes on during a wait for an address*/
+    codegen_fpu_latency_clock(exec_delay);
+
     if ((timings[opcode] & PAIR_FPU) && !(deps[opcode] & FPU_FXCH))
         instr_cycles = latency = codegen_fpu_latencies(deps[opcode], fetchdat & 7);
     else {
@@ -1188,6 +1196,7 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
     int       agi_stall = 0;
     uint8_t   byte      = opcode; /*opcode may become the index into a group*/
     uint64_t  addr_deps;
+    int       locked;
 
     switch (last_prefix) {
         case 0x0f:
@@ -1290,6 +1299,10 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
             }
     }
 
+    /*XCHG with memory locks the bus without the prefix. That LOCK
+      keeps an instruction out of the U pipe's pairs too is a simplification*/
+    locked = timing_lock && (lock_prefix || (timings == opcode_timings_p6 && (opcode & 0xfe) == 0x86));
+
     /*A divide (/6 and /7 of D8, DA, DC and DE) is faster in 24 bits (00b) and
       in 53 (10b)*/
     if ((last_prefix & 0xf9) == 0xd8 && opcode >= 6 && timings[opcode] != INVALID && !(codegen_timing_x87_pc & 0x100)) {
@@ -1299,7 +1312,7 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
     }
 
     if (u_pipe_full) {
-        uint8_t  regmask = get_srcdep_mask(deps[opcode], fetchdat, bit8, u_pipe_op_32);
+        uint8_t  regmask = get_srcdep_mask(deps[opcode], fetchdat, bit8, op_32);
         uint32_t written = get_dstdep_mask(deps[opcode], fetchdat, bit8);
 
         /*Two instructions that write the same register do not pair. ESP does
@@ -1332,7 +1345,7 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
             return;
         }
 
-        if ((timings[opcode] & PAIR_V) && !(u_pipe_regmask & regmask) && (decode_delay + decode_delay_offset + u_pipe_decode_delay_offset) <= 0) {
+        if ((timings[opcode] & PAIR_V) && !locked && !(u_pipe_regmask & regmask) && (decode_delay + decode_delay_offset + u_pipe_decode_delay_offset) <= 0) {
             int has_displacement;
 
             if (timings[opcode] & CYCLES_HASIMM)
@@ -1382,7 +1395,7 @@ nopair:
         agi_stall        = 0; /*Paid by the previous instruction*/
     }
 
-    if ((timings[opcode] & PAIR_U) && (decode_delay + decode_delay_offset) <= 0) {
+    if ((timings[opcode] & PAIR_U) && !locked && (decode_delay + decode_delay_offset) <= 0) {
         int has_displacement;
 
         if (timings[opcode] & CYCLES_HASIMM)
@@ -1408,7 +1421,7 @@ nopair:
     addr_deps = get_addr_deps(last_prefix, byte, deps[opcode]);
     if (check_agi(&addr_deps, 0, fetchdat, op_32))
         agi_stall = 1;
-    codegen_instruction(timings, deps, opcode, fetchdat, decode_delay_offset, op_32, agi_stall);
+    codegen_instruction(timings, deps, opcode, fetchdat, decode_delay_offset, op_32, agi_stall + (locked ? timing_lock : 0));
     decode_delay_offset = 0;
     regmask_modified    = get_wait_regmask(last_prefix, byte, deps[opcode], fetchdat, op_32);
 }
@@ -1421,7 +1434,8 @@ codegen_timing_pentium_block_end(void)
         if (check_agi(u_pipe_deps, u_pipe_opcode, u_pipe_fetchdat, u_pipe_op_32))
             codegen_block_cycles++;
         codegen_block_cycles += COUNT(u_pipe_timings[u_pipe_opcode], u_pipe_deps[u_pipe_opcode], u_pipe_op_32) + decode_delay + decode_delay_offset;
-        u_pipe_full = 0;
+        u_pipe_full      = 0;
+        regmask_modified = u_pipe_regmask; /*The next block may wait for it*/
     }
 }
 

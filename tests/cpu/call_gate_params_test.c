@@ -72,6 +72,9 @@ int              codegen_flat_ds, codegen_flat_es, codegen_flat_ss, codegen_wide
 int              timing_call_pm, timing_call_pm_gate, timing_call_pm_gate_inner, timing_int_pm, timing_int_pm_outer;
 int              timing_iret_pm, timing_iret_pm_outer, timing_iret_rm, timing_iret_v86;
 int              timing_jmp_pm, timing_jmp_pm_gate, timing_jmp_rm, timing_retf_pm, timing_retf_pm_outer;
+int timing_pf          = 0;
+int timing_gpf         = 0;
+int timing_task_switch = 0;
 
 #define STUB(proto) \
     proto           \

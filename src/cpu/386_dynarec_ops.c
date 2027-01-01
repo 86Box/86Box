@@ -555,6 +555,7 @@ dynarec_mov_cr0(uint32_t rm)
         cpu_cur_status |= CPU_STATUS_PMODE;
     else
         cpu_cur_status &= ~CPU_STATUS_PMODE;
+    CLOCK_CYCLES_ALWAYS(timing_mov_cr0);
 
     return 0;
 }
@@ -579,6 +580,7 @@ dynarec_mov_cr3(uint32_t rm)
         return 1;
     cr3 = val;
     flushmmucache();
+    CLOCK_CYCLES_ALWAYS((cr0 & 0x80000000) ? timing_mov_cr3_paging : timing_mov_cr3);
 
     return 0;
 }
