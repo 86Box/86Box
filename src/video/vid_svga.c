@@ -427,6 +427,14 @@ svga_out(uint16_t addr, uint8_t val, void *priv)
             svga->dac_pos    = 0;
             svga->dac_status = addr & 0x03;
             svga->dac_addr   = (val + (addr & 0x01)) & 0xff;
+            /* Writing the read index fetches the colour for reading, and a write of the write index
+               afterwards leaves it be: it is the first one read back (IBM PS/2 Model 80 VGA). */
+            if (addr & 0x01) {
+                svga->dac_rd_latched = 1;
+                svga->dac_rd_r       = svga->vgapal[val].r;
+                svga->dac_rd_g       = svga->vgapal[val].g;
+                svga->dac_rd_b       = svga->vgapal[val].b;
+            }
             /* The Graphics Ultra has one DAC behind the VGA and 8514/A port sets, so an index set on one
                reads back on the other. ATI's TEST.COM (797Eh) sets the read index on 3C7h and expects
                2ECh to return it plus one; otherwise it takes the VGA for a separate passthrough DAC and
@@ -440,6 +448,7 @@ svga_out(uint16_t addr, uint8_t val, void *priv)
         case 0x3c9:
             if (svga->adv_flags & FLAG_RAMDAC_SHIFT)
                 val <<= 2;
+            svga->dac_rd_latched = 0;
             svga->fullchange = svga->monitor->mon_changeframecount;
             switch (svga->dac_pos) {
                 case 0:
@@ -666,32 +675,30 @@ svga_in(uint16_t addr, void *priv)
             break;
         case 0x3c9:
             index = (svga->dac_addr - 1) & 0xff;
-            switch (svga->dac_pos) {
-                case 0:
-                    svga->dac_pos++;
-                    if (svga->ramdac_type == RAMDAC_8BIT)
-                        ret = svga->vgapal[index].r;
-                    else
-                        ret = svga->vgapal[index].r & 0x3f;
-                    break;
-                case 1:
-                    svga->dac_pos++;
-                    if (svga->ramdac_type == RAMDAC_8BIT)
-                        ret = svga->vgapal[index].g;
-                    else
-                        ret = svga->vgapal[index].g & 0x3f;
-                    break;
-                case 2:
-                    svga->dac_pos  = 0;
-                    svga->dac_addr = (svga->dac_addr + 1) & 0xff;
-                    if (svga->ramdac_type == RAMDAC_8BIT)
-                        ret = svga->vgapal[index].b;
-                    else
-                        ret = svga->vgapal[index].b & 0x3f;
-                    break;
+            {
+                const int rd_r = svga->dac_rd_latched ? svga->dac_rd_r : svga->vgapal[index].r;
+                const int rd_g = svga->dac_rd_latched ? svga->dac_rd_g : svga->vgapal[index].g;
+                const int rd_b = svga->dac_rd_latched ? svga->dac_rd_b : svga->vgapal[index].b;
 
-                default:
-                    break;
+                switch (svga->dac_pos) {
+                    case 0:
+                        svga->dac_pos++;
+                        ret = (svga->ramdac_type == RAMDAC_8BIT) ? rd_r : (rd_r & 0x3f);
+                        break;
+                    case 1:
+                        svga->dac_pos++;
+                        ret = (svga->ramdac_type == RAMDAC_8BIT) ? rd_g : (rd_g & 0x3f);
+                        break;
+                    case 2:
+                        svga->dac_pos        = 0;
+                        svga->dac_addr       = (svga->dac_addr + 1) & 0xff;
+                        svga->dac_rd_latched = 0;
+                        ret = (svga->ramdac_type == RAMDAC_8BIT) ? rd_b : (rd_b & 0x3f);
+                        break;
+
+                    default:
+                        break;
+                }
             }
             if (svga->adv_flags & FLAG_RAMDAC_SHIFT)
                 ret >>= 2;

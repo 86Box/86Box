@@ -93,6 +93,10 @@ typedef struct svga_t {
     int dac_r;
     int dac_g;
     int dac_b;
+    int dac_rd_latched;
+    int dac_rd_r;
+    int dac_rd_g;
+    int dac_rd_b;
     int vtotal;
     int dispend;
     int vdisp;
