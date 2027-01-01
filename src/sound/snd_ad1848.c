@@ -958,6 +958,19 @@ ad1848_update(ad1848_t *ad1848)
     }
 }
 
+/* The playback format as it plays. The InterWave plays its two reserved
+   formats (100 and 111) as 8-bit samples. */
+static uint8_t
+ad1848_play_format(const ad1848_t *ad1848)
+{
+    const uint8_t fmt = ad1848->regs[8] & ad1848->fmt_mask;
+
+    if ((ad1848->type == AD1848_TYPE_INTERWAVE) && (((fmt & 0xe0) == 0x80) || ((fmt & 0xe0) == 0xe0)))
+        return fmt & 0x10;
+
+    return fmt;
+}
+
 static int16_t
 ad1848_process_mulaw(uint8_t byte)
 {
@@ -1324,7 +1337,7 @@ ad1848_pio_poll(void *priv)
         int32_t   temp;
         const int fifo_before = fifo_get_count(ad1848->play_fifo);
 
-        switch (ad1848->regs[8] & ad1848->fmt_mask) {
+        switch (ad1848_play_format(ad1848)) {
             case 0x00: /* Mono, 8-bit PCM */
                 if (!fifo_get_empty(ad1848->play_fifo))
                     ad1848->out_l = ad1848->out_r = (int16_t) ((fifo_read(ad1848->play_fifo) ^ 0x80) << 8);
@@ -1476,7 +1489,7 @@ ad1848_poll(void *priv)
     if (ad1848->enable) {
         int32_t temp;
 
-        switch (ad1848->regs[8] & ad1848->fmt_mask) {
+        switch (ad1848_play_format(ad1848)) {
             case 0x00: /* Mono, 8-bit PCM */
                 ad1848->out_l = ad1848->out_r = (int16_t) ((ad1848_dma_channel_read(ad1848, ad1848->dma) ^ 0x80) << 8);
                 break;

@@ -65,15 +65,24 @@ picint_common(UNUSED(uint16_t num), UNUSED(int level), UNUSED(int set), UNUSED(u
 {
 }
 
+/* DMA: the byte the playback channel gives, the words the record channel got. */
+static int      test_dma_byte = DMA_NODATA;
+static uint16_t test_dma_got[4];
+static int      test_dma_count;
+
 int
 dma_channel_read(UNUSED(int channel))
 {
-    return DMA_NODATA;
+    return test_dma_byte;
 }
 
 int
-dma_channel_write(UNUSED(int channel), UNUSED(uint16_t val))
+dma_channel_write(UNUSED(int channel), uint16_t val)
 {
+    if (test_dma_count < 4)
+        test_dma_got[test_dma_count] = val;
+    test_dma_count++;
+
     return 0;
 }
 
@@ -403,6 +412,38 @@ interwave_filter(void)
         CHECK(fabs(filter_level(card[n].f) - card[n].db) < 0.5);
 }
 
+/* One sample played by DMA, of the one value the channel gives (a byte, or
+   a word on a 16-bit channel): what the DAC has then. */
+static int
+play_byte(const uint8_t format, const uint16_t value)
+{
+    wr(8, format, 1);
+    wr(9, codec.regs[9] | 0x01, 0);
+    test_dma_byte = value;
+    ad1848_poll(&codec);
+    test_dma_byte = DMA_NODATA;
+
+    return codec.out_l;
+}
+
+/* The two reserved playback formats (I8 bits 7-5 = 100 and 111) play 8-bit
+   samples: the card plays a sine of 8-bit data as loud with them as in the
+   8-bit format. */
+static void
+interwave_formats(void)
+{
+    put_back();
+    set_mode(2);
+    wr(6, 0x00, 0);
+    wr(7, 0x00, 0);
+    CHECK(play_byte(0x0b, 0xc0) == 0x4000);
+    CHECK(play_byte(0x8b, 0xa0) == 0x2000);
+    CHECK(play_byte(0xeb, 0x90) == 0x1000);
+    CHECK(codec.out_r == 0x1000);
+    wr(9, 0x00, 0);
+    put_back();
+}
+
 int
 main(void)
 {
@@ -415,6 +456,7 @@ main(void)
     interwave_registers();
     interwave_modes();
     interwave_filter();
+    interwave_formats();
 
     printf("%u checks, %u failures\n", checks, failures);
 
