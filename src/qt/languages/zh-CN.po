@@ -3476,6 +3476,15 @@ msgstr ""
 msgid "DiskOnChip images"
 msgstr ""
 
+msgid "Onboard Expansion Socket"
+msgstr ""
+
+msgid "Battery-backed SRAM, 32 KB"
+msgstr ""
+
+msgid "SRAM images"
+msgstr ""
+
 msgid "Map C0000-C7FFF as UMB"
 msgstr "将 C0000-C7FFF 映射为 UMB"
 

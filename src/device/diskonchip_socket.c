@@ -93,8 +93,18 @@ doc_socket_fault(const char *socket, const char *fmt, ...)
     va_end(ap);
 }
 
+void
+doc_socket_other_fault(const char *chip, const char *socket, const char *fmt, ...)
+{
+    va_list ap;
+
+    va_start(ap, fmt);
+    doc_socket_add_warning(chip, socket, fmt, ap);
+    va_end(ap);
+}
+
 /* The socket works, so there is a warning again if it no longer does. */
-static void
+void
 doc_socket_forget_faults(const char *socket)
 {
     struct doc_warning_t **link = &doc_socket_warnings;
@@ -126,14 +136,13 @@ doc_socket_firmware_fits(const char *chip, const char *firmware)
 }
 
 /* Not in the nvr directory, whose files are not expected to be disks. */
-static int
+int
 doc_socket_path(char *path, size_t size, const char *image)
 {
     return path_join(path, size, path_abs((char *) image) ? "" : usr_path, image);
 }
 
-/* If the file of a chip can be opened to change it, or made if it is not there. */
-static int
+int
 doc_socket_file_usable(const char *path)
 {
     char  dir[2048];
