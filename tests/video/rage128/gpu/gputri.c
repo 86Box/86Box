@@ -366,46 +366,36 @@ _Static_assert(offsetof(seg_draw_t, st_cfg) == 148, "draw layout drift");
 _Static_assert(offsetof(seg_draw_t, slot0) == 276, "draw layout drift");
 _Static_assert(offsetof(seg_draw_t, stipple) == 968, "draw layout drift");
 
-/* The device's fixed-point depth (vid_ati_rage128.h r128_zfx and its
-   helpers), copied as this file copies the records above: normalized
-   depth times 2^39, clamped, quantized and split for table fog. */
-#define R128_ZFX_BITS     39
-#define R128_ZFX_ONE      (1ll << R128_ZFX_BITS)
-#define R128_ZFX_SEED_LIM (1ll << 60)
-#define R128_ZFX_GRAD_LIM (1ll << 47)
+/* Depth in the references. A plane value is depth times 2^59 in a signed
+   64-bit integer. ref_z makes one from a double, cut toward zero: NaN
+   gives 0, and a value the integer cannot hold gives the nearest end.
+   ref_z_step gives the place of a plane value on a scale of n equal steps
+   from 0 to 1.0: 65536 or 2^24 for a depth cell, 4096 for a table-fog
+   position. Values outside the range take the first or the last step. It
+   compares and divides, where the device shifts the upper half of the
+   value, so a mistake there does not repeat here. */
+#define REF_Z_ONE 576460752303423488ll /* 2^59 */
 
 static inline int64_t
-r128_zfx(double v, int64_t lim)
+ref_z(double v)
 {
-    double  s = v * (double) R128_ZFX_ONE;
-    int64_t t;
-    double  f;
-
-    if (!(s == s))
+    if (!(v == v))
         return 0;
-    if (s >= (double) lim)
-        return lim;
-    if (s <= -(double) lim)
-        return -lim;
-    t = (int64_t) s;
-    f = s - (double) t;
-    if (f >= 0.5)
-        t++;
-    else if (f <= -0.5)
-        t--;
-    return t;
-}
-
-static inline uint64_t
-r128_zfx_clamp(int64_t z)
-{
-    return (z < 0) ? 0 : ((z > R128_ZFX_ONE) ? (uint64_t) R128_ZFX_ONE : (uint64_t) z);
+    if (v >= 16.0)
+        return INT64_MAX;
+    if (v <= -16.0)
+        return INT64_MIN;
+    return (int64_t) (v * (double) REF_Z_ONE);
 }
 
 static inline uint32_t
-r128_zfx_quant(uint64_t zc, uint32_t zmax)
+ref_z_step(int64_t z, int64_t n)
 {
-    return (uint32_t) ((zc * zmax + (1ull << (R128_ZFX_BITS - 1))) >> R128_ZFX_BITS);
+    if (z < 0)
+        return 0;
+    if (z >= REF_Z_ONE)
+        return (uint32_t) (n - 1);
+    return (uint32_t) (z / (REF_Z_ONE / n));
 }
 
 #include <86box/vid_ati_rage128_gpu_spv.h>
@@ -1265,7 +1255,8 @@ ref_span(const r128_jit_tri_t *t, const rage128_draw_state_t *d,
     int32_t rx0 = -1, rx1 = -1;
 
     for (int32_t px = t->x0; px <= t->x1;
-         px++, e0 += t->e0dxi, e1 += t->e1dxi, e2 += t->e2dxi, zline += t->dzx) {
+         px++, e0 += t->e0dxi, e1 += t->e1dxi, e2 += t->e2dxi,
+         zline = (int64_t) ((uint64_t) zline + (uint64_t) t->dzx)) {
         if (e0 < 0 || e1 < 0 || e2 < 0)
             continue;
         if (d->aux_on && !ref_aux_pass(d, px, py))
@@ -1277,15 +1268,13 @@ ref_span(const r128_jit_tri_t *t, const rage128_draw_state_t *d,
         float w1 = (float) e1 * t->invs;
         float w2 = (float) e2 * t->invs;
 
-        uint64_t zc = r128_zfx_clamp(zline);
-
         uint32_t zi = 0;
         uint8_t *zcell = NULL;
         int      zres = 1, sres = 1, z_mis = 0;
         uint32_t sbuf = 0;
 
         if (d->z_en || d->sten_on) {
-            zi = r128_zfx_quant(zc, d->zmax);
+            zi = ref_z_step(zline, (int64_t) d->zmax + 1);
             uint32_t zaddr = zrow + (uint32_t) px * d->zbpp;
             if (t->zptr) {
                 uint32_t zoff = zaddr - t->z_base;
@@ -1362,7 +1351,7 @@ ref_span(const r128_jit_tri_t *t, const rage128_draw_state_t *d,
                 /* the interpreter's rule, written out: z * 256 with four
                    fraction bits, two entries blended in sixteenths; entry
                    256 is the last one's partner */
-                uint32_t pos = zc >= (uint64_t) R128_ZFX_ONE ? 4095 : (uint32_t) (zc >> 27);
+                uint32_t pos = ref_z_step(zline, 4096);
                 uint32_t i   = pos / 16;
                 uint32_t i1  = i + 1;
 
@@ -2428,7 +2417,7 @@ static uint8_t stage_ref[STAGE_SZ + 4];
 typedef struct fz_row_t {
     int     py;
     int64_t e0, e1, e2;
-    int64_t zline; /* fixed-point depth at x0 (r128_zfx) */
+    int64_t zline; /* fixed-point depth at x0 (ref_z) */
 } fz_row_t;
 
 typedef struct fz_draw_t {
@@ -2905,7 +2894,7 @@ mk_draw(fz_draw_t *dr, int kern, int py_lim)
     dr->e1dxi = (int64_t) (int32_t) (rng() % 20000) - 10000;
     dr->e2dxi = -(dr->e0dxi + dr->e1dxi);
     dr->invs  = 1.0f / (float) area;
-    dr->dzx   = r128_zfx((double) (int32_t) rng() / 4e12, R128_ZFX_GRAD_LIM);
+    dr->dzx   = ref_z((double) (int32_t) rng() / 4e12);
     for (int k = 0; k < 4; k++) {
         dr->vca[k] = (float) (rng() & 0xff) / 255.0f;
         dr->vcb[k] = (float) (rng() & 0xff) / 255.0f;
@@ -2975,27 +2964,29 @@ mk_draw(fz_draw_t *dr, int kern, int py_lim)
         rw->e0 = (int64_t) (rng() % (uint32_t) area) - area / 8;
         rw->e1 = (int64_t) (rng() % (uint32_t) area) - area / 8;
         rw->e2 = area - rw->e0 - rw->e1 - (int64_t) rhi(4);
-        rw->zline = r128_zfx((double) (int32_t) (rng() % 3000) / 2000.0 - 0.2,
-                             R128_ZFX_SEED_LIM);
-        if (dr->d.fog_en && dr->d.fog_table_en
-            && !dr->d.z_en && !dr->d.sten_on) {
-            /* Z-off fog follows the fixed-point depth through both clamp
-               endpoints and the conversion's NaN and infinity cases. The
-               existing random span start selects probes without another
-               RNG draw. */
+        rw->zline = ref_z((double) (int32_t) (rng() % 3000) / 2000.0 - 0.2);
+        if (dr->d.z_en || (dr->d.fog_en && dr->d.fog_table_en && !dr->d.sten_on)) {
+            /* Fixed probes, chosen by the random span start without
+               another random draw. Table fog without a depth cell takes
+               all of them: both ends of the depth range, a full 64-bit
+               value, and fractional entries. With the Z test only the
+               last four run, which start on a step boundary and go one
+               unit below it, or go past the end of the integer. */
             static const double depth[][2] = {
                 { 0.0, 0.125 }, { 1.0, -0.125 },
                 { -0.25, 0.125 }, { 1.25, -0.125 },
                 { NAN, 0.001 }, { INFINITY, -INFINITY },
                 { -INFINITY, INFINITY }, { 0.5, NAN },
                 { 0x1p-1074, 0x1p-1074 }, { 0.5, 0x1p-54 },
-                { 0x1.fffffffffffffp-1, 0.0 }, { 1.0 / 255.0, 0x1p-40 }
+                { 0x1.fffffffffffffp-1, 0.0 }, { 1.0 / 255.0, 0x1p-40 },
+                { 0.5, -0x1p-59 }, { 1.0, -0x1p-59 },
+                { 0x1p-58, -0x1p-59 }, { 15.75, 0.0625 }
             };
             unsigned probe = (unsigned) dr->x0 % 16u;
 
-            if (probe < sizeof(depth) / sizeof(depth[0])) {
-                rw->zline = r128_zfx(depth[probe][0], R128_ZFX_SEED_LIM);
-                dr->dzx   = r128_zfx(depth[probe][1], R128_ZFX_GRAD_LIM);
+            if (!dr->d.z_en || probe >= 12) {
+                rw->zline = ref_z(depth[probe][0]);
+                dr->dzx   = ref_z(depth[probe][1]);
             }
         }
     }
@@ -4732,7 +4723,7 @@ fuzz_edge(void)
            still crosses the mask edge and guard. */
         mk_probe_draw(&d, leg < 2 ? gk : zk);
         d.x1 = 255;
-        d.row[0].zline = R128_ZFX_ONE / 2;
+        d.row[0].zline = REF_Z_ONE / 2;
         if (leg == 1) {
             d.d.dst_dt = 6;
             d.d.bpp    = 4;
@@ -5029,7 +5020,7 @@ hr_build(void)
                 d->row[r].e0    = 1 << 20;
                 d->row[r].e1    = 1 << 20;
                 d->row[r].e2    = 1 << 20;
-                d->row[r].zline = R128_ZFX_ONE / 2;
+                d->row[r].zline = REF_Z_ONE / 2;
             }
         }
     }
@@ -5301,12 +5292,12 @@ bench_build(const bench_leg_t *lg)
                 dr.row[r].e1 = area / 3;
                 dr.row[r].e2 = area - dr.row[r].e0 - dr.row[r].e1;
                 if (!lg->zctl)
-                    dr.row[r].zline = r128_zfx(0.4 + 0.0001 * r, R128_ZFX_SEED_LIM);
+                    dr.row[r].zline = ref_z(0.4 + 0.0001 * r);
                 else if (lg->zcoh == ZC_SPAN) {
                     rejspan         = (int) rhi(100) < lg->zrej;
-                    dr.row[r].zline = r128_zfx(rejspan ? 0.9 : 0.1, R128_ZFX_SEED_LIM);
+                    dr.row[r].zline = ref_z(rejspan ? 0.9 : 0.1);
                 } else
-                    dr.row[r].zline = R128_ZFX_ONE / 2;
+                    dr.row[r].zline = REF_Z_ONE / 2;
                 if (lg->zctl) {
                     if (lg->zcoh == ZC_SPAN)
                         g_bench_rejpx += rejspan ? (uint64_t) W : 0u;

@@ -287,10 +287,7 @@ r128_x64_soa_tex_linear(const r3d_stage_hdr_t *h, int has_lod)
    r128_x64_sse38_rr with 0x14 is blendvps (66 0F 38 14), which takes
    its lane mask implicitly in xmm0. ---- */
 
-/* pminsd and pmaxsd (66 0F 38 39 and 3D, SSE4.1): signed dword min and
-   max. divps (0F 5E): packed single divide. */
-#define r128_x64_pminsd(e, d, s) r128_x64_sse38_rr(e, 0x39, d, s)
-#define r128_x64_pmaxsd(e, d, s) r128_x64_sse38_rr(e, 0x3D, d, s)
+/* divps (0F 5E): packed single divide. */
 #define r128_x64_divps(e, d, s)  r128_x64_sse_rr(e, 0, 0x5E, d, s)
 
 /* roundps xd, xs, imm8 (66 0F 3A 08 /r ib, SSE4.1), the packed form of

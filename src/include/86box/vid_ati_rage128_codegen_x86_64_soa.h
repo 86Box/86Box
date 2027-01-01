@@ -43,14 +43,13 @@
  *             flip bit 31 of both operands and then use the signed
  *             PCMPGTD (r128_x64_soa_ucmp).
  *           - Float to integer conversions use the signed truncating
- *             CVTTPS2DQ and CVTTSD2SI. The interpreter's (uint32_t)
- *             casts compile on x86-64 to a signed 64-bit truncating
- *             convert. Depth and the fog-table split use the 64-bit
- *             CVTTSD2SI, which covers the whole uint32 range; color
- *             values stay near 0..255, far inside the 32-bit range of
- *             CVTTPS2DQ. The block is checked against the interpreter
- *             built for the same host, so these are the conversions it
- *             must match.
+ *             CVTTPS2DQ. The interpreter's (uint32_t) casts compile on
+ *             x86-64 to a signed 64-bit truncating convert; color values
+ *             stay near 0..255, far inside the 32-bit range, where both
+ *             agree. The block is checked against the interpreter built
+ *             for the same host, so these are the conversions it must
+ *             match. Depth and the table-fog position are integers
+ *             throughout.
  *
  *          Included only by vid_ati_rage128_codegen_x86_64.h.
  *
@@ -114,6 +113,9 @@ r128_x64_sse38_rr(r128_x64_emit_t *e, uint8_t xo, int xd, int xs)
 
 #define r128_x64_pmaxud(e, d, s)   r128_x64_sse38_rr(e, 0x3F, d, s)
 #define r128_x64_packusdw(e, d, s) r128_x64_sse38_rr(e, 0x2B, d, s)
+/* Signed dword min and max. */
+#define r128_x64_pminsd(e, d, s)   r128_x64_sse38_rr(e, 0x39, d, s)
+#define r128_x64_pmaxsd(e, d, s)   r128_x64_sse38_rr(e, 0x3D, d, s)
 /* PMOVZXWD: the low four words zero-extended to four dwords. Opcode 33;
    23 is PMOVSXWD, which sign-extends, so one wrong byte turns 16-bit
    values of 0x8000 and up into negative lanes (the same pair as
@@ -128,7 +130,6 @@ r128_x64_sse38_rr(r128_x64_emit_t *e, uint8_t xo, int xd, int xs)
    with R128_X64_CP_BIAS31 (see r128_x64_soa_ucmp). */
 #define r128_x64_pcmpgtd(e, d, s)    r128_x64_sse_rr(e, 0x66, 0x66, d, s)
 #define r128_x64_unpcklpd(e, d, s)   r128_x64_sse_rr(e, 0x66, 0x14, d, s)
-#define r128_x64_unpckhpd(e, d, s)   r128_x64_sse_rr(e, 0x66, 0x15, d, s)
 #define r128_x64_movq_ld(e, d, b, o) r128_x64_sse_rm(e, 0xF3, 0x7E, d, b, o)
 #define r128_x64_movq_st(e, s, b, o) r128_x64_sse_rm(e, 0x66, 0xD6, s, b, o)
 
@@ -148,6 +149,16 @@ r128_x64_pshift_imm(r128_x64_emit_t *e, int ext, int xd, int imm)
 #define r128_x64_pslld(e, d, n) r128_x64_pshift_imm(e, 6, d, n)
 #define r128_x64_psrld(e, d, n) r128_x64_pshift_imm(e, 2, d, n)
 #define r128_x64_psrad(e, d, n) r128_x64_pshift_imm(e, 4, d, n)
+
+/* SHUFPS xd, xs, imm8 (0F C6 /r ib): the lower two dwords of the result
+   come from xd and the upper two from xs, each picked by two bits of
+   sel. */
+static void
+r128_x64_shufps(r128_x64_emit_t *e, int xd, int xs, uint8_t sel)
+{
+    r128_x64_sse_rr(e, 0, 0xC6, xd, xs);
+    r128_x64_e8(e, sel);
+}
 
 /* CMPPS / CMPPD xd, xs, imm8: each lane of xd becomes all ones where
    the predicate holds and zero elsewhere. Only predicate 1 (LT) is
@@ -534,12 +545,11 @@ r128_x64_soa_fogf(r128_x64_emit_t *e)
 }
 
 /* Table fog factor lanes into xmm14, in the interpreter's integer steps.
-   Only untextured states with Z on get here (r128_jit_soa_can). The raw
-   fixed-point zline lanes come from the frame slots
-   R128_X64_SP_SOA_TFA/TFB as two pairs of 64-bit integers and are clamped
-   to [0, 1.0] per lane in general registers, as the interpreter's zc is.
-   pos = zc >> 27 with 0x1000 lowered to 0xfff (r128_zfx_fogpos) holds the
-   entry i in [11:4] and the sixteenths fr in [3:0]. With T the fog table,
+   Only untextured states with Z on get here (r128_jit_soa_can). The Z
+   stage has limited the depth and stored the upper halves of the four
+   lanes in the frame slot R128_X64_SP_SOA_TFA. pos, their upper 12 bits
+   (r128_zfx_fogpos), holds the entry i in [11:4] and the sixteenths fr in
+   [3:0]. With T the fog table,
    where T[256] is what the last entry is blended with:
      f = ((T[i] * 16 + (T[i+1] - T[i]) * fr + 8) >> 4) / 255.0f
    (r128_fog_level). One word load per lane gets both entries, T[i] in
@@ -550,25 +560,12 @@ r128_x64_soa_fogf(r128_x64_emit_t *e)
 static void
 r128_x64_soa_tfogf(r128_x64_emit_t *e)
 {
-    r128_x64_movaps_ld(e, 12, X64_RSP, R128_X64_SP_SOA_TFA);
-    r128_x64_movaps_ld(e, 13, X64_RSP, R128_X64_SP_SOA_TFB);
+    r128_x64_movaps_ld(e, 1, X64_RSP, R128_X64_SP_SOA_TFA);
+    r128_x64_psrld(e, 1, R128_ZFX_HI_SHIFT(12)); /* pos */
     r128_x64_ld(e, 1, X64_RCX, X64_RBX,
                 (int) offsetof(r128_jit_tri_t, fog_table));
     for (int k = 0; k < 4; k++) {
-        int zv = (k < 2) ? 12 : 13;
-        int xs = zv;
-
-        if (k & 1) {
-            r128_x64_movaps_rr(e, 0, zv);
-            r128_x64_unpckhpd(e, 0, 0);
-            xs = 0;
-        }
-        r128_x64_zfx_clamp(e, X64_RAX, X64_RDX, xs);
-        r128_x64_shift_imm(e, 5, 1, X64_RAX, R128_ZFX_BITS - 12);
-        r128_x64_mov_r_r(e, 0, X64_RDX, X64_RAX);
-        r128_x64_shift_imm(e, 5, 0, X64_RDX, 12);
-        r128_x64_alu_r_r(e, 0x29, 0, X64_RAX, X64_RDX);
-        r128_x64_pinsrd(e, 1, X64_RAX, k);       /* pos     */
+        r128_x64_pextrd(e, X64_RAX, 1, k);
         r128_x64_shift_imm(e, 5, 0, X64_RAX, 4); /* i       */
         r128_x64_alu_r_r(e, 0x01, 1, X64_RAX, X64_RCX);
         r128_x64_ldzx16(e, X64_RAX, X64_RAX, 0);
@@ -1384,6 +1381,7 @@ r128_x64_soa_lp_z(r128_x64_soa_lp_t *l)
     r128_x64_emit_t            *e    = l->e;
     const rage128_draw_state_t *ds   = l->ds;
     int                         sten = l->sten, zquant = l->zquant;
+    int                         tfog = ds->fog_en && ds->fog_table_en;
 
     r128_x64_movaps_rr(e, 12, 2);
     r128_x64_movaps_rr(e, 0, 2);
@@ -1397,40 +1395,22 @@ r128_x64_soa_lp_z(r128_x64_soa_lp_t *l)
     r128_x64_paddq(e, 2, 3); /* next zline */
     r128_x64_unpcklpd(e, 13, 1);
 
-    if (ds->fog_en && ds->fog_table_en) {
-        /* table fog: save the raw zline lanes before the quantize
-           overwrites them; r128_x64_soa_tfogf clamps them again */
-        r128_x64_movaps_st(e, 12, X64_RSP, R128_X64_SP_SOA_TFA);
-        r128_x64_movaps_st(e, 13, X64_RSP, R128_X64_SP_SOA_TFB);
-    }
-
-    if (zquant) {
-        /* Per lane in general registers, the scalar loop's sequence:
-           clamp to [0, 1.0] (r128_zfx_clamp), then
-           zi = ((zc << n) - zc + 2^38) >> 39 (r128_zfx_quant; zmax is
-           2^n - 1). SSE4.1 has no signed 64-bit lane compare, so the
-           clamp runs on the extracted lane. */
-        int zn = (ds->zmax == 0xffffu) ? 16 : 24;
-
-        for (int k = 0; k < 4; k++) {
-            int zv = (k < 2) ? 12 : 13;
-            int xs = zv;
-
-            if (k & 1) {
-                r128_x64_movaps_rr(e, 0, zv);
-                r128_x64_unpckhpd(e, 0, 0);
-                xs = 0;
-            }
-            r128_x64_zfx_clamp(e, X64_RDX, X64_RAX, xs);
-            r128_x64_mov_r_r(e, 1, X64_RAX, X64_RDX);
-            r128_x64_shift_imm(e, 4, 1, X64_RAX, zn);
-            r128_x64_alu_r_r(e, 0x29, 1, X64_RAX, X64_RDX); /* sub rax, rdx */
-            r128_x64_mov_r64_imm64(e, X64_RCX, 1ull << (R128_ZFX_BITS - 1));
-            r128_x64_alu_r_r(e, 0x01, 1, X64_RAX, X64_RCX); /* add rax, rcx */
-            r128_x64_shift_imm(e, 5, 1, X64_RAX, R128_ZFX_BITS);
-            r128_x64_pinsrd(e, 11, X64_RAX, k);
+    if (zquant || tfog) {
+        /* The upper halves of the four depths, limited to the range of a
+           depth (R128_ZFX_HI_MAX). The vector loop's only place for that
+           limit; the scalar loop's is r128_x64_zfx_hi. */
+        r128_x64_shufps(e, 12, 13, 0xDD);
+        r128_x64_pxor(e, 0, 0);
+        r128_x64_pmaxsd(e, 12, 0);
+        r128_x64_sse_rip(e, 0, 0x28, 0, R128_X64_CP_ZHIMAX); /* movaps */
+        r128_x64_pminsd(e, 12, 0);
+        if (tfog)
+            r128_x64_movaps_st(e, 12, X64_RSP, R128_X64_SP_SOA_TFA);
+        if (zquant) { /* xmm11 = zi (r128_zfx_quant) */
+            r128_x64_movaps_rr(e, 11, 12);
+            r128_x64_psrld(e, 11, R128_ZFX_HI_SHIFT((ds->zmax == 0xffffu) ? 16 : 24));
+            r128_x64_movaps_st(e, 11, X64_RSP, R128_X64_SP_SOA_ZIV);
         }
-        r128_x64_movaps_st(e, 11, X64_RSP, R128_X64_SP_SOA_ZIV);
     }
 
     if (!sten && ds->zfn != 7) {

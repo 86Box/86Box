@@ -1847,6 +1847,9 @@ typedef struct r3d_vtx_t {
     float    s, t;
     float    s2, t2;
     float    rhw2; /* second texcoord-set reciprocal-w (VC_FORMAT RHW2 0x200) */
+    uint32_t slot; /* which of the setup engine's three vertex slots holds it
+                      (r3d_buffer_draw); r3d_z_plane reads it to order
+                      vertices of equal height */
 } r3d_vtx_t;
 
 /* PRIM_TEXTURE_COMBINE_CNTL_C / SEC_TEX_COMBINE_CNTL_C fields, decoded once
@@ -2277,82 +2280,72 @@ extern atomic_int rage128_harness_take_nomem;
 #endif
 
 /* ---- Depth plane, fixed point ----
-   Interpolated depth is modeled as an exact fixed-point plane: normalized
-   depth (0.0 near, 1.0 far) times 2^39 in a signed 64-bit integer. The
-   chip's depth iterator precision is not documented. Fixed point is
-   modeled because a pixel's value is then the closed form
-   start + k * step in every renderer: the interpreter, the span JITs and
-   the GPU kernels step or multiply as suits them and get the same bits.
-   One unit is 2^-15 of a 24-bit depth step, so the rounding of the
-   per-pixel gradient, accumulated over a 2048-pixel row, moves a value by
-   at most 2^-5 of a step.
+   Interpolated depth is an exact fixed-point plane: normalized depth (0.0
+   near, 1.0 far) times 2^59 in a signed 64-bit integer. That is the unit
+   of the setup engine's own depth step registers, whose 64 bits cover 32
+   depth ranges, and it holds every number the setup forms without
+   rounding: a vertex depth is a multiple of 2^-24 and a step per pixel a
+   multiple of 2^-44, so a step per sixteenth of a pixel is one of 2^-48.
+   A pixel's value is the closed form start + k * step in wrapping 64-bit
+   arithmetic, so the interpreter, the span JITs and the GPU kernels step
+   or multiply as suits them and get the same bits. The setup itself is
+   r3d_z_plane in vid_ati_rage128_3d.c. */
+#define R128_ZFX_BITS 59
+#define R128_ZFX_ONE  (1ll << R128_ZFX_BITS)
+#define R128_ZFX_MAX  (R128_ZFX_ONE - 1)
 
-   The triangle setup forms the plane in double and converts it once.
-   The seed is clamped to +-2^60 and each gradient to +-2^47 (256 full
-   depth ranges per pixel), so a seed plus 2^11 steps in x and in y stays
-   under 2^62. Only a sliver whose depth crosses more than 256 ranges per
-   pixel meets the gradient clamp; its value is then modeled, not the
-   exact plane. A NaN converts to 0. */
-#define R128_ZFX_BITS     39
-#define R128_ZFX_ONE      (1ll << R128_ZFX_BITS)
-#define R128_ZFX_SEED_LIM (1ll << 60)
-#define R128_ZFX_GRAD_LIM (1ll << 47)
+/* What a pixel uses of its plane value, the sign, the whole ranges, a
+   depth cell and a table-fog position, is all in the upper 32 bits. The
+   span JITs and the GPU kernels therefore work on that half alone: limit
+   it to 0..R128_ZFX_HI_MAX, then shift right by R128_ZFX_HI_SHIFT(n) for
+   a value of n bits. The results equal r128_zfx_clamp followed by
+   r128_zfx_quant (n = 16 or 24) or r128_zfx_fogpos (n = 12). */
+#define R128_ZFX_HI_MAX      ((uint32_t) (R128_ZFX_MAX >> 32))
+#define R128_ZFX_HI_SHIFT(n) (R128_ZFX_BITS - 32 - (n))
 
-/* v * 2^39 rounded to nearest, halves away from zero, clamped to
-   [-lim, lim]. Written without libm so every file that includes this
-   header gets the same conversion. */
-static inline int64_t
-r128_zfx(double v, int64_t lim)
+/* A vertex depth as the setup engine holds it: limited to [0, 1], times
+   2^24 and cut to a whole number, with 1.0 the largest one, 0xffffff,
+   whatever the width of the Z buffer. Modeled on measurements of a
+   Rage 128 GL; the guides do not give it. The product is exact, since a
+   float has 24 significant bits. The compares come first, so NaN gives 0
+   on every host (not documented). */
+static inline uint32_t
+r128_z24(float z)
 {
-    double  s = v * (double) R128_ZFX_ONE;
-    int64_t t;
-    double  f;
-
-    if (!(s == s))
+    if (!(z > 0.0f))
         return 0;
-    if (s >= (double) lim)
-        return lim;
-    if (s <= -(double) lim)
-        return -lim;
-    t = (int64_t) s; /* truncates toward zero; |s| < 2^63 */
-    f = s - (double) t;
-    if (f >= 0.5)
-        t++;
-    else if (f <= -0.5)
-        t--;
-    return t;
+    return (z >= 1.0f) ? 0xffffffu : (uint32_t) (z * 16777216.0f);
 }
 
-/* A plane value clamped to [0, 1.0]. */
+/* A plane value limited to 0 and the largest value below 1.0. Steps are
+   cut, so a pixel at the edge of a triangle can fall just outside the
+   range of its vertices; the limit there is modeled. */
 static inline uint64_t
 r128_zfx_clamp(int64_t z)
 {
-    return (z < 0) ? 0 : ((z > R128_ZFX_ONE) ? (uint64_t) R128_ZFX_ONE : (uint64_t) z);
+    return (z < 0) ? 0 : ((z > R128_ZFX_MAX) ? (uint64_t) R128_ZFX_MAX : (uint64_t) z);
 }
 
-/* Depth cell value of a clamped plane value: z * zmax rounded to nearest.
-   zc * zmax is below 2^63 for zmax up to 2^24 - 1, and zc = 1.0 gives
-   exactly zmax, so a far pixel matches a buffer cleared to the far
-   value. */
+/* Depth cell value of a clamped plane value: its upper 16 or 24 bits, for
+   zmax 0xffff or 0xffffff. The chip cuts the rest (modeled on
+   measurements of a Rage 128 GL). A vertex depth of 1.0 is held as
+   0xffffff / 2^24, so a far pixel still gives zmax and matches a buffer
+   cleared to the far value. */
 static inline uint32_t
 r128_zfx_quant(uint64_t zc, uint32_t zmax)
 {
-    return (uint32_t) ((zc * zmax + (1ull << (R128_ZFX_BITS - 1))) >> R128_ZFX_BITS);
+    return (uint32_t) (zc >> (R128_ZFX_BITS - ((zmax == 0xffffu) ? 16 : 24)));
 }
 
 /* Table-fog position of a clamped plane value: z * 256 with four fraction
    bits, the rest cut, so bits [11:4] are the table entry and [3:0] the
-   place between it and its neighbor. The chip holds a vertex depth of 1.0
-   as the largest 24-bit fraction, so 1.0 is the last position, 0xfff.
-   The guides say only that z indexes the 256 entries; this and the
-   blend in r128_fog_level are modeled on measurements of a Rage 128
-   GL. */
+   place between it and its neighbor. The guides say only that z indexes
+   the 256 entries; this and the blend in r128_fog_level are modeled on
+   measurements of a Rage 128 GL. */
 static inline uint32_t
 r128_zfx_fogpos(uint64_t zc)
 {
-    uint32_t pos = (uint32_t) (zc >> (R128_ZFX_BITS - 12)); /* 0..0x1000 */
-
-    return pos - (pos >> 12);
+    return (uint32_t) (zc >> (R128_ZFX_BITS - 12)); /* 0..0xfff */
 }
 
 /* Table-fog factor (0-255, 255 = unfogged) at a position from
@@ -2388,7 +2381,7 @@ typedef struct r128_jit_tri_t {
     int32_t  x0, x1;                 /* inclusive column walk range                 */
     int64_t  e0dxi, e1dxi, e2dxi;    /* winding-normalized edge x-steps      */
     float    invs;                   /* winding-normalized barycentric scale        */
-    int64_t  dzx;                    /* depth plane x-gradient, fixed point (r128_zfx) */
+    int64_t  dzx;                    /* depth plane x-step, fixed point (R128_ZFX_BITS) */
     float    vca[4], vcb[4], vcc[4]; /* vertex RGBA, flat fold applied    */
     /* Per-triangle texture-stage context, an r3d_texctx_t (defined above)
        held as a plain pointer: blocks that call helpers pass it back to
@@ -2426,7 +2419,7 @@ typedef struct r128_jit_tri_t {
 extern int rage128_texstage_run(void *tc, float w0, float w1, float w2, float *col);
 
 /* Rasterize one owned row. e0/e1/e2 are the winding-normalized row seeds,
-   zline the depth plane value (r128_zfx) at the row's first column,
+   zline the depth plane value (R128_ZFX_BITS) at the row's first column,
    drow/zrow the row base VRAM addresses.
    Returns (rx1 << 32) | rx0 -- the written-pixel column range for dirty
    marking; rx0 == 0xffffffff means the row wrote nothing. */

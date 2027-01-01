@@ -2659,10 +2659,8 @@ rage128_reset(void *priv)
     dev->mm_index = 0;
     memset(dev->bios_scratch, 0, sizeof(dev->bios_scratch));
 
-    /* The power-on contents of the fog table are not documented. It is
-       filled with 0xff, which leaves pixels unfogged, until the driver
-       uploads a table. */
-    memset(dev->t3d.fog_table, 0xff, sizeof(dev->t3d.fog_table));
+    /* Only the write index returns to 0 (modeled). The fog table itself
+       keeps its contents (see rage128_3d_reset). */
     dev->fog_table_wr_index = 0;
 
     /* Every interrupt enable resets to 0 (RRG: GEN_INT_CNTL,
@@ -3025,6 +3023,14 @@ rage128_chip_init(const device_t *info, const rage128_chip_cfg_t *cfg)
                  0xc0000, RAGE128_ROM_SIZE, RAGE128_ROM_SIZE - 1, 0, MEM_MAPPING_EXTERNAL);
         mem_mapping_disable(&dev->bios_rom.mapping);
     }
+
+    /* The fog table is RAM with no defined power-on contents: a measured
+       Rage 128 GL comes up with different values in it, without a pattern.
+       The device fills it with 0xff, which leaves pixels unfogged, so that
+       a program that turns table fog on before it uploads a table draws
+       the same picture in every run (modeled). It is filled here and not
+       in the reset, which keeps the table. */
+    memset(dev->t3d.fog_table, 0xff, sizeof(dev->t3d.fog_table));
 
     /* Reset runs after the ROM is loaded, because it reads the ROM-based
        straps. */
