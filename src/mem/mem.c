@@ -1119,14 +1119,15 @@ mmu_ring3_may_use(uint32_t virt, uint32_t need)
 
 /* Raise the page fault for a walk. `present` is the P bit of the entry that
    stopped the walk, as the error code reports a protection fault apart from
-   a missing page. The faulting walk is rare, so it stays out of line. */
+   a missing page; a descriptor table, a TSS or an inner stack is accessed as
+   ring 0 at any CPL. The faulting walk is rare, so it stays out of line. */
 static __attribute__((noinline, cold)) uint64_t
 mmu_walk_fault(uint32_t addr, int rw, uint32_t present)
 {
     uint32_t error = present & 1;
 
     cr2 = addr;
-    if (CPL == 3)
+    if ((CPL == 3) && !cpl_override)
         error |= 4;
     if (rw)
         error |= 2;
@@ -1201,6 +1202,12 @@ mmutranslatereal_normal(uint32_t addr, int rw)
         return page + (addr & 0x3fffff);
     }
 
+    /* Accessed even if the page is then missing or refused. The Cx486,
+       MediaGX and ST486 manuals have both entries marked only once the page
+       is found present; the 6x86 ones do not say and are taken alike. */
+    if (!cpu_iscyrix)
+        mmu_walk_mark32(pde, 0x20);
+
     addr2 = (temp & ~0xfff) + ((addr >> 10) & 0xffc);
     pte   = &rammap(addr2);
     temp  = *pte;
@@ -1267,6 +1274,8 @@ mmutranslatereal_pae(uint32_t addr, int rw)
         return ((temp & ~0x1fffffULL) + (addr & 0x1fffffULL)) & 0x000000ffffffffffULL;
     }
 
+    mmu_walk_mark64(pde, 0x20);
+
     addr4 = (temp & ~0xfffULL) + ((addr >> 9) & 0xff8);
     pte   = &rammap64(addr4);
     temp  = *pte & 0x000000ffffffffffULL;
@@ -1276,7 +1285,6 @@ mmutranslatereal_pae(uint32_t addr, int rw)
     if (mmu_walk_denied(temp3, rw, user, wp))
         return mmu_walk_fault(addr, rw, 1);
 
-    mmu_walk_mark64(pde, 0x20);
     mmu_walk_mark64(pte, rw ? 0x60 : 0x20);
     mmu_walk_prev_page  = mmu_walk_page;
     mmu_walk_prev_flags = mmu_walk_flags;
@@ -2181,18 +2189,10 @@ mem_no_mmut_resolve_w(uint32_t addr, uint32_t *a64, int num)
         pl = mem_page_lookup(va >> 12);
         if (pl && pl->write_b)
             a = ((uint32_t) (pl - pages) << 12) | (va & 0xfff);
-        else if ((va >> 12) == (addr >> 12)) {
+        else {
             a = mem_no_mmut_walk(va, 1);
             if (cpu_state.abrt)
                 return 1;
-        } else {
-            /* The second page is walked at the store's last byte, as
-               writememll() and do_mmutranslate() walk it: a fault reports
-               that address. */
-            a = mem_no_mmut_walk(addr + num - 1, 1);
-            if (cpu_state.abrt)
-                return 1;
-            a = (a & ~0xfff) | (va & 0xfff);
         }
         a64[i] = a;
         while (((i + 1) < num) && ((va >> 12) == ((addr + i + 1) >> 12))) {
@@ -2665,16 +2665,9 @@ readmemll(uint32_t addr)
         if ((addr & 0xfff) > 0xffc) {
             if (cr0 >> 31) {
                 for (i = 0; i < 4; i++) {
-                    if (i == 0) {
+                    if ((i == 0) || !((addr + i) & 0xfff)) {
                         a          = mmutranslate_read(addr + i);
                         addr64a[i] = (uint32_t) a;
-                    } else if (!((addr + i) & 0xfff)) {
-                        a          = mmutranslate_read(addr + 3);
-                        addr64a[i] = (uint32_t) a;
-                        if (!cpu_state.abrt) {
-                            a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                            addr64a[i] = (uint32_t) a;
-                        }
                     } else {
                         a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
                         addr64a[i] = (uint32_t) a;
@@ -2758,16 +2751,9 @@ writememll_slow(uint32_t addr, uint32_t val)
                         a          = ((uint64_t) (mem_page_lookup((addr + i) >> 12) - pages) << 12) | ((addr + i) & 0xfff);
                         addr64a[i] = (uint32_t) a;
                     } else {
-                        if (i == 0) {
+                        if ((i == 0) || !((addr + i) & 0xfff)) {
                             a          = mmutranslate_write(addr + i);
                             addr64a[i] = (uint32_t) a;
-                        } else if (!((addr + i) & 0xfff)) {
-                            a          = mmutranslate_write(addr + 3);
-                            addr64a[i] = (uint32_t) a;
-                            if (!cpu_state.abrt) {
-                                a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                                addr64a[i] = (uint32_t) a;
-                            }
                         } else {
                             a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
                             addr64a[i] = (uint32_t) a;
@@ -3021,16 +3007,9 @@ readmemql(uint32_t addr)
         if ((addr & 0xfff) > 0xff8) {
             if (cr0 >> 31) {
                 for (i = 0; i < 8; i++) {
-                    if (i == 0) {
+                    if ((i == 0) || !((addr + i) & 0xfff)) {
                         a          = mmutranslate_read(addr + i);
                         addr64a[i] = (uint32_t) a;
-                    } else if (!((addr + i) & 0xfff)) {
-                        a          = mmutranslate_read(addr + 7);
-                        addr64a[i] = (uint32_t) a;
-                        if (!cpu_state.abrt) {
-                            a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                            addr64a[i] = (uint32_t) a;
-                        }
                     } else {
                         a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
                         addr64a[i] = (uint32_t) a;
@@ -3137,16 +3116,9 @@ writememql(uint32_t addr, uint64_t val)
                         a          = ((uint64_t) (mem_page_lookup((addr + i) >> 12) - pages) << 12) | ((addr + i) & 0xfff);
                         addr64a[i] = (uint32_t) a;
                     } else {
-                        if (i == 0) {
+                        if ((i == 0) || !((addr + i) & 0xfff)) {
                             a          = mmutranslate_write(addr + i);
                             addr64a[i] = (uint32_t) a;
-                        } else if (!((addr + i) & 0xfff)) {
-                            a          = mmutranslate_write(addr + 7);
-                            addr64a[i] = (uint32_t) a;
-                            if (!cpu_state.abrt) {
-                                a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
-                                addr64a[i] = (uint32_t) a;
-                            }
                         } else {
                             a          = (a & ~0xfffLL) | ((uint64_t) ((addr + i) & 0xfff));
                             addr64a[i] = (uint32_t) a;
@@ -3240,7 +3212,6 @@ do_mmutranslate(uint32_t addr, uint32_t *a64, int num, int write)
 {
     int      i;
     int      cond = 1;
-    uint32_t last_addr = addr + (num - 1);
     uint64_t a         = 0x0000000000000000ULL;
 
     /* A held entry, as the table's hit that keeps an aligned access from
@@ -3268,21 +3239,11 @@ do_mmutranslate(uint32_t addr, uint32_t *a64, int num, int write)
                 a64[i] = a64[i - 1];
             /* If we are on the same page, there is no need to translate again, as we can just
                reuse the previous result. */
-            else if (i == 0) {
+            else if ((i == 0) || !(addr & 0xfff)) {
                 a      = mmutranslatereal(addr, write);
                 a64[i] = (uint32_t) a;
 
                 high_page = high_page || (!cpu_state.abrt && (a > 0xffffffffULL));
-            } else if (!(addr & 0xfff)) {
-                a      = mmutranslatereal(last_addr, write);
-                a64[i] = (uint32_t) a;
-
-                high_page = high_page || (!cpu_state.abrt && (a > 0xffffffffULL));
-
-                if (!cpu_state.abrt) {
-                    a      = (a & 0xfffffffffffff000ULL) | ((uint64_t) (addr & 0xfff));
-                    a64[i] = (uint32_t) a;
-                }
             } else {
                 a      = (a & 0xfffffffffffff000ULL) | ((uint64_t) (addr & 0xfff));
                 a64[i] = (uint32_t) a;
