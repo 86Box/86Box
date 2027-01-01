@@ -430,8 +430,7 @@ typedef struct gus_t {
     uint8_t  effects_accum[32];
     uint8_t  synth_mode[32];
     uint8_t  cur_half[32];        /* the tenth bit of the address fraction (gus_iw_inc()) */
-    uint8_t  synth_mode_set[32];  /* what the enhanced mode wrote to 15h and 10h */
-    uint8_t  synth_upper_set[32];
+    uint8_t  synth_upper_set[32]; /* what the enhanced mode wrote to 10h */
     uint8_t  lmc_dma_high;
     uint16_t lmc_dma_conf;
     uint8_t  gus_avoice;
@@ -584,18 +583,20 @@ gus_ram_at(const gus_t *gus, uint32_t addr)
 }
 
 /* The InterWave without its enhanced mode (19h bit 0): it is a GF1 with 14
-   to 32 voices, the voices' mode and upper address registers are held at
-   their defaults (02h and 00h) and the addresses have their GF1 width
-   (InterWave programmer's guide, "SMSI", "SUAI"). On a real UltraSound PnP
-   the two registers read 02h and 00h there. What was written to them in the
-   enhanced mode is back when that mode is entered again, also after a reset
-   of the synthesizer (4Ch), unless the register was written in the GF1
-   mode: such a write puts the default back. */
+   to 32 voices and addresses of the GF1's width. The InterWave programmer's
+   guide ("SMSI", "SUAI") has the voices' mode and upper address registers
+   held at their defaults there. On a real UltraSound PnP the upper address
+   does not count in the GF1 mode (a voice put 4 MB up plays from its low
+   address again) and is back when the enhanced mode is entered again, also
+   after a reset of the synthesizer (4Ch). The mode register is only held
+   against writes: it reads what the enhanced mode wrote, and a voice left
+   in the offset mode, on mu-law samples or on the ROM goes on like that in
+   the GF1 mode. Only its bit 1 does not count there: every active voice
+   runs. A write to either register in the GF1 mode puts the default back. */
 static void
 gus_iw_gf1_mode(gus_t *gus)
 {
     gus->iw_enhanced = 0;
-    memset(gus->synth_mode, 0x02, sizeof(gus->synth_mode));
     memset(gus->synth_upper, 0x00, sizeof(gus->synth_upper));
     for (int d = 0; d < 32; d++) {
         gus->start[d] &= 0x1fffffff;
@@ -608,7 +609,6 @@ static void
 gus_iw_enhanced_mode(gus_t *gus)
 {
     gus->iw_enhanced = 1;
-    memcpy(gus->synth_mode, gus->synth_mode_set, sizeof(gus->synth_mode));
     memcpy(gus->synth_upper, gus->synth_upper_set, sizeof(gus->synth_upper));
     for (int d = 0; d < 32; d++) {
         gus->start[d] = (gus->start[d] & 0x7fffffff) | ((uint64_t) (gus->synth_upper[d] & 0x03) << 31);
@@ -621,7 +621,7 @@ gus_iw_enhanced_mode(gus_t *gus)
 static void
 gus_iw_power_on(gus_t *gus)
 {
-    memset(gus->synth_mode_set, 0x02, sizeof(gus->synth_mode_set));
+    memset(gus->synth_mode, 0x02, sizeof(gus->synth_mode));
     memset(gus->synth_upper_set, 0x00, sizeof(gus->synth_upper_set));
     /* the pan position in the middle (the right offset registers: 0700h) */
     for (int d = 0; d < 32; d++) {
@@ -1288,11 +1288,11 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                 case 0x15: /* Synthesizer Mode */
                     /* in the GF1 mode a write puts the default back */
                     if (gus->type == GUS_INTERWAVE && !gus->iw_enhanced)
-                        gus->synth_mode_set[gus->voice] = 0x02;
+                        gus->synth_mode[gus->voice] = 0x02;
                     if (gus->type == GUS_INTERWAVE && gus->iw_enhanced) {
                         /* bits 3 and 2 are not there (FFh reads back as F3h) */
                         val &= 0xf3;
-                        gus->synth_mode[gus->voice] = gus->synth_mode_set[gus->voice] = val;
+                        gus->synth_mode[gus->voice] = val;
                         gus_log(gus->log, "Synth mode set for voice %i, now using %s for samples, enhanced offset %sabled\n", gus->voice, (val & 0x80) ? "ROM" : "DRAM", (val & 0x20) ? "En" : "Dis");
                     }
                     break;
@@ -3014,13 +3014,14 @@ static const uint16_t gus_iw_pan_att[16] = {
     0, 13, 26, 41, 57, 75, 94, 116, 141, 169, 203, 244, 297, 372, 500, 4095
 };
 
-/* A sample of an InterWave voice, as 16 bits: from the card's memory or, in
-   the enhanced mode, from its ROM (15h bit 7); 8 bits, 8 bits of mu-law
-   (15h bit 6) or 16 bits. */
+/* A sample of an InterWave voice, as 16 bits: from the card's memory or
+   from its ROM (15h bit 7); 8 bits, 8 bits of mu-law (15h bit 6) or 16
+   bits. The mode register's bits count in the GF1 mode too
+   (gus_iw_gf1_mode()). */
 static int32_t
 gus_iw_sample(const gus_t *gus, const int d, uint32_t addr)
 {
-    const int      rom = gus->iw_enhanced && (gus->synth_mode[d] & 0x80);
+    const int      rom = !!(gus->synth_mode[d] & 0x80);
     const uint8_t *mem = rom ? gus->rom : gus->ram;
     const uint32_t end = rom ? gus->gus_end_rom : gus->gus_end_ram;
 
@@ -3038,7 +3039,7 @@ gus_iw_sample(const gus_t *gus, const int d, uint32_t addr)
     addr = rom ? (addr & 0xffffff) : gus_ram_at(gus, addr);
     if (addr >= end)
         return 0;
-    if (gus->iw_enhanced && (gus->synth_mode[d] & 0x40))
+    if (gus->synth_mode[d] & 0x40)
         return iw_process_mulaw(mem[addr]);
     return (int16_t) (mem[addr] << 8);
 }

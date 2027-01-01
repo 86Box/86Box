@@ -1681,9 +1681,10 @@ interwave_voices(void)
     CHECK((port_in(0x206) & 0x60) == 0x20);
     reg8(0x00, 0x03);
     rd8(0x0f);
+    /* the GF1 mode reads what the enhanced mode wrote to 15h, and so does
+       the enhanced mode when it is entered again */
     reg8(0x19, 0x00);
-    CHECK(rd8(0x15) == 0x02);
-    /* what the enhanced mode wrote to 15h is back when it is entered again */
+    CHECK(rd8(0x15) == 0x00);
     reg8(0x19, 0x01);
     CHECK(rd8(0x15) == 0x00);
     voice(6);
@@ -2013,6 +2014,13 @@ interwave_mix(void)
     reg16(0x1b, 0);
     interwave_held(0x2004, 0, 0xfff, 0, &l, &r);
     CHECK((l == 8176) && (r == 16352));
+    /* a voice left in the offset mode stays in it in the GF1 mode: on a
+       real UltraSound PnP its two sides keep their levels there */
+    reg8(0x19, 0x00);
+    CHECK(rd8(0x15) == 0x20);
+    playing(&l, &r);
+    CHECK((l == 8176) && (r == 16352));
+    reg8(0x19, 0x01);
     reg16(0x13, 4095 << 4);
     reg16(0x1c, 4095 << 4);
     reg16(0x0c, 13 << 4);
@@ -2055,6 +2063,15 @@ interwave_mix(void)
     reg8(0x15, 0x40);
     interwave_held(0x2204, 0, 0xfff, 0, &l, &r);
     CHECK(l == 32061);
+    /* and in the GF1 mode, until the register is written there */
+    reg8(0x19, 0x00);
+    playing(&l, &r);
+    CHECK(l == 32061);
+    reg8(0x15, 0x40);
+    CHECK(rd8(0x15) == 0x02);
+    playing(&l, &r);
+    CHECK(l == -32704);
+    reg8(0x19, 0x01);
     reg8(0x15, 0x00);
     reg16(0x09, 0);
 
