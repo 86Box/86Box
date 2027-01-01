@@ -314,6 +314,19 @@ COUNT(int *c, int op_32)
     return *c;
 }
 
+/*What a divide saves in 24 bits (00b) and in 53 (10b): a register form takes 38
+  clocks on a WinChip C6 in 24 bits, and 37 and 65 on a Cyrix III, as measured by
+  InstLatx64. The tables have 72. The C6 is no faster in 53 bits than in 64*/
+static int
+divide_saves(void)
+{
+    if (codegen_timing_x87_pc & 0x100)
+        return 0;
+    if (codegen_timing_x87_pc & 0x200)
+        return (cpu_s->cpu_type == CPU_CYRIX3S) ? (72 - 65) : 0;
+    return (cpu_s->cpu_type == CPU_CYRIX3S) ? (72 - 37) : (72 - 38);
+}
+
 void
 codegen_timing_winchip_block_start(void)
 {
@@ -441,6 +454,9 @@ codegen_timing_winchip_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
     }
 
     timing_count += COUNT(timings[opcode], op_32);
+    /*/6 and /7 of D8, DA, DC and DE*/
+    if ((last_prefix & 0xf9) == 0xd8 && opcode >= 6 && timings[opcode])
+        timing_count -= divide_saves();
     if (regmask_modified & get_addr_regmask(deps[opcode], fetchdat, op_32))
         timing_count++; /*AGI stall*/
     codegen_block_cycles += timing_count;

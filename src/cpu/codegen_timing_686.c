@@ -655,7 +655,7 @@ static uint32_t opcode_timings_686_da[8] = {
 /*      FIADDl                  FIMULl                  FICOMl                  FICOMPl*/
         PAIR_X | CYCLES(12),    PAIR_X | CYCLES(11),    PAIR_X | CYCLES(10),    PAIR_X | CYCLES(10),
 /*      FISUBl                  FISUBRl                 FIDIVl                  FIDIVRl*/
-        PAIR_X | CYCLES(29),    PAIR_X | CYCLES(27),    PAIR_X | CYCLES(38),    PAIR_X | CYCLES(48)
+        PAIR_X | CYCLES(29),    PAIR_X | CYCLES(27),    PAIR_X | CYCLES(38),    PAIR_X | CYCLES(38)
     // clang-format on
 };
 static uint32_t opcode_timings_686_da_mod3[8] = {
