@@ -20,7 +20,8 @@ typedef enum philips_tuner_model_t {
 typedef struct philips_tuner_t philips_tuner_t;
 
 /* An explicit FM1216 or FM1236 model always has an FM receiver; FI models
-   never do. fm_radio fits one to an automatic tuner when the card has it. */
+   never do, regardless of fm_radio. fm_radio fits one to an automatic tuner
+   when the card has it. */
 philips_tuner_t *philips_tuner_init(void *bus, uint8_t addr, philips_tuner_model_t model,
                                    struct video_input_consumer_t *source, bool fm_radio);
 /* Whether an explicit tuner model has FM radio hardware. */

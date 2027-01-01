@@ -19,8 +19,9 @@
  * changes frequency resolution, not whether the tuner has FM hardware.
  * The Bt8xx boards' explicit Tuner option selects one of these models, or
  * PHILIPS_TUNER_AUTO, which stands for the region's generic model and receives
- * every TV system. An automatic tuner gets an FM receiver when the card fits
- * one (its tuner ID strap or EEPROM names an FM model). In FM mode the ADC
+ * every TV system. An explicit model determines whether FM radio is fitted;
+ * only an automatic tuner gets an FM receiver from the card's FM radio option
+ * (its tuner ID strap or EEPROM names an FM model). In FM mode the ADC
  * reads the field strength with port P0 clear and the AFC with P0 set, as 3dfx
  * VPXTuner.dll expects (SetRadioFreq, GetRadioSignalStrength). */
 #include <stdint.h>

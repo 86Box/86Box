@@ -44,7 +44,9 @@
  *          tuner wired to IFORM MUXSEL 2. The 24-bit GPIO port has output
  *          enables; its inputs carry the Pinnacle boards' tuner ID strap
  *          (GPIO[15:10]) and otherwise read zero. The "Tuner" option selects
- *          an explicit Philips model, or Automatic for the generic tuner.
+ *          an explicit Philips model, or Automatic for the generic tuner. An
+ *          explicit model determines FM radio support; the "FM radio" option
+ *          only applies to Automatic.
  *
  *          The 878A's "Board" option: Generic leaves the EEPROM blank
  *          (subsystem 0000:0000, so AVerMedia's INF installs its no-tuner
