@@ -347,6 +347,10 @@ typedef struct {
        does not change. */
     int32_t  block_cycles;
     uint64_t tsc_end;
+
+#    if defined __amd64__ || defined _M_X64
+    uint64_t round_rc_mask; /*the bits a value keeps at first (codegen_round_rc_s())*/
+#    endif
 } cpu_state_t;
 
 #define in_smm   cpu_state._in_smm
@@ -368,9 +372,10 @@ typedef struct {
    ADD/SUB/MUL/DIV/SQRT results to single, so such blocks are compiled
    with a round-to-single uop after each of those ops. */
 #define CPU_STATUS_FPU_PC24 (1 << 5)
-/* x87 rounding control != nearest: FADD's memory-operand form and the
-   FDIV family compile differently for it (other FPU arith always rounds
-   to nearest); such blocks must not be reused once RC is nearest. */
+/* x87 rounding control != nearest: at 24-bit precision all arithmetic
+   compiles differently for it, at the others FADD's memory-operand form
+   and the FDIV family; such blocks must not be reused once RC is
+   nearest. */
 #define CPU_STATUS_FPU_RC_NZ (1 << 6)
 #define CPU_STATUS_FLAGS 0xff
 

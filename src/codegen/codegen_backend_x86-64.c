@@ -59,6 +59,10 @@ void *codegen_mem_store_double;
 void *codegen_gpf_rout;
 void *codegen_ss_rout;
 void *codegen_exit_rout;
+void *codegen_round_rc_rout;
+/*cpu_state.round_rc_mask for each RC: only toward zero cuts a double's bits
+  below a single's 24*/
+const uint64_t codegen_round_rc_masks[4] = { ~UINT64_C(0), ~UINT64_C(0), ~UINT64_C(0), ~UINT64_C(0x1fffffff) };
 void *codegen_rep_rout[2][3][2];
 void *codegen_load_seg_rout[5];
 void *codegen_retf_rout[2][2];
@@ -898,6 +902,48 @@ build_loadstore_routines(codeblock_t *block)
     };
 
     codegen_late_routines_init(block, late);
+}
+
+/*The rest of codegen_round_rc_s(): XMM_TEMP rounded to single in the directed
+  RC of the control word. Changes RCX, RSI and RDI.
+  RC up and down in a single's range by integers, as loading the MXCSR twice
+  costs far more: the 29 low bits cut off, after 0x1fffffff was added to a
+  value that goes away from zero. Outside the range by the host in that
+  mode.*/
+static void
+build_round_rc_routine(codeblock_t *block)
+{
+    uint8_t *slow[2];
+
+    host_x86_MOV32_REG_ABS(block, REG_ESI, &cpu_state.new_fp_control);
+    host_x86_CMP32_REG_IMM(block, REG_ESI, cpu_state.trunc_fp_control);
+    slow[0] = host_x86_JZ_short(block);
+    host_x86_MOVQ_REG_XREG(block, REG_RCX, REG_XMM_TEMP);
+    host_x86_MOV64_REG_REG(block, REG_RDI, REG_RCX);
+    host_x86_SHR64_IMM(block, REG_RDI, 63);
+    host_x86_SHR32_IMM(block, REG_ESI, 14); /*1 for RC up, 0 for down*/
+    host_x86_XOR32_REG_REG(block, REG_EDI, REG_ESI);
+    host_x86_XOR32_REG_IMM(block, REG_EDI, 1); /*0 if away from zero*/
+    host_x86_SUB64_REG_IMM(block, REG_RDI, 1);
+    host_x86_AND32_REG_IMM(block, REG_EDI, 0x1fffffff);
+    host_x86_ADD64_REG_REG(block, REG_RDI, REG_RCX);
+    host_x86_ADD64_REG_REG(block, REG_RCX, REG_RCX);
+    host_x86_SHR64_IMM(block, REG_RCX, 53);
+    host_x86_SUB32_REG_IMM(block, REG_ECX, 897); /*the exponents 897 to 1149*/
+    host_x86_CMP32_REG_IMM(block, REG_ECX, 1149 - 897);
+    slow[1] = host_x86_JNBE_short(block);
+    host_x86_SHR64_IMM(block, REG_RDI, 29);
+    host_x86_SHL64_IMM(block, REG_RDI, 29);
+    host_x86_MOVQ_XREG_REG(block, REG_XMM_TEMP, REG_RDI);
+    host_x86_RET(block);
+
+    for (int c = 0; c < 2; c++)
+        *slow[c] = (uint8_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) slow[c]) - 1;
+    host_x86_LDMXCSR(block, &cpu_state.new_fp_control);
+    host_x86_CVTSD2SS_XREG_XREG(block, REG_XMM_TEMP, REG_XMM_TEMP);
+    host_x86_LDMXCSR(block, &cpu_state.old_fp_control);
+    host_x86_CVTSS2SD_XREG_XREG(block, REG_XMM_TEMP, REG_XMM_TEMP);
+    host_x86_RET(block);
 }
 
 /*The REP routines need most of the host registers, R8-R15 included, which
@@ -3097,6 +3143,13 @@ codegen_backend_init(void)
     block_write_data                        = codeblock[block_current].data;
     build_loadstore_routines(&codeblock[block_current]);
 
+    asm(
+        "stmxcsr %0\n"
+        : "=m"(cpu_state.old_fp_control));
+    cpu_state.trunc_fp_control = cpu_state.old_fp_control | 0x6000;
+    codegen_round_rc_rout = routine_start(block, 0x100);
+    build_round_rc_routine(block);
+
     codegen_gpf_rout = routine_start(block, 0x80);
 #    if _WIN64
     host_x86_XOR32_REG_REG(block, REG_ECX, REG_ECX);
@@ -3183,17 +3236,13 @@ codegen_backend_init(void)
 #    endif
 
     block_write_data = NULL;
-
-    asm(
-        "stmxcsr %0\n"
-        : "=m"(cpu_state.old_fp_control));
-    cpu_state.trunc_fp_control = cpu_state.old_fp_control | 0x6000;
 }
 
 void
 codegen_set_rounding_mode(int mode)
 {
     cpu_state.new_fp_control = (cpu_state.old_fp_control & ~0x6000) | (mode << 13);
+    cpu_state.round_rc_mask  = codegen_round_rc_masks[mode];
 }
 
 #    ifdef CODEGEN_BACKEND_HAS_ENTRY_CHECK

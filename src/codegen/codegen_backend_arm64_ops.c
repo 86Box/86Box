@@ -127,6 +127,7 @@
 #    define OPCODE_ADD_V8B            (0x0e208400)
 #    define OPCODE_ADD_V4H            (0x0e608400)
 #    define OPCODE_ADD_V2S            (0x0ea08400)
+#    define OPCODE_ADD_D              (0x5ee08400)
 #    define OPCODE_ADDP_V4S           (0x4ea0bc00)
 #    define OPCODE_ADDX_UXTW          (0x8b204000)
 #    define OPCODE_AND_V              (0x0e201c00)
@@ -455,6 +456,11 @@ void
 host_arm64_ADD_V2S(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg)
 {
     codegen_addlong(block, OPCODE_ADD_V2S | Rd(dst_reg) | Rn(src_n_reg) | Rm(src_m_reg));
+}
+void
+host_arm64_ADD_D(codeblock_t *block, int dst_reg, int src_n_reg, int src_m_reg)
+{
+    codegen_addlong(block, OPCODE_ADD_D | Rd(dst_reg) | Rn(src_n_reg) | Rm(src_m_reg));
 }
 
 void
@@ -1347,6 +1353,12 @@ void
 host_arm64_FCMP_D_ZERO(codeblock_t *block, int src_n_reg)
 {
     codegen_addlong(block, OPCODE_FCMP_D | Rn(src_n_reg) | (1 << 3));
+}
+/*FCCMP: the flags of src_n_reg compared with src_m_reg when EQ holds, else nzcv*/
+void
+host_arm64_FCCMP_D_EQ(codeblock_t *block, int src_n_reg, int src_m_reg, int nzcv)
+{
+    codegen_addlong(block, OPCODE_FCCMP_D | CSEL_COND(COND_EQ) | Rn(src_n_reg) | Rm(src_m_reg) | nzcv);
 }
 /*FCCMP: the flags of src_n_reg compared with src_m_reg when GT holds, else nzcv*/
 void

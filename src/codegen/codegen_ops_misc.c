@@ -1101,6 +1101,12 @@ ropCLI(UNUSED(codeblock_t *block), ir_data_t *ir, uint8_t opcode, uint32_t fetch
 uint32_t
 ropSTI(UNUSED(codeblock_t *block), ir_data_t *ir, uint8_t opcode, uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
 {
+    /*Passing REG_VERSION_MAX would end the block right behind the STI, where
+      no interrupt may come: the interpreter's writes none of these*/
+    if ((reg_last_version[IREG_GET_REG(IREG_temp0)] + 3 > REG_VERSION_MAX) || (reg_last_version[IREG_GET_REG(IREG_temp1)] + 3 > REG_VERSION_MAX) ||
+        (reg_last_version[IREG_GET_REG(IREG_flags)] + 1 > REG_VERSION_MAX))
+        return 0;
+
     return ropCLI_STI(ir, opcode, fetchdat, op_32, op_pc, 1);
 }
 
