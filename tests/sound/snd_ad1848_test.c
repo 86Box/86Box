@@ -444,6 +444,168 @@ interwave_formats(void)
     put_back();
 }
 
+/* What the board has on the codec's AUX1 input: on the card the synthesizer. */
+static double test_aux1[2];
+
+static void
+test_aux1_in(UNUSED(void *priv), double *l, double *r)
+{
+    *l = test_aux1[0];
+    *r = test_aux1[1];
+}
+
+/* One sample recorded by DMA (16 bits, on a 16-bit channel), with the ADC's
+   two sides on the sources given and the AUX1 gain registers as given. */
+static void
+record_sample(const uint8_t left, const uint8_t right, const uint8_t aux1_gain)
+{
+    wr(0, left, 0);
+    wr(1, right, 0);
+    wr(2, aux1_gain, 0);
+    wr(3, aux1_gain, 0);
+    wr(9, codec.regs[9] | 0x02, 0);
+    test_dma_count = 0;
+    memset(test_dma_got, 0x00, sizeof(test_dma_got));
+    ad1848_input_poll(&codec);
+    wr(9, codec.regs[9] & ~0x02, 0);
+}
+
+/* How far a recorded number is from the card's, in dB. */
+static double
+off_card(const int16_t got, const double card)
+{
+    return (got > 0) ? fabs(20.0 * log10((double) got / card)) : 99.0;
+}
+
+/* The ADC's sources on the card, which has its synthesizer on AUX1. The
+   synthesizer played a sine with a voice in the middle, an amplitude of
+   6320 on the left and 5920 on the right, the DAC one of 6270: these are
+   their amplitudes in the recordings. */
+static void
+interwave_recording(void)
+{
+    put_back();
+    set_mode(2);
+    /* playback and recording each on a 16-bit channel of its own */
+    ad1848_setdma(&codec, 6);
+    ad1848_setdma2(&codec, 7);
+    wr(8, 0x5b, 1);
+    wr(28, 0x50, 1);
+    wr(9, 0x00, 1);
+    ad1848_write(0, 0x00, &codec);
+
+    /* a board that has nothing to say records the host's inputs alone */
+    test_aux1[0] = 6320.0;
+    test_aux1[1] = 5920.0;
+    record_sample(0xc0, 0xc0, 0x08);
+    CHECK(test_dma_count == 2);
+    CHECK((test_dma_got[0] == 0) && (test_dma_got[1] == 0));
+
+    codec.aux1_in = test_aux1_in;
+
+    /* the mixer's output has AUX1 after its gain (I2/I3) */
+    record_sample(0xc0, 0xc0, 0x08);
+    CHECK(test_dma_count == 2);
+    CHECK(off_card((int16_t) test_dma_got[0], 6236.0) < 0.3);
+    CHECK(off_card((int16_t) test_dma_got[1], 5966.0) < 0.3);
+    record_sample(0xc0, 0xc0, 0x00);
+    CHECK(off_card((int16_t) test_dma_got[0], 24711.0) < 0.3);
+    record_sample(0xc0, 0xc0, 0x10);
+    CHECK(off_card((int16_t) test_dma_got[0], 1546.0) < 0.3);
+    record_sample(0xc0, 0xc0, 0x1f);
+    CHECK(off_card((int16_t) test_dma_got[0], 116.0) < 0.3);
+    record_sample(0xc0, 0xc0, 0x88);
+    CHECK((test_dma_got[0] == 0) && (test_dma_got[1] == 0));
+
+    /* AUX1 itself is ahead of that gain and its mute */
+    record_sample(0x40, 0x40, 0x08);
+    CHECK(off_card((int16_t) test_dma_got[0], 6257.0) < 0.3);
+    record_sample(0x40, 0x40, 0x00);
+    CHECK(off_card((int16_t) test_dma_got[0], 6258.0) < 0.3);
+    record_sample(0x40, 0x40, 0x10);
+    CHECK(off_card((int16_t) test_dma_got[0], 6258.0) < 0.3);
+    record_sample(0x40, 0x40, 0x88);
+    CHECK(off_card((int16_t) test_dma_got[0], 6258.0) < 0.3);
+
+    /* each side has its own source; the line input is the host's */
+    record_sample(0xc0, 0x00, 0x08);
+    CHECK(off_card((int16_t) test_dma_got[0], 6236.0) < 0.3);
+    CHECK(test_dma_got[1] == 0);
+    record_sample(0x00, 0x40, 0x08);
+    CHECK(test_dma_got[0] == 0);
+    CHECK(off_card((int16_t) test_dma_got[1], 5965.0) < 0.3);
+
+    /* the ADC's gain: 1.5 dB a code, and the limit of its 16 bits */
+    record_sample(0xc1, 0xc1, 0x08);
+    CHECK(off_card((int16_t) test_dma_got[0], 6236.0 * pow(10.0, 1.48 / 20.0)) < 0.3);
+    record_sample(0xc4, 0xc4, 0x08);
+    CHECK(off_card((int16_t) test_dma_got[0], 6236.0 * pow(10.0, 6.03 / 20.0)) < 0.3);
+    record_sample(0xc8, 0xc8, 0x08);
+    CHECK(off_card((int16_t) test_dma_got[0], 6236.0 * pow(10.0, 12.11 / 20.0)) < 0.3);
+    record_sample(0xcf, 0xcf, 0x08);
+    CHECK((int16_t) test_dma_got[0] == 32767);
+    test_aux1[0] = test_aux1[1] = -6320.0;
+    record_sample(0xcf, 0xcf, 0x08);
+    CHECK((int16_t) test_dma_got[0] == -32768);
+    test_aux1[0] = 6320.0;
+    test_aux1[1] = 5920.0;
+
+    /* the output attenuation (I25/I27, mode 3) is after the mixer's output */
+    set_mode(3);
+    wr(25, 0x9f, 0);
+    wr(27, 0x9f, 0);
+    record_sample(0xc0, 0xc0, 0x08);
+    CHECK(off_card((int16_t) test_dma_got[0], 6236.0) < 0.3);
+    wr(25, 0x00, 0);
+    wr(27, 0x00, 0);
+    set_mode(2);
+
+    /* the DAC is in the mixer's output, after its attenuation (I6/I7), and
+       not on AUX1: the card's levels against the sine's own are -0.08 dB,
+       and -12.16 dB with I6/I7 = 08h */
+    wr(6, 0x00, 0);
+    wr(7, 0x00, 0);
+    CHECK(play_byte(0x5b, 0x3100) == 0x3100);
+    wr(28, 0x50, 1);
+    ad1848_write(0, 0x00, &codec);
+    record_sample(0xc0, 0xc0, 0x88);
+    CHECK(off_card((int16_t) test_dma_got[0], 12544.0 * pow(10.0, -0.08 / 20.0)) < 0.3);
+    record_sample(0xc0, 0xc0, 0x08);
+    CHECK(off_card((int16_t) test_dma_got[0], 12544.0 + 6236.0) < 0.3);
+    record_sample(0x40, 0x40, 0x88);
+    CHECK(off_card((int16_t) test_dma_got[0], 6258.0) < 0.3);
+    wr(6, 0x08, 0);
+    wr(7, 0x08, 0);
+    (void) play_byte(0x5b, 0x3100);
+    record_sample(0xc0, 0xc0, 0x88);
+    CHECK(off_card((int16_t) test_dma_got[0], 12544.0 * pow(10.0, -12.16 / 20.0)) < 0.3);
+    wr(6, 0x80, 0);
+    wr(7, 0x80, 0);
+    (void) play_byte(0x5b, 0x3100);
+    record_sample(0xc0, 0xc0, 0x88);
+    CHECK(test_dma_got[0] == 0);
+
+    /* a mono recording is the left side */
+    wr(28, 0x40, 1);
+    ad1848_write(0, 0x00, &codec);
+    test_aux1[0] = 8067.0;
+    test_aux1[1] = 0.0;
+    record_sample(0x40, 0x40, 0x08);
+    CHECK(test_dma_count == 1);
+    CHECK((int16_t) test_dma_got[0] == 8067);
+    test_aux1[0] = 0.0;
+    test_aux1[1] = 8237.0;
+    record_sample(0x40, 0x40, 0x08);
+    CHECK(test_dma_count == 1);
+    CHECK(test_dma_got[0] == 0);
+
+    wr(9, 0x00, 0);
+    codec.aux1_in = NULL;
+    ad1848_setdma(&codec, 0);
+    ad1848_setdma2(&codec, 0);
+    put_back();
+}
+
 int
 main(void)
 {
@@ -457,6 +619,7 @@ main(void)
     interwave_modes();
     interwave_filter();
     interwave_formats();
+    interwave_recording();
 
     printf("%u checks, %u failures\n", checks, failures);
 

@@ -59,6 +59,7 @@ ad1848_log(const char *fmt, ...)
 
 static int    ad1848_vols_7bits[128];
 static double ad1848_vols_5bits_aux_gain[32];
+static double ad1848_adc_gain[16];
 
 /* Borrowed from ffmpeg. */
 static const int8_t adpcm_index_table[16] = {
@@ -1116,6 +1117,38 @@ ad1848_record_resync(ad1848_t *ad1848)
     }
 }
 
+/* What the ADC hears of the board itself, on a board that says what is on
+   AUX1. A side on AUX1 (I0/I1 bits 7-6 = 01) takes that input ahead of its
+   gain and mute (I2/I3). A side on the mixer's output (11) takes what the
+   mixer plays, ahead of the output attenuation: AUX1 after its gain and the
+   DAC after its attenuation (I6/I7). The ADC's gain (1.5 dB a code) follows.
+   A real UltraSound PnP, whose synthesizer is on AUX1, records a number of
+   the synthesizer or of the DAC as the same number that way. The sides on
+   the line input and the microphone have the host's samples already. */
+static void
+ad1848_record_own(ad1848_t *ad1848)
+{
+    int16_t *frame = &ad1848->record_buffer[ad1848->record_pos_read];
+    double   aux[2];
+    double   gain[2];
+
+    if (!((ad1848->regs[0] | ad1848->regs[1]) & 0x40))
+        return;
+
+    ad1848->aux1_in(ad1848->aux1_priv, &aux[0], &aux[1]);
+    ad1848_get_input_gain(ad1848, AD1848_AUX1, &gain[0], &gain[1]);
+    for (int ch = 0; ch < 2; ch++) {
+        double val = aux[ch];
+
+        if (!(ad1848->regs[ch] & 0x40))
+            continue;
+        if (ad1848->regs[ch] & 0x80)
+            val = (val * gain[ch]) + (double) (ch ? ad1848->out_r : ad1848->out_l);
+        val *= ad1848_adc_gain[ad1848->regs[ch] & 0x0f];
+        frame[ch] = (val < -32768.0) ? -32768 : ((val > 32767.0) ? 32767 : (int16_t) lrint(val));
+    }
+}
+
 static void
 ad1848_input_poll(void *priv)
 {
@@ -1135,6 +1168,8 @@ ad1848_input_poll(void *priv)
         const int diff = (int) (int16_t) (ad1848->record_pos_write_mic - ad1848->record_pos_read);
         if ((diff <= 0) || (diff > AD1848_REC_MAX_MARGIN))
             ad1848_record_resync(ad1848);
+        if (ad1848->aux1_in != NULL)
+            ad1848_record_own(ad1848);
 
         switch (rec_format) {
             case 0x00: /* Mono, 8-bit PCM */
@@ -1935,6 +1970,10 @@ ad1848_init(ad1848_t *ad1848, uint8_t type)
 
         ad1848_vols_5bits_aux_gain[c] = (attenuation * 65536);
     }
+
+    /* the ADC's gain: 0 to +22.5 dB in 1.5 dB steps */
+    for (c = 0; c < 16; c++)
+        ad1848_adc_gain[c] = pow(10.0, (1.5 * (double) c) / 20.0);
 
     ad1848->type = type;
 

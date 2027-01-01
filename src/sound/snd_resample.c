@@ -70,6 +70,47 @@ sound_resample_init(void)
     }
 }
 
+void
+sound_resample_design(float *fir, const int taps, const double fc)
+{
+    const double beta = 8.0;
+
+    for (int p = 0; p <= SOUND_RESAMPLE_STEPS; p++) {
+        float *row = &fir[p * taps];
+        double sum = 0.0;
+
+        for (int t = 0; t < taps; t++) {
+            const double d = (double) t - (double) (taps / 2 - 1) - ((double) p / SOUND_RESAMPLE_STEPS);
+            const double w = d / (double) (taps / 2);
+            const double s = (d == 0.0) ? 1.0 : sin(2.0 * M_PI * fc * d) / (2.0 * M_PI * fc * d);
+
+            row[t] = (fabs(w) < 1.0) ? (float) (s * bessel_i0(beta * sqrt(1.0 - w * w))) : 0.0f;
+            sum += (double) row[t];
+        }
+        for (int t = 0; t < taps; t++)
+            row[t] = (float) ((double) row[t] / sum);
+    }
+}
+
+float
+sound_resample_with(const float *fir, const int taps, const float *hist, const double phase)
+{
+    const double pf = phase * SOUND_RESAMPLE_STEPS;
+    const int    p  = (pf < SOUND_RESAMPLE_STEPS - 1) ? (int) pf : SOUND_RESAMPLE_STEPS - 1;
+    const float  m  = (float) (pf - p);
+    const float *c0 = &fir[p * taps];
+    const float *c1 = c0 + taps;
+    float        v0 = 0.0f;
+    float        v1 = 0.0f;
+
+    for (int t = 0; t < taps; t++) {
+        v0 += hist[t] * c0[t];
+        v1 += hist[t] * c1[t];
+    }
+
+    return v0 + (v1 - v0) * m;
+}
+
 float
 sound_resample_at(const float *hist, double phase)
 {

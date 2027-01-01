@@ -2793,10 +2793,15 @@ interwave_effects(void)
 
 /* The InterWave's synthesizer goes into its codec where the AUX1 pins are,
    when I17 bit 1 of the codec says so: with the bit clear a real UltraSound
-   PnP has nothing of it on its line output (86 dB down). */
+   PnP has nothing of it on its line output (86 dB down), nor in a recording
+   of the codec's AUX1 input or of its mixer's output. */
 static void
 interwave_synth_switch(void)
 {
+    double   aux_l;
+    double   aux_r;
+    uint64_t was;
+
     card_reset();
     port_out(0x200, 0x08);
     card_is_interwave();
@@ -2812,9 +2817,69 @@ interwave_synth_switch(void)
     gus->ad1848.regs[17] = 0x00;
     CHECK(level_of(0, 0x40, 0x400) == 0);
 
-    gus->dac_direct      = 1;
-    gus->iw_bank_mask[0] = 0;
-    gus->type            = GUS_CLASSIC;
+    /* the ADC's side of it, at the frame rate: the synthesizer's words as
+       they are */
+    gus->ad1848.timer_latch = gus->samp_latch;
+    gus->ad1848.iw_mode3    = 0;
+    gus->out_l              = 1000;
+    gus->out_r              = -2000;
+    gus_iw_aux1_frame(gus);
+    gus_iw_aux1_in(gus, &aux_l, &aux_r);
+    CHECK((aux_l == 0.0) && (aux_r == 0.0));
+    gus->ad1848.regs[17] = 0x02;
+    gus_iw_aux1_in(gus, &aux_l, &aux_r);
+    CHECK((aux_l == 1000.0) && (aux_r == -2000.0));
+
+    /* A recording at half the frame rate, 22.05 kHz: the card's ADC against
+       the same tones recorded at 44.1 kHz, at these fractions of the record
+       rate. What is above half of it would fold into the recording. */
+    was                     = tsc;
+    tsc                     = gus->samp_timer.ts_integer;
+    gus->ad1848.timer_latch = 2 * gus->samp_latch;
+    for (int tone = 0; tone < 7; tone++) {
+        static const double of_rate[7] = { 0.0, 0.25, 0.406, 0.45, 0.494, 0.55, 0.672 };
+        static const double card_db[7] = { 0.0, -0.1, 0.0, 0.1, -3.6, -83.0, -64.0 };
+        double              sum        = 0.0;
+        double              db;
+
+        /* 1000 frames hold a whole number of periods of each */
+        for (int n = 0; n < 2000; n++) {
+            gus->out_l = gus->out_r = (int32_t) lrint(10000.0 * cos(M_PI * of_rate[tone] * (double) n));
+            gus_iw_aux1_frame(gus);
+            gus_iw_aux1_in(gus, &aux_l, &aux_r);
+            if (n >= 1000)
+                sum += aux_l * aux_l;
+        }
+        db = 10.0 * log10(((tone == 0) ? 1.0 : 2.0) * (sum / 1000.0) / 1e8);
+        if (card_db[tone] < -60.0)
+            CHECK(db < -60.0);
+        else
+            CHECK(fabs(db - card_db[tone]) < ((tone == 4) ? 2.5 : 0.5));
+    }
+
+    /* between two frames the ADC gets what lies between their words: a ramp
+       of 10 a frame, a quarter, a half and all of a frame on */
+    for (int n = 0; n < 2000; n++) {
+        gus->out_l = gus->out_r = 10 * n;
+        gus_iw_aux1_frame(gus);
+    }
+    for (int quarter = 0; quarter <= 4; quarter++) {
+        double at_start;
+
+        tsc = gus->samp_timer.ts_integer - (gus->frame_latch >> 32);
+        gus_iw_aux1_in(gus, &at_start, &aux_r);
+        tsc = gus->samp_timer.ts_integer - (((4 - quarter) * (gus->frame_latch >> 32)) / 4);
+        gus_iw_aux1_in(gus, &aux_l, &aux_r);
+        CHECK(fabs((aux_l - at_start) - (2.5 * (double) quarter)) < 0.1);
+    }
+    tsc = was;
+
+    gus->out_l = gus->out_r = 0;
+    gus->ad1848.regs[17]    = 0x00;
+    gus->ad1848.timer_latch = 0;
+    gus->dac_direct         = 1;
+    gus->iw_bank_mask[0]    = 0;
+    gus->type               = GUS_CLASSIC;
     card_reset();
     run_frames(200);
 }

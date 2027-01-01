@@ -31,4 +31,14 @@ extern void sound_resample_init(void);
    same or a higher rate. */
 extern float sound_resample_at(const float *hist, double phase);
 
+/* The same with a filter of the caller's: taps input samples long (an even
+   number), with its cut-off at fc cycles per input sample, for a conversion
+   to a lower rate (fc: half the output rate over the input rate). The filter
+   is level to 2.5 / taps below fc and has 80 dB less from 2.5 / taps above
+   it. fir has room for (SOUND_RESAMPLE_STEPS + 1) * taps coefficients. */
+#define SOUND_RESAMPLE_STEPS 32
+
+extern void  sound_resample_design(float *fir, int taps, double fc);
+extern float sound_resample_with(const float *fir, int taps, const float *hist, double phase);
+
 #endif /*SOUND_SND_RESAMPLE_H*/

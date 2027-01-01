@@ -387,6 +387,16 @@ typedef struct gus_t {
     double  record_aa_a2_mic;
     double  record_aa_z1_mic[2];
     double  record_aa_z2_mic[2];
+
+    /* The InterWave's synthesizer on its codec's AUX1 input, for the ADC. */
+#define GUS_AUX1_TAPS 512    /* the longest filter: a record rate a tenth of the frame rate */
+    uint64_t aux1_rec_latch; /* the record and frame periods the filter is for */
+    uint64_t aux1_frame_latch;
+    int      aux1_kept; /* the words are kept: the codec records */
+    int      aux1_taps; /* 0: the ADC gets the words as they are */
+    int      aux1_pos;
+    float    aux1_hist[2][2 * GUS_AUX1_TAPS]; /* per side, each word written twice */
+    float    aux1_fir[(SOUND_RESAMPLE_STEPS + 1) * GUS_AUX1_TAPS];
     int16_t record_buffer[0x10000];
 
     /* GUS PnP */
@@ -3623,6 +3633,8 @@ gus_iw_lfo_frame(gus_t *gus)
 
 static void gus_iw_frame(gus_t *gus);
 
+static void gus_iw_aux1_frame(gus_t *gus);
+
 void
 gus_poll_wave(void *priv)
 {
@@ -3652,12 +3664,18 @@ gus_poll_wave(void *priv)
        first frame after that is frame 0 */
     gus->frame = (gus->reset & 1) ? (gus->frame + 1) : UINT32_MAX;
 
-    if ((gus->reset & 3) != 3)
-        return;
-    if (gus->type != GUS_INTERWAVE)
-        gus_gf1_frame(gus);
-    else
-        gus_iw_frame(gus);
+    if ((gus->reset & 3) == 3) {
+        if (gus->type != GUS_INTERWAVE)
+            gus_gf1_frame(gus);
+        else
+            gus_iw_frame(gus);
+    }
+    if (gus->type == GUS_INTERWAVE) {
+        if (gus->ad1848.rec_enable)
+            gus_iw_aux1_frame(gus);
+        else
+            gus->aux1_kept = 0;
+    }
 }
 
 /* The InterWave's frame. Voices at rest are kept as on the GF1
@@ -4006,6 +4024,92 @@ iw_record_aa_step(ad1848_t *ad1848, int ch, double x)
     ad1848->record_aa_z2_mic[ch] = (ad1848->record_aa_b2_mic * x) - (ad1848->record_aa_a2_mic * y);
 
     return y;
+}
+
+/* The InterWave's synthesizer goes into the codec where the AUX1 pins are
+   (I17 bit 1), and the codec's ADC can record it there or from the mixer's
+   output. These are its words for the ADC, frame by frame. The ADC has a
+   filter of its own: a real UltraSound PnP records tones level to 0.45 of
+   the record rate, 3.6 dB down at 0.494 of it and 80 dB down from 0.55 on
+   (AMD's data sheet: passband to 0.45, stopband from 0.55). So at a record
+   rate below the frame rate the words go through a filter of that shape on
+   their way; at a higher one they are interpolated as for the sound source;
+   at the frame rate the ADC gets them as they are. */
+static void
+gus_iw_aux1_frame(gus_t *gus)
+{
+    /* kept while the codec records only: nothing of an earlier recording is
+       in the filter when one starts */
+    if (!gus->aux1_kept) {
+        memset(gus->aux1_hist, 0x00, sizeof(gus->aux1_hist));
+        gus->aux1_kept = 1;
+    }
+    gus->aux1_hist[0][gus->aux1_pos] = gus->aux1_hist[0][gus->aux1_pos + GUS_AUX1_TAPS] = (float) gus->out_l;
+    gus->aux1_hist[1][gus->aux1_pos] = gus->aux1_hist[1][gus->aux1_pos + GUS_AUX1_TAPS] = (float) gus->out_r;
+
+    gus->aux1_pos = (gus->aux1_pos + 1) % GUS_AUX1_TAPS;
+}
+
+/* The filter for the record and frame rates of now. */
+static void
+gus_iw_aux1_filter(gus_t *gus)
+{
+    const uint64_t rec = gus->ad1848.iw_mode3 ? gus->ad1848.rec_timer_latch : gus->ad1848.timer_latch;
+
+    if ((rec != gus->aux1_rec_latch) || (gus->samp_latch != gus->aux1_frame_latch)) {
+        /* the record rate over the frame rate */
+        const double ratio = (rec != 0) ? ((double) gus->samp_latch / (double) rec) : 1.0;
+
+        gus->aux1_rec_latch   = rec;
+        gus->aux1_frame_latch = gus->samp_latch;
+        if ((rec == gus->samp_latch) || (rec == 0))
+            gus->aux1_taps = 0;
+        else if (ratio > 1.0) {
+            gus->aux1_taps = SOUND_RESAMPLE_TAPS;
+            sound_resample_design(gus->aux1_fir, gus->aux1_taps, 20500.0 / 44100.0);
+        } else {
+            /* a tenth of the record rate from level to nothing */
+            gus->aux1_taps = 2 * (int) ceil(25.0 / ratio);
+            if (gus->aux1_taps > GUS_AUX1_TAPS)
+                gus->aux1_taps = GUS_AUX1_TAPS;
+            sound_resample_design(gus->aux1_fir, gus->aux1_taps, 0.5 * ratio);
+        }
+    }
+}
+
+/* What is on the codec's AUX1 input now, for its ADC: a word of the
+   synthesizer is the same number in a recording of a real UltraSound PnP. */
+static void
+gus_iw_aux1_in(void *priv, double *l, double *r)
+{
+    gus_t *gus = (gus_t *) priv;
+    double at  = 1.0;
+    int    from;
+
+    *l = *r = 0.0;
+    if (!(gus->ad1848.regs[17] & 0x02))
+        return;
+
+    gus_iw_aux1_filter(gus);
+    /* the last aux1_taps words, the oldest first */
+    from = gus->aux1_pos + GUS_AUX1_TAPS - gus->aux1_taps;
+    if (gus->aux1_taps == 0) {
+        *l = (double) gus->aux1_hist[0][gus->aux1_pos + GUS_AUX1_TAPS - 1];
+        *r = (double) gus->aux1_hist[1][gus->aux1_pos + GUS_AUX1_TAPS - 1];
+        return;
+    }
+
+    /* how far the frame of the newest word has got */
+    if (gus->frame_latch != 0) {
+        const uint128_t due = ((uint128_t) gus->samp_timer.ts_integer << 32) | gus->samp_timer.ts_frac;
+        const uint128_t now = timer_get_now_u64();
+
+        at = (due > now) ? (1.0 - ((double) (due - now) / (double) gus->frame_latch)) : 1.0;
+        if (at < 0.0)
+            at = 0.0;
+    }
+    *l = (double) sound_resample_with(gus->aux1_fir, gus->aux1_taps, &gus->aux1_hist[0][from], at);
+    *r = (double) sound_resample_with(gus->aux1_fir, gus->aux1_taps, &gus->aux1_hist[1][from], at);
 }
 
 static void
@@ -5354,6 +5458,8 @@ gus_pnp_init(const device_t *info)
     sound_source_set_label(gus->src_codec, "Codec");
     gus->ad1848.clock = sound_source_get_pos_ptr(gus->src_codec);
     ad1848_set_source(&gus->ad1848, gus->src_codec);
+    gus->ad1848.aux1_in   = gus_iw_aux1_in;
+    gus->ad1848.aux1_priv = gus;
     sound_in_add_split_handler(iw_put_buffer, gus);
     sound_in_start_input();
 
