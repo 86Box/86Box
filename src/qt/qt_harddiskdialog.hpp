@@ -49,6 +49,7 @@ private:
     Ui::HarddiskDialog *ui;
     bool                existingImageDialog;
     bool                fileReady_ = false;
+    bool                sasiBlocked_ = false;
     bool                restoreDefaultFormatAfterSasi = false;
     uint32_t            existingSectorSize_ = 512;
 

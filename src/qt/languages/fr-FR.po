@@ -1035,6 +1035,12 @@ msgstr "Les images à secteurs de 256 octets ne sont proposées que sur les mach
 msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
 msgstr "Le PC-9801-27 utilise des secteurs de 256 octets pour les disques durs SASI"
 
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nConvert this image to a %u MB SASI disk with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr ""
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nUse the existing %u MB SASI copy with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr ""
+
 msgid "Image creation on this interface uses 512-byte sectors"
 msgstr "La création d'images sur cette interface utilise des secteurs de 512 octets"
 

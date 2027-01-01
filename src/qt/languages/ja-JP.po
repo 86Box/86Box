@@ -1036,6 +1036,12 @@ msgstr "256バイトセクターのイメージはPC-98マシンでのみ利用�
 msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
 msgstr "PC-9801-27はSASIハードディスクに256バイトセクターを使用します"
 
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nConvert this image to a %u MB SASI disk with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr "PC-9801-27はSASIハードディスクに256バイトセクターを使用します。次のディスクイメージは現在の構成のままでは使用できません。\n%s\n\nこのイメージを%u MBのSASIハードディスク用に変換し、コピーを作成しますか？\n%s\n\n86Boxはコピーのパスを仮想マシンの設定に保存し、次回以降の起動時にもこのコピーを使用します。書き込みはすべてコピーに対して行われ、元のイメージは変更されません。「いいえ」を選択すると、このハードディスクは接続されません。"
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nUse the existing %u MB SASI copy with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr "PC-9801-27はSASIハードディスクに256バイトセクターを使用します。次のディスクイメージは現在の構成のままでは使用できません。\n%s\n\n変換済みのコピー（%u MB）を使用しますか？\n%s\n\n86Boxはコピーのパスを仮想マシンの設定に保存し、次回以降の起動時にもこのコピーを使用します。書き込みはすべてコピーに対して行われ、元のイメージは変更されません。「いいえ」を選択すると、このハードディスクは接続されません。"
+
 msgid "Image creation on this interface uses 512-byte sectors"
 msgstr "このインターフェースでのイメージ作成には512バイトセクターを使用します"
 

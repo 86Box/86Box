@@ -218,6 +218,23 @@ load_sasi_slot(const char *path)
     CHECK(hdd_image_load(0) == 1);
 }
 
+static int      allow_import = 1;
+static unsigned import_prompts;
+
+static int
+confirm_import(const char *source, const char *output, unsigned dip, int reuse)
+{
+    import_prompts++;
+    CHECK(!strncmp(output, source, strlen(source)));
+    CHECK(!strcmp(output + strlen(source), ".sasi.hdi"));
+    FILE *f = fopen(output, "rb");
+    CHECK((f != NULL) == reuse);
+    if (f)
+        fclose(f);
+    CHECK(pc98_sasi_dip_capacity(dip) != 0);
+    return allow_import;
+}
+
 static void
 regressions(void)
 {
@@ -260,7 +277,17 @@ regressions(void)
     }
 
     fixture(source, 512, 17, 4, 0, 1);
-    CHECK(pc98_sasi_prepare_image(source, prepared, sizeof(prepared), error, sizeof(error)) == 1);
+    /* Refusing must leave both the filesystem and the attachment untouched. */
+    allow_import = 0;
+    CHECK(pc98_sasi_prepare_image(source, prepared, sizeof(prepared), error, sizeof(error), confirm_import) == PC98_SASI_IMPORT_CANCELLED);
+    CHECK(import_prompts == 1 && !prepared[0] && !error[0]);
+    CHECK(fopen("pc98-source.hdi.sasi.hdi", "rb") == NULL);
+    CHECK(pc98_sasi_prepare_image(source, prepared, 4, error, sizeof(error), confirm_import) < 0);
+    CHECK(import_prompts == 1 && !prepared[0]);
+
+    allow_import = 1;
+    CHECK(pc98_sasi_prepare_image(source, prepared, sizeof(prepared), error, sizeof(error), confirm_import) == 1);
+    CHECK(import_prompts == 2);
     CHECK(hdd_image_probe(prepared, &dst) == HDD_IMAGE_OK);
     CHECK(dst.sector_size == 256);
     uint8_t data[256], back[256];
@@ -269,7 +296,17 @@ regressions(void)
     CHECK(hdd_image_sasi_write(0, 5000, 1, 33, data));
     hdd_image_close(0);
 
-    CHECK(pc98_sasi_prepare_image(source, prepared, sizeof(prepared), error, sizeof(error)) == 1);
+    /* Booting the saved path is native. Selecting the original again must
+     * ask before switching to the previously modified copy. */
+    char next_path[sizeof(prepared)];
+    CHECK(pc98_sasi_prepare_image(prepared, next_path, sizeof(next_path), error, sizeof(error), confirm_import) == 0);
+    CHECK(import_prompts == 2 && !next_path[0]);
+    allow_import = 0;
+    CHECK(pc98_sasi_prepare_image(source, prepared, sizeof(prepared), error, sizeof(error), confirm_import) == PC98_SASI_IMPORT_CANCELLED);
+    CHECK(import_prompts == 3 && !prepared[0]);
+    allow_import = 1;
+    CHECK(pc98_sasi_prepare_image(source, prepared, sizeof(prepared), error, sizeof(error), confirm_import) == 1);
+    CHECK(import_prompts == 4);
     load_sasi_slot(prepared);
     CHECK(hdd_image_sasi_read(0, 5000, 1, 33, back) && !memcmp(data, back, sizeof(data)));
     hdd_image_close(0);
@@ -278,7 +315,8 @@ regressions(void)
     CHECK(f != NULL);
     CHECK(fseek(f, 4096 + 9000, SEEK_SET) == 0 && fputc(0x42, f) != EOF);
     CHECK(fclose(f) == 0);
-    CHECK(pc98_sasi_prepare_image(source, prepared, sizeof(prepared), error, sizeof(error)) < 0);
+    CHECK(pc98_sasi_prepare_image(source, prepared, sizeof(prepared), error, sizeof(error), confirm_import) < 0);
+    CHECK(import_prompts == 4);
     CHECK(strstr(error, "different source") != NULL);
     load_sasi_slot("pc98-source.hdi.sasi.hdi");
     CHECK(hdd_image_sasi_read(0, 5000, 1, 33, back) && !memcmp(data, back, sizeof(data)));
@@ -293,7 +331,7 @@ regressions(void)
     CHECK(fseek(f, 4096 + 4, SEEK_SET) == 0 && fwrite("BOOT", 1, 4, f) == 4);
     CHECK(fclose(f) == 0);
     CHECK(hdd_image_probe(source, &src) == HDD_IMAGE_OK);
-    CHECK(pc98_sasi_prepare_image(source, prepared, sizeof(prepared), error, sizeof(error)) == 1);
+    CHECK(pc98_sasi_prepare_image(source, prepared, sizeof(prepared), error, sizeof(error), confirm_import) == 1);
     CHECK(hdd_image_probe(prepared, &dst) == HDD_IMAGE_OK);
     compare_volume(source, &src, prepared, &dst, 0, 0);
     f = fopen(prepared, "rb");
@@ -362,7 +400,7 @@ regressions(void)
     const char *autocreate = "pc98-autocreate.hdi";
     remove(autocreate);
     CHECK(pc98_sasi_import_image(autocreate, output, error, sizeof(error)) < 0);
-    CHECK(pc98_sasi_prepare_image(autocreate, prepared, sizeof(prepared), error, sizeof(error)) == 0);
+    CHECK(pc98_sasi_prepare_image(autocreate, prepared, sizeof(prepared), error, sizeof(error), NULL) == 0);
     memset(hdd, 0, sizeof(hdd));
     hdd_image_init();
     hdd[0].bus_type     = HDD_BUS_SASI;
@@ -552,7 +590,7 @@ sasi_protocol_regressions(void)
         params.spt         = 33u;
         params.sector_size = 256u;
         CHECK(hdd_image_create(&params) == HDD_IMAGE_OK);
-        CHECK(pc98_sasi_prepare_image(p, prep, sizeof(prep), err, sizeof(err)) == 0);
+        CHECK(pc98_sasi_prepare_image(p, prep, sizeof(prep), err, sizeof(err), NULL) == 0);
         remove(p);
     }
 
@@ -815,7 +853,7 @@ sasi_protocol_regressions(void)
         CHECK(fwrite(phys_nz, 1, sizeof(phys_nz), pf) == sizeof(phys_nz));
         CHECK(fclose(pf) == 0);
 
-        CHECK(pc98_sasi_prepare_image(pad_path, prep, sizeof(prep), err, sizeof(err)) == 0);
+        CHECK(pc98_sasi_prepare_image(pad_path, prep, sizeof(prep), err, sizeof(err), NULL) == 0);
         load_sasi_slot(pad_path);
         CHECK(hdd_image_sasi_blocks(0, 33u) == 153u * 4u * 33u);
         hdd_image_close(0);
@@ -830,7 +868,7 @@ main(int argc, char **argv)
         char             error[256];
         char             prepared[4096];
         hdd_image_info_t info;
-        const int        res = pc98_sasi_prepare_image(argv[1], prepared, sizeof(prepared), error, sizeof(error));
+        const int        res = pc98_sasi_prepare_image(argv[1], prepared, sizeof(prepared), error, sizeof(error), confirm_import);
         if (res < 0) {
             fprintf(stderr, "%s\n", error);
             return 1;

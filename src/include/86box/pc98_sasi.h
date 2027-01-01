@@ -309,8 +309,15 @@ void    pc98_sasi_data_out(pc98_sasi_t *s, uint8_t val); /* 80h write */
 /* PC-98 MS-DOS media import for the PC-9801-27's fixed 33x256 layout. */
 int pc98_sasi_import_image(const char *source_path, const char *output_path,
                            char *error, size_t error_size);
+/* Ask before switching from the configured image to a new or existing copy.
+ * A declined import must not fall through to attaching the original. */
+#define PC98_SASI_IMPORT_CANCELLED (-2)
+typedef int (*pc98_sasi_confirm_t)(const char *source, const char *output, unsigned dip, int reuse);
 int pc98_sasi_prepare_image(const char *path, char *out_path, size_t out_size,
-                            char *error, size_t error_size);
+                            char *error, size_t error_size, pc98_sasi_confirm_t confirm);
+/* Use the same confirmation for the settings dialog and controller startup. */
+int pc98_sasi_prepare_attachment(const char *path, char *out_path, size_t out_size,
+                                 char *error, size_t error_size);
 
 #ifdef __cplusplus
 }

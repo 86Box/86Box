@@ -168,6 +168,13 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
                             tr("QCOW2 image") % util::DlgFilter({ "qcow2" }, true),
                             tr("Differencing QCOW2 image") % util::DlgFilter({ "qcow2" }, true) });
 
+    /* Editing a path invalidates the previous probe. A new image needs only
+       a name, while an existing image must pass the probe below. */
+    connect(ui->fileField, &FileField::fileTextEntered, this, [this](const QString &path) {
+        fileReady_ = !existingImageDialog && !path.isEmpty();
+        updateOkButton();
+    });
+
     if (existing) {
         ui->fileField->setFilter(tr("Hard disk images") % util::DlgFilter({ "hd?", "nhd", "thd", "slh", "im?", "vhd", "qcow2", "qcow" }) % tr("All files") % util::DlgFilter({ "*" }, true));
 
@@ -188,18 +195,12 @@ HarddiskDialog::HarddiskDialog(bool existing, QWidget *parent)
         setWindowTitle(tr("Add New Hard Disk"));
         ui->fileField->setCreateFile(true);
 
-        // Enable the OK button as long as the filename length is non-zero and a channel is available
-        connect(ui->fileField, &FileField::fileTextEntered, this, [this] {
-            fileReady_ = (this->fileName().length() > 0);
-            updateOkButton();
-        });
-
-        connect(ui->fileField, &FileField::fileSelected, this, [this] {
+        connect(ui->fileField, &FileField::fileSelected, this, [this](const QString &, bool precheck) {
+            if (precheck)
+                return;
             int filter = filters.indexOf(ui->fileField->selectedFilter());
             if (filter > -1)
                 ui->comboBoxFormat->setCurrentIndex(filter);
-            fileReady_ = true;
-            updateOkButton();
         });
         // Set the default format to Dynamic-size VHD. Do it last after everything is set up
         // so the currentIndexChanged signal can do what is needed
@@ -553,11 +554,16 @@ HarddiskDialog::recalcSelection()
 void
 HarddiskDialog::onExistingFileSelected(const QString &fileName, bool precheck)
 {
-    QByteArray       fileNameUtf8 = fileName.toUtf8();
-    hdd_image_info_t info         = {};
-
     fileReady_ = false;
     updateOkButton();
+    if (fileName.isEmpty())
+        return;
+
+    /* A modal prompt can finish editing the path and emit fileSelected again. */
+    const QSignalBlocker blocker(ui->fileField);
+    const QByteArray     fileNameUtf8 = fileName.toUtf8();
+    hdd_image_info_t     info         = {};
+
     ui->lineEditSectorSize->setText(QStringLiteral("512"));
     ui->lineEditSectorSize->setEnabled(false);
 
@@ -595,6 +601,20 @@ HarddiskDialog::onExistingFileSelected(const QString &fileName, bool precheck)
         return;
     }
 
+    if (info.sector_size == 256 && HDD_IMAGE_IS_PC98_NATIVE(info.type)) {
+        const int sasiIndex = ui->comboBoxBus->findData(HDD_BUS_SASI);
+        if (sasiIndex >= 0)
+            ui->comboBoxBus->setCurrentIndex(sasiIndex);
+    }
+
+    sasiBlocked_ = false;
+    if (bus() == HDD_BUS_SASI && HDD_IMAGE_IS_PC98_NATIVE(info.type)) {
+        QString path = fileName;
+        sasiBlocked_ = !Harddrives::prepareSasiImage(this, path, info);
+        if (path != fileName)
+            ui->fileField->setFileName(path);
+    }
+
     const uint32_t sector_size = info.sector_size;
     const uint32_t sectors     = info.spt;
     const uint32_t heads       = info.heads;
@@ -605,11 +625,6 @@ HarddiskDialog::onExistingFileSelected(const QString &fileName, bool precheck)
         return;
     }
 
-    if (sector_size == 256 && HDD_IMAGE_IS_PC98_NATIVE(info.type)) {
-        const int sasiIndex = ui->comboBoxBus->findData(HDD_BUS_SASI);
-        if (sasiIndex >= 0)
-            ui->comboBoxBus->setCurrentIndex(sasiIndex);
-    }
     if (!sectors || !heads || !cylinders || (sectors > max_sectors) || (heads > max_heads) || (cylinders > max_cylinders)) {
         QMessageBox::critical(this, tr("Unable to read file"), tr("Failed to read the disk image.") % QChar(' ') % tr("Make sure the file exists and is readable."));
         return;
@@ -682,8 +697,8 @@ HarddiskDialog::recalcSize()
     const uint64_t size = static_cast<uint64_t>(cylinders_) * heads_ * sectors_ * sector_size;
     /* SASI drive geometries are just below their nominal size in MiB;
      * truncating 5 MB to "4 MB" makes the selected class misleading. */
-    const bool sasi256 = !existingImageDialog && IS_ARCH(harddiskDialogMachine(), MACHINE_PC98) &&
-                         (bus() == HDD_BUS_SASI) && (imageFormat() == IMG_FMT_HDI) &&
+    const bool sasi256 = IS_ARCH(harddiskDialogMachine(), MACHINE_PC98) &&
+                         (bus() == HDD_BUS_SASI) && (existingImageDialog || imageFormat() == IMG_FMT_HDI) &&
                          (sector_size == 256u);
     const uint64_t shownMiB = sasi256
         ? (size + 0xfffffu) >> 20
@@ -752,7 +767,7 @@ HarddiskDialog::on_comboBoxBus_currentIndexChanged(int index)
             if (existingImageDialog) {
                 /* Existing SASI attachments may be 256-byte images with
                  * alternate cylinders (up to 665) or 512-byte HDI/NHD images
-                 * destined for automatic SASI import. */
+                 * that may need SASI conversion. */
                 max_sectors   = 255;
                 max_heads     = 255;
                 max_cylinders = 266305;
@@ -878,6 +893,10 @@ HarddiskDialog::on_comboBoxBus_currentIndexChanged(int index)
     }
 
     refreshSpeeds();
+    /* The user can choose the image before choosing its bus. */
+    sasiBlocked_ = false;
+    if (existingImageDialog && fileReady_ && bus() == HDD_BUS_SASI)
+        onExistingFileSelected(fileName(), true);
     updateOkButton();
 }
 
@@ -887,7 +906,7 @@ HarddiskDialog::updateOkButton()
     const int  idx    = ui->comboBoxChannel->currentIndex();
     const bool chanOk = (idx >= 0) &&
                         ui->comboBoxChannel->model()->index(idx, 0).flags().testFlag(Qt::ItemIsEnabled);
-    ui->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(fileReady_ && chanOk);
+    ui->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(fileReady_ && !sasiBlocked_ && chanOk);
 }
 
 void
@@ -1050,6 +1069,8 @@ HarddiskDialog::on_comboBoxSpeed_currentIndexChanged(int index)
 void
 HarddiskDialog::accept()
 {
+    if (!ui->buttonBox->button(QDialogButtonBox::Ok)->isEnabled() || fileName().isEmpty())
+        return;
     if (ui->fileField->createFile())
         onCreateNewFile();
     else
