@@ -2108,12 +2108,15 @@ x86_int_sw(int num)
     CPU_BLOCK_END();
 }
 
+/* INT n in V86 mode through the program's own table at linear address 0
+   (CR4.VME) */
 int
 x86_int_sw_rm(int num)
 {
     uint32_t addr;
     uint16_t new_pc;
     uint16_t new_cs;
+    uint16_t pushed;
 
     flags_rebuild();
     cycles -= timing_int;
@@ -2125,7 +2128,12 @@ x86_int_sw_rm(int num)
     if (cpu_state.abrt)
         return 1;
 
-    writememw(ss, ((SP - 2) & 0xFFFF), cpu_state.flags);
+    /* The program sees VIF as its IF, and IOPL 3, as with PUSHF; IRET takes
+       VIF back from there */
+    pushed = (cpu_state.flags & ~I_FLAG) | 0x3000;
+    if (cpu_state.eflags & VIF_FLAG)
+        pushed |= I_FLAG;
+    writememw(ss, ((SP - 2) & 0xFFFF), pushed);
 
     if (cpu_state.abrt)
         return 1;
