@@ -3567,15 +3567,21 @@ gus_gf1_ramp_frame(const gus_t *gus, const int d)
 }
 
 /* The volume is 12 bits with 10 bits below them (rcur); keep says which of
-   those the chip has. */
+   those the chip has. The GF1 keeps the new volume in its 12 bits before it
+   compares it with the ramp's end (gf1.v): a step past the end of the range
+   comes back in at the other end, and the ramp runs on (wraps). The
+   InterWave takes such a step as the end of the ramp: AMD's PLAY.EXE and
+   the module player of Gravis' Windows drivers run a voice's ramp down to a
+   start of 00h and wait for it to stop. */
 static inline __attribute__((always_inline)) int
-gus_step_ramp(gus_t *gus, const int d, const int inc, const int keep)
+gus_step_ramp(gus_t *gus, const int d, const int inc, const int keep, const int wraps)
 {
     const int vol  = gus->rcur[d] & keep;
     const int lo   = gus->rstart[d] & keep;
     const int hi   = gus->rend[d] & keep;
     const int down = !!(gus->rctrl[d] & 0x40);
-    const int next = down ? ((vol - inc) & keep) : ((vol + inc) & keep);
+    const int sum  = down ? (vol - inc) : (vol + inc);
+    const int next = wraps ? (sum & keep) : sum;
     const int past = down ? (next < lo) : (next > hi);
 
     if (gus->rctrl[d] & 3)
@@ -3609,7 +3615,7 @@ gus_gf1_step_wave(gus_t *gus, const int d)
 static int
 gus_gf1_step_ramp(gus_t *gus, const int d)
 {
-    return gus_step_ramp(gus, d, (gus->rrate[d] & 63) << 10, 0x3ffc00);
+    return gus_step_ramp(gus, d, (gus->rrate[d] & 63) << 10, 0x3ffc00, 1);
 }
 
 /* The voice IRQ, at the time the chip works on voice d. The chip holds
@@ -3996,7 +4002,7 @@ gus_iw_frame(gus_t *gus)
             if (!(gus->ctrl[d] & 3))
                 gus->cur_half[d] = (inc + gus->cur_half[d]) & 1;
             if (!(gus->rctrl[d] & 3) || (gus->rctrl[d] & 0x20))
-                ramp_end = gus_step_ramp(gus, d, gus->rfreq[d], 0x3fffff);
+                ramp_end = gus_step_ramp(gus, d, gus->rfreq[d], 0x3fffff, 0);
 
             /* a voice on the effects path adds to an accumulator or takes
                one in every frame */

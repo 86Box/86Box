@@ -1779,6 +1779,34 @@ interwave_voices(void)
     CHECK(seen);
     reg8(0x0d, 0x03);
 
+    /* A ramp whose step would leave the volume's range ends like one that
+       passes its start or end, where the GF1's runs on from the other end
+       of the range. AMD's PLAY.EXE and the module player of Gravis' Windows
+       drivers fade a voice out from FC0h to a start of 00h in steps of 63,
+       which lands on 0, and wait for the ramp to stop. (Where the volume
+       stands after a step that does not land on the end follows the ramp
+       above; that is not measured on a card at the ends of the range.) */
+    reg8(0x07, 0x00);
+    reg8(0x08, 0xff);
+    reg16(0x09, 0xfc0 << 4);
+    reg8(0x06, 0x3f);
+    reg8(0x0d, 0x40);
+    run_frames(70);
+    CHECK(rd8(0x0d) == 0x41);
+    CHECK(volume() == 0x000);
+    reg16(0x09, 0x050 << 4);
+    reg8(0x0d, 0x40);
+    run_frames(10);
+    CHECK(rd8(0x0d) == 0x41);
+    CHECK(volume() == 0x011);
+    reg16(0x09, 0xfe0 << 4);
+    reg8(0x0d, 0x00);
+    run_frames(10);
+    CHECK(rd8(0x0d) == 0x01);
+    CHECK(volume() == 0xfe0);
+    reg8(0x07, 0x10);
+    reg8(0x08, 0x15);
+
     /* At rate 1 an increment of 5 is five eighths of a step a frame: 5 after
        8 frames, where the GF1 adds 5 at once on one frame in 8. */
     reg16(0x09, 0x100 << 4);
