@@ -163,10 +163,13 @@ recalc_ad1848_filter(const int playback_freq, void *priv)
     /* The DAC's interpolation filter, as far as it reaches below half the playback rate (the host rate follows
        the playback rate). Fitted to the datasheet plots: the AD1848K is flat up to 0.46 Fs and 5 dB down at
        0.49 Fs; the CS4231A starts to fall at 0.40 Fs and is 2.5 dB down at 0.45 Fs and 8.6 dB at 0.49 Fs, a
-       gentler slope that takes a shorter window. */
+       gentler slope that takes a shorter window. The InterWave's codec has a filter of its own (AMD's data
+       sheet: passband to 0.45 Fs, stopband from 0.55 Fs), fitted to a real UltraSound PnP: level at
+       0.4375 Fs, 2.4 dB down at 0.469 Fs and 7.1 dB at 0.484 Fs. */
     const int    is_ad1848 = (ad1848->type == AD1848_TYPE_DEFAULT);
-    const double fC        = is_ad1848 ? 0.485 : 0.4725;
-    const int    taps      = is_ad1848 ? SB16_NCoef : 35;
+    const int    is_iw     = (ad1848->type == AD1848_TYPE_INTERWAVE);
+    const double fC        = is_ad1848 ? 0.485 : (is_iw ? 0.4805 : 0.4725);
+    const int    taps      = (is_ad1848 || is_iw) ? SB16_NCoef : 35;
     const int    first     = (SB16_NCoef - taps) / 2;
     int          n;
 

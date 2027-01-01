@@ -364,6 +364,45 @@ interwave_modes(void)
     put_back();
 }
 
+/* The output filter's level at a fraction of the sample rate, in dB. */
+static double
+filter_level(const double f)
+{
+    double re = 0.0;
+    double im = 0.0;
+
+    for (int n = 0; n < SB16_NCoef; n++) {
+        re += low_fir_ad1848_coef[n] * cos(2.0 * M_PI * f * (double) n);
+        im += low_fir_ad1848_coef[n] * sin(2.0 * M_PI * f * (double) n);
+    }
+
+    return 20.0 * log10(sqrt((re * re) + (im * im)));
+}
+
+/* Sines played by DMA at fractions of the sample rate, on the card's line
+   output against the lowest of them, at 5.5 to 11 kHz where its output stage
+   does not count yet. */
+static void
+interwave_filter(void)
+{
+    static const struct {
+        double f;
+        double db;
+    } card[5] = {
+        { 0.25,     0.0  },
+        { 0.375,    0.0  },
+        { 0.4375,   0.1  },
+        { 0.46875,  -2.4 },
+        { 0.484375, -7.1 }
+    };
+
+    put_back();
+    wr(8, 0x0b, 1);
+    ad1848_write(0, 0x00, &codec);
+    for (int n = 0; n < 5; n++)
+        CHECK(fabs(filter_level(card[n].f) - card[n].db) < 0.5);
+}
+
 int
 main(void)
 {
@@ -375,6 +414,7 @@ main(void)
 
     interwave_registers();
     interwave_modes();
+    interwave_filter();
 
     printf("%u checks, %u failures\n", checks, failures);
 
