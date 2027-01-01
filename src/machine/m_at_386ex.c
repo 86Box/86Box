@@ -407,32 +407,57 @@ ts3x00_cs5(void *priv, int set, int is_mem, uint32_t base, uint32_t size)
     }
 }
 
+/* How much there is in an image for the ROM card, which is then read from its start, or 0 if no ROM for it has that size. */
+static long
+ts3100_card_image_size(FILE *fp)
+{
+    const long size = (fseek(fp, 0, SEEK_END) == 0) ? ftell(fp) : 0;
+
+    rewind(fp);
+
+    return ((size >= TS3100_CARD_ROM_MIN) && (size <= TS3100_CARD_ROM_MAX) && !(size & (size - 1))) ? size : 0;
+}
+
+/* For the settings: if the card is in, and if it can have this image. */
+static int
+ts3100_card_is_in(const char *enabled)
+{
+    return atoi(enabled) != 0;
+}
+
+static int
+ts3100_card_image_fits(UNUSED(const char *enabled), const char *image)
+{
+    FILE *fp  = rom_fopen(image, "rb");
+    int   ret = 0;
+
+    if (fp != NULL) {
+        ret = ts3100_card_image_size(fp) != 0;
+        fclose(fp);
+    }
+
+    return ret;
+}
+
 /* Put the ROM card in if it is set up, with the image in its 512k as often as it fits. Without a usable one, it is left out. */
 static void
 ts3100_card_open(ts3x00_t *dev)
 {
-    /* The image that the last warning was about. The watchdog starts the board over, which is no reason to repeat it. */
-    static char warned[1100] = "";
-    char        image[1100];
     const char *fn;
     FILE       *fp;
     long        size = 0;
 
     if (!device_get_config_int("rom_card")) {
-        warned[0] = '\0';
+        doc_socket_forget_faults("rom_card");
         return;
     }
 
     fn = device_get_config_string("rom_card_fn");
-    if (fn == NULL)
-        fn = "";
-    fp = (fn[0] != '\0') ? rom_fopen(fn, "rb") : NULL;
+    fp = ((fn != NULL) && (fn[0] != '\0')) ? rom_fopen(fn, "rb") : NULL;
 
     if (fp != NULL) {
-        if (fseek(fp, 0, SEEK_END) == 0)
-            size = ftell(fp);
-        rewind(fp);
-        if ((size >= TS3100_CARD_ROM_MIN) && (size <= TS3100_CARD_ROM_MAX) && !(size & (size - 1))) {
+        size = ts3100_card_image_size(fp);
+        if (size != 0) {
             dev->card_rom = (uint8_t *) malloc(TS3100_CARD_ROM_MAX);
             if (fread(dev->card_rom, 1, size, fp) != (size_t) size) {
                 free(dev->card_rom);
@@ -443,14 +468,15 @@ ts3100_card_open(ts3x00_t *dev)
     }
 
     if (dev->card_rom == NULL) {
-        snprintf(image, sizeof(image), "%li %s", size, fn);
-        if (strcmp(image, warned))
-            warning("TS-3100: The ROM card is left out, as it has no usable image. The size has to be 8, 16, 32, 64, 128, 256 or 512 KB.\n");
-        strcpy(warned, image);
+        if ((fn == NULL) || (fn[0] == '\0'))
+            doc_socket_other_fault("TS-3100", "rom_card", "the ROM card has no image. It is left out.");
+        else
+            doc_socket_other_fault("TS-3100", "rom_card", "%s cannot be used for the ROM card, which needs a file of 8, 16, 32, 64, 128, 256 or 512 KB. "
+                                                          "The card is left out.", fn);
         return;
     }
 
-    warned[0] = '\0';
+    doc_socket_forget_faults("rom_card");
     for (long i = size; i < TS3100_CARD_ROM_MAX; i += size)
         memcpy(&dev->card_rom[i], dev->card_rom, size);
 }
@@ -729,7 +755,10 @@ static const device_config_t ts3100_config[] = {
         .description    = "ROM image (8 KB to 512 KB)",
         .type           = CONFIG_FNAME,
         .default_string = "",
-        .file_filter    = "ROM files (*.bin *.rom)|*.bin,*.rom"
+        .file_filter    = "ROM files (*.bin *.rom)|*.bin,*.rom",
+        .depends_on     = "rom_card",
+        .applies        = ts3100_card_is_in,
+        .fits           = ts3100_card_image_fits
     },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on

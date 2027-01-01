@@ -125,8 +125,8 @@ extern int doc_socket_image_fits(const char *chip, const char *image);
    worked. */
 extern void doc_socket_warning(const char *fmt, ...);
 
-/* The same for another chip that a socket can have. It comes again after the faults
-   of this socket were forgotten, as they are when it works. */
+/* The same for another chip that a socket can have, or for another socket. It comes
+   again after the faults of this socket were forgotten, as they are when it works. */
 extern void doc_socket_other_fault(const char *chip, const char *socket, const char *fmt, ...);
 extern void doc_socket_forget_faults(const char *socket);
 

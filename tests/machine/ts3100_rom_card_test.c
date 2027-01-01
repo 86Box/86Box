@@ -413,6 +413,7 @@ test_sizes(void)
         ts3x00_t *board;
 
         make_image(size);
+        CHECK(ts3100_card_image_fits("1", IMAGE));
         board = start(&ts3100_device, &ts3100_model);
 
         /* The processor starts from the card, in the last 16 bytes of its address space. */
@@ -595,7 +596,8 @@ test_socket_sram(void)
     remove(SRAM_FILE);
 }
 
-/* Without a usable image, the board is as without the card. It tells so once for each, and not at every start. */
+/* Without a usable image, the board is as without the card. It tells so once for each file, until the card works
+   or is taken out. The settings tell too. */
 static void
 test_unusable(void)
 {
@@ -607,16 +609,15 @@ test_unusable(void)
     warnings = 0;
     for (size_t i = 0; i < (sizeof(sizes) / sizeof(sizes[0])); i++) {
         make_image(sizes[i]);
+        CHECK(!ts3100_card_image_fits("1", IMAGE));
         board = start(&ts3100_device, &ts3100_model);
         CHECK((board->card_rom == NULL) && (rd(0x3fffff0) == FLASH(0x7fff0)));
         stop(board);
     }
-    CHECK(warnings == (int) (sizeof(sizes) / sizeof(sizes[0])));
+    CHECK(warnings == 1);
 
-    /* Starting over does not repeat it. Another image, or a good one or no card before the same again, does. */
-    warnings = 0;
     remove(IMAGE);
-    start_stop();
+    CHECK(!ts3100_card_image_fits("1", IMAGE));
     start_stop();
     CHECK(warnings == 1);
     card_fn = "";
@@ -625,20 +626,19 @@ test_unusable(void)
     start_stop();
     CHECK(warnings == 2);
     card_fn = IMAGE;
-    start_stop();
-    CHECK(warnings == 3);
     make_image(TS3100_CARD_ROM_MIN);
     start_stop();
-    CHECK(warnings == 3);
+    CHECK(warnings == 2);
     remove(IMAGE);
     start_stop();
-    CHECK(warnings == 4);
+    start_stop();
+    CHECK(warnings == 3);
     card = 0;
     start_stop();
     card = 1;
     start_stop();
     start_stop();
-    CHECK(warnings == 5);
+    CHECK(warnings == 4);
 }
 
 /* The card is off unless it is asked for, and only the TS-3100 can have it. Its settings come after those
@@ -657,6 +657,9 @@ test_boards(void)
     while ((cfg->type != CONFIG_END) && strcmp(cfg->name, "rom_card"))
         cfg++;
     CHECK((cfg->type == CONFIG_BINARY) && (cfg->default_int == 0));
+    cfg++;
+    CHECK((cfg->type == CONFIG_FNAME) && !strcmp(cfg->name, "rom_card_fn") && !strcmp(cfg->depends_on, "rom_card"));
+    CHECK((cfg->applies == ts3100_card_is_in) && cfg->applies("1") && !cfg->applies("0") && (cfg->fits == ts3100_card_image_fits));
     for (cfg = ts3x00_config; cfg->type != CONFIG_END; cfg++)
         CHECK(strncmp(cfg->name, "rom_card", 8));
 
