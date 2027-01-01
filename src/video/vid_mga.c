@@ -4809,8 +4809,8 @@ blit_line(mystique_t *mystique, int closed)
             while (mystique->dwgreg.length >= 0) {
                 /* The translucency pattern is laid over the screen: lines leave out its pixels as fills do. */
                 if (x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && trans_masks[trans_sel][((mystique->dwgreg.ydst & 3) * 4) + (x & 3)]) {
-                    pattern_y = ((mystique->dwgreg.funcnt % (mystique->dwgreg.stylelen + 1)) >> 4) & 0x7;
-                    pattern_x = (mystique->dwgreg.funcnt % (mystique->dwgreg.stylelen + 1)) & 0xf;
+                    pattern_y = mystique->dwgreg.funcnt >> 4;
+                    pattern_x = mystique->dwgreg.funcnt & 0xf;
                     if (!transc || (mystique->dwgreg.pattern[pattern_y][pattern_x]))
                     switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
                         case MACCESS_PWIDTH_8:
@@ -4884,7 +4884,12 @@ blit_line(mystique_t *mystique, int closed)
                     mystique->dwgreg.err += mystique->dwgreg.k1;
 
                 mystique->dwgreg.length--;
-                mystique->dwgreg.funcnt--;
+
+                /* The place in the line style counts down and goes from 0 to the style's last bit. */
+                if (mystique->dwgreg.funcnt)
+                    mystique->dwgreg.funcnt--;
+                else
+                    mystique->dwgreg.funcnt = mystique->dwgreg.stylelen;
             }
             break;
 
