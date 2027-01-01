@@ -256,6 +256,9 @@ msgstr "NTSC-Japan (NTSC-M-JP)"
 msgid "%1 (%L2 fields/s)"
 msgstr "%1 (%L2 場/秒)"
 
+msgid "%1 (%L2 MHz)"
+msgstr ""
+
 msgid "Images"
 msgstr "圖像"
 
@@ -482,6 +485,9 @@ msgstr "偏好設定"
 
 msgid "Sound Gain"
 msgstr "音量增益"
+
+msgid "%1 dB"
+msgstr ""
 
 msgid "New Image"
 msgstr "新增映像"
@@ -859,6 +865,9 @@ msgstr "軟碟控制器:"
 msgid "Floppy disk controller"
 msgstr "軟碟控制器"
 
+msgid "U 8272 D C08 (4 and 8 MHz)"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "光碟機控制器:"
 
@@ -915,6 +924,9 @@ msgstr "第三 IDE 控制器"
 
 msgid "Quaternary IDE controller"
 msgstr "第四 IDE 控制器"
+
+msgid "80-conductor cable"
+msgstr ""
 
 msgid "Hard disk controllers"
 msgstr "硬碟控制器"
@@ -978,6 +990,9 @@ msgstr "內建 %1"
 
 msgid "Onboard S3 86C928 (1 MB, An/U8W)"
 msgstr "內建 S3 86C928 (1 MB, An/U8W)"
+
+msgid "Onboard Cirrus Logic GD5430 window accelerator"
+msgstr ""
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
 msgstr "WSN-V MPEG 解壓縮子板 (MELCO MBO-D, S3 Scenic/MX2)"
@@ -1209,6 +1224,18 @@ msgstr "磁帶機(&T) %1 (%2): %3"
 
 msgid "Tape images"
 msgstr "磁帶映像"
+
+msgid "Drive model"
+msgstr ""
+
+msgid "Cartridge image"
+msgstr ""
+
+msgid "Cartridge capacity"
+msgstr ""
+
+msgid "Write protect"
+msgstr ""
 
 msgid "Image %1"
 msgstr "映像 %1"
@@ -1906,6 +1933,9 @@ msgstr "640 KB (2DD)"
 msgid "CPU mode"
 msgstr "CPU 模式"
 
+msgid "V (V30-8 MHz equivalent)"
+msgstr ""
+
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 SASI 介面"
 
@@ -1969,11 +1999,44 @@ msgstr "Chibi-oto ADPCM 記憶體 (256 KiB)"
 msgid "Sound BIOS at CC000H (SW2)"
 msgstr "音訊 BIOS 位於 CC000H (SW2)"
 
+msgid "CD audio cabled to line-in"
+msgstr ""
+
 msgid "Port base"
 msgstr "埠基底位址"
 
 msgid "Interrupt level"
 msgstr "中斷層級"
+
+msgid "I/O address jumper value (2C2)"
+msgstr ""
+
+msgid "Interrupt level (1L1)"
+msgstr ""
+
+msgid "16-foot stop"
+msgstr ""
+
+msgid "8-foot stop"
+msgstr ""
+
+msgid "4-foot stop"
+msgstr ""
+
+msgid "2-foot stop"
+msgstr ""
+
+msgid "Channels 1–2 left trim"
+msgstr ""
+
+msgid "Channels 1–2 right trim"
+msgstr ""
+
+msgid "Use onboard mono speaker"
+msgstr ""
+
+msgid "Onboard speaker volume"
+msgstr ""
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8 磁頭)"
@@ -2029,8 +2092,29 @@ msgstr "卡匣 %1: %2"
 msgid "Car&tridge %1: %2"
 msgstr "卡匣(&T) %1: %2"
 
+msgid "Cartridge %1 (%2): %3"
+msgstr ""
+
+msgid "Car&tridge %1 (%2): %3"
+msgstr ""
+
 msgid "Cartridge images"
 msgstr "卡匣映像"
+
+msgid "Select cartridge image"
+msgstr ""
+
+msgid "Hard Disk ROM"
+msgstr ""
+
+msgid "Video Titler ROM"
+msgstr ""
+
+msgid "Unable to load cartridge"
+msgstr ""
+
+msgid "The cartridge image could not be loaded. Check the file format, ROM checksum, or the matching ROM files are in the same folder."
+msgstr ""
 
 msgid "Resume execution"
 msgstr "恢復執行"
@@ -2858,6 +2942,12 @@ msgstr "MiB"
 msgid "GiB"
 msgstr "GiB"
 
+msgid "%1 KiB"
+msgstr ""
+
+msgid "%1 MiB"
+msgstr ""
+
 msgid "Adapter 1"
 msgstr "轉接器 1"
 
@@ -3049,6 +3139,9 @@ msgstr "硬碟"
 
 msgid "BIOS Revision"
 msgstr "BIOS 修訂版號"
+
+msgid "Tekram DC-390F BIOS 3.23 (incl. 0 sec delay option)"
+msgstr ""
 
 msgid "BIOS Version"
 msgstr "BIOS 版本"
@@ -3344,6 +3437,15 @@ msgstr "控制MIDI音量"
 msgid "Memory size"
 msgstr "記憶體大小"
 
+msgid "Delay memory size"
+msgstr ""
+
+msgid "64K x 4 (16K words)"
+msgstr ""
+
+msgid "256K x 4 (64K words)"
+msgstr ""
+
 msgid "EMU8000 Address"
 msgstr "EMU8000 位址"
 
@@ -3362,6 +3464,12 @@ msgstr "啟用 0x04 \"結束 86Box\" 命令"
 msgid "Display type"
 msgstr "顯示類型"
 
+msgid "Composite (TV)"
+msgstr ""
+
+msgid "RGB (Monitor)"
+msgstr ""
+
 msgid "Composite type"
 msgstr "複合視訊類型"
 
@@ -3379,6 +3487,24 @@ msgstr "顯示增強板 (GO329)"
 
 msgid "Monitor type"
 msgstr "監視器類型"
+
+msgid "Full Page Pivot (48 kHz)"
+msgstr ""
+
+msgid "PrecisionColor Pivot (Multi-frequency)"
+msgstr ""
+
+msgid "Landscape-only (Multi-frequency)"
+msgstr ""
+
+msgid "Pivot orientation"
+msgstr ""
+
+msgid "Landscape"
+msgstr ""
+
+msgid "Portrait"
+msgstr ""
 
 msgid "Character set"
 msgstr "字元集"
@@ -3508,9 +3634,6 @@ msgstr "傳統記憶體"
 
 msgid "260H (default)"
 msgstr "260H (預設)"
-
-msgid "Fill base memory from (KB, 0 = no fill)"
-msgstr "充填基本記憶體起始自 (KB，0 = 不充填)"
 
 msgid "Fill base memory from (KB)"
 msgstr "充填基本記憶體起始自 (KB)"
@@ -4554,6 +4677,9 @@ msgstr "明朝體"
 
 msgid "Gothic font"
 msgstr "黑體"
+
+msgid "Font files"
+msgstr ""
 
 msgid "ESC/P (Japanese)"
 msgstr "ESC/P (日文)"
@@ -5735,6 +5861,12 @@ msgstr "記錄動態編譯統計資料"
 msgid "Disable APIC"
 msgstr "停用 APIC"
 
+msgid "Expose BIOS MP tables"
+msgstr ""
+
+msgid "Enable uniprocessor APIC probe mode"
+msgstr ""
+
 msgid "Base memory"
 msgstr "基本記憶體"
 
@@ -5743,6 +5875,33 @@ msgstr "時鐘 1"
 
 msgid "Clock 2"
 msgstr "時鐘 2"
+
+msgid "Oscillator crystal"
+msgstr ""
+
+msgid "16 MHz (stock)"
+msgstr ""
+
+msgid "20 MHz (stock)"
+msgstr ""
+
+msgid "Custom/modified"
+msgstr ""
+
+msgid "Drive busy time after a command"
+msgstr ""
+
+msgid "Instant (not faithful)"
+msgstr ""
+
+msgid "750 ms (measured)"
+msgstr ""
+
+msgid "Drive settle time after SRST"
+msgstr ""
+
+msgid "2.5 s (measured)"
+msgstr ""
 
 msgid "Chain address"
 msgstr "裝置單元鏈位址"
@@ -5758,6 +5917,12 @@ msgstr "單元 2"
 
 msgid "Unit 3"
 msgstr "單元 3"
+
+msgid "Unit 7"
+msgstr ""
+
+msgid "7Fh (PC Convertible default)"
+msgstr ""
 
 msgid "Power-off delay (ms)"
 msgstr "關閉電源延遲 (毫秒)"
@@ -5815,6 +5980,9 @@ msgstr "啟用軟碟控制器 (跳線)"
 
 msgid "DMA 2 (Fixed IRQ 6)"
 msgstr "DMA 2 (固定 IRQ 6)"
+
+msgid "Enable Autoboot"
+msgstr ""
 
 msgid "1.2MB Spindle Speed"
 msgstr "1.2MB 軟碟機軸轉速"
@@ -6254,6 +6422,12 @@ msgstr "A (16 點陣字)"
 msgid "B (Font 24)"
 msgstr "B (24 點陣字)"
 
+msgid "Async adapter (COM1)"
+msgstr ""
+
+msgid "Async adapter (COM2)"
+msgstr ""
+
 msgid "EISA slot"
 msgstr "EISA 插槽"
 
@@ -6308,6 +6482,18 @@ msgstr "全雙工 (10BASE-T 及 AUI)"
 msgid "Enable SCSI BIOS"
 msgstr "啟用 SCSI BIOS"
 
+msgid "AHA-274xT (twin channel)"
+msgstr ""
+
+msgid "AHA-2744W (Wide, differential)"
+msgstr ""
+
+msgid "AHA-3950U2B (Channel B Narrow SE)"
+msgstr ""
+
+msgid "AHA-3950U2D (Dual Wide LVD)"
+msgstr ""
+
 msgid "Daughter card address"
 msgstr "子卡位址"
 
@@ -6338,8 +6524,17 @@ msgstr "波形埠"
 msgid "Mix rear channels into the stereo output"
 msgstr "將後置聲道混音到立體聲輸出"
 
+msgid "CD audio input level"
+msgstr ""
+
 msgid "Game port"
 msgstr "遊戲埠"
+
+msgid "Port 1 Address"
+msgstr ""
+
+msgid "Port 2 Address"
+msgstr ""
 
 msgid "Write diagnostic log"
 msgstr "寫入診斷記錄"
@@ -6530,17 +6725,41 @@ msgstr "彩色圖形選項"
 msgid "Video input decoder"
 msgstr "視訊輸入解碼器"
 
+msgid "Graphics card and timing"
+msgstr ""
+
+msgid "Enable RISC dynamic recompiler"
+msgstr ""
+
 msgid "Model shared VRAM timing"
 msgstr "模擬共用 VRAM 時序"
 
 msgid "Model native RISC cache timing"
 msgstr "模擬原生 RISC 快取時序"
 
+msgid "Mathematical perspective correction"
+msgstr ""
+
+msgid "Allow unaligned DMA data addresses"
+msgstr ""
+
 msgid "Keep DMA enabled across card soft reset"
 msgstr "顯示卡軟重置時保持 DMA 啟用"
 
+msgid "Accept legacy zero DMA list terminator"
+msgstr ""
+
+msgid "Allow STEP Z clear in triangle mode"
+msgstr ""
+
+msgid "Allow unaligned native control register access"
+msgstr ""
+
 msgid "Allow packed RGB palette reads"
 msgstr "允許讀取緊湊 RGB 調色盤"
+
+msgid "Allow one depth step in read-only multiplicative passes"
+msgstr ""
 
 msgid "Enable VPX 3225D video pixel decoder"
 msgstr "啟用 VPX 3225D 視訊像素解碼器"

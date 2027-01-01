@@ -262,6 +262,9 @@ msgstr "Japanilainen NTSC (NTSC-M-JP)"
 msgid "%1 (%L2 fields/s)"
 msgstr "%1 (%L2 puolikuvaa/s)"
 
+msgid "%1 (%L2 MHz)"
+msgstr ""
+
 msgid "Images"
 msgstr "Kuvat"
 
@@ -497,6 +500,9 @@ msgstr "Sovellusasetukset"
 
 msgid "Sound Gain"
 msgstr "Äänen taso"
+
+msgid "%1 dB"
+msgstr ""
 
 msgid "New Image"
 msgstr "Uusi levykuva"
@@ -882,6 +888,9 @@ msgstr "Levykeohjain:"
 msgid "Floppy disk controller"
 msgstr "Levykeohjain"
 
+msgid "U 8272 D C08 (4 and 8 MHz)"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "CD-ohjain:"
 
@@ -938,6 +947,9 @@ msgstr "Kolmas IDE-ohjain"
 
 msgid "Quaternary IDE controller"
 msgstr "Neljäs IDE-ohjain"
+
+msgid "80-conductor cable"
+msgstr ""
 
 msgid "Hard disk controllers"
 msgstr "Kiintolevyohjaimet"
@@ -1003,6 +1015,9 @@ msgstr "Integroitu %1"
 
 msgid "Onboard S3 86C928 (1 MB, An/U8W)"
 msgstr "Emolevyn S3 86C928 (1 Mt, An/U8W)"
+
+msgid "Onboard Cirrus Logic GD5430 window accelerator"
+msgstr ""
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
 msgstr "WSN-V:n MPEG-kortti (MELCO MBO-D, S3 Scenic/MX2)"
@@ -1236,6 +1251,18 @@ msgstr "&Nauha %1 (%2): %3"
 
 msgid "Tape images"
 msgstr "Nauhamediat"
+
+msgid "Drive model"
+msgstr ""
+
+msgid "Cartridge image"
+msgstr ""
+
+msgid "Cartridge capacity"
+msgstr ""
+
+msgid "Write protect"
+msgstr ""
 
 msgid "Image %1"
 msgstr "Levykuva %1"
@@ -1934,6 +1961,9 @@ msgstr "640 kt (2DD)"
 msgid "CPU mode"
 msgstr ""
 
+msgid "V (V30-8 MHz equivalent)"
+msgstr ""
+
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 -SASI-liitäntäkortti"
 
@@ -1997,11 +2027,44 @@ msgstr "Chibi-oto-muistilaajennus (256 KiB ADPCM-muistia)"
 msgid "Sound BIOS at CC000H (SW2)"
 msgstr "Äänikortin BIOS osoitteessa CC000H (SW2)"
 
+msgid "CD audio cabled to line-in"
+msgstr ""
+
 msgid "Port base"
 msgstr "Portin perusosoite"
 
 msgid "Interrupt level"
 msgstr "Keskeytystaso"
+
+msgid "I/O address jumper value (2C2)"
+msgstr ""
+
+msgid "Interrupt level (1L1)"
+msgstr ""
+
+msgid "16-foot stop"
+msgstr ""
+
+msgid "8-foot stop"
+msgstr ""
+
+msgid "4-foot stop"
+msgstr ""
+
+msgid "2-foot stop"
+msgstr ""
+
+msgid "Channels 1–2 left trim"
+msgstr ""
+
+msgid "Channels 1–2 right trim"
+msgstr ""
+
+msgid "Use onboard mono speaker"
+msgstr ""
+
+msgid "Onboard speaker volume"
+msgstr ""
 
 msgid "20 MB (8-head)"
 msgstr "20 Mt (8 lukupäätä)"
@@ -2051,8 +2114,29 @@ msgstr "ROM-moduuli %1: %2"
 msgid "Car&tridge %1: %2"
 msgstr "R&OM-moduuli %1: %2"
 
+msgid "Cartridge %1 (%2): %3"
+msgstr ""
+
+msgid "Car&tridge %1 (%2): %3"
+msgstr ""
+
 msgid "Cartridge images"
 msgstr "ROM-moduulikuvat"
+
+msgid "Select cartridge image"
+msgstr ""
+
+msgid "Hard Disk ROM"
+msgstr ""
+
+msgid "Video Titler ROM"
+msgstr ""
+
+msgid "Unable to load cartridge"
+msgstr ""
+
+msgid "The cartridge image could not be loaded. Check the file format, ROM checksum, or the matching ROM files are in the same folder."
+msgstr ""
 
 msgid "Resume execution"
 msgstr "Jatka suoritusta"
@@ -2881,6 +2965,12 @@ msgstr "MiB"
 msgid "GiB"
 msgstr "GiB"
 
+msgid "%1 KiB"
+msgstr ""
+
+msgid "%1 MiB"
+msgstr ""
+
 msgid "Adapter 1"
 msgstr "Sovitin 1"
 
@@ -3072,6 +3162,9 @@ msgstr "Kiintolevy"
 
 msgid "BIOS Revision"
 msgstr "BIOS-versio"
+
+msgid "Tekram DC-390F BIOS 3.23 (incl. 0 sec delay option)"
+msgstr ""
 
 msgid "BIOS Version"
 msgstr "BIOS-versio"
@@ -3367,6 +3460,15 @@ msgstr "Säädä MIDI-toiston äänenvoimakkuutta"
 msgid "Memory size"
 msgstr "Muistin koko"
 
+msgid "Delay memory size"
+msgstr ""
+
+msgid "64K x 4 (16K words)"
+msgstr ""
+
+msgid "256K x 4 (64K words)"
+msgstr ""
+
 msgid "EMU8000 Address"
 msgstr "EMU8000-osoite"
 
@@ -3385,6 +3487,12 @@ msgstr "Salli 0x04-komento \"Sulje 86Box\""
 msgid "Display type"
 msgstr "Näytön tyyppi"
 
+msgid "Composite (TV)"
+msgstr ""
+
+msgid "RGB (Monitor)"
+msgstr ""
+
 msgid "Composite type"
 msgstr "Komposiittityyppi"
 
@@ -3402,6 +3510,24 @@ msgstr ""
 
 msgid "Monitor type"
 msgstr "Näytön tyyppi"
+
+msgid "Full Page Pivot (48 kHz)"
+msgstr ""
+
+msgid "PrecisionColor Pivot (Multi-frequency)"
+msgstr ""
+
+msgid "Landscape-only (Multi-frequency)"
+msgstr ""
+
+msgid "Pivot orientation"
+msgstr ""
+
+msgid "Landscape"
+msgstr ""
+
+msgid "Portrait"
+msgstr ""
 
 msgid "Character set"
 msgstr "Merkistö"
@@ -3531,9 +3657,6 @@ msgstr "Perusmuisti"
 
 msgid "260H (default)"
 msgstr "260H (oletus)"
-
-msgid "Fill base memory from (KB, 0 = no fill)"
-msgstr "Perusmuistin täydennyksen alkuosoite (kt, 0 = ei käytössä)"
 
 msgid "Fill base memory from (KB)"
 msgstr "Perusmuistin täydennyksen alkuosoite (kt)"
@@ -4578,6 +4701,9 @@ msgstr "Mincho-fontti"
 
 msgid "Gothic font"
 msgstr "Gothic-fontti"
+
+msgid "Font files"
+msgstr ""
 
 msgid "ESC/P (Japanese)"
 msgstr "ESC/P (japanilainen)"
@@ -5859,6 +5985,12 @@ msgstr "Kirjaa dynaamisen uudelleenkääntäjän tilastot lokiin"
 msgid "Disable APIC"
 msgstr "Poista APIC käytöstä"
 
+msgid "Expose BIOS MP tables"
+msgstr ""
+
+msgid "Enable uniprocessor APIC probe mode"
+msgstr ""
+
 msgid "Base memory"
 msgstr "Perusmuisti"
 
@@ -5867,6 +5999,33 @@ msgstr "Kello 1"
 
 msgid "Clock 2"
 msgstr "Kello 2"
+
+msgid "Oscillator crystal"
+msgstr ""
+
+msgid "16 MHz (stock)"
+msgstr ""
+
+msgid "20 MHz (stock)"
+msgstr ""
+
+msgid "Custom/modified"
+msgstr ""
+
+msgid "Drive busy time after a command"
+msgstr ""
+
+msgid "Instant (not faithful)"
+msgstr ""
+
+msgid "750 ms (measured)"
+msgstr ""
+
+msgid "Drive settle time after SRST"
+msgstr ""
+
+msgid "2.5 s (measured)"
+msgstr ""
 
 msgid "Chain address"
 msgstr "Osoite ketjussa"
@@ -5882,6 +6041,12 @@ msgstr "Laite 2"
 
 msgid "Unit 3"
 msgstr "Laite 3"
+
+msgid "Unit 7"
+msgstr ""
+
+msgid "7Fh (PC Convertible default)"
+msgstr ""
 
 msgid "Power-off delay (ms)"
 msgstr "Virrankatkaisun viive (ms)"
@@ -5941,6 +6106,9 @@ msgstr "Levykeohjain käytössä (jumpperi)"
 
 msgid "DMA 2 (Fixed IRQ 6)"
 msgstr "DMA 2 (kiinteä IRQ 6)"
+
+msgid "Enable Autoboot"
+msgstr ""
 
 msgid "1.2MB Spindle Speed"
 msgstr "1,2 Mt:n levykeaseman pyörimisnopeus"
@@ -6382,6 +6550,12 @@ msgstr "A (fontti 16)"
 msgid "B (Font 24)"
 msgstr "B (fontti 24)"
 
+msgid "Async adapter (COM1)"
+msgstr ""
+
+msgid "Async adapter (COM2)"
+msgstr ""
+
 msgid "EISA slot"
 msgstr "EISA-korttipaikka"
 
@@ -6436,6 +6610,18 @@ msgstr "Lähetys ja vastaanotto yhtä aikaa (10BASE-T ja AUI)"
 msgid "Enable SCSI BIOS"
 msgstr "Ota SCSI-BIOS käyttöön"
 
+msgid "AHA-274xT (twin channel)"
+msgstr ""
+
+msgid "AHA-2744W (Wide, differential)"
+msgstr ""
+
+msgid "AHA-3950U2B (Channel B Narrow SE)"
+msgstr ""
+
+msgid "AHA-3950U2D (Dual Wide LVD)"
+msgstr ""
+
 msgid "Daughter card address"
 msgstr "Tytärkortin osoite"
 
@@ -6466,8 +6652,17 @@ msgstr "Wave-portti"
 msgid "Mix rear channels into the stereo output"
 msgstr "Miksaa takakanavat stereolähtöön"
 
+msgid "CD audio input level"
+msgstr ""
+
 msgid "Game port"
 msgstr "Peliportti"
+
+msgid "Port 1 Address"
+msgstr ""
+
+msgid "Port 2 Address"
+msgstr ""
 
 msgid "Write diagnostic log"
 msgstr "Kirjoita diagnostiikkaloki"
@@ -6662,17 +6857,41 @@ msgstr "Värinäytön ohjain"
 msgid "Video input decoder"
 msgstr "Videotulon dekooderi"
 
+msgid "Graphics card and timing"
+msgstr ""
+
+msgid "Enable RISC dynamic recompiler"
+msgstr ""
+
 msgid "Model shared VRAM timing"
 msgstr "Mallinna jaetun näyttömuistin ajoitukset"
 
 msgid "Model native RISC cache timing"
 msgstr "Mallinna RISC-suorittimen oman välimuistin ajoitukset"
 
+msgid "Mathematical perspective correction"
+msgstr ""
+
+msgid "Allow unaligned DMA data addresses"
+msgstr ""
+
 msgid "Keep DMA enabled across card soft reset"
 msgstr "Pidä DMA käytössä, kun kortti nollataan ohjelmallisesti"
 
+msgid "Accept legacy zero DMA list terminator"
+msgstr ""
+
+msgid "Allow STEP Z clear in triangle mode"
+msgstr ""
+
+msgid "Allow unaligned native control register access"
+msgstr ""
+
 msgid "Allow packed RGB palette reads"
 msgstr "Salli RGB-paletin luku pakatussa muodossa"
+
+msgid "Allow one depth step in read-only multiplicative passes"
+msgstr ""
 
 msgid "Enable VPX 3225D video pixel decoder"
 msgstr "Ota VPX 3225D -videodekooderi käyttöön"

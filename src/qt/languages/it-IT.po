@@ -257,6 +257,9 @@ msgstr "NTSC-Japan (NTSC-M-JP)"
 msgid "%1 (%L2 fields/s)"
 msgstr "%1 (%L2 campi/s)"
 
+msgid "%1 (%L2 MHz)"
+msgstr ""
+
 msgid "Images"
 msgstr "Immagini"
 
@@ -478,6 +481,9 @@ msgstr "Preferenze"
 
 msgid "Sound Gain"
 msgstr "Guadagno suono"
+
+msgid "%1 dB"
+msgstr ""
 
 msgid "New Image"
 msgstr "Nuova immagine"
@@ -851,6 +857,9 @@ msgstr "Controller dischi floppy:"
 msgid "Floppy disk controller"
 msgstr "Controller floppy disk"
 
+msgid "U 8272 D C08 (4 and 8 MHz)"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "Controller CD-ROM:"
 
@@ -907,6 +916,9 @@ msgstr "Controller IDE terziario"
 
 msgid "Quaternary IDE controller"
 msgstr "Controller IDE quaternario"
+
+msgid "80-conductor cable"
+msgstr ""
 
 msgid "Hard disk controllers"
 msgstr "Controller dischi rigidi"
@@ -970,6 +982,9 @@ msgstr "%1 integrato"
 
 msgid "Onboard S3 86C928 (1 MB, An/U8W)"
 msgstr "S3 86C928 integrato (1 MB, An/U8W)"
+
+msgid "Onboard Cirrus Logic GD5430 window accelerator"
+msgstr ""
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
 msgstr "Scheda MPEG WSN-V (MELCO MBO-D, S3 Scenic/MX2)"
@@ -1201,6 +1216,18 @@ msgstr "&Nastro %1 (%2): %3"
 
 msgid "Tape images"
 msgstr "Immagini nastro"
+
+msgid "Drive model"
+msgstr ""
+
+msgid "Cartridge image"
+msgstr ""
+
+msgid "Cartridge capacity"
+msgstr ""
+
+msgid "Write protect"
+msgstr ""
 
 msgid "Image %1"
 msgstr "Immagine %1"
@@ -1906,6 +1933,9 @@ msgstr "640 KB (2DD)"
 msgid "CPU mode"
 msgstr ""
 
+msgid "V (V30-8 MHz equivalent)"
+msgstr ""
+
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Interfaccia SASI NEC PC-9801-27"
 
@@ -1969,11 +1999,44 @@ msgstr "Memoria ADPCM Chibi-oto (256 KiB)"
 msgid "Sound BIOS at CC000H (SW2)"
 msgstr "BIOS audio a CC000H (SW2)"
 
+msgid "CD audio cabled to line-in"
+msgstr ""
+
 msgid "Port base"
 msgstr "Base porta"
 
 msgid "Interrupt level"
 msgstr "Livello interrupt"
+
+msgid "I/O address jumper value (2C2)"
+msgstr ""
+
+msgid "Interrupt level (1L1)"
+msgstr ""
+
+msgid "16-foot stop"
+msgstr ""
+
+msgid "8-foot stop"
+msgstr ""
+
+msgid "4-foot stop"
+msgstr ""
+
+msgid "2-foot stop"
+msgstr ""
+
+msgid "Channels 1–2 left trim"
+msgstr ""
+
+msgid "Channels 1–2 right trim"
+msgstr ""
+
+msgid "Use onboard mono speaker"
+msgstr ""
+
+msgid "Onboard speaker volume"
+msgstr ""
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8 testine)"
@@ -2033,8 +2096,29 @@ msgstr "Cartuccia %1: %2"
 msgid "Car&tridge %1: %2"
 msgstr "Car&tuccia %1: %2"
 
+msgid "Cartridge %1 (%2): %3"
+msgstr ""
+
+msgid "Car&tridge %1 (%2): %3"
+msgstr ""
+
 msgid "Cartridge images"
 msgstr "Immagini cartuccia"
+
+msgid "Select cartridge image"
+msgstr ""
+
+msgid "Hard Disk ROM"
+msgstr ""
+
+msgid "Video Titler ROM"
+msgstr ""
+
+msgid "Unable to load cartridge"
+msgstr ""
+
+msgid "The cartridge image could not be loaded. Check the file format, ROM checksum, or the matching ROM files are in the same folder."
+msgstr ""
 
 msgid "Resume execution"
 msgstr "Riprendi l'esecuzione"
@@ -2891,6 +2975,12 @@ msgstr "MiB"
 msgid "GiB"
 msgstr "GiB"
 
+msgid "%1 KiB"
+msgstr ""
+
+msgid "%1 MiB"
+msgstr ""
+
 msgid "Adapter 1"
 msgstr "Adattatore 1"
 
@@ -3082,6 +3172,9 @@ msgstr "Disco rigido"
 
 msgid "BIOS Revision"
 msgstr "Revisione BIOS"
+
+msgid "Tekram DC-390F BIOS 3.23 (incl. 0 sec delay option)"
+msgstr ""
 
 msgid "BIOS Version"
 msgstr "Versione BIOS"
@@ -3377,6 +3470,15 @@ msgstr "Controlla il volume MIDI"
 msgid "Memory size"
 msgstr "Dimensione della memoria"
 
+msgid "Delay memory size"
+msgstr ""
+
+msgid "64K x 4 (16K words)"
+msgstr ""
+
+msgid "256K x 4 (64K words)"
+msgstr ""
+
 msgid "EMU8000 Address"
 msgstr "Indirizzo EMU8000"
 
@@ -3395,6 +3497,12 @@ msgstr "Abilita il comando 0x04 \"Esci da 86Box\""
 msgid "Display type"
 msgstr "Tipo di schermo"
 
+msgid "Composite (TV)"
+msgstr ""
+
+msgid "RGB (Monitor)"
+msgstr ""
+
 msgid "Composite type"
 msgstr "Tipo di composito"
 
@@ -3412,6 +3520,24 @@ msgstr "Olivetti EGC (GO329)"
 
 msgid "Monitor type"
 msgstr "Tipo di monitor"
+
+msgid "Full Page Pivot (48 kHz)"
+msgstr ""
+
+msgid "PrecisionColor Pivot (Multi-frequency)"
+msgstr ""
+
+msgid "Landscape-only (Multi-frequency)"
+msgstr ""
+
+msgid "Pivot orientation"
+msgstr ""
+
+msgid "Landscape"
+msgstr ""
+
+msgid "Portrait"
+msgstr ""
 
 msgid "Character set"
 msgstr "Set di caratteri"
@@ -3541,9 +3667,6 @@ msgstr "Memoria convenzionale"
 
 msgid "260H (default)"
 msgstr "260H (predefinito)"
-
-msgid "Fill base memory from (KB, 0 = no fill)"
-msgstr "Riempi la memoria di base da (KB, 0 = nessun riempimento)"
 
 msgid "Fill base memory from (KB)"
 msgstr "Riempi la memoria di base da (KB)"
@@ -4609,6 +4732,9 @@ msgstr "Font Mincho"
 
 msgid "Gothic font"
 msgstr "Font Gothic"
+
+msgid "Font files"
+msgstr ""
 
 msgid "ESC/P (Japanese)"
 msgstr "ESC/P (giapponese)"
@@ -5796,6 +5922,12 @@ msgstr "Registra statistiche dynarec"
 msgid "Disable APIC"
 msgstr "Disabilita APIC"
 
+msgid "Expose BIOS MP tables"
+msgstr ""
+
+msgid "Enable uniprocessor APIC probe mode"
+msgstr ""
+
 msgid "Base memory"
 msgstr "Memoria di base"
 
@@ -5804,6 +5936,33 @@ msgstr "Clock 1"
 
 msgid "Clock 2"
 msgstr "Clock 2"
+
+msgid "Oscillator crystal"
+msgstr ""
+
+msgid "16 MHz (stock)"
+msgstr ""
+
+msgid "20 MHz (stock)"
+msgstr ""
+
+msgid "Custom/modified"
+msgstr ""
+
+msgid "Drive busy time after a command"
+msgstr ""
+
+msgid "Instant (not faithful)"
+msgstr ""
+
+msgid "750 ms (measured)"
+msgstr ""
+
+msgid "Drive settle time after SRST"
+msgstr ""
+
+msgid "2.5 s (measured)"
+msgstr ""
 
 msgid "Chain address"
 msgstr "Indirizzo di concatenazione"
@@ -5819,6 +5978,12 @@ msgstr "Unità 2"
 
 msgid "Unit 3"
 msgstr "Unità 3"
+
+msgid "Unit 7"
+msgstr ""
+
+msgid "7Fh (PC Convertible default)"
+msgstr ""
 
 msgid "Power-off delay (ms)"
 msgstr "Ritardo di spegnimento (ms)"
@@ -5876,6 +6041,9 @@ msgstr "Controller floppy abilitato (jumper)"
 
 msgid "DMA 2 (Fixed IRQ 6)"
 msgstr "DMA 2 (IRQ 6 fisso)"
+
+msgid "Enable Autoboot"
+msgstr ""
 
 msgid "1.2MB Spindle Speed"
 msgstr "Velocità rotazione 1.2MB"
@@ -6315,6 +6483,12 @@ msgstr "A (Font 16)"
 msgid "B (Font 24)"
 msgstr "B (Font 24)"
 
+msgid "Async adapter (COM1)"
+msgstr ""
+
+msgid "Async adapter (COM2)"
+msgstr ""
+
 msgid "EISA slot"
 msgstr "Slot EISA"
 
@@ -6369,6 +6543,18 @@ msgstr "Full duplex (10BASE-T e AUI)"
 msgid "Enable SCSI BIOS"
 msgstr "Abilita BIOS SCSI"
 
+msgid "AHA-274xT (twin channel)"
+msgstr ""
+
+msgid "AHA-2744W (Wide, differential)"
+msgstr ""
+
+msgid "AHA-3950U2B (Channel B Narrow SE)"
+msgstr ""
+
+msgid "AHA-3950U2D (Dual Wide LVD)"
+msgstr ""
+
 msgid "Daughter card address"
 msgstr "Indirizzo scheda figlia"
 
@@ -6399,8 +6585,17 @@ msgstr "Porta wave"
 msgid "Mix rear channels into the stereo output"
 msgstr "Mixa i canali posteriori nell'uscita stereo"
 
+msgid "CD audio input level"
+msgstr ""
+
 msgid "Game port"
 msgstr "Porta giochi"
+
+msgid "Port 1 Address"
+msgstr ""
+
+msgid "Port 2 Address"
+msgstr ""
 
 msgid "Write diagnostic log"
 msgstr "Scrivi log diagnostico"
@@ -6591,17 +6786,41 @@ msgstr "Opzione grafica a colori"
 msgid "Video input decoder"
 msgstr "Decoder ingresso video"
 
+msgid "Graphics card and timing"
+msgstr ""
+
+msgid "Enable RISC dynamic recompiler"
+msgstr ""
+
 msgid "Model shared VRAM timing"
 msgstr "Modella la temporizzazione della VRAM condivisa"
 
 msgid "Model native RISC cache timing"
 msgstr "Modella la temporizzazione della cache RISC nativa"
 
+msgid "Mathematical perspective correction"
+msgstr ""
+
+msgid "Allow unaligned DMA data addresses"
+msgstr ""
+
 msgid "Keep DMA enabled across card soft reset"
 msgstr "Mantieni il DMA abilitato durante il soft reset della scheda"
 
+msgid "Accept legacy zero DMA list terminator"
+msgstr ""
+
+msgid "Allow STEP Z clear in triangle mode"
+msgstr ""
+
+msgid "Allow unaligned native control register access"
+msgstr ""
+
 msgid "Allow packed RGB palette reads"
 msgstr "Consenti letture della palette RGB compattata"
+
+msgid "Allow one depth step in read-only multiplicative passes"
+msgstr ""
 
 msgid "Enable VPX 3225D video pixel decoder"
 msgstr "Abilita il decoder di pixel video VPX 3225D"

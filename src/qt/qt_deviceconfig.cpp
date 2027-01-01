@@ -162,13 +162,10 @@ int bios_rows = 0;
 static QString
 selectionText(const char *description)
 {
-    /* The stored value can be a switch setting, so keep both numbers from the label. */
-    if (!strncmp(description, "INT", 3)) {
-        static const QRegularExpression intIrq(QStringLiteral("^INT([0-9]+) \\(IRQ ([0-9]+)\\)$"));
-        const auto match = intIrq.match(QString::fromLatin1(description));
-        if (match.hasMatch())
-            return DeviceConfig::tr("INT%1 (IRQ %2)").arg(match.captured(1), match.captured(2));
-    }
+    /* PC-98 interrupt labels already contain both hardware numbers. */
+    if (!strncmp(description, "INT", 3) && strstr(description, " (IRQ "))
+        return QString::fromLatin1(description);
+
     return DeviceConfig::tr(description);
 }
 

@@ -256,6 +256,9 @@ msgstr "NTSC-日本 (NTSC-M-JP)"
 msgid "%1 (%L2 fields/s)"
 msgstr "%1 (%L2 フィールド/秒)"
 
+msgid "%1 (%L2 MHz)"
+msgstr ""
+
 msgid "Images"
 msgstr "画像"
 
@@ -477,6 +480,9 @@ msgstr "環境設定"
 
 msgid "Sound Gain"
 msgstr "ゲイン調整"
+
+msgid "%1 dB"
+msgstr ""
 
 msgid "New Image"
 msgstr "新規のイメージ"
@@ -850,6 +856,9 @@ msgstr "FDDコントローラー:"
 msgid "Floppy disk controller"
 msgstr "フロッピーディスクコントローラー"
 
+msgid "U 8272 D C08 (4 and 8 MHz)"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "CD-ROMコントローラー:"
 
@@ -906,6 +915,9 @@ msgstr "第三IDEコントローラー"
 
 msgid "Quaternary IDE controller"
 msgstr "第四IDEコントローラー"
+
+msgid "80-conductor cable"
+msgstr ""
 
 msgid "Hard disk controllers"
 msgstr "ハードディスクコントローラー"
@@ -969,6 +981,9 @@ msgstr "内蔵%1"
 
 msgid "Onboard S3 86C928 (1 MB, An/U8W)"
 msgstr "内蔵 S3 86C928 (1 MB, An/U8W)"
+
+msgid "Onboard Cirrus Logic GD5430 window accelerator"
+msgstr ""
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
 msgstr "WSN-V MPEG ボード (MELCO MBO-D, S3 Scenic/MX2)"
@@ -1200,6 +1215,18 @@ msgstr "テープ(&T) %1 (%2): %3"
 
 msgid "Tape images"
 msgstr "テープイメージ"
+
+msgid "Drive model"
+msgstr ""
+
+msgid "Cartridge image"
+msgstr ""
+
+msgid "Cartridge capacity"
+msgstr ""
+
+msgid "Write protect"
+msgstr ""
 
 msgid "Image %1"
 msgstr "イメージ %1"
@@ -1868,6 +1895,9 @@ msgstr "640 KB (2DD)"
 msgid "CPU mode"
 msgstr "CPUモード"
 
+msgid "V (V30-8 MHz equivalent)"
+msgstr ""
+
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 5インチ固定ディスクインタフェースボード"
 
@@ -1931,11 +1961,44 @@ msgstr "ちびおと ADPCMメモリ（256 KiB）"
 msgid "Sound BIOS at CC000H (SW2)"
 msgstr "CC000HのサウンドBIOS (SW2)"
 
+msgid "CD audio cabled to line-in"
+msgstr ""
+
 msgid "Port base"
 msgstr "ポートベース"
 
 msgid "Interrupt level"
 msgstr "割り込みレベル"
+
+msgid "I/O address jumper value (2C2)"
+msgstr ""
+
+msgid "Interrupt level (1L1)"
+msgstr ""
+
+msgid "16-foot stop"
+msgstr ""
+
+msgid "8-foot stop"
+msgstr ""
+
+msgid "4-foot stop"
+msgstr ""
+
+msgid "2-foot stop"
+msgstr ""
+
+msgid "Channels 1–2 left trim"
+msgstr ""
+
+msgid "Channels 1–2 right trim"
+msgstr ""
+
+msgid "Use onboard mono speaker"
+msgstr ""
+
+msgid "Onboard speaker volume"
+msgstr ""
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8ヘッド)"
@@ -1985,8 +2048,29 @@ msgstr "カートリッジ %1: %2"
 msgid "Car&tridge %1: %2"
 msgstr "カートリッジ(&T) %1: %2"
 
+msgid "Cartridge %1 (%2): %3"
+msgstr ""
+
+msgid "Car&tridge %1 (%2): %3"
+msgstr ""
+
 msgid "Cartridge images"
 msgstr "カートリッジイメージ"
+
+msgid "Select cartridge image"
+msgstr ""
+
+msgid "Hard Disk ROM"
+msgstr ""
+
+msgid "Video Titler ROM"
+msgstr ""
+
+msgid "Unable to load cartridge"
+msgstr ""
+
+msgid "The cartridge image could not be loaded. Check the file format, ROM checksum, or the matching ROM files are in the same folder."
+msgstr ""
 
 msgid "Resume execution"
 msgstr "実行を再開"
@@ -2795,6 +2879,12 @@ msgstr "MiB"
 msgid "GiB"
 msgstr "GiB"
 
+msgid "%1 KiB"
+msgstr ""
+
+msgid "%1 MiB"
+msgstr ""
+
 msgid "Adapter 1"
 msgstr "アダプター 1"
 
@@ -2986,6 +3076,9 @@ msgstr "ハードディスク"
 
 msgid "BIOS Revision"
 msgstr "BIOSリビジョン"
+
+msgid "Tekram DC-390F BIOS 3.23 (incl. 0 sec delay option)"
+msgstr ""
 
 msgid "BIOS Version"
 msgstr "BIOSバージョン"
@@ -3281,6 +3374,15 @@ msgstr "MIDI音量を制御する"
 msgid "Memory size"
 msgstr "メモリーサイズ"
 
+msgid "Delay memory size"
+msgstr ""
+
+msgid "64K x 4 (16K words)"
+msgstr ""
+
+msgid "256K x 4 (64K words)"
+msgstr ""
+
 msgid "EMU8000 Address"
 msgstr "EMU8000 アドレス"
 
@@ -3299,6 +3401,12 @@ msgstr "コマンド 0x04 「86Boxを終了する」を有効にする"
 msgid "Display type"
 msgstr "表示タイプ"
 
+msgid "Composite (TV)"
+msgstr ""
+
+msgid "RGB (Monitor)"
+msgstr ""
+
 msgid "Composite type"
 msgstr "コンポジットタイプ"
 
@@ -3316,6 +3424,24 @@ msgstr "Display Enhancement Board (GO329)"
 
 msgid "Monitor type"
 msgstr "モニタータイプ"
+
+msgid "Full Page Pivot (48 kHz)"
+msgstr ""
+
+msgid "PrecisionColor Pivot (Multi-frequency)"
+msgstr ""
+
+msgid "Landscape-only (Multi-frequency)"
+msgstr ""
+
+msgid "Pivot orientation"
+msgstr ""
+
+msgid "Landscape"
+msgstr ""
+
+msgid "Portrait"
+msgstr ""
 
 msgid "Character set"
 msgstr "文字セット"
@@ -3445,9 +3571,6 @@ msgstr "コンベンショナルメモリ"
 
 msgid "260H (default)"
 msgstr "260H (既定)"
-
-msgid "Fill base memory from (KB, 0 = no fill)"
-msgstr "ベースメモリを埋める開始位置 (KB, 0 = 埋めない)"
 
 msgid "Fill base memory from (KB)"
 msgstr "ベースメモリを埋める開始位置 (KB)"
@@ -4487,6 +4610,9 @@ msgstr "明朝体"
 
 msgid "Gothic font"
 msgstr "ゴシック体"
+
+msgid "Font files"
+msgstr ""
 
 msgid "ESC/P (Japanese)"
 msgstr "ESC/P (日本語)"
@@ -5611,6 +5737,12 @@ msgstr "Dynarec統計をログに記録"
 msgid "Disable APIC"
 msgstr "APICを無効にする"
 
+msgid "Expose BIOS MP tables"
+msgstr ""
+
+msgid "Enable uniprocessor APIC probe mode"
+msgstr ""
+
 msgid "Base memory"
 msgstr "ベースメモリ"
 
@@ -5619,6 +5751,33 @@ msgstr "クロック 1"
 
 msgid "Clock 2"
 msgstr "クロック 2"
+
+msgid "Oscillator crystal"
+msgstr ""
+
+msgid "16 MHz (stock)"
+msgstr ""
+
+msgid "20 MHz (stock)"
+msgstr ""
+
+msgid "Custom/modified"
+msgstr ""
+
+msgid "Drive busy time after a command"
+msgstr ""
+
+msgid "Instant (not faithful)"
+msgstr ""
+
+msgid "750 ms (measured)"
+msgstr ""
+
+msgid "Drive settle time after SRST"
+msgstr ""
+
+msgid "2.5 s (measured)"
+msgstr ""
 
 msgid "Chain address"
 msgstr "チェーンアドレス"
@@ -5634,6 +5793,12 @@ msgstr "ユニット 2"
 
 msgid "Unit 3"
 msgstr "ユニット 3"
+
+msgid "Unit 7"
+msgstr ""
+
+msgid "7Fh (PC Convertible default)"
+msgstr ""
 
 msgid "Power-off delay (ms)"
 msgstr "電源オフ遅延 (ms)"
@@ -5691,6 +5856,9 @@ msgstr "フロッピーコントローラー有効 (ジャンパー)"
 
 msgid "DMA 2 (Fixed IRQ 6)"
 msgstr "DMA 2 (IRQ 6固定)"
+
+msgid "Enable Autoboot"
+msgstr ""
 
 msgid "1.2MB Spindle Speed"
 msgstr "1.2MBスピンドル速度"
@@ -6130,6 +6298,12 @@ msgstr "A（フォント16）"
 msgid "B (Font 24)"
 msgstr "B（フォント24）"
 
+msgid "Async adapter (COM1)"
+msgstr ""
+
+msgid "Async adapter (COM2)"
+msgstr ""
+
 msgid "EISA slot"
 msgstr "EISAスロット"
 
@@ -6184,6 +6358,18 @@ msgstr "全二重 (10BASE-TおよびAUI)"
 msgid "Enable SCSI BIOS"
 msgstr "SCSI BIOSを有効にする"
 
+msgid "AHA-274xT (twin channel)"
+msgstr ""
+
+msgid "AHA-2744W (Wide, differential)"
+msgstr ""
+
+msgid "AHA-3950U2B (Channel B Narrow SE)"
+msgstr ""
+
+msgid "AHA-3950U2D (Dual Wide LVD)"
+msgstr ""
+
 msgid "Daughter card address"
 msgstr "ドーターカードのアドレス"
 
@@ -6214,8 +6400,17 @@ msgstr "ウェーブポート"
 msgid "Mix rear channels into the stereo output"
 msgstr "リアチャンネルをステレオ出力にミックスする"
 
+msgid "CD audio input level"
+msgstr ""
+
 msgid "Game port"
 msgstr "ゲームポート"
+
+msgid "Port 1 Address"
+msgstr ""
+
+msgid "Port 2 Address"
+msgstr ""
 
 msgid "Write diagnostic log"
 msgstr "診断ログを書き込む"
@@ -6406,17 +6601,41 @@ msgstr "カラーグラフィックスオプション"
 msgid "Video input decoder"
 msgstr "ビデオ入力デコーダー"
 
+msgid "Graphics card and timing"
+msgstr ""
+
+msgid "Enable RISC dynamic recompiler"
+msgstr ""
+
 msgid "Model shared VRAM timing"
 msgstr "共有VRAMのタイミングをモデル化"
 
 msgid "Model native RISC cache timing"
 msgstr "ネイティブRISCキャッシュのタイミングをモデル化"
 
+msgid "Mathematical perspective correction"
+msgstr ""
+
+msgid "Allow unaligned DMA data addresses"
+msgstr ""
+
 msgid "Keep DMA enabled across card soft reset"
 msgstr "カードのソフトリセット後もDMAを有効に保つ"
 
+msgid "Accept legacy zero DMA list terminator"
+msgstr ""
+
+msgid "Allow STEP Z clear in triangle mode"
+msgstr ""
+
+msgid "Allow unaligned native control register access"
+msgstr ""
+
 msgid "Allow packed RGB palette reads"
 msgstr "パックドRGBパレットの読み取りを許可"
+
+msgid "Allow one depth step in read-only multiplicative passes"
+msgstr ""
 
 msgid "Enable VPX 3225D video pixel decoder"
 msgstr "VPX 3225D ビデオピクセルデコーダーを有効にする"
