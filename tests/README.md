@@ -564,6 +564,18 @@ ctest --test-dir build --output-on-failure -R '^Ini'
 
 Build with AddressSanitizer to check the long-name cases for memory errors.
 
+### Automation I/O log
+
+The optional `automation/iolog_smoke.py` runs a headless emulator build with
+`AUTOMATION=ON` against a UNIX socket and checks the `iolog` command: the
+port filter, the 24-byte record layout, `read`/`clear`/`off`, the `reads`
+keyword and, with `--wrap`, the ring's wrap-around. It needs no guest OS:
+the `iow`/`ior` commands make the port accesses themselves. Run:
+
+```sh
+python3 tests/automation/iolog_smoke.py --emulator <build>/src/86Box --roms <roms>
+```
+
 ## Manual machine checks
 
 These checks run in the emulator outside CTest. The results below describe

@@ -730,8 +730,11 @@ codegen_FDIV_JSLOW_DEST(codeblock_t *block, uop_t *uop)
   24 bits the quotient rounds once more, to single: a single-precision
   midpoint with r != 0, or a single that is not normal, is the software
   divide's; when the single differs from the quotient the flags are that
-  rounding's, C1 for the larger magnitude. PE raised while unmasked is the
-  software divide's too, which raises it as the interpreter does.*/
+  rounding's, C1 for the larger magnitude. At 64 bits they are the rounding's
+  to that precision, from the distance to the exact quotient in its units: one
+  of 1024 or more, or too near a tie or a value of the format, is the software
+  divide's. PE raised while unmasked is the software divide's too, which
+  raises it as the interpreter does.*/
 static int
 codegen_FDIV_FLAGS_JSLOW_DEST(codeblock_t *block, uop_t *uop)
 {
@@ -744,8 +747,11 @@ codegen_FDIV_FLAGS_JSLOW_DEST(codeblock_t *block, uop_t *uop)
     int       num_size  = IREG_GET_SIZE(uop->src_reg_b_real);
     int       den_size  = IREG_GET_SIZE(uop->src_reg_c_real);
     int       pc24      = uop->imm_data & 0x2000;
+    int       pc64      = uop->imm_data & 0x40000;
     uint32_t *fail_mid  = NULL;
     uint32_t *fail_sub  = NULL;
+    uint32_t *fail_big  = NULL;
+    uint32_t *fail_near = NULL;
     uint32_t *fail_pe;
     uint32_t *same;
     uint32_t *ok;
@@ -754,6 +760,43 @@ codegen_FDIV_FLAGS_JSLOW_DEST(codeblock_t *block, uop_t *uop)
         fatal("FDIV_FLAGS_JSLOW_DEST %02x %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real, uop->src_reg_c_real);
 
     host_arm64_FMSUB_D(block, REG_V_TEMP, q_reg, den_reg, num_reg);
+    if (pc64) {
+        /* r == 0: exact, no flags */
+        host_arm64_MOVZ_IMM(block, dest_reg, 0);
+        host_arm64_FCMP_D_ZERO(block, REG_V_TEMP);
+        same = host_arm64_BEQ_(block);
+        /* t = (r / den) * 2^(1086 - q's biased exponent): x - q in units of the
+           64-bit grid. V1 = n, t to an integer, and V_TEMP = t - n */
+        host_arm64_FDIV_D(block, REG_V_TEMP, REG_V_TEMP, den_reg);
+        host_arm64_FMOV_Q_D(block, REG_TEMP, q_reg);
+        host_arm64_UBFX_X(block, REG_TEMP, REG_TEMP, 52, 11);
+        host_arm64_MOVZ_IMM(block, REG_TEMP2, 2109);
+        host_arm64_SUB_REG(block, REG_TEMP2, REG_TEMP2, REG_TEMP, 0);
+        host_arm64_ORRX_REG(block, REG_TEMP2, REG_XZR, REG_TEMP2, 52);
+        host_arm64_FMOV_D_Q(block, REG_V1, REG_TEMP2);
+        host_arm64_FMUL_D(block, REG_V_TEMP, REG_V_TEMP, REG_V1);
+        host_arm64_FRINTX_D(block, REG_V1, REG_V_TEMP);
+        host_arm64_FSUB_D(block, REG_V_TEMP, REG_V_TEMP, REG_V1);
+        /* |n| >= 1024, or |t - n| below 2^-20 or above 0.5 - 2^-20, by their
+           upper halves */
+        host_arm64_FMOV_Q_D(block, REG_TEMP, REG_V1);
+        host_arm64_UBFX_X(block, REG_TEMP, REG_TEMP, 32, 31);
+        host_arm64_CMP_IMM(block, REG_TEMP, 0x40900000);
+        fail_big = host_arm64_BCS_(block);
+        host_arm64_FMOV_Q_D(block, REG_TEMP, REG_V_TEMP);
+        host_arm64_UBFX_X(block, REG_TEMP2, REG_TEMP, 32, 31);
+        host_arm64_SUB_IMM(block, REG_TEMP2, REG_TEMP2, 0x3eb00000);
+        host_arm64_CMP_IMM(block, REG_TEMP2, 0x3fdffffc - 0x3eb00000);
+        fail_near = host_arm64_BCS_(block);
+        /* C1: t - n and q of opposite signs */
+        host_arm64_FMOV_Q_D(block, REG_TEMP2, q_reg);
+        host_arm64_EORX_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2, 0);
+        host_arm64_UBFX_X(block, REG_TEMP, REG_TEMP, 63, 1);
+        host_arm64_MOV_REG(block, REG_TEMP, REG_TEMP, 9);
+        host_arm64_ORR_IMM(block, dest_reg, REG_TEMP, FPU_SW_Precision);
+        host_arm64_branch_set_offset(same, &block_write_data[block_pos]);
+        goto check_pe;
+    }
     host_arm64_FMOV_Q_D(block, REG_TEMP, REG_V_TEMP);
     host_arm64_UBFX_X(block, REG_TEMP, REG_TEMP, 63, 1);
     host_arm64_FMOV_Q_D(block, REG_TEMP2, num_reg);
@@ -794,6 +837,7 @@ codegen_FDIV_FLAGS_JSLOW_DEST(codeblock_t *block, uop_t *uop)
         host_arm64_CSEL_NE(block, dest_reg, REG_TEMP2, dest_reg);
         host_arm64_branch_set_offset(same, &block_write_data[block_pos]);
     }
+check_pe:
     host_arm64_LDRH_IMM(block, REG_TEMP, REG_CPUSTATE, (uintptr_t) &cpu_state.npxc - (uintptr_t) &cpu_state);
     host_arm64_EOR_IMM(block, REG_TEMP, REG_TEMP, FPU_SW_Precision);
     host_arm64_AND_REG(block, REG_TEMP, REG_TEMP, dest_reg, 0);
@@ -806,6 +850,10 @@ codegen_FDIV_FLAGS_JSLOW_DEST(codeblock_t *block, uop_t *uop)
         host_arm64_branch_set_offset(fail_mid, &block_write_data[block_pos]);
     if (fail_sub)
         host_arm64_branch_set_offset(fail_sub, &block_write_data[block_pos]);
+    if (fail_big)
+        host_arm64_branch_set_offset(fail_big, &block_write_data[block_pos]);
+    if (fail_near)
+        host_arm64_branch_set_offset(fail_near, &block_write_data[block_pos]);
     host_arm64_branch_set_offset(fail_pe, &block_write_data[block_pos]);
     uop->p = host_arm64_B_(block);
     host_arm64_branch_set_offset(ok, &block_write_data[block_pos]);
@@ -1462,6 +1510,8 @@ codegen_LOAD_FUNC_ARG0(codeblock_t *block, uop_t *uop)
 
     if (REG_IS_W(src_size)) {
         host_arm64_AND_IMM(block, REG_ARG0, src_reg, 0xffff);
+    } else if (REG_IS_L(src_size)) {
+        host_arm64_MOV_REG(block, REG_ARG0, src_reg, 0);
     } else
         fatal("codegen_LOAD_FUNC_ARG0 %02x\n", uop->src_reg_a_real);
 
@@ -3501,6 +3551,172 @@ codegen_PSRLQ_IMM(codeblock_t *block, uop_t *uop)
     return 0;
 }
 
+/*The count of an MMX shift by a register into REG_TEMP, for USHL and SSHL:
+  negative for a right shift. They take a signed byte, so the 64-bit operand
+  is limited to 127, which shifts out every bit of any element*/
+static void
+mmx_shift_count(codeblock_t *block, int count_reg, int right)
+{
+    host_arm64_FMOV_Q_D(block, REG_TEMP, count_reg);
+    host_arm64_MOVZ_IMM(block, REG_TEMP2, 127);
+    host_arm64_CMPX_IMM(block, REG_TEMP, 127);
+    host_arm64_CSELX_LS(block, REG_TEMP, REG_TEMP, REG_TEMP2);
+    if (right)
+        host_arm64_SUB_REG(block, REG_TEMP, REG_WZR, REG_TEMP, 0);
+}
+static int
+codegen_PSLLW(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        mmx_shift_count(block, src_reg_b, 0);
+        host_arm64_DUP_V4H_W(block, REG_V_TEMP, REG_TEMP);
+        host_arm64_USHL_V4H(block, dest_reg, src_reg_a, REG_V_TEMP);
+    } else
+        fatal("PSLLW %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PSLLD(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        mmx_shift_count(block, src_reg_b, 0);
+        host_arm64_DUP_V2S_W(block, REG_V_TEMP, REG_TEMP);
+        host_arm64_USHL_V2S(block, dest_reg, src_reg_a, REG_V_TEMP);
+    } else
+        fatal("PSLLD %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PSLLQ(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        mmx_shift_count(block, src_reg_b, 0);
+        host_arm64_FMOV_D_Q(block, REG_V_TEMP, REG_TEMP);
+        host_arm64_USHL_D(block, dest_reg, src_reg_a, REG_V_TEMP);
+    } else
+        fatal("PSLLQ %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PSRAW(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        mmx_shift_count(block, src_reg_b, 1);
+        host_arm64_DUP_V4H_W(block, REG_V_TEMP, REG_TEMP);
+        host_arm64_SSHL_V4H(block, dest_reg, src_reg_a, REG_V_TEMP);
+    } else
+        fatal("PSRAW %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PSRAD(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        mmx_shift_count(block, src_reg_b, 1);
+        host_arm64_DUP_V2S_W(block, REG_V_TEMP, REG_TEMP);
+        host_arm64_SSHL_V2S(block, dest_reg, src_reg_a, REG_V_TEMP);
+    } else
+        fatal("PSRAD %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PSRLW(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        mmx_shift_count(block, src_reg_b, 1);
+        host_arm64_DUP_V4H_W(block, REG_V_TEMP, REG_TEMP);
+        host_arm64_USHL_V4H(block, dest_reg, src_reg_a, REG_V_TEMP);
+    } else
+        fatal("PSRLW %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PSRLD(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        mmx_shift_count(block, src_reg_b, 1);
+        host_arm64_DUP_V2S_W(block, REG_V_TEMP, REG_TEMP);
+        host_arm64_USHL_V2S(block, dest_reg, src_reg_a, REG_V_TEMP);
+    } else
+        fatal("PSRLD %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+static int
+codegen_PSRLQ(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (REG_IS_Q(dest_size) && REG_IS_Q(src_size_a) && REG_IS_Q(src_size_b)) {
+        mmx_shift_count(block, src_reg_b, 1);
+        host_arm64_FMOV_D_Q(block, REG_V_TEMP, REG_TEMP);
+        host_arm64_USHL_D(block, dest_reg, src_reg_a, REG_V_TEMP);
+    } else
+        fatal("PSRLQ %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    return 0;
+}
+
 static int
 codegen_PSUBB(codeblock_t *block, uop_t *uop)
 {
@@ -4269,6 +4485,252 @@ codegen_TEST_SET(codeblock_t *block, uop_t *uop)
 
     return 0;
 }
+
+/*The dividend is src_reg_a, and src_reg_b above it at 32 bits*/
+static int
+codegen_UDIV(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int lo_reg     = HOST_REG_GET(uop->src_reg_a_real);
+    int hi_reg     = HOST_REG_GET(uop->src_reg_b_real);
+    int den_reg    = HOST_REG_GET(uop->src_reg_c_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+    int src_size_c = IREG_GET_SIZE(uop->src_reg_c_real);
+
+    if (!REG_IS_L(dest_size) || !REG_IS_L(src_size_a) || !REG_IS_L(src_size_b) || !REG_IS_L(src_size_c))
+        fatal("UDIV %02x %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real, uop->src_reg_c_real);
+
+    if (uop->imm_data == 32) {
+        host_arm64_MOV_REG(block, REG_TEMP, lo_reg, 0);
+        host_arm64_ORRX_REG(block, REG_TEMP, REG_TEMP, hi_reg, 32);
+        host_arm64_MOV_REG(block, REG_TEMP2, den_reg, 0);
+        host_arm64_UDIVX(block, REG_TEMP, REG_TEMP, REG_TEMP2);
+        host_arm64_MOV_REG(block, dest_reg, REG_TEMP, 0);
+    } else
+        host_arm64_UDIV(block, dest_reg, lo_reg, den_reg);
+
+    return 0;
+}
+static int
+codegen_SDIV(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int lo_reg     = HOST_REG_GET(uop->src_reg_a_real);
+    int hi_reg     = HOST_REG_GET(uop->src_reg_b_real);
+    int den_reg    = HOST_REG_GET(uop->src_reg_c_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+    int src_size_c = IREG_GET_SIZE(uop->src_reg_c_real);
+
+    if (!REG_IS_L(dest_size) || !REG_IS_L(src_size_a) || !REG_IS_L(src_size_b) || !REG_IS_L(src_size_c))
+        fatal("SDIV %02x %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real, uop->src_reg_c_real);
+
+    if (uop->imm_data == 32) {
+        host_arm64_MOV_REG(block, REG_TEMP, lo_reg, 0);
+        host_arm64_ORRX_REG(block, REG_TEMP, REG_TEMP, hi_reg, 32);
+        host_arm64_SBFX_X(block, REG_TEMP2, den_reg, 0, 32);
+        host_arm64_SDIVX(block, REG_TEMP, REG_TEMP, REG_TEMP2);
+        host_arm64_MOV_REG(block, dest_reg, REG_TEMP, 0);
+    } else
+        host_arm64_SDIV(block, dest_reg, lo_reg, den_reg);
+
+    return 0;
+}
+
+/*|dividend| >> (size - 1) < |divisor|, in 64 bits*/
+static int
+codegen_SDIV_FITS(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int lo_reg     = HOST_REG_GET(uop->src_reg_a_real);
+    int hi_reg     = HOST_REG_GET(uop->src_reg_b_real);
+    int den_reg    = HOST_REG_GET(uop->src_reg_c_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+    int src_size_c = IREG_GET_SIZE(uop->src_reg_c_real);
+
+    if (!REG_IS_L(dest_size) || !REG_IS_L(src_size_a) || !REG_IS_L(src_size_b) || !REG_IS_L(src_size_c))
+        fatal("SDIV_FITS %02x %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real, uop->src_reg_c_real);
+
+    if (uop->imm_data == 32) {
+        host_arm64_MOV_REG(block, REG_TEMP, lo_reg, 0);
+        host_arm64_ORRX_REG(block, REG_TEMP, REG_TEMP, hi_reg, 32);
+    } else
+        host_arm64_SBFX_X(block, REG_TEMP, lo_reg, 0, 32);
+    host_arm64_CMPX_IMM(block, REG_TEMP, 0);
+    host_arm64_CNEGX_LT(block, REG_TEMP, REG_TEMP);
+    host_arm64_UBFX_X(block, REG_TEMP, REG_TEMP, uop->imm_data - 1, 65 - uop->imm_data);
+    host_arm64_SBFX_X(block, REG_TEMP2, den_reg, 0, 32);
+    host_arm64_CMPX_IMM(block, REG_TEMP2, 0);
+    host_arm64_CNEGX_LT(block, REG_TEMP2, REG_TEMP2);
+    host_arm64_CMPX_REG(block, REG_TEMP, REG_TEMP2);
+    host_arm64_CSET(block, dest_reg, arm64_cc[UOP_CC_B]);
+
+    return 0;
+}
+
+/*A zero, or the integer bit with the exponent in 15361 to 17405*/
+static int
+codegen_F80_FITS(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
+    int mant_reg  = HOST_REG_GET(uop->src_reg_a_real);
+    int exp_reg   = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int mant_size = IREG_GET_SIZE(uop->src_reg_a_real);
+    int exp_size  = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (!REG_IS_L(dest_size) || !REG_IS_Q(mant_size) || !REG_IS_W(exp_size))
+        fatal("F80_FITS %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    host_arm64_FMOV_Q_D(block, REG_TEMP, mant_reg);
+    host_arm64_UBFX(block, REG_TEMP2, exp_reg, 0, 15);
+    /*The sources are read: dest_reg, which can be exp_reg, from here on*/
+    host_arm64_ORRX_REG(block, REG_X16, REG_TEMP, REG_TEMP2, 0);
+    host_arm64_CMPX_IMM(block, REG_X16, 0);
+    host_arm64_CSET(block, dest_reg, arm64_cc[UOP_CC_Z]);
+    host_arm64_SUB_IMM(block, REG_TEMP2, REG_TEMP2, 15361);
+    host_arm64_CMP_IMM(block, REG_TEMP2, 2045);
+    host_arm64_CSET(block, REG_TEMP2, arm64_cc[UOP_CC_B]);
+    host_arm64_UBFX_X(block, REG_TEMP, REG_TEMP, 63, 1);
+    host_arm64_AND_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2, 0);
+    host_arm64_ORR_REG(block, dest_reg, dest_reg, REG_TEMP, 0);
+
+    return 0;
+}
+
+/*The fraction's 63 bits rounded to 52 by adding 0x3ff and the bit that will be
+  the lowest: a carry out of them goes into the exponent, added in above*/
+static int
+codegen_F80_TO_DOUBLE(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
+    int mant_reg  = HOST_REG_GET(uop->src_reg_a_real);
+    int exp_reg   = HOST_REG_GET(uop->src_reg_b_real);
+    int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int mant_size = IREG_GET_SIZE(uop->src_reg_a_real);
+    int exp_size  = IREG_GET_SIZE(uop->src_reg_b_real);
+
+    if (!REG_IS_D(dest_size) || !REG_IS_Q(mant_size) || !REG_IS_W(exp_size))
+        fatal("F80_TO_DOUBLE %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+
+    host_arm64_FMOV_Q_D(block, REG_TEMP, mant_reg);
+    host_arm64_UBFX_X(block, REG_TEMP2, REG_TEMP, 11, 1);
+    host_arm64_UBFX_X(block, REG_TEMP, REG_TEMP, 0, 63);
+    host_arm64_ADDX_REG_LSL(block, REG_TEMP, REG_TEMP, REG_TEMP2, 0);
+    host_arm64_ADDX_IMM(block, REG_TEMP, REG_TEMP, 0x3ff);
+    host_arm64_UBFX_X(block, REG_TEMP, REG_TEMP, 11, 53);
+    host_arm64_UBFX(block, REG_TEMP2, exp_reg, 0, 15);
+    host_arm64_CMP_IMM(block, REG_TEMP2, 0);
+    host_arm64_SUB_IMM(block, REG_TEMP2, REG_TEMP2, 15360);
+    host_arm64_CSEL_EQ(block, REG_TEMP2, REG_WZR, REG_TEMP2); /*a zero's is 0*/
+    host_arm64_UBFX(block, REG_X16, exp_reg, 15, 1);
+    host_arm64_ORR_REG(block, REG_TEMP2, REG_TEMP2, REG_X16, 11);
+    host_arm64_ADDX_REG_LSL(block, REG_TEMP, REG_TEMP, REG_TEMP2, 52);
+    host_arm64_FMOV_D_Q(block, dest_reg, REG_TEMP);
+
+    return 0;
+}
+
+/*The exponent less 1, with 0 in its place for a zero, is below 2046*/
+static int
+codegen_DOUBLE_NORMAL(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg   = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size  = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (!REG_IS_L(dest_size) || !REG_IS_D(src_size))
+        fatal("DOUBLE_NORMAL %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
+
+    host_arm64_FMOV_Q_D(block, REG_TEMP, src_reg);
+    host_arm64_UBFX_X(block, REG_TEMP2, REG_TEMP, 52, 11);
+    host_arm64_SUB_IMM(block, REG_TEMP2, REG_TEMP2, 1);
+    host_arm64_UBFX_X(block, REG_TEMP, REG_TEMP, 0, 63);
+    host_arm64_CMPX_IMM(block, REG_TEMP, 0);
+    host_arm64_CSEL_EQ(block, REG_TEMP2, REG_WZR, REG_TEMP2);
+    host_arm64_CMP_IMM(block, REG_TEMP2, 2046);
+    host_arm64_CSET(block, dest_reg, arm64_cc[UOP_CC_B]);
+
+    return 0;
+}
+
+static int
+codegen_F80_MANT(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg   = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size  = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (!REG_IS_Q(dest_size) || !REG_IS_D(src_size))
+        fatal("F80_MANT %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
+
+    /*The integer bit, clear for a zero, then the fraction below it*/
+    host_arm64_FMOV_Q_D(block, REG_TEMP, src_reg);
+    host_arm64_UBFX_X(block, REG_TEMP2, REG_TEMP, 0, 63);
+    host_arm64_CMPX_IMM(block, REG_TEMP2, 0);
+    host_arm64_CSET_NE(block, REG_TEMP2);
+    host_arm64_UBFX_X(block, REG_TEMP, REG_TEMP, 0, 52);
+    host_arm64_ORRX_REG(block, REG_TEMP, REG_TEMP, REG_TEMP2, 52);
+    host_arm64_ORRX_REG(block, REG_TEMP, REG_XZR, REG_TEMP, 11);
+    host_arm64_FMOV_D_Q(block, dest_reg, REG_TEMP);
+
+    return 0;
+}
+
+static int
+codegen_F80_EXP(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg  = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg   = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size  = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (!REG_IS_W(dest_size) || !REG_IS_D(src_size))
+        fatal("F80_EXP %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
+
+    host_arm64_FMOV_Q_D(block, REG_TEMP, src_reg);
+    host_arm64_UBFX_X(block, REG_TEMP2, REG_TEMP, 52, 11);
+    host_arm64_CMP_IMM(block, REG_TEMP2, 0);
+    host_arm64_ADD_IMM(block, REG_TEMP2, REG_TEMP2, 15360);
+    host_arm64_CSEL_EQ(block, REG_TEMP2, REG_WZR, REG_TEMP2);
+    host_arm64_UBFX_X(block, REG_TEMP, REG_TEMP, 63, 1);
+    host_arm64_ORR_REG(block, REG_TEMP2, REG_TEMP2, REG_TEMP, 15);
+    host_arm64_BFI(block, dest_reg, REG_TEMP2, 0, 16);
+
+    return 0;
+}
+static int
+codegen_SELECT(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int src_reg_c  = HOST_REG_GET(uop->src_reg_c_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+    int src_size_c = IREG_GET_SIZE(uop->src_reg_c_real);
+
+    if (!REG_IS_L(src_size_a) || (src_size_b != dest_size) || (src_size_c != dest_size))
+        fatal("SELECT %02x %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real, uop->src_reg_c_real);
+
+    host_arm64_CMP_IMM(block, src_reg_a, 0);
+    if (REG_IS_L(dest_size))
+        host_arm64_CSEL_NE(block, dest_reg, src_reg_b, src_reg_c);
+    else if (REG_IS_D(dest_size) || REG_IS_Q(dest_size))
+        host_arm64_FCSEL_D_NE(block, dest_reg, src_reg_b, src_reg_c);
+    else
+        fatal("SELECT %02x %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real, uop->src_reg_c_real);
+
+    return 0;
+}
 static int
 codegen_BSWAP(codeblock_t *block, uop_t *uop)
 {
@@ -4754,6 +5216,33 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_TEST_SET &
         UOP_MASK]
     = codegen_TEST_SET,
+    [UOP_SELECT &
+        UOP_MASK]
+    = codegen_SELECT,
+    [UOP_UDIV &
+        UOP_MASK]
+    = codegen_UDIV,
+    [UOP_SDIV &
+        UOP_MASK]
+    = codegen_SDIV,
+    [UOP_SDIV_FITS &
+        UOP_MASK]
+    = codegen_SDIV_FITS,
+    [UOP_F80_FITS &
+        UOP_MASK]
+    = codegen_F80_FITS,
+    [UOP_F80_TO_DOUBLE &
+        UOP_MASK]
+    = codegen_F80_TO_DOUBLE,
+    [UOP_DOUBLE_NORMAL &
+        UOP_MASK]
+    = codegen_DOUBLE_NORMAL,
+    [UOP_F80_MANT &
+        UOP_MASK]
+    = codegen_F80_MANT,
+    [UOP_F80_EXP &
+        UOP_MASK]
+    = codegen_F80_EXP,
     [UOP_BSWAP &
         UOP_MASK]
     = codegen_BSWAP,
@@ -4967,6 +5456,30 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_PSRLQ_IMM &
         UOP_MASK]
     = codegen_PSRLQ_IMM,
+    [UOP_PSLLW &
+        UOP_MASK]
+    = codegen_PSLLW,
+    [UOP_PSLLD &
+        UOP_MASK]
+    = codegen_PSLLD,
+    [UOP_PSLLQ &
+        UOP_MASK]
+    = codegen_PSLLQ,
+    [UOP_PSRAW &
+        UOP_MASK]
+    = codegen_PSRAW,
+    [UOP_PSRAD &
+        UOP_MASK]
+    = codegen_PSRAD,
+    [UOP_PSRLW &
+        UOP_MASK]
+    = codegen_PSRLW,
+    [UOP_PSRLD &
+        UOP_MASK]
+    = codegen_PSRLD,
+    [UOP_PSRLQ &
+        UOP_MASK]
+    = codegen_PSRLQ,
 
     [UOP_PSUBB &
         UOP_MASK]

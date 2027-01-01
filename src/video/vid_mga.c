@@ -507,10 +507,15 @@ typedef struct mystique_t {
 
         int xoff, yoff, selline, ydst,
             length_cur, iload_rem_count, idump_end_of_line, words,
-            ta_key, ta_mask, lastpix_r, lastpix_g,
-            lastpix_b, highv_line, beta, err, k1, k2,
-            filter_have_prev,
+            ta_key, ta_mask, beta, err, k1, k2,
             iload_yuv_pending, iload_yuv_y, iload_yuv_u, iload_yuv_v;
+
+        /* A scaled image load: the source pixels that are held (the one a destination pixel
+           stands on and the next), the place of the first of them in the source line, where
+           the engine is in the source and its error term, and the source bits not yet used. */
+        uint8_t  scale_px[4][5];
+        int      scale_count, scale_first, scale_pos, scale_err, scale_frac, scale_bits;
+        uint64_t scale_data;
 
         bool pattern[8][16];
 
@@ -518,7 +523,7 @@ typedef struct mystique_t {
             pitch, plnwt, ybot, ydstorg,
             ytop, texorg, texwidth, texheight,
             texctl, textrans, zorg, ydst_lin,
-            src_addr, z_base, iload_rem_data, highv_data, spage,
+            src_addr, z_base, iload_rem_data, spage,
             fogcol, fogxinc : 24, fogyinc : 24, fogstart : 24,
             alphactrl, alphaxinc : 24, alphayinc : 24, alphastart : 24,
             texfilter;
@@ -2081,6 +2086,9 @@ mystique_accel_ctrl_write_b(uint32_t addr, uint8_t val, void *priv)
         case REG_YDSTLEN:
         case REG_YDSTLEN + 1:
             WRITE8(addr, mystique->dwgreg.length, val);
+            /* The length's register holds beta as well: written here, beta is 0, which counts as
+               16 (a real Millennium II then draws ILOAD_HIQHV from buffer 1 alone). */
+            mystique->dwgreg.beta = 16;
 #if 0
             pclog("Write YDSTLEN+%i %i\n", addr&1, mystique->dwgreg.length);
 #endif
@@ -4484,429 +4492,235 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
     }
 }
 
+/* Scaled image loads (ILOAD_SCALE, ILOAD_FILTER, ILOAD_HIQH, ILOAD_HIQHV; book 4.5.8), as a real
+   Millennium II does them: every figure of a probe (58 a pixel width at 8, 16 and 32 bits per
+   pixel: 4:2:2 YUV, 32-bit and 24-bit RGB and BGR sources, factors from 1 to 8 and fractional
+   ones, with and without dithering, six beta values) and 400 lines with as many values of AR2
+   are the same pixel for pixel.
+   - The source is a stream of pixels. A destination line uses up the pixels up to the one its
+     last pixel stands on. If that pixel took part of the next source pixel, the next line starts
+     with that one and nothing is skipped; if not, the rest of the dword is padding (the end of
+     a line of 24-bit pixels, the unused half of a YUV pair).
+   - The engine steps along the source with an error term, as in line drawing: it starts at AR6
+     with every line; while it is below zero AR2 is added and the source pixel stays, else the
+     source goes on and AR6 is added. (The book's AR6 is AR2 less the destination width, or less
+     65536 for ILOAD_HIQH, which makes that the usual scaling. Matrox's Windows 98 driver and a
+     probe with other values of AR6 agree with the real card on it.)
+   - ILOAD_SCALE: a pixel shows the source pixel the engine stands on. A YUV pair's two pixels
+     both have the pair's U and V.
+   - ILOAD_FILTER: the same on a line of twice the source pixels less one, the source pixels and
+     between each two their mean. From YUV the mean is of Y alone: U and V are the left pixel's.
+   - ILOAD_HIQH: the error term also says how far a pixel stands into its source pixel (in
+     1/65536: the term before the step, plus 65536 if it was below zero). Y is mixed from that
+     pixel and the next with the top four bits of it, rounded down, and converted after that.
+     U and V are not mixed: they are those of the pixel it stands on, where the second
+     pixel of a pair has the mean of its pair's and the next pair's, as in a plain image load;
+     only as a line's last pixel with nothing to mix does it keep its own.
+     From an RGB source green goes the way of Y, red and blue the way of U and V.
+   - ILOAD_HIQHV: two source lines at once, buffer 1's dword before buffer 0's (from 32-bit RGB
+     one dword: buffer 1's pixel below buffer 0's green). Each is mixed along the line as above,
+     then (Y0 * (16 - beta) + Y1 * beta) >> 4, with beta 0 counting as 16. U and V (red and blue)
+     are buffer 1's alone.
+   - The pixel is stored as a plain image load stores one (mystique_colour_pixel). */
+enum {
+    SCALE_Y = 0, /* Y, or green */
+    SCALE_U,     /* U, or red */
+    SCALE_V,     /* V, or blue */
+    SCALE_Y0,    /* ILOAD_HIQHV: buffer 0's Y, or green */
+    SCALE_SECOND /* the second pixel of a YUV pair */
+};
+
 static void
-blit_iload_iload_scale(mystique_t *mystique, uint32_t data, int size)
+mystique_scale_push(mystique_t *mystique, int y, int u, int v, int y0, int second)
 {
-    svga_t  *svga   = &mystique->svga;
-    uint64_t data64 = 0;
-    int      y0;
-    int      y1;
-    int      u;
-    int      v;
-    int      dR;
-    int      dG;
-    int      dB;
-    int      r0;
-    int      g0;
-    int      b0;
-    int      r1;
-    int      g1;
-    int      b1;
+    uint8_t *px;
 
-    switch (mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK) {
-        case DWGCTRL_BLTMOD_BUYUV:
-            y0 = (298 * ((int) (data & 0xff) - 16)) >> 8;
-            u  = ((data >> 8) & 0xff) - 0x80;
-            y1 = (298 * ((int) ((data >> 16) & 0xff) - 16)) >> 8;
-            v  = ((data >> 24) & 0xff) - 0x80;
+    if (mystique->dwgreg.scale_count >= 4)
+        return;
 
-            dR = (409 * v) >> 8;
-            dG = (100 * u + 208 * v) >> 8;
-            dB = (516 * u) >> 8;
+    px               = mystique->dwgreg.scale_px[mystique->dwgreg.scale_count++];
+    px[SCALE_Y]      = y;
+    px[SCALE_U]      = u;
+    px[SCALE_V]      = v;
+    px[SCALE_Y0]     = y0;
+    px[SCALE_SECOND] = second;
+}
 
-            r0 = y0 + dR;
-            CLAMP(r0);
-            g0 = y0 - dG;
-            CLAMP(g0);
-            b0 = y0 + dB;
-            CLAMP(b0);
-            r1 = y1 + dR;
-            CLAMP(r1);
-            g1 = y1 - dG;
-            CLAMP(g1);
-            b1 = y1 + dB;
-            CLAMP(b1);
-
-            switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
-                case MACCESS_PWIDTH_16:
-                    data = (b0 >> 3) | ((g0 >> 2) << 5) | ((r0 >> 3) << 11);
-                    data |= (((b1 >> 3) | ((g1 >> 2) << 5) | ((r1 >> 3) << 11)) << 16);
-                    size = 32;
-                    break;
-                case MACCESS_PWIDTH_32:
-                    data64 = b0 | (g0 << 8) | (r0 << 16);
-                    data64 |= ((uint64_t) b1 << 32) | ((uint64_t) g1 << 40) | ((uint64_t) r1 << 48);
-                    size = 64;
-                    break;
-
-                default:
-                    mystique_unsupported("blit_iload_iload_scale BUYUV pwidth %i\n", mystique->maccess_running & MACCESS_PWIDTH_MASK);
-            }
-            break;
-
-        default:
-            mystique_unsupported("blit_iload_iload_scale bltmod %08x\n", mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK);
-            break;
-    }
-
-    switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
-        case MACCESS_PWIDTH_16:
-            while (size >= 16) {
-                if (mystique->dwgreg.xdst >= mystique->dwgreg.cxleft && mystique->dwgreg.xdst <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot) {
-                    uint16_t dst                                                                                           = ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w];
-                    dst                                                                                                    = bitop(data & 0xffff, dst, mystique->dwgreg.dwgctrl_running);
-                    ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w]);
-                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
-                }
-
-                mystique->dwgreg.ar[6] += mystique->dwgreg.ar[2];
-                if ((int32_t) mystique->dwgreg.ar[6] >= 0) {
-                    mystique->dwgreg.ar[6] -= (mystique->dwgreg.fxright - mystique->dwgreg.fxleft);
-                    data >>= 16;
-                    size -= 16;
-                }
-
-                mystique->dwgreg.xdst = (mystique->dwgreg.xdst + 1) & 0xffff;
-                if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
-                    mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
-                    mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
-                    mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
-                    mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
-                    mystique->dwgreg.ar[6] = mystique->dwgreg.ar[2] - (mystique->dwgreg.fxright - mystique->dwgreg.fxleft);
-                    mystique->dwgreg.length_cur--;
-                    if (!mystique->dwgreg.length_cur) {
-                        mystique->busy = 0;
-                        mystique->blitter_complete_refcount++;
-                        break;
-                    }
-                    break;
-                }
-            }
-            break;
-
-        case MACCESS_PWIDTH_32:
-            while (size >= 32) {
-                if (mystique->dwgreg.xdst >= mystique->dwgreg.cxleft && mystique->dwgreg.xdst <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot) {
-                    uint32_t dst                                                                                           = ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l];
-                    dst                                                                                                    = bitop(data64, dst, mystique->dwgreg.dwgctrl_running);
-                    ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l]);
-                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
-                }
-
-                mystique->dwgreg.ar[6] += mystique->dwgreg.ar[2];
-                if ((int32_t) mystique->dwgreg.ar[6] >= 0) {
-                    mystique->dwgreg.ar[6] -= (mystique->dwgreg.fxright - mystique->dwgreg.fxleft);
-                    data64 >>= 32;
-                    size -= 32;
-                }
-
-                mystique->dwgreg.xdst = (mystique->dwgreg.xdst + 1) & 0xffff;
-                if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
-                    mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
-                    mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
-                    mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
-                    mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
-                    mystique->dwgreg.ar[6] = mystique->dwgreg.ar[2] - (mystique->dwgreg.fxright - mystique->dwgreg.fxleft);
-                    mystique->dwgreg.length_cur--;
-                    if (!mystique->dwgreg.length_cur) {
-                        mystique->busy = 0;
-                        mystique->blitter_complete_refcount++;
-                        break;
-                    }
-                    break;
-                }
-            }
-            break;
-
-        default:
-            mystique_unsupported("ILOAD_SCALE pwidth %08x\n", mystique->maccess_running & MACCESS_PWIDTH_MASK);
+/* Lets go of the source pixels before pixel k of the line. */
+static void
+mystique_scale_drop(mystique_t *mystique, int k)
+{
+    while (mystique->dwgreg.scale_count && (mystique->dwgreg.scale_first < k)) {
+        mystique->dwgreg.scale_count--;
+        mystique->dwgreg.scale_first++;
+        memmove(mystique->dwgreg.scale_px[0], mystique->dwgreg.scale_px[1], sizeof(mystique->dwgreg.scale_px[0]) * 3);
     }
 }
 
-static void
-blit_iload_iload_high(mystique_t *mystique, uint32_t data, int size)
+/* Source pixel k of the line, once it has arrived. */
+static const uint8_t *
+mystique_scale_pixel(const mystique_t *mystique, int k)
 {
-    svga_t  *svga = &mystique->svga;
-    uint32_t out_data;
-    int      y0;
-    int      y1;
-    int      u;
-    int      v;
-    int      dR;
-    int      dG;
-    int      dB;
-    int      r = 0;
-    int      g = 0;
-    int      b = 0;
-    int      next_r = 0;
-    int      next_g = 0;
-    int      next_b = 0;
+    k -= mystique->dwgreg.scale_first;
 
-    switch (mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK) {
-        case DWGCTRL_BLTMOD_BUYUV:
-            y0 = (298 * ((int) (data & 0xff) - 16)) >> 8;
-            u  = ((data >> 8) & 0xff) - 0x80;
-            y1 = (298 * ((int) ((data >> 16) & 0xff) - 16)) >> 8;
-            v  = ((data >> 24) & 0xff) - 0x80;
-
-            dR = (409 * v) >> 8;
-            dG = (100 * u + 208 * v) >> 8;
-            dB = (516 * u) >> 8;
-
-            r = y0 + dR;
-            CLAMP(r);
-            g = y0 - dG;
-            CLAMP(g);
-            b = y0 + dB;
-            CLAMP(b);
-
-            next_r = y1 + dR;
-            CLAMP(next_r);
-            next_g = y1 - dG;
-            CLAMP(next_g);
-            next_b = y1 + dB;
-            CLAMP(next_b);
-
-            size = 32;
-            break;
-
-        case DWGCTRL_BLTMOD_BU32BGR:
-            r = ((data >> 16) & 0xff);
-            CLAMP(r);
-            g = ((data >> 8) & 0xff);
-            CLAMP(g);
-            b = (data & 0xff);
-            CLAMP(b);
-
-            next_r = r;
-            next_g = g;
-            next_b = b;
-
-            size = 32;
-            break;
-
-        default:
-            mystique_unsupported("blit_iload_iload_high bltmod %08x\n", mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK);
-            break;
-    }
-
-    while (size >= 16) {
-        if (mystique->dwgreg.xdst >= mystique->dwgreg.cxleft && mystique->dwgreg.xdst <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot) {
-            uint32_t dst;
-            int      f1    = (mystique->dwgreg.ar[6] >> 12) & 0xf;
-            int      f0    = 0x10 - f1;
-            int      out_r = ((mystique->dwgreg.lastpix_r * f0) + (r * f1)) >> 4;
-            int      out_g = ((mystique->dwgreg.lastpix_g * f0) + (g * f1)) >> 4;
-            int      out_b = ((mystique->dwgreg.lastpix_b * f0) + (b * f1)) >> 4;
-
-            switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
-                case MACCESS_PWIDTH_16:
-                    out_data                                                                                               = (out_b >> 3) | ((out_g >> 2) << 5) | ((out_r >> 3) << 11);
-                    dst                                                                                                    = ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w];
-                    dst                                                                                                    = bitop(out_data, dst, mystique->dwgreg.dwgctrl_running);
-                    ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w]);
-                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w) >> 11] = svga->monitor->mon_changeframecount;
-                    break;
-                case MACCESS_PWIDTH_32:
-                    out_data                                                                                               = out_b | (out_g << 8) | (out_r << 16);
-                    dst                                                                                                    = ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l];
-                    dst                                                                                                    = bitop(out_data, dst, mystique->dwgreg.dwgctrl_running);
-                    ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[(mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l]);
-                    svga->changedvram[((mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l) >> 10] = svga->monitor->mon_changeframecount;
-                    break;
-
-                default:
-                    mystique_unsupported("ILOAD_SCALE_HIGH RSTR/RPL BUYUV pwidth %08x\n", mystique->maccess_running & MACCESS_PWIDTH_MASK);
-            }
-        }
-
-        mystique->dwgreg.ar[6] += mystique->dwgreg.ar[2];
-        if ((int32_t) mystique->dwgreg.ar[6] >= 0) {
-            mystique->dwgreg.ar[6] -= 65536;
-            size -= 16;
-
-            mystique->dwgreg.lastpix_r = r;
-            mystique->dwgreg.lastpix_g = g;
-            mystique->dwgreg.lastpix_b = b;
-            r                          = next_r;
-            g                          = next_g;
-            b                          = next_b;
-        }
-
-        if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
-            mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
-            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
-            mystique->dwgreg.ar[6]     = mystique->dwgreg.ar[2] - (mystique->dwgreg.fxright - mystique->dwgreg.fxleft);
-            mystique->dwgreg.lastpix_r = 0;
-            mystique->dwgreg.lastpix_g = 0;
-            mystique->dwgreg.lastpix_b = 0;
-
-            mystique->dwgreg.length_cur--;
-            if (!mystique->dwgreg.length_cur) {
-                mystique->busy = 0;
-                mystique->blitter_complete_refcount++;
-                break;
-            }
-            break;
-        } else
-            mystique->dwgreg.xdst = (mystique->dwgreg.xdst + 1) & 0xffff;
-    }
+    return ((k >= 0) && (k < mystique->dwgreg.scale_count)) ? mystique->dwgreg.scale_px[k] : NULL;
 }
 
-static void
-blit_iload_iload_highv(mystique_t *mystique, uint32_t data, UNUSED(int size))
-{
-    const uint8_t *src0;
-    uint8_t       *src1;
-
-    switch (mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK) {
-        case DWGCTRL_BLTMOD_BUYUV:
-            if (!mystique->dwgreg.highv_line) {
-                mystique->dwgreg.highv_data = data;
-                mystique->dwgreg.highv_line = 1;
-                return;
-            }
-            mystique->dwgreg.highv_line = 0;
-
-            src0 = (uint8_t *) &mystique->dwgreg.highv_data;
-            src1 = (uint8_t *) &data;
-
-            src1[0] = ((src0[0] * mystique->dwgreg.beta) + (src1[0] * (16 - mystique->dwgreg.beta))) >> 4;
-            src1[1] = ((src0[1] * mystique->dwgreg.beta) + (src1[1] * (16 - mystique->dwgreg.beta))) >> 4;
-            src1[2] = ((src0[2] * mystique->dwgreg.beta) + (src1[2] * (16 - mystique->dwgreg.beta))) >> 4;
-            src1[3] = ((src0[3] * mystique->dwgreg.beta) + (src1[3] * (16 - mystique->dwgreg.beta))) >> 4;
-            blit_iload_iload_high(mystique, data, 32);
-            break;
-
-        default:
-            mystique_unsupported("blit_iload_iload_highv bltmod %08x\n", mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK);
-            break;
-    }
-}
-
-/* ILOAD_FILTER (1064SG spec 5.5.8): horizontal up-scaling (2x or more) with simple filtering. A
-   source line of n pixels is first filtered to 2n-1 pixels (between each two neighbours, their
-   average), and that line is then replicated as in ILOAD_SCALE: ar2 = 2n-1, ar6 = (2n-1) - dst. */
+/* The next destination pixel of a scaled image load. Returns 0 when the source pixels it needs
+   have not arrived yet, else 1; for the last pixel of a line 2, or 3 when it took part of the
+   next source pixel. */
 static int
-blit_iload_filter_pixel(mystique_t *mystique, int r, int g, int b)
+blit_iload_scaled_pixel(mystique_t *mystique)
 {
-    svga_t  *svga = &mystique->svga;
-    uint32_t addr;
-    uint32_t dst;
+    const uint32_t opcode = mystique->dwgreg.dwgctrl_running & DWGCTRL_OPCODE_MASK;
+    const int      yuv    = (mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK) == DWGCTRL_BLTMOD_BUYUV;
+    const int      last   = (mystique->dwgreg.xdst == mystique->dwgreg.fxright);
+    const uint8_t *a;
+    const uint8_t *b;
+    int            k;
+    int            weight;
+    int            y;
+    int            u;
+    int            v;
+    int            r;
+    int            g;
+    int            blue;
 
-    while (1) {
-        if (mystique->dwgreg.xdst >= mystique->dwgreg.cxleft && mystique->dwgreg.xdst <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot) {
-            switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
-                case MACCESS_PWIDTH_16:
-                    addr                            = (mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_w;
-                    dst                             = bitop((b >> 3) | ((g >> 2) << 5) | ((r >> 3) << 11), ((uint16_t *) svga->vram)[addr], mystique->dwgreg.dwgctrl_running);
-                    ((uint16_t *) svga->vram)[addr] = MGA_PLNWT(dst, ((uint16_t *) svga->vram)[addr]);
-                    svga->changedvram[addr >> 11]   = svga->monitor->mon_changeframecount;
-                    break;
-                case MACCESS_PWIDTH_32:
-                    addr                            = (mystique->dwgreg.ydst_lin + mystique->dwgreg.xdst) & mystique->vram_mask_l;
-                    dst                             = bitop(b | (g << 8) | (r << 16), ((uint32_t *) svga->vram)[addr], mystique->dwgreg.dwgctrl_running);
-                    ((uint32_t *) svga->vram)[addr] = MGA_PLNWT(dst, ((uint32_t *) svga->vram)[addr]);
-                    svga->changedvram[addr >> 10]   = svga->monitor->mon_changeframecount;
-                    break;
-
-                default:
-                    mystique_unsupported("ILOAD_FILTER pwidth %08x\n", mystique->maccess_running & MACCESS_PWIDTH_MASK);
-                    break;
-            }
+    if ((opcode == DWGCTRL_OPCODE_ILOAD_SCALE) || (opcode == DWGCTRL_OPCODE_ILOAD_FILTER)) {
+        k      = mystique->dwgreg.scale_pos;
+        weight = 0;
+        if (opcode == DWGCTRL_OPCODE_ILOAD_FILTER) {
+            weight = (k & 1) ? 8 : 0;
+            k >>= 1;
         }
 
-        mystique->dwgreg.ar[6] += mystique->dwgreg.ar[2];
-        mystique->dwgreg.xdst = (mystique->dwgreg.xdst + 1) & 0xffff;
-        if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
-            /* End of the line: the rest of its data is padding. */
-            mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
-            mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
-            mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
-            mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
-            mystique->dwgreg.ar[6]            = mystique->dwgreg.ar[2] - (mystique->dwgreg.fxright - mystique->dwgreg.fxleft);
-            mystique->dwgreg.filter_have_prev = 0;
-            mystique->dwgreg.length_cur--;
-            if (!mystique->dwgreg.length_cur) {
-                mystique->busy = 0;
-                mystique->blitter_complete_refcount++;
-            }
-            return 1;
-        }
-        if ((int32_t) mystique->dwgreg.ar[6] >= 0) {
-            mystique->dwgreg.ar[6] -= (mystique->dwgreg.fxright - mystique->dwgreg.fxleft);
+        mystique_scale_drop(mystique, k);
+        a = mystique_scale_pixel(mystique, k);
+        b = (a && weight) ? mystique_scale_pixel(mystique, k + 1) : a;
+        if (!b)
             return 0;
+
+        y = (a[SCALE_Y] + b[SCALE_Y]) >> 1;
+        u = yuv ? a[SCALE_U] : ((a[SCALE_U] + b[SCALE_U]) >> 1);
+        v = yuv ? a[SCALE_V] : ((a[SCALE_V] + b[SCALE_V]) >> 1);
+    } else {
+        k      = mystique->dwgreg.scale_pos;
+        weight = (mystique->dwgreg.scale_frac >> 12) & 15;
+
+        mystique_scale_drop(mystique, k);
+        a = mystique_scale_pixel(mystique, k);
+        b = (a && (weight || (yuv && a[SCALE_SECOND] && !last))) ? mystique_scale_pixel(mystique, k + 1) : a;
+        if (!b)
+            return 0;
+
+        y = (a[SCALE_Y] * (16 - weight) + b[SCALE_Y] * weight) >> 4;
+        if (opcode == DWGCTRL_OPCODE_ILOAD_HIGHV)
+            y = ((((a[SCALE_Y0] * (16 - weight) + b[SCALE_Y0] * weight) >> 4) * (16 - mystique->dwgreg.beta)) + (y * mystique->dwgreg.beta)) >> 4;
+
+        u = a[SCALE_U];
+        v = a[SCALE_V];
+        if (yuv && a[SCALE_SECOND] && (b != a)) {
+            u = (u + b[SCALE_U]) >> 1;
+            v = (v + b[SCALE_V]) >> 1;
         }
     }
-}
 
-/* One source pixel: the filtered pixel between it and the previous one first, then itself.
-   Returns 1 at the end of a line. */
-static int
-blit_iload_filter_source(mystique_t *mystique, int r, int g, int b)
-{
-    if (mystique->dwgreg.filter_have_prev) {
-        if (blit_iload_filter_pixel(mystique, (mystique->dwgreg.lastpix_r + r) >> 1, (mystique->dwgreg.lastpix_g + g) >> 1, (mystique->dwgreg.lastpix_b + b) >> 1))
-            return 1;
+    /* On to the next pixel: an error term as in line drawing. While it is below zero AR2 is added
+       and the source pixel stays; else the source goes on and AR6 is added. What the term holds
+       then is how far the next pixel stands into its source pixel, in 1/65536. */
+    if (mystique->dwgreg.scale_err >= 0) {
+        mystique->dwgreg.scale_frac = mystique->dwgreg.scale_err;
+        mystique->dwgreg.scale_err += (int32_t) mystique->dwgreg.ar[6];
+        mystique->dwgreg.scale_pos++;
+    } else {
+        mystique->dwgreg.scale_frac = mystique->dwgreg.scale_err + 65536;
+        mystique->dwgreg.scale_err += (int32_t) mystique->dwgreg.ar[2];
     }
-    mystique->dwgreg.lastpix_r        = r;
-    mystique->dwgreg.lastpix_g        = g;
-    mystique->dwgreg.lastpix_b        = b;
-    mystique->dwgreg.filter_have_prev = 1;
-    return blit_iload_filter_pixel(mystique, r, g, b);
+
+    if (yuv)
+        mystique_yuv_to_rgb(y, u, v, &r, &g, &blue);
+    else {
+        r    = u;
+        g    = y;
+        blue = v;
+    }
+
+    if (blit_iload_colour(mystique, r, g, blue)) {
+        /* The line is over: the source goes on behind the pixel this one stood on. */
+        mystique_scale_drop(mystique, k + 1);
+        mystique->dwgreg.scale_first = 0;
+        mystique->dwgreg.scale_pos   = 0;
+        mystique->dwgreg.scale_err   = (int32_t) mystique->dwgreg.ar[6];
+        mystique->dwgreg.scale_frac  = 0;
+
+        return (b != a) ? 3 : 2;
+    }
+
+    return 1;
 }
 
 static void
-blit_iload_iload_filter(mystique_t *mystique, uint32_t data)
+blit_iload_scaled(mystique_t *mystique, uint32_t data, int size)
 {
-    int y0;
-    int y1;
-    int u;
-    int v;
-    int dR;
-    int dG;
-    int dB;
-    int r;
-    int g;
-    int b;
+    const uint32_t bltmod = mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK;
+    const int      highv  = (mystique->dwgreg.dwgctrl_running & DWGCTRL_OPCODE_MASK) == DWGCTRL_OPCODE_ILOAD_HIGHV;
+    const int      need   = ((bltmod == DWGCTRL_BLTMOD_BU24RGB) || (bltmod == DWGCTRL_BLTMOD_BU24BGR)) ? 24 : ((highv && (bltmod == DWGCTRL_BLTMOD_BUYUV)) ? 64 : 32);
 
-    switch (mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK) {
-        case DWGCTRL_BLTMOD_BUYUV:
-            y0 = (298 * ((int) (data & 0xff) - 16)) >> 8;
-            u  = ((data >> 8) & 0xff) - 0x80;
-            y1 = (298 * ((int) ((data >> 16) & 0xff) - 16)) >> 8;
-            v  = ((data >> 24) & 0xff) - 0x80;
+    if (!mystique->busy)
+        return;
 
-            dR = (409 * v) >> 8;
-            dG = (100 * u + 208 * v) >> 8;
-            dB = (516 * u) >> 8;
+    mystique->dwgreg.scale_data |= (uint64_t) data << mystique->dwgreg.scale_bits;
+    mystique->dwgreg.scale_bits += size;
 
-            r = y0 + dR;
-            CLAMP(r);
-            g = y0 - dG;
-            CLAMP(g);
-            b = y0 + dB;
-            CLAMP(b);
-            if (blit_iload_filter_source(mystique, r, g, b) || !mystique->busy)
+    while (mystique->busy && (mystique->dwgreg.scale_bits >= need)) {
+        const uint32_t d = (uint32_t) mystique->dwgreg.scale_data;
+
+        switch (bltmod) {
+            case DWGCTRL_BLTMOD_BUYUV:
+                if (highv) {
+                    /* Buffer 1's pair first, then buffer 0's: of that one only the Y is used. */
+                    const uint32_t d0 = (uint32_t) (mystique->dwgreg.scale_data >> 32);
+
+                    mystique_scale_push(mystique, d & 0xff, (d >> 8) & 0xff, d >> 24, d0 & 0xff, 0);
+                    mystique_scale_push(mystique, (d >> 16) & 0xff, (d >> 8) & 0xff, d >> 24, (d0 >> 16) & 0xff, 1);
+                } else {
+                    mystique_scale_push(mystique, d & 0xff, (d >> 8) & 0xff, d >> 24, 0, 0);
+                    mystique_scale_push(mystique, (d >> 16) & 0xff, (d >> 8) & 0xff, d >> 24, 0, 1);
+                }
                 break;
 
-            r = y1 + dR;
-            CLAMP(r);
-            g = y1 - dG;
-            CLAMP(g);
-            b = y1 + dB;
-            CLAMP(b);
-            blit_iload_filter_source(mystique, r, g, b);
-            break;
+            case DWGCTRL_BLTMOD_BU32RGB:
+            case DWGCTRL_BLTMOD_BU24RGB:
+                mystique_scale_push(mystique, (d >> 8) & 0xff, (d >> 16) & 0xff, d & 0xff, d >> 24, 0);
+                break;
 
-        case DWGCTRL_BLTMOD_BU32BGR:
-        case DWGCTRL_BLTMOD_BU32RGB:
-            blit_iload_filter_source(mystique, (data >> 16) & 0xff, (data >> 8) & 0xff, data & 0xff);
-            break;
+            default:
+                mystique_scale_push(mystique, (d >> 8) & 0xff, d & 0xff, (d >> 16) & 0xff, d >> 24, 0);
+                break;
+        }
 
-        default:
-            mystique_unsupported("blit_iload_iload_filter bltmod %08x\n", mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK);
-            break;
+        if (need == 64)
+            mystique->dwgreg.scale_data = 0;
+        else
+            mystique->dwgreg.scale_data >>= need;
+        mystique->dwgreg.scale_bits -= need;
+
+        while (mystique->busy) {
+            const int drawn = blit_iload_scaled_pixel(mystique);
+
+            if (!drawn)
+                break;
+
+            /* A line whose last pixel took nothing from the next source pixel ends with the dword
+               it stood in: what is left of that one is padding (the end of a line of 24-bit
+               pixels, the second pixel of a YUV pair). One that has fetched the next pixel goes
+               on in the data where it is. */
+            if (drawn == 2) {
+                mystique->dwgreg.scale_count = 0;
+                mystique->dwgreg.scale_data  = 0;
+                mystique->dwgreg.scale_bits  = 0;
+            }
+        }
     }
 }
 
@@ -4919,19 +4733,10 @@ blit_iload_write(mystique_t *mystique, uint32_t data, int size)
             break;
 
         case DWGCTRL_OPCODE_ILOAD_SCALE:
-            blit_iload_iload_scale(mystique, data, size);
-            break;
-
         case DWGCTRL_OPCODE_ILOAD_HIGH:
-            blit_iload_iload_high(mystique, data, size);
-            break;
-
         case DWGCTRL_OPCODE_ILOAD_HIGHV:
-            blit_iload_iload_highv(mystique, data, size);
-            break;
-
         case DWGCTRL_OPCODE_ILOAD_FILTER:
-            blit_iload_iload_filter(mystique, data);
+            blit_iload_scaled(mystique, data, size);
             break;
 
         default:
@@ -6681,119 +6486,50 @@ blit_idump(mystique_t *mystique)
     }
 }
 
+/* The start of ILOAD_SCALE, ILOAD_FILTER, ILOAD_HIQH or ILOAD_HIQHV: the engine waits for the
+   source data. The book's sources are 4:2:2 YUV and 32-bit RGB or BGR, and 24-bit RGB or BGR but
+   for ILOAD_HIQHV. */
 static void
-blit_iload_scale(mystique_t *mystique)
+blit_iload_scaled_start(mystique_t *mystique)
 {
-    switch (mystique->dwgreg.dwgctrl_running & DWGCTRL_ATYPE_MASK) {
-        case DWGCTRL_ATYPE_RPL:
-            switch (mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK) {
-                case DWGCTRL_BLTMOD_BUYUV:
-                    mystique->dwgreg.length_cur      = mystique->dwgreg.length;
-                    mystique->dwgreg.xdst            = mystique->dwgreg.fxleft;
-                    mystique->dwgreg.iload_rem_data  = 0;
-                    mystique->dwgreg.iload_rem_count = 0;
-                    mystique->busy                   = 1;
-                    mystique->dwgreg.words           = 0;
-                    /* pclog("ILOAD SCALE ATYPE RPL BLTMOD BUYUV busy\n"); */
-                    break;
+    const uint32_t bltmod = mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK;
+    const int      highv  = (mystique->dwgreg.dwgctrl_running & DWGCTRL_OPCODE_MASK) == DWGCTRL_OPCODE_ILOAD_HIGHV;
 
-                default:
-                    mystique_unsupported("ILOAD_SCALE DWGCTRL_ATYPE_RPL %08x %08x\n", mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK, mystique->dwgreg.dwgctrl_running);
-                    break;
-            }
+    if ((mystique->dwgreg.dwgctrl_running & DWGCTRL_ATYPE_MASK) != DWGCTRL_ATYPE_RPL) {
+        mystique_unsupported("Scaled ILOAD: atype %03x %08x\n", mystique->dwgreg.dwgctrl_running & DWGCTRL_ATYPE_MASK, mystique->dwgreg.dwgctrl_running);
+        return;
+    }
+
+    switch (bltmod) {
+        case DWGCTRL_BLTMOD_BUYUV:
+        case DWGCTRL_BLTMOD_BU32BGR:
+        case DWGCTRL_BLTMOD_BU32RGB:
             break;
 
-        default:
-            mystique_unsupported("Unknown ILOAD_SCALE atype %03x %08x\n", mystique->dwgreg.dwgctrl_running & DWGCTRL_ATYPE_MASK, mystique->dwgreg.dwgctrl_running);
-    }
-}
-
-static void
-blit_iload_filter(mystique_t *mystique)
-{
-    switch (mystique->dwgreg.dwgctrl_running & DWGCTRL_ATYPE_MASK) {
-        case DWGCTRL_ATYPE_RPL:
-            switch (mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK) {
-                case DWGCTRL_BLTMOD_BUYUV:
-                case DWGCTRL_BLTMOD_BU32BGR:
-                case DWGCTRL_BLTMOD_BU32RGB:
-                    mystique->dwgreg.length_cur       = mystique->dwgreg.length;
-                    mystique->dwgreg.xdst             = mystique->dwgreg.fxleft;
-                    mystique->dwgreg.iload_rem_data   = 0;
-                    mystique->dwgreg.iload_rem_count  = 0;
-                    mystique->dwgreg.filter_have_prev = 0;
-                    mystique->busy                    = 1;
-                    mystique->dwgreg.words            = 0;
-                    break;
-
-                default:
-                    mystique_unsupported("ILOAD_FILTER DWGCTRL_ATYPE_RPL %08x %08x\n", mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK, mystique->dwgreg.dwgctrl_running);
-                    break;
-            }
-            break;
+        case DWGCTRL_BLTMOD_BU24BGR:
+        case DWGCTRL_BLTMOD_BU24RGB:
+            if (!highv)
+                break;
+            fallthrough;
 
         default:
-            mystique_unsupported("Unknown ILOAD_FILTER atype %03x %08x\n", mystique->dwgreg.dwgctrl_running & DWGCTRL_ATYPE_MASK, mystique->dwgreg.dwgctrl_running);
+            mystique_unsupported("Scaled ILOAD: bltmod %08x %08x\n", bltmod, mystique->dwgreg.dwgctrl_running);
+            return;
     }
-}
 
-static void
-blit_iload_high(mystique_t *mystique)
-{
-    switch (mystique->dwgreg.dwgctrl_running & DWGCTRL_ATYPE_MASK) {
-        case DWGCTRL_ATYPE_RPL:
-            switch (mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK) {
-                case DWGCTRL_BLTMOD_BUYUV:
-                case DWGCTRL_BLTMOD_BU32BGR:
-                    mystique->dwgreg.length_cur      = mystique->dwgreg.length;
-                    mystique->dwgreg.xdst            = mystique->dwgreg.fxleft;
-                    mystique->dwgreg.iload_rem_data  = 0;
-                    mystique->dwgreg.iload_rem_count = 0;
-                    mystique->busy                   = 1;
-                    mystique->dwgreg.words           = 0;
-                    /* pclog("ILOAD HIGH ATYPE RPL BLTMOD BUYUV busy\n"); */
-                    break;
-
-                default:
-                    mystique_unsupported("ILOAD_HIGH DWGCTRL_ATYPE_RPL %08x %08x\n", mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK, mystique->dwgreg.dwgctrl_running);
-                    break;
-            }
-            break;
-
-        default:
-            mystique_unsupported("Unknown ILOAD_HIGH atype %03x %08x\n", mystique->dwgreg.dwgctrl_running & DWGCTRL_ATYPE_MASK, mystique->dwgreg.dwgctrl_running);
-    }
-}
-
-static void
-blit_iload_highv(mystique_t *mystique)
-{
-    switch (mystique->dwgreg.dwgctrl_running & DWGCTRL_ATYPE_MASK) {
-        case DWGCTRL_ATYPE_RPL:
-            switch (mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK) {
-                case DWGCTRL_BLTMOD_BUYUV:
-                    mystique->dwgreg.length_cur      = mystique->dwgreg.length;
-                    mystique->dwgreg.xdst            = mystique->dwgreg.fxleft;
-                    mystique->dwgreg.iload_rem_data  = 0;
-                    mystique->dwgreg.iload_rem_count = 0;
-                    mystique->busy                   = 1;
-                    mystique->dwgreg.words           = 0;
-                    mystique->dwgreg.highv_line      = 0;
-                    mystique->dwgreg.lastpix_r       = 0;
-                    mystique->dwgreg.lastpix_g       = 0;
-                    mystique->dwgreg.lastpix_b       = 0;
-                    /* pclog("ILOAD HIGHV ATYPE RPL BLTMOD BUYUV busy\n"); */
-                    break;
-
-                default:
-                    mystique_unsupported("ILOAD_HIGHV DWGCTRL_ATYPE_RPL %08x %08x\n", mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK, mystique->dwgreg.dwgctrl_running);
-                    break;
-            }
-            break;
-
-        default:
-            mystique_unsupported("Unknown ILOAD_HIGHV atype %03x %08x\n", mystique->dwgreg.dwgctrl_running & DWGCTRL_ATYPE_MASK, mystique->dwgreg.dwgctrl_running);
-    }
+    mystique->dwgreg.length_cur      = mystique->dwgreg.length;
+    mystique->dwgreg.xdst            = mystique->dwgreg.fxleft;
+    mystique->dwgreg.iload_rem_data  = 0;
+    mystique->dwgreg.iload_rem_count = 0;
+    mystique->dwgreg.words           = 0;
+    mystique->dwgreg.scale_count     = 0;
+    mystique->dwgreg.scale_first     = 0;
+    mystique->dwgreg.scale_pos       = 0;
+    mystique->dwgreg.scale_err       = (int32_t) mystique->dwgreg.ar[6];
+    mystique->dwgreg.scale_frac      = 0;
+    mystique->dwgreg.scale_data      = 0;
+    mystique->dwgreg.scale_bits      = 0;
+    mystique->busy                   = 1;
 }
 
 static void
@@ -6844,7 +6580,10 @@ mystique_start_blit(mystique_t *mystique)
             break;
 
         case DWGCTRL_OPCODE_ILOAD_HIGH:
-            blit_iload_high(mystique);
+        case DWGCTRL_OPCODE_ILOAD_SCALE:
+        case DWGCTRL_OPCODE_ILOAD_HIGHV:
+        case DWGCTRL_OPCODE_ILOAD_FILTER:
+            blit_iload_scaled_start(mystique);
             break;
 
         case DWGCTRL_OPCODE_BITBLT:
@@ -6861,18 +6600,6 @@ mystique_start_blit(mystique_t *mystique)
 
         case DWGCTRL_OPCODE_IDUMP:
             blit_idump(mystique);
-            break;
-
-        case DWGCTRL_OPCODE_ILOAD_SCALE:
-            blit_iload_scale(mystique);
-            break;
-
-        case DWGCTRL_OPCODE_ILOAD_HIGHV:
-            blit_iload_highv(mystique);
-            break;
-
-        case DWGCTRL_OPCODE_ILOAD_FILTER:
-            blit_iload_filter(mystique);
             break;
 
         default:

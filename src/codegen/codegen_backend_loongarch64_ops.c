@@ -91,6 +91,8 @@
 #    define OPCODE_MULH_WU           0x001d0000
 #    define OPCODE_MULW_D_W          0x001f0000
 #    define OPCODE_DIV_WU            0x00210000
+#    define OPCODE_DIV_D             0x00220000
+#    define OPCODE_DIV_DU            0x00230000
 #    define OPCODE_ALSL_D            0x002c0000
 
 /*LBT x86 extension ops (emitted only when loong64_has_lbt_x86).*/
@@ -291,6 +293,7 @@
 #    define OPCODE_FFINT_D_L         0x011d2800
 #    define OPCODE_FCMP_D            0x0c200000
 #    define OPCODE_MOVCF2GR          0x0114dc00
+#    define OPCODE_MOVGR2CF          0x0114d800
 
 /*vori.b vd, vj, 0 - the LA64 register-register FP/vector move (LA64 has
   no fmov; the f regs alias the low 64 bits of the v regs).*/
@@ -593,6 +596,16 @@ void
 host_loong64_MULW_D_W(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)
 {
     codegen_addlong(block, OPCODE_MULW_D_W | Rd(dst_reg) | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_DIV_D(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_DIV_D | Rd(dst_reg) | Rj(src_a_reg) | Rk(src_b_reg));
+}
+void
+host_loong64_DIV_DU(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)
+{
+    codegen_addlong(block, OPCODE_DIV_DU | Rd(dst_reg) | Rj(src_a_reg) | Rk(src_b_reg));
 }
 void
 host_loong64_DIV_WU(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg)
@@ -1721,6 +1734,11 @@ host_loong64_MOVFCSR2GR(codeblock_t *block, int dst_greg, int fcsr)
     if (fcsr < 0 || fcsr > 3)
         fatal("host_loong64_MOVFCSR2GR - bad FCSR %i\n", fcsr);
     codegen_addlong(block, OPCODE_MOVFCSR2GR | Rd(dst_greg) | Rj(fcsr));
+}
+void
+host_loong64_MOVGR2CF(codeblock_t *block, int dst_fcc, int src_greg)
+{
+    codegen_addlong(block, OPCODE_MOVGR2CF | Rd(dst_fcc) | Rj(src_greg));
 }
 
 /*Branches / jumps.*/

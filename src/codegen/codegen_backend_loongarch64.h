@@ -319,6 +319,8 @@ void host_loong64_MULH_W(codeblock_t *block, int dst_reg, int src_a_reg, int src
 void host_loong64_MULH_WU(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
 void host_loong64_MULW_D_W(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
 void host_loong64_DIV_WU(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
+void host_loong64_DIV_D(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
+void host_loong64_DIV_DU(codeblock_t *block, int dst_reg, int src_a_reg, int src_b_reg);
 
 /*Loads / stores. GPR destinations. Offsets are byte displacements from the
   base register; si12, ldptr and mov_imm+ldx fallbacks are selected
@@ -446,6 +448,8 @@ void host_loong64_FCMP_D(codeblock_t *block, int dst_fcc, int src_a_freg, int sr
 void host_loong64_MOVCF2GR(codeblock_t *block, int dst_greg, int cj);
 void host_loong64_MOVGR2FCSR(codeblock_t *block, int fcsr, int src_greg);
 void host_loong64_MOVFCSR2GR(codeblock_t *block, int dst_greg, int fcsr);
+/*Bit 0 of a GPR -> FCC.*/
+void host_loong64_MOVGR2CF(codeblock_t *block, int dst_fcc, int src_greg);
 
 /*Block allocation chaining (mirrors the arm64 backend).*/
 void codegen_alloc(codeblock_t *block, int size);

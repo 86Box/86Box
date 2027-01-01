@@ -204,6 +204,11 @@ SettingsOtherPeripherals::SettingsOtherPeripherals(QWidget *parent)
 {
     ui->setupUi(this);
 
+    /* Give checkbox-only rows the same height as rows with a Configure button. */
+    const int rowHeight = ui->horizontalLayoutUT->sizeHint().height();
+    for (int row = 1; row < ui->gridLayout->rowCount(); ++row)
+        ui->gridLayout->setRowMinimumHeight(row, rowHeight);
+
     /* Memory expansion cards: one shared set of four slots, fed from the
        ISA board list (isamem) on ISA machines and from the MCA board list
        (mcamem) on MCA machines. */
