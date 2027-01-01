@@ -6467,6 +6467,12 @@ msgstr "JP4: 降低時脈頻率"
 msgid "JP5: User jumper"
 msgstr "JP5: 用戶跳線"
 
+msgid "PC/104 ROM card"
+msgstr ""
+
+msgid "ROM image (8 KB to 512 KB)"
+msgstr ""
+
 msgid "Initialize EISA configuration store"
 msgstr "初始化 EISA 組態儲存"
 

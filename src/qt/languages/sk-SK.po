@@ -6361,6 +6361,12 @@ msgstr "JP4: Znížená taktovacia frekvencia"
 msgid "JP5: User jumper"
 msgstr "JP5: Používateľský jumper"
 
+msgid "PC/104 ROM card"
+msgstr ""
+
+msgid "ROM image (8 KB to 512 KB)"
+msgstr ""
+
 msgid "Initialize EISA configuration store"
 msgstr "Inicializovať úložisko konfigurácie EISA"
 

@@ -6371,6 +6371,12 @@ msgstr "JP4: Smanjeni takt"
 msgid "JP5: User jumper"
 msgstr "JP5: Korisnički jumper"
 
+msgid "PC/104 ROM card"
+msgstr ""
+
+msgid "ROM image (8 KB to 512 KB)"
+msgstr ""
+
 msgid "Initialize EISA configuration store"
 msgstr "Inicijaliziraj EISA pohranu konfiguracije"
 

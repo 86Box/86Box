@@ -58,7 +58,7 @@ private:
     void timeSyncSettings(int &sync, int &offset_years, int &fixed_year, int &keep_date) const;
     Ui::SettingsMachine *ui;
 
-    QHash<const _device_ *, QHash<QByteArray, QByteArray>> originalMachineConfig;
+    QHash<QByteArray, QHash<QByteArray, QByteArray>> originalMachineConfig; /* By section and option: boards can share a section. */
     int                  ramUnitKiB = 0;
     int                  preferredWaitStates = 0;
     bool                 preferSoftFloat = false;

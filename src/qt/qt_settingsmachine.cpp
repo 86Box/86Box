@@ -257,9 +257,9 @@ void
 SettingsMachine::restore()
 {
     auto ini = config_get_ini();
-    for (auto device = originalMachineConfig.cbegin(); device != originalMachineConfig.cend(); ++device) {
-        const char *section = device.key()->name;
-        for (auto value = device.value().cbegin(); value != device.value().cend(); ++value) {
+    for (auto saved = originalMachineConfig.cbegin(); saved != originalMachineConfig.cend(); ++saved) {
+        const char *section = saved.key().constData();
+        for (auto value = saved.value().cbegin(); value != saved.value().cend(); ++value) {
             if (value.value().isNull())
                 ini_delete_var(ini, section, value.key().constData());
             else
@@ -652,19 +652,15 @@ SettingsMachine::on_pushButtonConfigure_clicked()
         return;
 
     // DeviceConfig edits the live INI so CPU eligibility can see the pending settings.
-    const bool remember = !originalMachineConfig.contains(device);
-    QHash<QByteArray, QByteArray> original;
-    if (remember) {
-        for (auto *option = device->config; option->type != CONFIG_END; ++option) {
-            if (option->name && option->name[0])
-                original.insert(option->name, config_get_string(device->name, option->name, nullptr));
-        }
+    auto original = originalMachineConfig.value(device->name);
+    for (auto *option = device->config; option->type != CONFIG_END; ++option) {
+        if (option->name && option->name[0] && !original.contains(option->name))
+            original.insert(option->name, config_get_string(device->name, option->name, nullptr));
     }
     if (!DeviceConfig::ConfigureDevice(device))
         return;
 
-    if (remember)
-        originalMachineConfig.insert(device, original);
+    originalMachineConfig.insert(device->name, original);
     if (cpu_follows_board(machineId))
         updateCpuSpeeds(0);
 
