@@ -50,6 +50,7 @@ private:
     bool                existingImageDialog;
     bool                fileReady_ = false;
     bool                sasiBlocked_ = false;
+    bool                necCard_ = false; /* The drive models listed are for a NEC PC-98 card. */
     bool                restoreDefaultFormatAfterSasi = false;
     uint32_t            existingSectorSize_ = 512;
 

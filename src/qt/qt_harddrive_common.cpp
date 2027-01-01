@@ -636,6 +636,23 @@ Harddrives::scsiPlan(bus_owner_t *owners)
     return scsi_plan(owners, mach, snd, net, scsi, msd, pccard);
 }
 
+int
+Harddrives::pc98Bus256(int bus)
+{
+    bus_owner_t owners[SCSI_BUS_MAX];
+    const bool  hasSasi = hdcPlan(owners, HDD_BUS_SASI);
+    const int   count   = scsiPlan(owners);
+    bool        hasNec  = false;
+
+    for (int i = 0; i < count; i++)
+        hasNec |= (owners[i].device != nullptr) && hdd_scsi_controller_prefers_nec_scsi1(owners[i].device->internal_name);
+
+    if (hasNec && ((bus == HDD_BUS_SCSI) || !hasSasi))
+        return HDD_BUS_SCSI;
+
+    return hasSasi ? HDD_BUS_SASI : bus;
+}
+
 /**
  * @brief A device's label: its short name, with "(Onboard)" for a chip on
  *        the machine's board.

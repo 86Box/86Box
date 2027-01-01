@@ -602,9 +602,9 @@ HarddiskDialog::onExistingFileSelected(const QString &fileName, bool precheck)
     }
 
     if (info.sector_size == 256 && HDD_IMAGE_IS_PC98_NATIVE(info.type)) {
-        const int sasiIndex = ui->comboBoxBus->findData(HDD_BUS_SASI);
-        if (sasiIndex >= 0)
-            ui->comboBoxBus->setCurrentIndex(sasiIndex);
+        const int busIndex = ui->comboBoxBus->findData(Harddrives::pc98Bus256(bus()));
+        if (busIndex >= 0)
+            ui->comboBoxBus->setCurrentIndex(busIndex);
     }
 
     sasiBlocked_ = false;
@@ -918,8 +918,17 @@ HarddiskDialog::refreshSpeeds()
 
     Harddrives::populateSpeeds(ui->comboBoxSpeed->model(), scSpeed, bus(), curChan);
 
+    /* Start with a NEC drive on a NEC PC-98 card, and keep what the user
+       chooses after that. */
+    const bool necCard = (bus() == HDD_BUS_SCSI) &&
+                         hdd_scsi_controller_prefers_nec_scsi1(Harddrives::scsiBusOwnerInternalName(curChan));
+    uint32_t   speed   = prevSpeed;
+    if (necCard != necCard_)
+        speed = necCard ? static_cast<uint32_t>(hdd_preset_default_nec_scsi1()) : 0;
+    necCard_ = necCard;
+
     auto *model = ui->comboBoxSpeed->model();
-    auto  match = model->match(model->index(0, 0), Qt::UserRole, prevSpeed);
+    auto  match = model->match(model->index(0, 0), Qt::UserRole, speed);
     ui->comboBoxSpeed->setCurrentIndex(match.isEmpty() ? 0 : match.first().row());
 }
 

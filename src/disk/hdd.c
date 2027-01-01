@@ -595,19 +595,29 @@ hdd_preset_default_nec_scsi1(void)
     return 0;
 }
 
+/* The BIOSes of these cards hang if the vendor of a hard disk is not "NEC". */
 int
 hdd_scsi_controller_requires_nec_scsi1(const char *controller_internal_name)
 {
     return (controller_internal_name != NULL) &&
-           (!strcmp(controller_internal_name, "pc9801_55_scsi") || !strcmp(controller_internal_name, "pc9801_92_scsi") ||
-            !strcmp(controller_internal_name, "pc9801da_37_scsi"));
+           (!strcmp(controller_internal_name, "pc9801_55_scsi") || !strcmp(controller_internal_name, "pc9801da_37_scsi"));
+}
+
+/* The PC-9801-92 takes any drive. Its BIOS uses the geometry of the drive if
+   mode pages 1, 3 and 4 are at the offsets that it expects, which only the NEC
+   models do here. Otherwise it uses 8 heads and 32 sectors. */
+int
+hdd_scsi_controller_prefers_nec_scsi1(const char *controller_internal_name)
+{
+    return hdd_scsi_controller_requires_nec_scsi1(controller_internal_name) ||
+           ((controller_internal_name != NULL) && !strcmp(controller_internal_name, "pc9801_92_scsi"));
 }
 
 int
 hdd_preset_allowed_for_scsi_controller(int preset, const char *controller_internal_name)
 {
     if (hdd_scsi_controller_requires_nec_scsi1(controller_internal_name))
-        return (preset == 0) || hdd_preset_is_nec_scsi1(preset);
+        return hdd_preset_is_nec_scsi1(preset);
 
     return (preset >= 0) && (preset < hdd_preset_get_num());
 }
@@ -721,9 +731,6 @@ hdd_preset_apply_for_scsi_controller(int hdd_id, const char *controller_internal
     hd->speed_preset = (uint32_t) hdd_preset_resolve_for_scsi_controller((int) hd->speed_preset,
                                                                          controller_internal_name);
     hdd_preset_apply(hdd_id);
-
-    if (hdd_scsi_controller_requires_nec_scsi1(controller_internal_name))
-        hd->vendor = "NEC";
 }
 
 /* The bridges a hard disk on bus LPT can sit behind, by HDD_LPT_*. */
