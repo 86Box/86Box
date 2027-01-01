@@ -822,25 +822,6 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
         dc.ui->formLayout->insertRow(0, tr("Model").append(Preferences::labelColon()), model);
     }
 
-    if (is_courier || (device == &char_courier_hst_com_device) || (device == &xj5560_device) || (device == &xj1560_device)
-        || (device == &ibm56k_device)) {
-        /* Which of the options count depends on the line. */
-        auto      *line   = dc.findChild<QComboBox *>("line"); /* The rule above the buttons has this name too. */
-        const auto update = [&dc, line] {
-            const int kind = line->currentData().toInt();
-            const std::pair<const char *, bool> options[] = {
-                { "other_hosts",     kind != COURIER_LINE_NONE    },
-                { "internet_number", kind == COURIER_LINE_OUTSIDE },
-                { "sip_server",      kind == COURIER_LINE_SIP     }
-            };
-            for (const auto &option : options)
-                if (auto *widget = dc.findChild<QWidget *>(option.first))
-                    widget->parentWidget()->setEnabled(option.second);
-        };
-        connect(line, QOverload<int>::of(&QComboBox::currentIndexChanged), &dc, update);
-        update();
-    }
-
     /* After a choice has made the dialog larger, its buttons are not to be below the screen. */
     const auto keepOnScreen = [&dc] {
         const QRect screen = util::screenOfWidget(&dc)->availableGeometry();
