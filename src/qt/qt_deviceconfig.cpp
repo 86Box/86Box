@@ -17,6 +17,7 @@
 #include "qt_settings_completer.hpp"
 
 #include "qt_deviceconfig.hpp"
+#include "qt_deviceconfig_depends.hpp"
 #include "ui_qt_deviceconfig.h"
 #include "qt_settings.hpp"
 
@@ -89,6 +90,7 @@ device_t *cfg_dev = NULL;
 DeviceConfig::DeviceConfig(QWidget *parent)
     : QDialog(parent)
     , ui(new Ui::DeviceConfig)
+    , depends(new DeviceConfigDepends(this))
 {
     ui->setupUi(this);
 }
@@ -317,6 +319,7 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
             formLayout = new QFormLayout(group);
             formLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
             pageForm->addRow(group);
+            depends->add(config, pageForm);
             continue;
         }
 
@@ -324,6 +327,8 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
 
         int  value    = 0;
         auto selected = blank;
+
+        const int firstRow = formLayout->rowCount();
 
         switch (config_major_type) {
             default:
@@ -641,8 +646,9 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                 }
             case CONFIG_MAC:
                 {
-                    // QHBoxLayout for the line edit widget and the generate button
-                    const auto hboxLayout     = new QHBoxLayout();
+                    // A widget for the line edit and the generate button, to hide them as one
+                    const auto macField       = new QWidget;
+                    const auto hboxLayout     = new QHBoxLayout(macField);
                     const auto generateButton = new QPushButton(tr("Generate"));
                     const auto lineEdit       = new QLineEdit;
                     // Allow the line edit to expand and fill available space
@@ -679,12 +685,20 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
                     });
                     hboxLayout->addWidget(lineEdit);
                     hboxLayout->addWidget(generateButton);
-                    formLayout->addRow(tr(config->description).append(colon), hboxLayout);
+                    hboxLayout->setContentsMargins(0, 0, 0, 0);
+                    macField->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Preferred);
+                    formLayout->addRow(tr(config->description).append(colon), macField);
                     break;
                 }
         }
+
+        if (formLayout->rowCount() > firstRow)
+            depends->add(config, formLayout);
+        else
+            depends->addMissing(config);
     }
 
+    depends->start();
     if ((cbox_bios != nullptr) && (cfg_bios != nullptr) && (bios != -1) &&
         (((cfg_memory != nullptr) && (cbox_memory != nullptr)) ||
          ((cfg_in530_bootlogo != nullptr) && (cbox_in530_bootlogo != nullptr))))
@@ -827,6 +841,16 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
         update();
     }
 
+    /* After a choice has made the dialog larger, its buttons are not to be below the screen. */
+    const auto keepOnScreen = [&dc] {
+        const QRect screen = util::screenOfWidget(&dc)->availableGeometry();
+        const QRect frame  = dc.frameGeometry();
+        const int   x      = qMax(screen.left(), qMin(frame.left(), screen.right() + 1 - frame.width()));
+        const int   y      = qMax(screen.top(), qMin(frame.top(), screen.bottom() + 1 - frame.height()));
+        if (frame.topLeft() != QPoint(x, y))
+            dc.move(x, y);
+    };
+
     if (has_pages) {
         const QSize preferredSize = dc.sizeHint();
         auto *scroll = new QScrollArea;
@@ -864,12 +888,26 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
 
         const int border = 2 * dc.style()->pixelMetric(QStyle::PM_DefaultFrameWidth, nullptr, &dc);
         const int caption = dc.style()->pixelMetric(QStyle::PM_TitleBarHeight, nullptr, &dc);
-        const QSize workArea = util::screenOfWidget(&dc)->availableGeometry().size();
-        const QSize available = workArea - QSize(border, border + caption);
-        QSize contentSize = tabs ? preferredSize.expandedTo(dc.sizeHint()) : preferredSize;
-        if (contentSize.height() > available.height()) /* room for the scroll bar beside the page */
-            contentSize.rwidth() += scroll->verticalScrollBar()->sizeHint().width();
-        dc.resize(contentSize.boundedTo(available));
+        const auto limit = [&dc, scroll, border, caption](QSize size) {
+            const QSize workArea = util::screenOfWidget(&dc)->availableGeometry().size();
+            const QSize available = workArea - QSize(border, border + caption);
+            if (size.height() > available.height()) /* room for the scroll bar beside the page */
+                size.rwidth() += scroll->verticalScrollBar()->sizeHint().width();
+            return size.boundedTo(available);
+        };
+        dc.resize(limit(tabs ? preferredSize.expandedTo(dc.sizeHint()) : preferredSize));
+        /* It only grows, as the user can change the size too. */
+        dc.depends->changed = [&dc, scroll, tabs, limit, keepOnScreen] {
+            dc.on_comboIndexChanged(0); /* A ROM has no limits for the memory if it is left out. */
+            /* Only the page that is shown has its right size. */
+            const QSize page  = tabs ? tabs->currentWidget()->size() : scroll->size();
+            const QSize whole = scroll->widget()->sizeHint() + dc.size() - page;
+            const QSize size  = limit(whole.expandedTo(dc.sizeHint())).expandedTo(dc.size());
+            if (size != dc.size()) {
+                dc.resize(size);
+                keepOnScreen();
+            }
+        };
     } else {
         const auto device_label = new QLabel(DeviceName(device, device->internal_name, -1));
         device_label->setAlignment(Qt::AlignCenter);
@@ -921,6 +959,11 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
             connect(model, QOverload<int>::of(&QComboBox::currentIndexChanged), &dc, updateWindow);
             updateWindow();
         } else {
+            dc.depends->changed = [&dc, keepOnScreen] {
+                dc.on_comboIndexChanged(0);
+                dc.setFixedSize(dc.minimumSizeHint().expandedTo(QSize(dc.width(), 0)));
+                keepOnScreen();
+            };
             dc.setFixedSize(dc.minimumSizeHint());
         }
     }
@@ -941,6 +984,12 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
         for (config = device->config; config->type != CONFIG_END; ++config) {
             const int config_type = config->type & CONFIG_TYPE_MASK;
             if (config_type == CONFIG_GROUP || config_type == CONFIG_ADVANCED || config_type == CONFIG_DRIVER_COMPAT)
+                continue;
+            /* A value that is not in its list stays, and does not turn into 0. */
+            const auto *list = dc.findChild<QComboBox *>(config->name);
+            if ((list != nullptr) && (list->currentIndex() < 0))
+                continue;
+            if (dc.depends->isLeftOut(config))
                 continue;
 
             const int config_major_type = (config_type >> CONFIG_SHIFT) << CONFIG_SHIFT;
@@ -1173,13 +1222,24 @@ DeviceConfig::on_comboIndexChanged(int)
     if ((cbox_bios == nullptr) || (cfg_bios == nullptr) || (cbox_bios->currentIndex() < 0))
         return;
 
-    const int bios_idx = cbox_bios->currentData().toInt();
+    const bool has_bios = !depends->isLeftOut(cfg_bios);
+    const int  bios_idx = cbox_bios->currentData().toInt();
+
+    /* Others only hear of the lists when they are complete. */
+    QComboBox *const lists[] = { cbox_memory, cbox_memory_2, cbox_in530_bootlogo };
+    QVariant         before[3];
+    for (int i = 0; i < 3; i++) {
+        if (lists[i] != nullptr) {
+            before[i] = lists[i]->currentData();
+            lists[i]->blockSignals(true);
+        }
+    }
 
     if ((cbox_memory != nullptr) && (cbox_bios != nullptr) &&
         (cfg_memory != nullptr)  && (cfg_bios != nullptr)) {
         int      mem        = cbox_memory->currentData().toInt();
         char *   bios_name  = const_cast<char *>(cfg_bios->bios[bios_idx].internal_name);
-        uint64_t bios_flags = device_get_bios_flags(cfg_dev, bios_name);
+        uint64_t bios_flags = has_bios ? device_get_bios_flags(cfg_dev, bios_name) : 0;
         uint16_t min_mem    = 0;
         uint16_t max_mem    = 65535;
         int      rows       = 0;
@@ -1228,7 +1288,7 @@ DeviceConfig::on_comboIndexChanged(int)
         (cfg_memory_2 != nullptr)  && (cfg_bios != nullptr)) {
         int      mem        = cbox_memory_2->currentData().toInt();
         char *   bios_name  = const_cast<char *>(cfg_bios->bios[bios_idx].internal_name);
-        uint64_t bios_flags = device_get_bios_flags(cfg_dev, bios_name);
+        uint64_t bios_flags = has_bios ? device_get_bios_flags(cfg_dev, bios_name) : 0;
         uint16_t min_mem    = 0;
         uint16_t max_mem    = 65535;
         int      rows       = 0;
@@ -1305,5 +1365,14 @@ DeviceConfig::on_comboIndexChanged(int)
         if (current_index < 0)
             current_index = cbox_in530_bootlogo->findData(cfg_in530_bootlogo->default_int);
         cbox_in530_bootlogo->setCurrentIndex(current_index);
+    }
+
+    for (auto *list : lists) {
+        if (list != nullptr)
+            list->blockSignals(false);
+    }
+    for (int i = 0; i < 3; i++) {
+        if ((lists[i] != nullptr) && (lists[i]->currentData() != before[i]))
+            emit lists[i]->currentIndexChanged(lists[i]->currentIndex());
     }
 }

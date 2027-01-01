@@ -44,7 +44,7 @@ configure command to use shared Qt 6. Omit `--parallel 4` below to run the
 tests serially as in the Windows job.
 
 ```sh
-cmake --build build --target tests/all src/cpu/tests/all debugger_commands_tests pc98_118_deviceconfig_tests -- -k 0
+cmake --build build --target tests/all src/cpu/tests/all debugger_commands_tests pc98_118_deviceconfig_tests deviceconfig_depends_tests -- -k 0
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --parallel 4 --output-on-failure --no-tests=error -E '^Rage128\.'
 ```
 
@@ -539,8 +539,8 @@ For the Qt tests, use the headless setup in
 [Build and run](#build-and-run).
 
 ```sh
-cmake --build build --target debugger_commands_tests pc98_118_deviceconfig_tests
-ctest --test-dir build -R '^(DebuggerCommands|PC98_118_DeviceConfig)$' --output-on-failure --no-tests=error
+cmake --build build --target debugger_commands_tests pc98_118_deviceconfig_tests deviceconfig_depends_tests
+ctest --test-dir build -R '^(DebuggerCommands|PC98_118_DeviceConfig|DeviceConfig_Depends)$' --output-on-failure --no-tests=error
 ```
 
 ### INI configuration parser
