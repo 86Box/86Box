@@ -214,13 +214,13 @@ monitor_execute_line(char *line)
 #endif
 
 #ifdef USE_DYNAREC
-#    define DYNAREC_STR "dynarec"
+#    define DYNAREC_STR ""
 #else
-#    define DYNAREC_STR "no dynarec"
+#    define DYNAREC_STR ", no dynarec"
 #endif
 
             printf(
-                "%s v%s [%s] [%s, %s]\n\n"
+                "%s v%s [%s] [%s%s]\n\n"
                 "An emulator of old computers\n"
                 "Authors: Miran Grča (OBattler), RichardG867, Jasmine Iwanek, TC1995, coldbrewed, Teemu Korhonen (Manaatti), "
                 "Joakim L. Gilje, Adrien Moulin (elyosh), Daniel Balsom (gloriouscow), Cacodemon345, Fred N. van Kempen (waltje), "
