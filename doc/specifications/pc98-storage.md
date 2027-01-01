@@ -2,14 +2,23 @@
 
 ## NEC PC-9801-27 (SASI)
 
+This adapter requires a development build (`DEV_BRANCH=ON`). The current
+`sasi.rom` matches the image used for an emulated PC-9801F. We need a
+verified dump from a physical PC-9801-27 to check the emulation.
+
+When a regular build opens a VM with this controller, it reports unsupported
+hardware. Cancel startup to keep the VM configuration intact. Continuing
+removes the controller selection on save and leaves the SASI disks disconnected.
+
 The PC-9801-27 must be selected as a hard disk controller (`pc9801_27`).
 Attaching a SASI image alone leaves the controller selection unchanged.
 Data uses 80h, status/control uses 82h, and the board uses DMA channel 0
 and INT3 (IRQ9).
 
-The BIOS addresses 33 logical blocks of 256 bytes per track. For images
-with 17 physical sectors of 512 bytes per track, translation restarts at
-each track boundary. Writing one half of a sector preserves its other half.
+The current BIOS image addresses 33 logical blocks of 256 bytes per track.
+For images with 17 physical sectors of 512 bytes per track, translation
+restarts at each track boundary. Writing one half of a sector preserves
+its other half.
 The BIOS drive profile sets the advertised capacity. The adapter checks
 the backing image's bounds separately. An invalid HDI/NHD header must fail
 attachment to prevent the header being exposed as sector data.

@@ -60,6 +60,7 @@ extern "C" {
 #include <QIcon>
 #include <QMessageBox>
 
+#ifdef USE_PC9801_27
 /* Only replace the selection once the user has approved the copy and its
    header has been read. An unchanged path keeps the original geometry. */
 bool
@@ -91,6 +92,13 @@ Harddrives::prepareSasiImage(QWidget *parent, QString &path, hdd_image_info_t &i
     info = copy;
     return true;
 }
+#else
+bool
+Harddrives::prepareSasiImage(QWidget *, QString &, hdd_image_info_t &)
+{
+    return true;
+}
+#endif
 
 void
 Harddrives::populateBuses(QAbstractItemModel *model)

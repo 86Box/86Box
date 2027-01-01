@@ -90,8 +90,10 @@ static const struct {
     { &ide_qua_device                       },
     { &st506_at_wd1003_device,            HDD_BUS_MFM  },
     { &esdi_at_wd1007vse1_device,         HDD_BUS_ESDI },
+#ifdef USE_PC9801_27
     /* C-BUS */
     { &pc98_sasi_device,                  HDD_BUS_SASI },
+#endif
     /* MCA */
     { &esdi_ps2_device,                   HDD_BUS_ESDI },
     { &st506_ps2_device,                  HDD_BUS_MFM  },  

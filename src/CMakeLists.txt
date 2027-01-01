@@ -98,6 +98,11 @@ if(DYNAREC)
     add_compile_definitions(USE_DYNAREC)
 endif()
 
+# Keep the PC-9801-27 experimental until we have a verified board ROM.
+if(DEV_BRANCH)
+    add_compile_definitions(USE_PC9801_27)
+endif()
+
 if(DISCORD)
     add_compile_definitions(DISCORD)
 endif()
