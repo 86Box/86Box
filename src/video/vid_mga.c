@@ -3761,15 +3761,22 @@ mystique_shade_pixel(const mystique_t *mystique, int x, int y)
 }
 
 /* 4:2:2 YUV to RGB as the engine converts it for an image load: seven fraction bits, fitted to a
-   real Millennium II over every Y, U and V value. */
+   real Millennium II over every Y, U and V value. The Millennium (2064W) has the same factors, but
+   keeps only nine bits of the result: from 384 up it reads as negative and gives 0, below -128 it
+   reads as too large and gives 255. */
 static void
-mystique_yuv_to_rgb(int y, int u, int v, int *r, int *g, int *b)
+mystique_yuv_to_rgb(const mystique_t *mystique, int y, int u, int v, int *r, int *g, int *b)
 {
     const int luma = 149 * (y - 16);
 
     *r = (luma + 204 * (v - 128) + 80) >> 7;
     *g = (luma - 50 * (u - 128) - 104 * (v - 128) + 78) >> 7;
     *b = (luma + 258 * (u - 128) + 80) >> 7;
+    if (mystique->type == MGA_2064W) {
+        *r = ((*r + 128) & 0x1ff) - 128;
+        *g = ((*g + 128) & 0x1ff) - 128;
+        *b = ((*b + 128) & 0x1ff) - 128;
+    }
     *r = (*r < 0) ? 0 : ((*r > 255) ? 255 : *r);
     *g = (*g < 0) ? 0 : ((*g > 255) ? 255 : *g);
     *b = (*b < 0) ? 0 : ((*b > 255) ? 255 : *b);
@@ -4185,7 +4192,8 @@ blit_iload_colour(mystique_t *mystique, int r, int g, int b)
 
 /* One dword of an image load from a 4:2:2 YUV source, two pixels: Y0, U, Y1, V from the low byte up.
    The second pixel takes the mean of its own pair's chroma and the next pair's, so it is drawn when
-   the next dword arrives; the last pair of a line uses its own. */
+   the next dword arrives; the last pair of a line uses its own. On the Millennium (2064W) both
+   pixels always have their own pair's chroma. */
 static void
 blit_iload_yuv(mystique_t *mystique, uint32_t data)
 {
@@ -4199,16 +4207,16 @@ blit_iload_yuv(mystique_t *mystique, uint32_t data)
 
     if (mystique->dwgreg.iload_yuv_pending) {
         mystique->dwgreg.iload_yuv_pending = 0;
-        mystique_yuv_to_rgb(mystique->dwgreg.iload_yuv_y, (mystique->dwgreg.iload_yuv_u + u) >> 1, (mystique->dwgreg.iload_yuv_v + v) >> 1, &r, &g, &b);
+        mystique_yuv_to_rgb(mystique, mystique->dwgreg.iload_yuv_y, (mystique->dwgreg.iload_yuv_u + u) >> 1, (mystique->dwgreg.iload_yuv_v + v) >> 1, &r, &g, &b);
         blit_iload_colour(mystique, r, g, b);
     }
 
-    mystique_yuv_to_rgb(y0, u, v, &r, &g, &b);
+    mystique_yuv_to_rgb(mystique, y0, u, v, &r, &g, &b);
     if (blit_iload_colour(mystique, r, g, b))
         return;
 
-    if (mystique->dwgreg.xdst == mystique->dwgreg.fxright) {
-        mystique_yuv_to_rgb(y1, u, v, &r, &g, &b);
+    if ((mystique->type == MGA_2064W) || (mystique->dwgreg.xdst == mystique->dwgreg.fxright)) {
+        mystique_yuv_to_rgb(mystique, y1, u, v, &r, &g, &b);
         blit_iload_colour(mystique, r, g, b);
     } else {
         mystique->dwgreg.iload_yuv_pending = 1;
@@ -4510,6 +4518,7 @@ blit_iload_iload(mystique_t *mystique, uint32_t data, int size)
      both have the pair's U and V.
    - ILOAD_FILTER: the same on a line of twice the source pixels less one, the source pixels and
      between each two their mean. From YUV the mean is of Y alone: U and V are the left pixel's.
+     The Millennium (2064W) converts both pixels and takes the mean of the two colours instead.
    - ILOAD_HIQH: the error term also says how far a pixel stands into its source pixel (in
      1/65536: the term before the step, plus 65536 if it was below zero). Y is mixed from that
      pixel and the next with the top four bits of it, rounded down, and converted after that.
@@ -4637,8 +4646,18 @@ blit_iload_scaled_pixel(mystique_t *mystique)
         mystique->dwgreg.scale_err += (int32_t) mystique->dwgreg.ar[2];
     }
 
-    if (yuv)
-        mystique_yuv_to_rgb(y, u, v, &r, &g, &blue);
+    if (yuv && (b != a) && (mystique->type == MGA_2064W)) {
+        int r2;
+        int g2;
+        int blue2;
+
+        mystique_yuv_to_rgb(mystique, a[SCALE_Y], a[SCALE_U], a[SCALE_V], &r, &g, &blue);
+        mystique_yuv_to_rgb(mystique, b[SCALE_Y], b[SCALE_U], b[SCALE_V], &r2, &g2, &blue2);
+        r    = (r + r2) >> 1;
+        g    = (g + g2) >> 1;
+        blue = (blue + blue2) >> 1;
+    } else if (yuv)
+        mystique_yuv_to_rgb(mystique, y, u, v, &r, &g, &blue);
     else {
         r    = u;
         g    = y;
