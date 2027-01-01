@@ -1872,6 +1872,63 @@ interwave_voices(void)
     rd8(0x0f);
     reg8(0x0e, 0xc0 | 13);
 
+    /* An acknowledge is for the voice that was read from 8Fh, also when
+       another voice's IRQ of the other kind is taken before the chip is
+       back at that voice: voice 3 loops with its wave IRQ held, voice 0 has
+       a ramp that stands at its end with its IRQ enabled. After the read of
+       8Fh voice 0's ramp IRQ comes, and voice 3 asks again only at its loop
+       end, with its pending bit down until then. */
+    card_reset();
+    card_is_interwave();
+    gus_iw_power_on(gus);
+    irq_voice(3, 0x28, 0x100);
+    run_frames(22);
+    CHECK((port_in(0x206) & 0x60) == 0x20);
+    voice(0);
+    reg8(0x07, 0x10);
+    reg8(0x08, 0x80);
+    reg16(0x09, 0x8000);
+    reg8(0x06, 0x01);
+    reg8(0x0d, 0x23);
+    CHECK((rd8(0x0f) & 0x9f) == 0x03);
+    run_frames(1);
+    CHECK((port_in(0x206) & 0x60) == 0x40);
+    voice(0);
+    reg8(0x0d, 0x03);
+    CHECK((rd8(0x0f) & 0x5f) == 0x00);
+    run_frames(3);
+    voice(3);
+    CHECK(!(port_in(0x206) & 0x60) && !(rd8(0x00) & 0x80));
+    run_frames(20);
+    CHECK((port_in(0x206) & 0x60) == 0x20);
+    voice(3);
+    reg8(0x00, 0x03);
+    rd8(0x0f);
+
+    /* An acknowledge that waits for a voice is carried out when that voice
+       leaves the active count: the next IRQ comes. (A real UltraSound, board
+       3.7, may keep it waiting instead and is then deaf to voice IRQs until
+       it is reset, depending on where it is in its frame: that is not
+       modelled.) */
+    gus->type = GUS_CLASSIC;
+    timer_set_callback(&gus->samp_timer, count_frame);
+    card_reset();
+    reg8(0x0e, 0xdf);
+    irq_voice(20, 0x20, 0x100);
+    run_frames(22);
+    CHECK((port_in(0x206) & 0x60) == 0x20);
+    CHECK((rd8(0x0f) & 0x9f) == 0x14);
+    reg8(0x0e, 0xcd);
+    run_frames(2);
+    CHECK(!(port_in(0x206) & 0x60));
+    irq_voice(3, 0x20, 0x100);
+    run_frames(22);
+    CHECK((port_in(0x206) & 0x60) == 0x20);
+    CHECK((rd8(0x0f) & 0x9f) == 0x03);
+    voice(3);
+    reg8(0x00, 0x03);
+    rd8(0x0f);
+
     gus->type = GUS_CLASSIC;
     timer_set_callback(&gus->samp_timer, count_frame);
     card_reset();

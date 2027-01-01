@@ -222,6 +222,7 @@ typedef struct gus_t {
     uint8_t irq_voice;
     uint8_t irq_wave_ack;
     uint8_t irq_ramp_ack;
+    uint8_t irq_ack_voice; /* the voice a pending acknowledge is for */
 
     int16_t buffer[2][SOUNDBUFLEN];
     int     pos;
@@ -672,15 +673,49 @@ gus_voice_irq_ack(gus_t *gus)
     if (gus->irq_wave) {
         if (gus->type != GUS_INTERWAVE)
             gus->waveirqs[gus->irq_voice] = 0;
-        gus->irq_wave     = 0;
-        gus->irq_wave_ack = 1;
+        gus->irq_wave      = 0;
+        gus->irq_wave_ack  = 1;
+        gus->irq_ack_voice = gus->irq_voice;
     }
     if (gus->irq_ramp) {
         if (gus->type != GUS_INTERWAVE)
             gus->rampirqs[gus->irq_voice] = 0;
-        gus->irq_ramp     = 0;
-        gus->irq_ramp_ack = 1;
+        gus->irq_ramp      = 0;
+        gus->irq_ramp_ack  = 1;
+        gus->irq_ack_voice = gus->irq_voice;
     }
+}
+
+/* Carries a pending acknowledge out, for the voice it was for. */
+static void
+gus_voice_irq_acked(gus_t *gus)
+{
+    if (gus->type == GUS_INTERWAVE) {
+        if (gus->irq_wave_ack)
+            gus->waveirqs[gus->irq_ack_voice] = 0;
+        if (gus->irq_ramp_ack)
+            gus->rampirqs[gus->irq_ack_voice] = 0;
+    }
+    gus->irq_wave_ack = 0;
+    gus->irq_ramp_ack = 0;
+}
+
+/* The voices the chip works on in a frame: as many as 0Eh says on a GF1 and
+   in the InterWave's GF1 mode (which keeps the frame of 14 for fewer), all 32
+   in its enhanced mode. */
+static int
+gus_voices_worked(const gus_t *gus)
+{
+    int count = gus->voices;
+
+    if (gus->type != GUS_INTERWAVE)
+        return count;
+    if (gus->iw_enhanced)
+        return 32;
+    if (((gus->gus_avoice & 0x1f) + 1) < count)
+        count = (gus->gus_avoice & 0x1f) + 1;
+
+    return count;
 }
 
 /* The AdLib and Sound Blaster emulation interrupts (a write to the AdLib data
@@ -1421,6 +1456,17 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                         if (gus->voices < 14)
                             gus->voices = 14;
                     }
+                    /* An acknowledge that waits for a voice the chip no
+                       longer works on is carried out here. A real
+                       UltraSound (board 3.7) that gets 0Eh = CDh right
+                       after the read of 8Fh may keep it waiting instead,
+                       and then takes no more IRQs of that kind until it
+                       is reset: with voice 31 held never, with voice 20
+                       in 6 of 24 runs, with voice 14 in 10 of 12, and
+                       never when two frames lie between. Where the chip
+                       is in its frame decides, which is not known here. */
+                    if ((gus->irq_wave_ack || gus->irq_ramp_ack) && (gus->irq_ack_voice >= gus_voices_worked(gus)))
+                        gus_voice_irq_acked(gus);
                     gus_update_samp_rate(gus);
                     break;
 
@@ -3598,16 +3644,10 @@ gus_voice_irq(gus_t *gus, const int d, const int wave_end, const int ramp_end)
             gus->rampirqs[d] |= ramp;
         }
     }
-    if (d == gus->irq_voice) {
-        if (gus->type == GUS_INTERWAVE) {
-            if (gus->irq_wave_ack)
-                gus->waveirqs[d] = 0;
-            if (gus->irq_ramp_ack)
-                gus->rampirqs[d] = 0;
-        }
-        gus->irq_wave_ack = 0;
-        gus->irq_ramp_ack = 0;
-    }
+    /* the acknowledge is for the voice that was read from 8Fh, which another
+       voice's IRQ of the other kind may have followed by now */
+    if ((gus->irq_wave_ack || gus->irq_ramp_ack) && (d == gus->irq_ack_voice))
+        gus_voice_irq_acked(gus);
 
     return taken;
 }
@@ -3675,7 +3715,7 @@ gus_gf1_frame(gus_t *gus)
 {
     /* of the voices at rest, only one with an IRQ enabled can ask, and only
        the voice whose IRQ is held carries out an acknowledge */
-    const uint32_t care = gus->still_irq | (1u << gus->irq_voice);
+    const uint32_t care = gus->still_irq | (1u << gus->irq_voice) | (1u << gus->irq_ack_voice);
     const uint32_t all  = (gus->voices >= 32) ? UINT32_MAX : ((1u << gus->voices) - 1);
     const uint32_t todo = ~gus->still | care;
     int            irqs = 0;
@@ -3892,16 +3932,14 @@ gus_iw_frame(gus_t *gus)
         return;
     /* of the voices at rest, only one with an IRQ enabled can ask, and only
        the voice whose IRQ is held carries out an acknowledge */
-    todo = ~gus->still | gus->still_irq | (1u << gus->irq_voice);
+    todo = ~gus->still | gus->still_irq | (1u << gus->irq_voice) | (1u << gus->irq_ack_voice);
     gus_rest_add(gus);
     /* In its GF1 mode the InterWave works on the active voices only, like
        the GF1: on a real UltraSound PnP with 14 active voices, voice 20
        does not move. With fewer than 14 written (0Eh = C5h: six) it
        works on those only, voice 5 and not voice 6, in frames as long as
        with 14. The enhanced mode has all 32. */
-    count = gus->iw_enhanced ? 32 : gus->voices;
-    if (!gus->iw_enhanced && (((gus->gus_avoice & 0x1f) + 1) < count))
-        count = (gus->gus_avoice & 0x1f) + 1;
+    count = gus_voices_worked(gus);
     for (uint8_t d = 0; d < count; d++) {
         const uint32_t bit      = 1u << d;
         const int32_t  l        = gus->out_l;
