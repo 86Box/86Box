@@ -107,7 +107,6 @@ extern void writedma2(uint8_t temp);
 
 extern int  dma_get_drq(int channel);
 extern void dma_set_drq(int channel, int set);
-extern void dma_set_eop(int channel, int set);
 extern void dma_set_service_handler(int channel, void (*handler)(void *), void *priv);
 extern void dma_set_channel_controller(int channel, const dma_ctrl_t *ops, void *priv);
 extern void dma_set_controller(const dma_ctrl_t *ops, void *priv);
@@ -155,7 +154,5 @@ void dma_set_sg_base(uint8_t sg_base);
 
 extern int dma_channel_readable(int channel);
 extern int dma_channel_writable(int channel);
-
-extern void dma_xt_refresh_request(void);
 
 #endif /*EMU_DMA_H*/
