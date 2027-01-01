@@ -125,13 +125,23 @@ mca_serial_update(mca_serial_t *dev)
     }
 
     for (int i = 0; i < 2; i++) {
-        if (!(pos2 & POS2_ENABLE) || ((i == 1) && !(pos2 & POS2_PORT_2_ENABLE)))
+        if (!dev->uart[i])
             continue;
 
-        dev->io[i] = serial_ports[port[i]].address;
-        serial_setup(dev->uart[i], dev->io[i], serial_ports[port[i]].irq);
-        io_sethandler(dev->io[i], 8, mca_serial_selected_read, NULL, NULL,
-                      mca_serial_selected_write, NULL, NULL, dev);
+        if (!(pos2 & POS2_ENABLE) || ((i == 1) && !(pos2 & POS2_PORT_2_ENABLE))) {
+            /* serial_remove() only stops I/O decoding. Release this UART's
+               interrupt without disturbing another port sharing the line. */
+            serial_irq(dev->uart[i], 0xff);
+            continue;
+        }
+
+        /* serial_setup() skips COM ports disabled in Settings. Only report
+           card selected feedback where the UART actually responds. */
+        serial_setup(dev->uart[i], serial_ports[port[i]].address, serial_ports[port[i]].irq);
+        dev->io[i] = dev->uart[i]->base_address;
+        if (dev->io[i])
+            io_sethandler(dev->io[i], 8, mca_serial_selected_read, NULL, NULL,
+                          mca_serial_selected_write, NULL, NULL, dev);
     }
 }
 
@@ -172,7 +182,7 @@ mca_serial_feedback(void *priv)
 {
     const mca_serial_t *dev = (mca_serial_t *) priv;
 
-    return dev->pos2 & POS2_ENABLE;
+    return dev->io[0] || dev->io[1];
 }
 
 /* A reset of the channel switches the card off until the BIOS sets it up. */
