@@ -12,7 +12,7 @@ char        usr_path[1024];
 uint64_t    TIMER_USEC = 1;
 uint64_t    tsc;
 uint64_t    ISACONST;
-cpu_state_t cpu_state;
+CPU_DEFINE_TEST_STUB();
 
 void  fatal(UNUSED(const char *fmt), ...) { abort(); }
 void  timer_add(UNUSED(pc_timer_t *t), UNUSED(void (*cb)(void *)), UNUSED(void *p), UNUSED(int s)) { }

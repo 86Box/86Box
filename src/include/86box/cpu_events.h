@@ -59,11 +59,23 @@ typedef struct cpu_events_t {
 #ifdef __cplusplus
 extern "C" {
 #endif
-extern cpu_events_t cpu_events;
+extern cpu_events_t *cpu_events_cur;
+typedef void (*cpu_irq_notify_fn_t)(void);
+extern cpu_irq_notify_fn_t cpu_irq_notify_all_fn;
 #ifdef __cplusplus
 }
 #endif
 
+static __inline void
+cpu_events_notify_irq_all(void)
+{
+    if (cpu_irq_notify_all_fn != 0)
+        cpu_irq_notify_all_fn();
+    else
+        __atomic_store_n(&cpu_events_cur->irq, 1, __ATOMIC_RELEASE);
+}
+
+#define cpu_events            (*cpu_events_cur)
 #define x86_was_reset         cpu_events.was_reset
 #define cpu_flush_pending     cpu_events.flush_pending
 #define cpu_init              cpu_events.init
@@ -76,6 +88,12 @@ extern cpu_events_t cpu_events;
 #define debugger_attached     cpu_events.debugger
 #define cpu_stpclk            cpu_events.stpclk
 #define cpu_throttle_run      cpu_events.throttle_run
+
+/* Helper for standalone unit tests that do not link cpu.c. */
+#define CPU_EVENTS_DEFINE_STUB()                    \
+    static cpu_events_t _stub_cpu_events;           \
+    cpu_events_t *cpu_events_cur = &_stub_cpu_events; \
+    cpu_irq_notify_fn_t cpu_irq_notify_all_fn = 0
 
 /* cpu_override_dynarec holds a bit per writer, so that one clearing its own
    does not end another's: the board's (the PS/2 cache disable, the PIIX4

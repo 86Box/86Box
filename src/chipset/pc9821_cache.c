@@ -92,7 +92,7 @@ pc9821_cache_set_mon(pc9821_cache_t *dev, int enable)
 static int
 pc9821_cache_prefetches(const pc9821_cache_t *dev)
 {
-    return dev->k6_prefetch && is_k6 && (msr.amd_efer & 0x02ULL) && !(cr0 & 0x40000000);
+    return dev->k6_prefetch && is_k6 && (cpu_msr.amd_efer & 0x02ULL) && !(cr0 & 0x40000000);
 }
 
 static uint8_t

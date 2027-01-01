@@ -49,7 +49,6 @@
 int codegen_block_cycles = 0;
 
 /* cpu.c is not linked into these tests; real mode. */
-uint16_t cpu_cur_status = 0;
 
 void
 fatal(const char *fmt, ...)
@@ -85,7 +84,7 @@ read32(uint32_t addr)
 
 /* The K5 model reads an operand byte past fetchdat's bytes from the code, as
    it does in the emulator: here from the image (cs, in cpu_state, is 0). */
-cpu_state_t cpu_state;
+CPU_DEFINE_TEST_STUB();
 
 uint8_t
 codegen_peekb(uint32_t addr)

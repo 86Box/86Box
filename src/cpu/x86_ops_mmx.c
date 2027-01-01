@@ -29,24 +29,26 @@
 #include "386_common.h"
 #include "x86_flags.h"
 
-MMX_REG  *MMP[8];
-uint16_t *MMEP[8];
-
-static uint16_t MME[8];
-
 #define MMX_GETREGP(r) fpu_softfloat ? ((MMX_REG *) &fpu_state.st_space[r].signif) : &(cpu_state.MM[r])
+
 void
-mmx_init(void)
+mmx_init_cpu(x86_cpu_t *cpu)
 {
-    memset(MME, 0xff, sizeof(MME));
+    memset(cpu->_x87.mme, 0xff, sizeof(cpu->_x87.mme));
 
     for (uint8_t i = 0; i < 8; i++) {
         if (fpu_softfloat) {
-            MMP[i]  = (MMX_REG *) &fpu_state.st_space[i].signif;
-            MMEP[i] = (uint16_t *) &fpu_state.st_space[i].signExp;
+            cpu->_x87.mmp[i]  = (MMX_REG *) &cpu->_fpu.st_space[i].signif;
+            cpu->_x87.mmep[i] = (uint16_t *) &cpu->_fpu.st_space[i].signExp;
         } else {
-            MMP[i]  = &(cpu_state.MM[i]);
-            MMEP[i] = &(MME[i]);
+            cpu->_x87.mmp[i]  = &(cpu->_state.MM[i]);
+            cpu->_x87.mmep[i] = &(cpu->_x87.mme[i]);
         }
     }
+}
+
+void
+mmx_init(void)
+{
+    mmx_init_cpu(cpu_cur);
 }

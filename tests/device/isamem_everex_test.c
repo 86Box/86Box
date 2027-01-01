@@ -10,7 +10,7 @@
 } while (0)
 
 uint32_t mem_size = 640, isa_mem_size;
-int is286 = 1;
+CPU_DEFINE_TEST_STUB_INIT(._is286 = 1);
 static int cfg_size = 2048, cfg_base = 0x33a0, cfg_conv = 512, cfg_ext = 256, cfg_ext_start = 1024;
 static uint16_t installed_base, installed_size;
 static uint8_t (*io_read)(uint16_t, void *);

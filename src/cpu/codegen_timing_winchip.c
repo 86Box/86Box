@@ -20,22 +20,22 @@
 
 static int *opcode_timings_winchip[256] = {
     // clang-format off
-/*00*/  &timing_mr,     &timing_mr,     &timing_rm,     &timing_rm,     &timing_rr,     &timing_rr,     CYCLES(2),      CYCLES(3),      &timing_mr,     &timing_mr,     &timing_rm,     &timing_rm,     &timing_rr,     &timing_rr,     CYCLES(2),      NULL,
-/*10*/  &timing_mr,     &timing_mr,     &timing_rm,     &timing_rm,     &timing_rr,     &timing_rr,     CYCLES(2),      CYCLES(3),      &timing_mr,     &timing_mr,     &timing_rm,     &timing_rm,     &timing_rr,     &timing_rr,     CYCLES(2),      CYCLES(3),
-/*20*/  &timing_mr,     &timing_mr,     &timing_rm,     &timing_rm,     &timing_rr,     &timing_rr,     CYCLES(4),      CYCLES(3),      &timing_mr,     &timing_mr,     &timing_rm,     &timing_rm,     &timing_rr,     &timing_rr,     CYCLES(4),      CYCLES(3),
-/*30*/  &timing_mr,     &timing_mr,     &timing_rm,     &timing_rm,     &timing_rr,     &timing_rr,     CYCLES(4),      CYCLES(2),      &timing_mr,     &timing_mr,     &timing_rm,     &timing_rm,     &timing_rr,     &timing_rr,     CYCLES(4),      CYCLES(2),
+/*00*/  &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(2),      CYCLES(3),      &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(2),      NULL,
+/*10*/  &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(2),      CYCLES(3),      &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(2),      CYCLES(3),
+/*20*/  &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(4),      CYCLES(3),      &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(4),      CYCLES(3),
+/*30*/  &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(4),      CYCLES(2),      &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(4),      CYCLES(2),
 
-/*40*/  &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,
+/*40*/  &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,
 /*50*/  CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),
 /*60*/  CYCLES(11),     CYCLES(9),      CYCLES(7),      CYCLES(9),      CYCLES(4),      CYCLES(4),      CYCLES(2),      CYCLES(2),      CYCLES(1),      CYCLES2(17,25), CYCLES(1),      CYCLES2(17,20), CYCLES(17),     CYCLES(17),     CYCLES(17),     CYCLES(17),
-/*70*/  &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,
+/*70*/  &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,
 
-/*80*/  &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_rm,     &timing_rm,     CYCLES(5),      CYCLES(5),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(3),      CYCLES(1),      CYCLES(5),      CYCLES(6),
+/*80*/  &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     CYCLES(5),      CYCLES(5),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(3),      CYCLES(1),      CYCLES(5),      CYCLES(6),
 /*90*/  CYCLES(1),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(0),      CYCLES(4),      CYCLES(4),      CYCLES(5),      CYCLES(2),      CYCLES(3),
 /*a0*/  CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(7),      CYCLES(7),      CYCLES(8),      CYCLES(8),      CYCLES(1),      CYCLES(1),      CYCLES(5),      CYCLES(5),      CYCLES(5),      CYCLES(5),      CYCLES(6),      CYCLES(6),
-/*b0*/  &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,
+/*b0*/  &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,
 
-/*c0*/  CYCLES(4),      CYCLES(4),      CYCLES(5),      CYCLES(5),      CYCLES(6),      CYCLES(6),      CYCLES(1),      CYCLES(1),      CYCLES(14),     CYCLES(5),      CYCLES(0),      CYCLES(0),      &timing_int,    &timing_int,    CYCLES(3),      CYCLES(0),
+/*c0*/  CYCLES(4),      CYCLES(4),      CYCLES(5),      CYCLES(5),      CYCLES(6),      CYCLES(6),      CYCLES(1),      CYCLES(1),      CYCLES(14),     CYCLES(5),      CYCLES(0),      CYCLES(0),      &cpu_bsp._timing_int,    &cpu_bsp._timing_int,    CYCLES(3),      CYCLES(0),
 /*d0*/  CYCLES(4),      CYCLES(4),      CYCLES(4),      CYCLES(4),      CYCLES(15),     CYCLES(14),     CYCLES(2),      CYCLES(4),      NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*e0*/  CYCLES(6),      CYCLES(6),      CYCLES(6),      CYCLES(5),      CYCLES(14),     CYCLES(14),     CYCLES(16),     CYCLES(16),     CYCLES(3),      CYCLES(3),      CYCLES(17),     CYCLES(3),      CYCLES(14),     CYCLES(14),     CYCLES(14),     CYCLES(14),
 /*f0*/  CYCLES(4),      CYCLES(0),      CYCLES(0),      CYCLES(0),      CYCLES(4),      CYCLES(2),      NULL,           NULL,           CYCLES(2),      CYCLES(2),      CYCLES(3),      CYCLES(2),      CYCLES(2),      CYCLES(2),      CYCLES(3),      NULL
@@ -44,22 +44,22 @@ static int *opcode_timings_winchip[256] = {
 
 static int *opcode_timings_winchip_mod3[256] = {
     // clang-format off
-/*00*/  &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     CYCLES(2),      CYCLES(3),      &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     CYCLES(2),      NULL,
-/*10*/  &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     CYCLES(2),      CYCLES(3),      &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     CYCLES(2),      CYCLES(3),
-/*20*/  &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     CYCLES(4),      CYCLES(3),      &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     CYCLES(4),      CYCLES(3),
-/*30*/  &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     CYCLES(4),      CYCLES(2),      &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     CYCLES(4),      CYCLES(2),
+/*00*/  &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(2),      CYCLES(3),      &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(2),      NULL,
+/*10*/  &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(2),      CYCLES(3),      &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(2),      CYCLES(3),
+/*20*/  &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(4),      CYCLES(3),      &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(4),      CYCLES(3),
+/*30*/  &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(4),      CYCLES(2),      &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(4),      CYCLES(2),
 
-/*40*/  &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,
+/*40*/  &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,
 /*50*/  CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),
 /*60*/  CYCLES(11),     CYCLES(9),      CYCLES(7),      CYCLES(9),      CYCLES(4),      CYCLES(4),      CYCLES(2),      CYCLES(2),      CYCLES(1),      CYCLES2(14,25), CYCLES(1),      CYCLES2(17,20), CYCLES(17),     CYCLES(17),     CYCLES(17),     CYCLES(17),
-/*70*/  &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,
+/*70*/  &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,
 
-/*80*/  &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     CYCLES(5),      CYCLES(5),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(2),      CYCLES(1),      CYCLES(2),      CYCLES(1),
+/*80*/  &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(5),      CYCLES(5),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(2),      CYCLES(1),      CYCLES(2),      CYCLES(1),
 /*90*/  CYCLES(1),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(0),      CYCLES(4),      CYCLES(4),      CYCLES(5),      CYCLES(2),      CYCLES(3),
 /*a0*/  CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(7),      CYCLES(7),      CYCLES(8),      CYCLES(8),      CYCLES(1),      CYCLES(1),      CYCLES(5),      CYCLES(5),      CYCLES(5),      CYCLES(5),      CYCLES(6),      CYCLES(6),
-/*b0*/  &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,
+/*b0*/  &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,
 
-/*c0*/  CYCLES(4),      CYCLES(4),      CYCLES(5),      CYCLES(5),      CYCLES(6),      CYCLES(6),      CYCLES(1),      CYCLES(1),      CYCLES(14),     CYCLES(5),      CYCLES(0),      CYCLES(0),      &timing_int,    &timing_int,    CYCLES(3),      CYCLES(0),
+/*c0*/  CYCLES(4),      CYCLES(4),      CYCLES(5),      CYCLES(5),      CYCLES(6),      CYCLES(6),      CYCLES(1),      CYCLES(1),      CYCLES(14),     CYCLES(5),      CYCLES(0),      CYCLES(0),      &cpu_bsp._timing_int,    &cpu_bsp._timing_int,    CYCLES(3),      CYCLES(0),
 /*d0*/  CYCLES(4),      CYCLES(4),      CYCLES(4),      CYCLES(4),      CYCLES(15),     CYCLES(14),     CYCLES(2),      CYCLES(4),      NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*e0*/  CYCLES(6),      CYCLES(6),      CYCLES(6),      CYCLES(5),      CYCLES(14),     CYCLES(14),     CYCLES(16),     CYCLES(16),     CYCLES(3),      CYCLES(3),      CYCLES(17),     CYCLES(3),      CYCLES(14),     CYCLES(14),     CYCLES(14),     CYCLES(14),
 /*f0*/  CYCLES(4),      CYCLES(0),      CYCLES(0),      CYCLES(0),      CYCLES(4),      CYCLES(2),      NULL,           NULL,           CYCLES(2),      CYCLES(2),      CYCLES(3),      CYCLES(2),      CYCLES(2),      CYCLES(2),      CYCLES(3),      NULL
@@ -75,18 +75,18 @@ static int *opcode_timings_winchip_0f[256] = {
 
 /*40*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*50*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
-/*60*/  &timing_rm,     &timing_rm,     &timing_rm,     &timing_rm,     &timing_rm,     &timing_rm,     &timing_rm,     &timing_rm,     &timing_rm,     &timing_rm,     &timing_rm,     &timing_rm,     NULL,           NULL,           &timing_rm,     &timing_rm,
-/*70*/  NULL,           &timing_rm,     &timing_rm,     &timing_rm,     &timing_rm,     &timing_rm,     &timing_rm,     CYCLES(100),    NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           &timing_rm,     &timing_rm,
+/*60*/  &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     NULL,           NULL,           &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,
+/*70*/  NULL,           &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     CYCLES(100),    NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,
 
-/*80*/  &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,
+/*80*/  &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,
 /*90*/  CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),
 /*a0*/  CYCLES(3),      CYCLES(3),      CYCLES(14),     CYCLES(8),      CYCLES(3),      CYCLES(4),      NULL,           NULL,           CYCLES(3),      CYCLES(3),      NULL,           CYCLES(13),     CYCLES(3),      CYCLES(3),      NULL,           CYCLES2(18,30),
 /*b0*/  CYCLES(10),     CYCLES(10),     CYCLES(6),      CYCLES(13),     CYCLES(6),      CYCLES(6),      CYCLES(3),      CYCLES(3),      NULL,           NULL,           CYCLES(6),      CYCLES(13),     CYCLES(7),      CYCLES(7),      CYCLES(3),      CYCLES(3),
 
 /*c0*/  CYCLES(4),      CYCLES(4),      NULL,           NULL,           NULL,           NULL,           NULL,           CYCLES(3),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),
-/*d0*/  NULL,           &timing_rm,     &timing_rm,     &timing_rm,     NULL,           &timing_rm,     NULL,           NULL,           &timing_rm,     &timing_rm,     NULL,           &timing_rm,     &timing_rm,     &timing_rm,     NULL,           &timing_rm,
-/*e0*/  NULL,           &timing_rm,     &timing_rm,     NULL,           NULL,           &timing_rm,     NULL,           NULL,           &timing_rm,     &timing_rm,     NULL,           &timing_rm,     &timing_rm,     &timing_rm,     NULL,           &timing_rm,
-/*f0*/  NULL,           &timing_rm,     &timing_rm,     &timing_rm,     NULL,           &timing_rm,     NULL,           NULL,           &timing_rm,     &timing_rm,     &timing_rm,     NULL,           &timing_rm,     &timing_rm,     &timing_rm,     NULL,
+/*d0*/  NULL,           &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     NULL,           &cpu_bsp._timing_rm,     NULL,           NULL,           &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     NULL,           &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     NULL,           &cpu_bsp._timing_rm,
+/*e0*/  NULL,           &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     NULL,           NULL,           &cpu_bsp._timing_rm,     NULL,           NULL,           &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     NULL,           &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     NULL,           &cpu_bsp._timing_rm,
+/*f0*/  NULL,           &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     NULL,           &cpu_bsp._timing_rm,     NULL,           NULL,           &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     NULL,           &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     &cpu_bsp._timing_rm,     NULL,
     // clang-format on
 };
 static int *opcode_timings_winchip_0f_mod3[256] = {
@@ -98,18 +98,18 @@ static int *opcode_timings_winchip_0f_mod3[256] = {
 
 /*40*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
 /*50*/  NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           NULL,
-/*60*/  &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     NULL,           NULL,           &timing_rr,     &timing_rr,
-/*70*/  NULL,           &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     CYCLES(100),    NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           &timing_rr,     &timing_rr,
+/*60*/  &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     NULL,           NULL,           &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,
+/*70*/  NULL,           &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(100),    NULL,           NULL,           NULL,           NULL,           NULL,           NULL,           &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,
 
-/*80*/  &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,    &timing_bnt,
+/*80*/  &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,    &cpu_bsp._timing_bnt,
 /*90*/  CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),      CYCLES(3),
 /*a0*/  CYCLES(3),      CYCLES(3),      CYCLES(14),     CYCLES(8),      CYCLES(3),      CYCLES(4),      NULL,           NULL,           CYCLES(3),      CYCLES(3),      NULL,           CYCLES(13),     CYCLES(3),      CYCLES(3),      NULL,           CYCLES2(18,30),
 /*b0*/  CYCLES(10),     CYCLES(10),     CYCLES(6),      CYCLES(13),     CYCLES(6),      CYCLES(6),      CYCLES(3),      CYCLES(3),      NULL,           NULL,           CYCLES(6),      CYCLES(13),     CYCLES(7),      CYCLES(7),      CYCLES(3),      CYCLES(3),
 
 /*c0*/  CYCLES(4),      CYCLES(4),      NULL,           NULL,           NULL,           NULL,           NULL,           CYCLES(3),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),      CYCLES(1),
-/*d0*/  NULL,           &timing_rr,     &timing_rr,     &timing_rr,     NULL,           &timing_rr,     NULL,           NULL,           &timing_rr,     &timing_rr,     NULL,           &timing_rr,     &timing_rr,     &timing_rr,     NULL,           &timing_rr,
-/*e0*/  NULL,           &timing_rr,     &timing_rr,     NULL,           NULL,           &timing_rr,     NULL,           NULL,           &timing_rr,     &timing_rr,     NULL,           &timing_rr,     &timing_rr,     &timing_rr,     NULL,           &timing_rr,
-/*f0*/  NULL,           &timing_rr,     &timing_rr,     &timing_rr,     NULL,           &timing_rr,     NULL,           NULL,           &timing_rr,     &timing_rr,     &timing_rr,     NULL,           &timing_rr,     &timing_rr,     &timing_rr,     NULL,
+/*d0*/  NULL,           &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     NULL,           &cpu_bsp._timing_rr,     NULL,           NULL,           &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     NULL,           &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     NULL,           &cpu_bsp._timing_rr,
+/*e0*/  NULL,           &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     NULL,           NULL,           &cpu_bsp._timing_rr,     NULL,           NULL,           &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     NULL,           &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     NULL,           &cpu_bsp._timing_rr,
+/*f0*/  NULL,           &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     NULL,           &cpu_bsp._timing_rr,     NULL,           NULL,           &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     NULL,           &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     NULL,
     // clang-format on
 };
 
@@ -126,32 +126,32 @@ static int *opcode_timings_winchip_shift_mod3[8] = {
 
 static int *opcode_timings_winchip_f6[8] = {
     // clang-format off
-        &timing_rm,     NULL,           &timing_mm,     &timing_mm,     CYCLES(13),     CYCLES(14),     CYCLES(16),     CYCLES(19)
+        &cpu_bsp._timing_rm,     NULL,           &cpu_bsp._timing_mm,     &cpu_bsp._timing_mm,     CYCLES(13),     CYCLES(14),     CYCLES(16),     CYCLES(19)
     // clang-format on
 };
 static int *opcode_timings_winchip_f6_mod3[8] = {
     // clang-format off
-        &timing_rr,     NULL,           &timing_rr,     &timing_rr,     CYCLES(13),     CYCLES(14),     CYCLES(16),     CYCLES(19)
+        &cpu_bsp._timing_rr,     NULL,           &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(13),     CYCLES(14),     CYCLES(16),     CYCLES(19)
     // clang-format on
 };
 static int *opcode_timings_winchip_f7[8] = {
     // clang-format off
-        &timing_rm,     NULL,           &timing_mm,     &timing_mm,     CYCLES(21),     CYCLES2(22,38), CYCLES2(24,40), CYCLES2(27,43)
+        &cpu_bsp._timing_rm,     NULL,           &cpu_bsp._timing_mm,     &cpu_bsp._timing_mm,     CYCLES(21),     CYCLES2(22,38), CYCLES2(24,40), CYCLES2(27,43)
     // clang-format on
 };
 static int *opcode_timings_winchip_f7_mod3[8] = {
     // clang-format off
-        &timing_rr,     NULL,           &timing_rr,     &timing_rr,     CYCLES(21),     CYCLES2(22,38), CYCLES2(24,40), CYCLES2(27,43)
+        &cpu_bsp._timing_rr,     NULL,           &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(21),     CYCLES2(22,38), CYCLES2(24,40), CYCLES2(27,43)
     // clang-format on
 };
 static int *opcode_timings_winchip_ff[8] = {
     // clang-format off
-        &timing_mm,     &timing_mm,     CYCLES(5),      CYCLES(0),      CYCLES(5),      CYCLES(0),      CYCLES(5),      NULL
+        &cpu_bsp._timing_mm,     &cpu_bsp._timing_mm,     CYCLES(5),      CYCLES(0),      CYCLES(5),      CYCLES(0),      CYCLES(5),      NULL
     // clang-format on
 };
 static int *opcode_timings_winchip_ff_mod3[8] = {
     // clang-format off
-        &timing_rr,     &timing_rr,     CYCLES(5),      CYCLES(0),      CYCLES(5),      CYCLES(0),      CYCLES(5),      NULL
+        &cpu_bsp._timing_rr,     &cpu_bsp._timing_rr,     CYCLES(5),      CYCLES(0),      CYCLES(5),      CYCLES(0),      CYCLES(5),      NULL
     // clang-format on
 };
 
@@ -281,19 +281,19 @@ static int *opcode_timings_winchip_df_mod3[8] = {
 
 static int *opcode_timings_winchip_8x[8] = {
     // clang-format off
-        &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_rm
+        &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_rm
 };
 static int *opcode_timings_winchip_8x_mod3[8] =
 {
-        &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_rm
+        &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_rm
 };
 static int *opcode_timings_winchip_81[8] =
 {
-        &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_rm
+        &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_rm
 };
 static int *opcode_timings_winchip_81_mod3[8] =
 {
-        &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_rm
+        &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_mr,     &cpu_bsp._timing_rm
     // clang-format on
 };
 

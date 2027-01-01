@@ -125,12 +125,8 @@ void refreshread_vx0(void) { abort(); }
 void sub_cycles(int c) { stolen += c; }
 
 static CPU      cpu_test = { .rspeed = EC1834_CPU_CLOCK };
-CPU            *cpu_s    = &cpu_test;
-cpu_state_t     cpu_state;
+CPU_DEFINE_TEST_STUB_INIT(._cpu_s = &cpu_test);
 double          cpu_busspeed = EC1834_CPU_CLOCK;
-int             is286;
-int             is386;
-int             is_nec;
 int             machine;
 const machine_t machines[1];
 uint64_t        tsc;

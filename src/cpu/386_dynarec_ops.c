@@ -38,30 +38,35 @@
 #include "386_common.h"
 
 static __inline void
-fetch_ea_32_long(UNUSED(uint32_t rmdat))
+fetch_ea_32_long_cpu(x86_cpu_t * const cpu_cur, UNUSED(uint32_t dat))
 {
     eal_r = eal_w = NULL;
     easeg         = cpu_state.ea_seg->base;
     if (easeg != 0xFFFFFFFF && ((easeg + cpu_state.eaaddr) & 0xFFF) <= 0xFFC) {
-        uint32_t addr = easeg + cpu_state.eaaddr;
-        if (readlookup2[addr >> 12] != (uintptr_t) LOOKUP_INV)
-            eal_r = (uint32_t *) (readlookup2[addr >> 12] + addr);
-        eal_w = fetch_ea_w(addr);
+        const uint32_t  addr = easeg + cpu_state.eaaddr;
+        const uintptr_t r    = cpu_cur->_readlookup2[addr >> 12];
+        if (r != (uintptr_t) LOOKUP_INV)
+            eal_r = (uint32_t *) (r + addr);
+        eal_w = fetch_ea_w_cpu(cpu_cur, addr);
     }
 }
 
 static __inline void
-fetch_ea_16_long(UNUSED(uint32_t rmdat))
+fetch_ea_16_long_cpu(x86_cpu_t * const cpu_cur, UNUSED(uint32_t dat))
 {
     eal_r = eal_w = NULL;
     easeg         = cpu_state.ea_seg->base;
     if (easeg != 0xFFFFFFFF && ((easeg + cpu_state.eaaddr) & 0xFFF) <= 0xFFC) {
-        uint32_t addr = easeg + cpu_state.eaaddr;
-        if (readlookup2[addr >> 12] != (uintptr_t) LOOKUP_INV)
-            eal_r = (uint32_t *) (readlookup2[addr >> 12] + addr);
-        eal_w = fetch_ea_w(addr);
+        const uint32_t  addr = easeg + cpu_state.eaaddr;
+        const uintptr_t r    = cpu_cur->_readlookup2[addr >> 12];
+        if (r != (uintptr_t) LOOKUP_INV)
+            eal_r = (uint32_t *) (r + addr);
+        eal_w = fetch_ea_w_cpu(cpu_cur, addr);
     }
 }
+
+#define fetch_ea_32_long(dat) fetch_ea_32_long_cpu(cpu_cur, (dat))
+#define fetch_ea_16_long(dat) fetch_ea_16_long_cpu(cpu_cur, (dat))
 
 /*A hand-over's displacement walk, which codegen_skip leaves to the op: made
   where the interpreter's fetch_ea reads the displacement, after the op's own
@@ -73,7 +78,7 @@ fetch_ea_16_long(UNUSED(uint32_t rmdat))
   fault on add (16 bits with a16), and which an x87 op's escape wrapper
   records as the data pointer (bit 1 of the stored word)*/
 static __inline int
-dynarec_handover_walk(int a16)
+dynarec_handover_walk_cpu(x86_cpu_t * const cpu_cur, int a16)
 {
     uint32_t walk = cpu_state.handover_walk;
 
@@ -90,19 +95,19 @@ dynarec_handover_walk(int a16)
     return 1;
 }
 
-#define fetch_ea_16(rmdat)            \
-    cpu_state.pc++;                   \
-    if (cpu_mod != 3) {               \
-        if (dynarec_handover_walk(1)) \
-            return 1;                 \
-        fetch_ea_16_long(rmdat);      \
+#define fetch_ea_16(dat)                       \
+    cpu_state.pc++;                            \
+    if (cpu_mod != 3) {                        \
+        if (dynarec_handover_walk_cpu(cpu_cur, 1)) \
+            return 1;                          \
+        fetch_ea_16_long_cpu(cpu_cur, (dat));  \
     }
-#define fetch_ea_32(rmdat)            \
-    cpu_state.pc++;                   \
-    if (cpu_mod != 3) {               \
-        if (dynarec_handover_walk(0)) \
-            return 1;                 \
-        fetch_ea_32_long(rmdat);      \
+#define fetch_ea_32(dat)                       \
+    cpu_state.pc++;                            \
+    if (cpu_mod != 3) {                        \
+        if (dynarec_handover_walk_cpu(cpu_cur, 0)) \
+            return 1;                          \
+        fetch_ea_32_long_cpu(cpu_cur, (dat));  \
     }
 
 #define PREFETCH_RUN(instr_cycles, bytes, modrm, reads, read_ls, writes, write_ls, ea32)
@@ -266,9 +271,9 @@ dynarec_popa_16(void)
 {
     uint16_t di, si, bp, bx, dx, cx, ax;
 
-    if (stack_frame_fault(stack32 ? ESP : SP, 2))
+    if (stack_frame_fault(cpu_stack32 ? ESP : SP, 2))
         return 1;
-    if (stack32) {
+    if (cpu_stack32) {
         di = readmemw(ss, ESP);
         if (cpu_state.abrt)
             return 1;
@@ -330,9 +335,9 @@ dynarec_popa_32(void)
 {
     uint32_t edi, esi, ebp, ebx, edx, ecx, eax;
 
-    if (stack_frame_fault(stack32 ? ESP : SP, 4))
+    if (stack_frame_fault(cpu_stack32 ? ESP : SP, 4))
         return 1;
-    if (stack32) {
+    if (cpu_stack32) {
         edi = readmeml(ss, ESP);
         if (cpu_state.abrt)
             return 1;
@@ -610,9 +615,9 @@ dynarec_mov_cr4(uint32_t rm)
 int
 dynarec_mov_drx_gd(void)
 {
-    if (!(dr[7] & 0x2000))
+    if (!(cpu_dr[7] & 0x2000))
         return 0;
-    dr[6] |= 0x2000;
+    cpu_dr[6] |= 0x2000;
     x86gen();
     return 1;
 }
@@ -636,20 +641,20 @@ dynarec_mov_drx(uint32_t op)
     }
     if (op & 0x40) {
         if (dr_nr < 4)
-            dr[dr_nr] = cpu_state.regs[rm].l;
+            cpu_dr[dr_nr] = cpu_state.regs[rm].l;
         else if ((dr_nr == 4) || (dr_nr == 6))
-            dr[6] = (dr[6] & 0xffff0ff0) | (cpu_state.regs[rm].l & (is586 ? 0x0000e00f : 0x0000f00f));
+            cpu_dr[6] = (cpu_dr[6] & 0xffff0ff0) | (cpu_state.regs[rm].l & (is586 ? 0x0000e00f : 0x0000f00f));
         else {
-            dr[7] = cpu_dr7_value(cpu_state.regs[rm].l);
+            cpu_dr[7] = cpu_dr7_value(cpu_state.regs[rm].l);
             cpu_dr7_update();
         }
     } else {
         if (dr_nr < 4)
-            cpu_state.regs[rm].l = dr[dr_nr];
+            cpu_state.regs[rm].l = cpu_dr[dr_nr];
         else if ((dr_nr == 4) || (dr_nr == 6))
-            cpu_state.regs[rm].l = dr[6];
+            cpu_state.regs[rm].l = cpu_dr[6];
         else
-            cpu_state.regs[rm].l = dr[7];
+            cpu_state.regs[rm].l = cpu_dr[7];
     }
 
     return 0;

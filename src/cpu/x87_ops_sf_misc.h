@@ -39,7 +39,8 @@ next_ins:
 static int
 sf_FCHS(uint32_t fetchdat)
 {
-    floatx80 st0_reg;
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
+    floatx80          st0_reg;
     floatx80 result;
 
     FP_ENTER();
@@ -61,7 +62,8 @@ sf_FCHS(uint32_t fetchdat)
 static int
 sf_FABS(uint32_t fetchdat)
 {
-    floatx80 st0_reg;
+    x86_cpu_t * const cpu_cur = cpu_cur_inline();
+    floatx80          st0_reg;
     floatx80 result;
 
     FP_ENTER();

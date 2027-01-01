@@ -37,7 +37,7 @@ close_failed(void)
 #define OOB       16
 #define FULL_PAGE (DATA + OOB)
 
-cpu_state_t cpu_state;
+CPU_DEFINE_TEST_STUB();
 uint64_t    tsc;
 int         cpu_use_dynarec;
 vga_window_t vga_window;

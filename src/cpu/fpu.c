@@ -46,8 +46,8 @@ fpu_log(const char *fmt, ...)
 int
 fpu_get_type(const cpu_family_t *cpu_family, int cpu, const char *internal_name)
 {
-    const CPU *cpu_s    = &cpu_family->cpus[cpu];
-    const FPU *fpus     = cpu_s->fpus;
+    const CPU *cpu_entry = &cpu_family->cpus[cpu];
+    const FPU *fpus      = cpu_entry->fpus;
     int        fpu_type = fpus[0].type;
     int        c        = 0;
 
@@ -63,8 +63,8 @@ fpu_get_type(const cpu_family_t *cpu_family, int cpu, const char *internal_name)
 const char *
 fpu_get_internal_name(const cpu_family_t *cpu_family, int cpu, int type)
 {
-    const CPU *cpu_s = &cpu_family->cpus[cpu];
-    const FPU *fpus  = cpu_s->fpus;
+    const CPU *cpu_entry = &cpu_family->cpus[cpu];
+    const FPU *fpus      = cpu_entry->fpus;
     int        c     = 0;
 
     while (fpus[c].internal_name) {
@@ -79,8 +79,8 @@ fpu_get_internal_name(const cpu_family_t *cpu_family, int cpu, int type)
 const char *
 fpu_get_name_from_index(const cpu_family_t *cpu_family, int cpu, int c)
 {
-    const CPU *cpu_s = &cpu_family->cpus[cpu];
-    const FPU *fpus  = cpu_s->fpus;
+    const CPU *cpu_entry = &cpu_family->cpus[cpu];
+    const FPU *fpus      = cpu_entry->fpus;
 
     return fpus[c].name;
 }
@@ -88,8 +88,8 @@ fpu_get_name_from_index(const cpu_family_t *cpu_family, int cpu, int c)
 int
 fpu_get_type_from_index(const cpu_family_t *cpu_family, int cpu, int c)
 {
-    const CPU *cpu_s = &cpu_family->cpus[cpu];
-    const FPU *fpus  = cpu_s->fpus;
+    const CPU *cpu_entry = &cpu_family->cpus[cpu];
+    const FPU *fpus      = cpu_entry->fpus;
 
     return fpus[c].type;
 }

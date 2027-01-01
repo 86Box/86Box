@@ -66,9 +66,9 @@ endif()
 
 # A semicolon would split a match into two list items: none in what is matched.
 string(REPLACE ";" "," body "${src}")
-string(REGEX MATCHALL "timing_misaligned_x87_state[ \t]*=[ \t]*[A-Za-z0-9_]+" x87_state_set "${body}")
+string(REGEX MATCHALL "[^A-Za-z0-9_]timing_misaligned_x87_state[ \t]*=[ \t]*[A-Za-z0-9_]+" x87_state_set "${body}")
 list(LENGTH x87_state_set x87_state_count)
-string(REGEX MATCHALL "timing_misaligned_x87_state[ \t]*=[ \t]*timing_misaligned[^A-Za-z0-9_]" x87_state_copy "${body}")
+string(REGEX MATCHALL "[^A-Za-z0-9_]timing_misaligned_x87_state[ \t]*=[ \t]*timing_misaligned[^A-Za-z0-9_]" x87_state_copy "${body}")
 list(LENGTH x87_state_copy x87_state_copy_count)
 string(REGEX MATCHALL "\\(cpu_s->cpu_type == CPU_K5\\) \\|\\| \\(cpu_s->cpu_type == CPU_5K86\\)\\)[ \t\r\n]*timing_misaligned_x87_state[ \t]*=[ \t]*0[^A-Za-z0-9_x]" x87_state_k5 "${body}")
 list(LENGTH x87_state_k5 x87_state_k5_count)

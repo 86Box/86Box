@@ -5,7 +5,7 @@
         do {                                                                                        \
             cpu_state.seg_cs = old_cs_seg;                                                          \
             mem_held_release();                                                                     \
-            use32            = old_use32;                                                           \
+            cpu_use32            = old_use32;                                                           \
             cpu_cur_status   = (cpu_cur_status & ~CPU_STATUS_USE32) | (old_status & CPU_STATUS_USE32); \
             call_far_a_pending = 0;                                                                 \
         } while (0)
@@ -31,7 +31,7 @@
 #    define CALL_FAR_w(new_seg, new_pc)  \
         old_cs       = CS;               \
         old_cs_seg   = cpu_state.seg_cs; \
-        old_use32    = use32;            \
+        old_use32    = cpu_use32;            \
         old_status   = cpu_cur_status;   \
         old_pc       = cpu_state.pc;     \
         if (((call_far_stack_test == CALL_FAR_TEST_ALL_MODES) || (call_far_checks_eip_limit == CALL_FAR_TEST_ALL_MODES)) && \
@@ -96,7 +96,7 @@
 #    define CALL_FAR_l(new_seg, new_pc)  \
         old_cs       = CS;               \
         old_cs_seg   = cpu_state.seg_cs; \
-        old_use32    = use32;            \
+        old_use32    = cpu_use32;            \
         old_status   = cpu_cur_status;   \
         old_pc       = cpu_state.pc;     \
         if (((call_far_stack_test == CALL_FAR_TEST_ALL_MODES) || (call_far_checks_eip_limit == CALL_FAR_TEST_ALL_MODES)) && \
@@ -226,7 +226,7 @@ opFF_w_a16(uint32_t fetchdat)
 
     fetch_ea_16(fetchdat);
 
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x00: /*INC w*/
             if (cpu_mod != 3) {
                 SEG_CHECK_READ(cpu_state.ea_seg);
@@ -245,7 +245,7 @@ opFF_w_a16(uint32_t fetchdat)
                 return 1;
             setadd16nc(temp, 1);
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mm);
-            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
+            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
             break;
         case 0x08: /*DEC w*/
             if (cpu_mod != 3) {
@@ -265,7 +265,7 @@ opFF_w_a16(uint32_t fetchdat)
                 return 1;
             setsub16nc(temp, 1);
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mm);
-            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
+            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
             break;
         case 0x10: /*CALL*/
             if (cpu_mod != 3) {
@@ -285,7 +285,7 @@ opFF_w_a16(uint32_t fetchdat)
             } else {
                 CLOCK_CYCLES((cpu_mod == 3) ? 7 : 10);
             }
-            PREFETCH_RUN((cpu_mod == 3) ? 7 : 10, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 1, 0, 0);
+            PREFETCH_RUN((cpu_mod == 3) ? 7 : 10, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 1, 0, 0);
             PREFETCH_FLUSH();
             break;
         case 0x18: /*CALL far*/
@@ -301,7 +301,7 @@ opFF_w_a16(uint32_t fetchdat)
 
             CALL_FAR_w(new_cs, new_pc);
             CPU_BLOCK_END();
-            PREFETCH_RUN(cycles_old - cycles, 2, rmdat, 2, 0, cgate16 ? 2 : 0, cgate16 ? 0 : 2, 0);
+            PREFETCH_RUN(cycles_old - cycles, 2, fetchdat, 2, 0, cgate16 ? 2 : 0, cgate16 ? 0 : 2, 0);
             PREFETCH_FLUSH();
             break;
         case 0x20: /*JMP*/
@@ -321,7 +321,7 @@ opFF_w_a16(uint32_t fetchdat)
             } else {
                 CLOCK_CYCLES((cpu_mod == 3) ? 7 : 10);
             }
-            PREFETCH_RUN((cpu_mod == 3) ? 7 : 10, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
+            PREFETCH_RUN((cpu_mod == 3) ? 7 : 10, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 0, 0, 0);
             PREFETCH_FLUSH();
             break;
         case 0x28: /*JMP far*/
@@ -340,7 +340,7 @@ opFF_w_a16(uint32_t fetchdat)
             if (cpu_state.abrt)
                 return 1;
             CPU_BLOCK_END();
-            PREFETCH_RUN(cycles_old - cycles, 2, rmdat, 2, 0, 0, 0, 0);
+            PREFETCH_RUN(cycles_old - cycles, 2, fetchdat, 2, 0, 0, 0, 0);
             PREFETCH_FLUSH();
             break;
         case 0x30: /*PUSH w*/
@@ -355,11 +355,11 @@ opFF_w_a16(uint32_t fetchdat)
                 return 1;
             PUSH_W(temp);
             CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
-            PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 1, 0, 0);
+            PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 1, 0, 0);
             break;
 
         default:
-            //                fatal("Bad FF opcode %02X\n",rmdat&0x38);
+            //                fatal("Bad FF opcode %02X\n",fetchdat&0x38);
             x86illegal();
     }
     return cpu_state.abrt;
@@ -381,7 +381,7 @@ opFF_w_a32(uint32_t fetchdat)
 
     fetch_ea_32(fetchdat);
 
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x00: /*INC w*/
             if (cpu_mod != 3) {
                 SEG_CHECK_READ(cpu_state.ea_seg);
@@ -400,7 +400,7 @@ opFF_w_a32(uint32_t fetchdat)
                 return 1;
             setadd16nc(temp, 1);
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mm);
-            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
+            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
             break;
         case 0x08: /*DEC w*/
             if (cpu_mod != 3) {
@@ -420,7 +420,7 @@ opFF_w_a32(uint32_t fetchdat)
                 return 1;
             setsub16nc(temp, 1);
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mm);
-            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
+            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
             break;
         case 0x10: /*CALL*/
             if (cpu_mod != 3) {
@@ -440,7 +440,7 @@ opFF_w_a32(uint32_t fetchdat)
             } else {
                 CLOCK_CYCLES((cpu_mod == 3) ? 7 : 10);
             }
-            PREFETCH_RUN((cpu_mod == 3) ? 7 : 10, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 1, 0, 1);
+            PREFETCH_RUN((cpu_mod == 3) ? 7 : 10, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 1, 0, 1);
             PREFETCH_FLUSH();
             break;
         case 0x18: /*CALL far*/
@@ -456,7 +456,7 @@ opFF_w_a32(uint32_t fetchdat)
 
             CALL_FAR_w(new_cs, new_pc);
             CPU_BLOCK_END();
-            PREFETCH_RUN(cycles_old - cycles, 2, rmdat, 2, 0, cgate16 ? 2 : 0, cgate16 ? 0 : 2, 1);
+            PREFETCH_RUN(cycles_old - cycles, 2, fetchdat, 2, 0, cgate16 ? 2 : 0, cgate16 ? 0 : 2, 1);
             PREFETCH_FLUSH();
             break;
         case 0x20: /*JMP*/
@@ -476,7 +476,7 @@ opFF_w_a32(uint32_t fetchdat)
             } else {
                 CLOCK_CYCLES((cpu_mod == 3) ? 7 : 10);
             }
-            PREFETCH_RUN(cycles_old - cycles, 2, rmdat, 1, 0, 0, 0, 1);
+            PREFETCH_RUN(cycles_old - cycles, 2, fetchdat, 1, 0, 0, 0, 1);
             PREFETCH_FLUSH();
             break;
         case 0x28: /*JMP far*/
@@ -495,7 +495,7 @@ opFF_w_a32(uint32_t fetchdat)
             if (cpu_state.abrt)
                 return 1;
             CPU_BLOCK_END();
-            PREFETCH_RUN(cycles_old - cycles, 2, rmdat, 2, 0, 0, 0, 1);
+            PREFETCH_RUN(cycles_old - cycles, 2, fetchdat, 2, 0, 0, 0, 1);
             PREFETCH_FLUSH();
             break;
         case 0x30: /*PUSH w*/
@@ -510,11 +510,11 @@ opFF_w_a32(uint32_t fetchdat)
                 return 1;
             PUSH_W(temp);
             CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
-            PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, 1, 0, 1);
+            PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 2, fetchdat, (cpu_mod == 3) ? 0 : 1, 0, 1, 0, 1);
             break;
 
         default:
-            //                fatal("Bad FF opcode %02X\n",rmdat&0x38);
+            //                fatal("Bad FF opcode %02X\n",fetchdat&0x38);
             x86illegal();
     }
     return cpu_state.abrt;
@@ -537,7 +537,7 @@ opFF_l_a16(uint32_t fetchdat)
 
     fetch_ea_16(fetchdat);
 
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x00: /*INC l*/
             if (cpu_mod != 3) {
                 SEG_CHECK_READ(cpu_state.ea_seg);
@@ -556,7 +556,7 @@ opFF_l_a16(uint32_t fetchdat)
                 return 1;
             setadd32nc(temp, 1);
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mm);
-            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
+            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
             break;
         case 0x08: /*DEC l*/
             if (cpu_mod != 3) {
@@ -576,7 +576,7 @@ opFF_l_a16(uint32_t fetchdat)
                 return 1;
             setsub32nc(temp, 1);
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mm);
-            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
+            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
             break;
         case 0x10: /*CALL*/
             if (cpu_mod != 3) {
@@ -596,7 +596,7 @@ opFF_l_a16(uint32_t fetchdat)
             } else {
                 CLOCK_CYCLES((cpu_mod == 3) ? 7 : 10);
             }
-            PREFETCH_RUN((cpu_mod == 3) ? 7 : 10, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 1, 0);
+            PREFETCH_RUN((cpu_mod == 3) ? 7 : 10, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 1, 0);
             PREFETCH_FLUSH();
             break;
         case 0x18: /*CALL far*/
@@ -612,7 +612,7 @@ opFF_l_a16(uint32_t fetchdat)
 
             CALL_FAR_l(new_cs, new_pc);
             CPU_BLOCK_END();
-            PREFETCH_RUN(cycles_old - cycles, 2, rmdat, 1, 1, cgate16 ? 2 : 0, cgate16 ? 0 : 2, 0);
+            PREFETCH_RUN(cycles_old - cycles, 2, fetchdat, 1, 1, cgate16 ? 2 : 0, cgate16 ? 0 : 2, 0);
             PREFETCH_FLUSH();
             break;
         case 0x20: /*JMP*/
@@ -632,7 +632,7 @@ opFF_l_a16(uint32_t fetchdat)
             } else {
                 CLOCK_CYCLES((cpu_mod == 3) ? 7 : 10);
             }
-            PREFETCH_RUN(cycles_old - cycles, 2, rmdat, 0, 1, 0, 0, 0);
+            PREFETCH_RUN(cycles_old - cycles, 2, fetchdat, 0, 1, 0, 0, 0);
             PREFETCH_FLUSH();
             break;
         case 0x28: /*JMP far*/
@@ -651,7 +651,7 @@ opFF_l_a16(uint32_t fetchdat)
             if (cpu_state.abrt)
                 return 1;
             CPU_BLOCK_END();
-            PREFETCH_RUN(cycles_old - cycles, 2, rmdat, 1, 1, 0, 0, 0);
+            PREFETCH_RUN(cycles_old - cycles, 2, fetchdat, 1, 1, 0, 0, 0);
             PREFETCH_FLUSH();
             break;
         case 0x30: /*PUSH l*/
@@ -666,11 +666,11 @@ opFF_l_a16(uint32_t fetchdat)
                 return 1;
             PUSH_L(temp);
             CLOCK_CYCLES((cpu_mod == 3) ? 2 : 5);
-            PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 1, 0);
+            PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 1, 0);
             break;
 
         default:
-            //                fatal("Bad FF opcode %02X\n",rmdat&0x38);
+            //                fatal("Bad FF opcode %02X\n",fetchdat&0x38);
             x86illegal();
     }
     return cpu_state.abrt;
@@ -692,7 +692,7 @@ opFF_l_a32(uint32_t fetchdat)
 
     fetch_ea_32(fetchdat);
 
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x00: /*INC l*/
             if (cpu_mod != 3) {
                 SEG_CHECK_READ(cpu_state.ea_seg);
@@ -711,7 +711,7 @@ opFF_l_a32(uint32_t fetchdat)
                 return 1;
             setadd32nc(temp, 1);
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mm);
-            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
+            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
             break;
         case 0x08: /*DEC l*/
             if (cpu_mod != 3) {
@@ -731,7 +731,7 @@ opFF_l_a32(uint32_t fetchdat)
                 return 1;
             setsub32nc(temp, 1);
             CLOCK_CYCLES((cpu_mod == 3) ? timing_rr : timing_mm);
-            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
+            PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
             break;
         case 0x10: /*CALL*/
             if (cpu_mod != 3) {
@@ -753,7 +753,7 @@ opFF_l_a32(uint32_t fetchdat)
             } else {
                 CLOCK_CYCLES((cpu_mod == 3) ? 7 : 10);
             }
-            PREFETCH_RUN((cpu_mod == 3) ? 7 : 10, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 1, 1);
+            PREFETCH_RUN((cpu_mod == 3) ? 7 : 10, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 1, 1);
             PREFETCH_FLUSH();
             break;
         case 0x18: /*CALL far*/
@@ -769,7 +769,7 @@ opFF_l_a32(uint32_t fetchdat)
 
             CALL_FAR_l(new_cs, new_pc);
             CPU_BLOCK_END();
-            PREFETCH_RUN(cycles_old - cycles, 2, rmdat, 1, 1, cgate16 ? 2 : 0, cgate16 ? 0 : 2, 1);
+            PREFETCH_RUN(cycles_old - cycles, 2, fetchdat, 1, 1, cgate16 ? 2 : 0, cgate16 ? 0 : 2, 1);
             PREFETCH_FLUSH();
             break;
         case 0x20: /*JMP*/
@@ -789,7 +789,7 @@ opFF_l_a32(uint32_t fetchdat)
             } else {
                 CLOCK_CYCLES((cpu_mod == 3) ? 7 : 10);
             }
-            PREFETCH_RUN(cycles_old - cycles, 2, rmdat, 1, 1, 0, 0, 1);
+            PREFETCH_RUN(cycles_old - cycles, 2, fetchdat, 1, 1, 0, 0, 1);
             PREFETCH_FLUSH();
             break;
         case 0x28: /*JMP far*/
@@ -808,7 +808,7 @@ opFF_l_a32(uint32_t fetchdat)
             if (cpu_state.abrt)
                 return 1;
             CPU_BLOCK_END();
-            PREFETCH_RUN(cycles_old - cycles, 2, rmdat, 1, 1, 0, 0, 1);
+            PREFETCH_RUN(cycles_old - cycles, 2, fetchdat, 1, 1, 0, 0, 1);
             PREFETCH_FLUSH();
             break;
         case 0x30: /*PUSH l*/
@@ -822,11 +822,11 @@ opFF_l_a32(uint32_t fetchdat)
             if (cpu_state.abrt)
                 return 1;
             PUSH_L(temp);
-            PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 2, rmdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 1, 1);
+            PREFETCH_RUN((cpu_mod == 3) ? 2 : 5, 2, fetchdat, 0, (cpu_mod == 3) ? 0 : 1, 0, 1, 1);
             break;
 
         default:
-            //                fatal("Bad FF opcode %02X\n",rmdat&0x38);
+            //                fatal("Bad FF opcode %02X\n",fetchdat&0x38);
             x86illegal();
     }
     return cpu_state.abrt;

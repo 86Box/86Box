@@ -57,7 +57,7 @@ sf_fx_save_stor_common(uint32_t fetchdat, int bits)
        #NM or alignment check: with mod 3 there is no effective address at all,
        so the alignment check below would raise #GP on a stale one (ArcaOS's
        Panorama VBE2GRAD.DLL issues SFENCE and takes #UD on a Pentium II). */
-    fxinst = (rmdat >> 3) & 7;
+    fxinst = (fetchdat >> 3) & 7;
 
     if ((fxinst > 1) || (cpu_mod == 3)) {
         x86illegal();
@@ -308,7 +308,7 @@ fx_save_stor_common(uint32_t fetchdat, int bits)
 
     /* #UD for the rest of group 15 and the register forms first, as in
        sf_fx_save_stor_common() */
-    fxinst = (rmdat >> 3) & 7;
+    fxinst = (fetchdat >> 3) & 7;
 
     if ((fxinst > 1) || (cpu_mod == 3)) {
         x86illegal();

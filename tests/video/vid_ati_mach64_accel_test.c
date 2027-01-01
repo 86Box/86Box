@@ -39,7 +39,7 @@
 /* As in vid_ati_mach64.c. */
 int mach64_width[8] = { WIDTH_1BIT, WIDTH_4BIT, 0, 1, 1, 2, 2, 0 };
 
-cpu_state_t cpu_state;
+CPU_DEFINE_TEST_STUB();
 int         cpu_pci_speed = 33333333;
 int         cpu_use_dynarec;
 

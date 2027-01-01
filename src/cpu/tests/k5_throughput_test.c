@@ -62,11 +62,10 @@ int codegen_block_cycles = 0;
 /* The mode the model selects its protected-mode templates on. cpu.c is not
    linked into these tests, so the emulator's own definition is not there to
    read and this stands in for it. Real mode unless a row sets it. */
-uint16_t cpu_cur_status = 0;
 
 /* cs for the K5's reads of operand bytes past fetchdat, which
    throughput_emit.c's codegen_peekb() takes from its image: 0. */
-cpu_state_t cpu_state;
+CPU_DEFINE_TEST_STUB();
 
 void
 fatal(const char *fmt, ...)

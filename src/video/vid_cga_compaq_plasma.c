@@ -108,7 +108,7 @@ compaq_plasma_waitstates(UNUSED(void *priv))
 
     ws = ws_array[cycles & 0xf];
 
-    if (is_nec && !xtce_active())
+    if (cpu_is_nec && !xtce_active())
         sub_cycles_vx0(ws);
     else
         sub_cycles(ws);

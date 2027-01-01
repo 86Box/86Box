@@ -143,14 +143,13 @@ host_x86_ADD32_ABS_IMM(codeblock_t *block, void *p, uint32_t imm_data)
     codegen_link_store(block, p, 4);
     if (imm_len == 1)
         imm_data &= 0xff;
-    if (offset >= -128 && offset <= 127)
+    if (can_use_rbp_disp(p) && offset >= -128 && offset <= 127)
         emit_mem(block, 0, 0, 0, 1, op, 0, REG_RBP, NO_INDEX, 0, offset, DISP_8, imm_len, imm_data); /*ADD offset[RBP], imm_data*/
-    else if (fits_disp32(offset))
+    else if (can_use_rbp_disp(p) && fits_disp32(offset))
         emit_mem(block, 0, 0, 0, 1, op, 0, REG_RBP, NO_INDEX, 0, offset, DISP_32, imm_len, imm_data); /*ADD offset[RBP], imm_data*/
     else {
-        if ((uintptr_t) p >> 32)
-            fatal("host_x86_ADD32_ABS_IMM - out of range %p\n", p);
-        emit_abs32(block, 0, 0, 0, 1, op, 0, (uint32_t) (uintptr_t) p, imm_len, imm_data); /*ADD p, imm_data*/
+        host_x86_MOV64_REG_IMM(block, REG_R9, (uintptr_t) p);
+        emit_mem(block, 0, 0, 0, 1, op, 0, REG_R9, NO_INDEX, 0, 0, DISP_AUTO, imm_len, imm_data); /*ADD [R9], imm_data*/
     }
 }
 
@@ -486,14 +485,13 @@ host_x86_MOV8_ABS_IMM(codeblock_t *block, void *p, uint32_t imm_data)
     int64_t offset = rbp_offset(p);
 
     codegen_link_store(block, p, 1);
-    if (offset >= -128 && offset <= 127)
+    if (can_use_rbp_disp(p) && offset >= -128 && offset <= 127)
         emit_mem(block, 0, 0, 0, 1, 0xc6, 0, REG_RBP, NO_INDEX, 0, offset, DISP_8, 1, imm_data); /*MOVB offset[RBP], imm_data*/
-    else if (fits_disp32(offset))
+    else if (can_use_rbp_disp(p) && fits_disp32(offset))
         emit_mem(block, 0, 0, 0, 1, 0xc6, 0, REG_RBP, NO_INDEX, 0, offset, DISP_32, 1, imm_data); /*MOVB offset[RBP], imm_data*/
     else {
-        if ((uintptr_t) p >> 32)
-            fatal("host_x86_MOV8_ABS_IMM - out of range %p\n", p);
-        emit_abs32(block, 0, 0, 0, 1, 0xc6, 0, (uint32_t) (uintptr_t) p, 1, imm_data); /*MOVB p, imm_data*/
+        host_x86_MOV64_REG_IMM(block, REG_R9, (uintptr_t) p);
+        emit_mem(block, 0, 0, 0, 1, 0xc6, 0, REG_R9, NO_INDEX, 0, 0, DISP_AUTO, 1, imm_data); /*MOVB [R9], imm_data*/
     }
 }
 void
@@ -502,14 +500,13 @@ host_x86_MOV16_ABS_IMM(codeblock_t *block, void *p, uint16_t imm_data)
     int64_t offset = rbp_offset(p);
 
     codegen_link_store(block, p, 2);
-    if (offset >= -128 && offset <= 127)
+    if (can_use_rbp_disp(p) && offset >= -128 && offset <= 127)
         emit_mem(block, 0x66, 0, 0, 1, 0xc7, 0, REG_RBP, NO_INDEX, 0, offset, DISP_8, 2, imm_data); /*MOV offset[RBP], imm_data*/
-    else if (fits_disp32(offset))
+    else if (can_use_rbp_disp(p) && fits_disp32(offset))
         emit_mem(block, 0x66, 0, 0, 1, 0xc7, 0, REG_RBP, NO_INDEX, 0, offset, DISP_32, 2, imm_data); /*MOV offset[RBP], imm_data*/
     else {
-        if ((uintptr_t) p >> 32)
-            fatal("host_x86_MOV32_ABS_IMM - out of range %p\n", p);
-        emit_abs32(block, 0x66, 0, 0, 1, 0xc7, 0, (uint32_t) (uintptr_t) p, 2, imm_data); /*MOV p, imm_data*/
+        host_x86_MOV64_REG_IMM(block, REG_R9, (uintptr_t) p);
+        emit_mem(block, 0x66, 0, 0, 1, 0xc7, 0, REG_R9, NO_INDEX, 0, 0, DISP_AUTO, 2, imm_data); /*MOV [R9], imm_data*/
     }
 }
 void
@@ -518,14 +515,13 @@ host_x86_MOV32_ABS_IMM(codeblock_t *block, void *p, uint32_t imm_data)
     int64_t offset = rbp_offset(p);
 
     codegen_link_store(block, p, 4);
-    if (offset >= -128 && offset <= 127)
+    if (can_use_rbp_disp(p) && offset >= -128 && offset <= 127)
         emit_mem(block, 0, 0, 0, 1, 0xc7, 0, REG_RBP, NO_INDEX, 0, offset, DISP_8, 4, imm_data); /*MOV offset[RBP], imm_data*/
-    else if (fits_disp32(offset))
+    else if (can_use_rbp_disp(p) && fits_disp32(offset))
         emit_mem(block, 0, 0, 0, 1, 0xc7, 0, REG_RBP, NO_INDEX, 0, offset, DISP_32, 4, imm_data); /*MOV offset[RBP], imm_data*/
     else {
-        if ((uintptr_t) p >> 32)
-            fatal("host_x86_MOV32_ABS_IMM - out of range %p\n", p);
-        emit_abs32(block, 0, 0, 0, 1, 0xc7, 0, (uint32_t) (uintptr_t) p, 4, imm_data); /*MOV p, imm_data*/
+        host_x86_MOV64_REG_IMM(block, REG_R9, (uintptr_t) p);
+        emit_mem(block, 0, 0, 0, 1, 0xc7, 0, REG_R9, NO_INDEX, 0, 0, DISP_AUTO, 4, imm_data); /*MOV [R9], imm_data*/
     }
 }
 
@@ -535,14 +531,14 @@ host_x86_MOV8_ABS_REG(codeblock_t *block, void *p, int src_reg)
     int64_t offset = rbp_offset(p);
 
     codegen_link_store(block, p, 1);
-    if (offset >= -128 && offset <= 127)
+    if (can_use_rbp_disp(p) && offset >= -128 && offset <= 127)
         emit_mem(block, 0, 0, 1, 1, 0x88, src_reg, REG_RBP, NO_INDEX, 0, offset, DISP_8, 0, 0); /*MOVB offset[RBP], src_reg*/
-    else if (fits_disp32(offset))
+    else if (can_use_rbp_disp(p) && fits_disp32(offset))
         emit_mem(block, 0, 0, 1, 1, 0x88, src_reg, REG_RBP, NO_INDEX, 0, offset, DISP_32, 0, 0); /*MOVB offset[RBP], src_reg*/
     else {
-        if ((uintptr_t) p >> 32)
-            fatal("host_x86_MOV8_ABS_REG - out of range %p\n", p);
-        emit_abs32(block, 0, 0, 1, 1, 0x88, src_reg, (uint32_t) (uintptr_t) p, 0, 0); /*MOVB [p], src_reg*/
+        int scratch = (src_reg == REG_R9) ? REG_R10 : REG_R9;
+        host_x86_MOV64_REG_IMM(block, scratch, (uintptr_t) p);
+        emit_mem(block, 0, 0, 1, 1, 0x88, src_reg, scratch, NO_INDEX, 0, 0, DISP_AUTO, 0, 0); /*MOVB [scratch], src_reg*/
     }
 }
 void
@@ -551,14 +547,14 @@ host_x86_MOV16_ABS_REG(codeblock_t *block, void *p, int src_reg)
     int64_t offset = rbp_offset(p);
 
     codegen_link_store(block, p, 2);
-    if (offset >= -128 && offset <= 127)
+    if (can_use_rbp_disp(p) && offset >= -128 && offset <= 127)
         emit_mem(block, 0x66, 0, 0, 1, 0x89, src_reg, REG_RBP, NO_INDEX, 0, offset, DISP_8, 0, 0); /*MOV offset[RBP], src_reg*/
-    else if (fits_disp32(offset))
+    else if (can_use_rbp_disp(p) && fits_disp32(offset))
         emit_mem(block, 0x66, 0, 0, 1, 0x89, src_reg, REG_RBP, NO_INDEX, 0, offset, DISP_32, 0, 0); /*MOV offset[RBP], src_reg*/
     else {
-        if ((uintptr_t) p >> 32)
-            fatal("host_x86_MOV16_ABS_REG - out of range %p\n", p);
-        emit_abs32(block, 0x66, 0, 0, 1, 0x89, src_reg, (uint32_t) (uintptr_t) p, 0, 0);
+        int scratch = (src_reg == REG_R9) ? REG_R10 : REG_R9;
+        host_x86_MOV64_REG_IMM(block, scratch, (uintptr_t) p);
+        emit_mem(block, 0x66, 0, 0, 1, 0x89, src_reg, scratch, NO_INDEX, 0, 0, DISP_AUTO, 0, 0);
     }
 }
 void
@@ -567,14 +563,14 @@ host_x86_MOV32_ABS_REG(codeblock_t *block, void *p, int src_reg)
     int64_t offset = rbp_offset(p);
 
     codegen_link_store(block, p, 4);
-    if (offset >= -128 && offset <= 127)
+    if (can_use_rbp_disp(p) && offset >= -128 && offset <= 127)
         emit_mem(block, 0, 0, 0, 1, 0x89, src_reg, REG_RBP, NO_INDEX, 0, offset, DISP_8, 0, 0); /*MOV offset[RBP], src_reg*/
-    else if (fits_disp32(offset))
+    else if (can_use_rbp_disp(p) && fits_disp32(offset))
         emit_mem(block, 0, 0, 0, 1, 0x89, src_reg, REG_RBP, NO_INDEX, 0, offset, DISP_32, 0, 0); /*MOV offset[RBP], src_reg*/
     else {
-        if ((uintptr_t) p >> 32)
-            fatal("host_x86_MOV32_ABS_REG - out of range %p\n", p);
-        emit_abs32(block, 0, 0, 0, 1, 0x89, src_reg, (uint32_t) (uintptr_t) p, 0, 0); /*MOV [p], src_reg*/
+        int scratch = (src_reg == REG_R9) ? REG_R10 : REG_R9;
+        host_x86_MOV64_REG_IMM(block, scratch, (uintptr_t) p);
+        emit_mem(block, 0, 0, 0, 1, 0x89, src_reg, scratch, NO_INDEX, 0, 0, DISP_AUTO, 0, 0); /*MOV [scratch], src_reg*/
     }
 }
 void
@@ -583,14 +579,14 @@ host_x86_MOV64_ABS_REG(codeblock_t *block, void *p, int src_reg)
     int64_t offset = rbp_offset(p);
 
     codegen_link_store(block, p, 8);
-    if (offset >= -128 && offset <= 127)
+    if (can_use_rbp_disp(p) && offset >= -128 && offset <= 127)
         emit_mem(block, 0, 1, 0, 1, 0x89, src_reg, REG_RBP, NO_INDEX, 0, offset, DISP_8, 0, 0); /*MOV offset[RBP], src_reg*/
-    else if (fits_disp32(offset))
+    else if (can_use_rbp_disp(p) && fits_disp32(offset))
         emit_mem(block, 0, 1, 0, 1, 0x89, src_reg, REG_RBP, NO_INDEX, 0, offset, DISP_32, 0, 0); /*MOV offset[RBP], src_reg*/
     else {
-        if ((uintptr_t) p >> 32)
-            fatal("host_x86_MOV64_ABS_REG - out of range %p\n", p);
-        emit_abs32(block, 0, 1, 0, 1, 0x89, src_reg, (uint32_t) (uintptr_t) p, 0, 0); /*MOV [p], src_reg*/
+        int scratch = (src_reg == REG_R9) ? REG_R10 : REG_R9;
+        host_x86_MOV64_REG_IMM(block, scratch, (uintptr_t) p);
+        emit_mem(block, 0, 1, 0, 1, 0x89, src_reg, scratch, NO_INDEX, 0, 0, DISP_AUTO, 0, 0); /*MOV [scratch], src_reg*/
     }
 }
 
@@ -623,9 +619,9 @@ host_x86_MOV8_REG_ABS(codeblock_t *block, int dst_reg, void *p)
     int64_t offset     = rbp_offset(p);
     int64_t ram_offset = (uintptr_t) p - (((uintptr_t) ram) + 2147483648ULL);
 
-    if (offset >= -128 && offset <= 127)
+    if (can_use_rbp_disp(p) && offset >= -128 && offset <= 127)
         emit_mem(block, 0, 0, 1, 1, 0x8a, dst_reg, REG_RBP, NO_INDEX, 0, offset, DISP_8, 0, 0); /*MOV dst_reg, offset[RBP]*/
-    else if (fits_disp32(offset))
+    else if (can_use_rbp_disp(p) && fits_disp32(offset))
         emit_mem(block, 0, 0, 1, 1, 0x8a, dst_reg, REG_RBP, NO_INDEX, 0, offset, DISP_32, 0, 0); /*MOV dst_reg, offset[RBP]*/
     else if ((ram_offset >= -2147483648LL) && (ram_offset <= 2147483647LL) && (block->flags & CODEBLOCK_NO_IMMEDIATES))
         emit_mem(block, 0, 0, 1, 1, 0x8a, dst_reg, REG_R12, NO_INDEX, 0, ram_offset, DISP_32, 0, 0); /*MOV dst_reg, ram_offset[R12]*/
@@ -640,9 +636,9 @@ host_x86_MOV16_REG_ABS(codeblock_t *block, int dst_reg, void *p)
     int64_t offset     = rbp_offset(p);
     int64_t ram_offset = (uintptr_t) p - (((uintptr_t) ram) + 2147483648ULL);
 
-    if (offset >= -128 && offset <= 127)
+    if (can_use_rbp_disp(p) && offset >= -128 && offset <= 127)
         emit_mem(block, 0x66, 0, 0, 1, 0x8b, dst_reg, REG_RBP, NO_INDEX, 0, offset, DISP_8, 0, 0); /*MOV dst_reg, offset[RBP]*/
-    else if (fits_disp32(offset))
+    else if (can_use_rbp_disp(p) && fits_disp32(offset))
         emit_mem(block, 0x66, 0, 0, 1, 0x8b, dst_reg, REG_RBP, NO_INDEX, 0, offset, DISP_32, 0, 0); /*MOV dst_reg, offset[RBP]*/
     else if ((ram_offset >= -2147483648LL) && (ram_offset <= 2147483647LL) && (block->flags & CODEBLOCK_NO_IMMEDIATES))
         emit_mem(block, 0x66, 0, 0, 1, 0x8b, dst_reg, REG_R12, NO_INDEX, 0, ram_offset, DISP_32, 0, 0); /*MOV dst_reg, ram_offset[R12]*/
@@ -657,9 +653,9 @@ host_x86_MOV32_REG_ABS(codeblock_t *block, int dst_reg, void *p)
     int64_t offset     = rbp_offset(p);
     int64_t ram_offset = (uintptr_t) p - (((uintptr_t) ram) + 2147483648ULL);
 
-    if (offset >= -128 && offset <= 127)
+    if (can_use_rbp_disp(p) && offset >= -128 && offset <= 127)
         emit_mem(block, 0, 0, 0, 1, 0x8b, dst_reg, REG_RBP, NO_INDEX, 0, offset, DISP_8, 0, 0); /*MOV dst_reg, offset[RBP]*/
-    else if (fits_disp32(offset))
+    else if (can_use_rbp_disp(p) && fits_disp32(offset))
         emit_mem(block, 0, 0, 0, 1, 0x8b, dst_reg, REG_RBP, NO_INDEX, 0, offset, DISP_32, 0, 0); /*MOV dst_reg, offset[RBP]*/
     else if ((ram_offset >= -2147483648LL) && (ram_offset <= 2147483647LL) && (block->flags & CODEBLOCK_NO_IMMEDIATES))
         emit_mem(block, 0, 0, 0, 1, 0x8b, dst_reg, REG_R12, NO_INDEX, 0, ram_offset, DISP_32, 0, 0); /*MOV dst_reg, ram_offset[R12]*/
@@ -673,9 +669,9 @@ host_x86_MOV64_REG_ABS(codeblock_t *block, int dst_reg, void *p)
 {
     int64_t offset = rbp_offset(p);
 
-    if (offset >= -128 && offset <= 127)
+    if (can_use_rbp_disp(p) && offset >= -128 && offset <= 127)
         emit_mem(block, 0, 1, 0, 1, 0x8b, dst_reg, REG_RBP, NO_INDEX, 0, offset, DISP_8, 0, 0); /*MOV dst_reg, offset[RBP]*/
-    else if (fits_disp32(offset))
+    else if (can_use_rbp_disp(p) && fits_disp32(offset))
         emit_mem(block, 0, 1, 0, 1, 0x8b, dst_reg, REG_RBP, NO_INDEX, 0, offset, DISP_32, 0, 0); /*MOV dst_reg, offset[RBP]*/
     else {
         host_x86_MOV64_REG_IMM(block, dst_reg, (uintptr_t) p);
@@ -719,20 +715,35 @@ host_x86_MOV64_REG_TABLE_INDEX(codeblock_t *block, int dst_reg, int tmp_reg, voi
 {
     int64_t offset = rbp_offset(table);
 
-    if (fits_disp32(offset))
+    if (can_use_rbp_disp(table) && fits_disp32(offset))
         emit_mem(block, 0, 1, 0, 1, 0x8b, dst_reg, REG_RBP, index_reg, 3, offset, DISP_32, 0, 0); /*MOV dst_reg, Q[RBP + index_reg * 8 + offset]*/
     else {
         host_x86_MOV64_REG_IMM(block, tmp_reg, (uint64_t) (uintptr_t) table);
         host_x86_MOV64_REG_BASE_INDEX_SHIFT(block, dst_reg, tmp_reg, index_reg, 3);
     }
 }
-/*reg = p, from RBP when p is in reach*/
+void
+host_x86_MOV64_REG_CPU_TABLE_INDEX(codeblock_t *block, int dst_reg, int tmp_reg, intptr_t ctx_field_offset, int index_reg)
+{
+    if (cpu_count <= 1) {
+        void *table = *(void *const *) ((const uint8_t *) cpu_cur + ctx_field_offset);
+        if (table != NULL) {
+            host_x86_MOV64_REG_TABLE_INDEX(block, dst_reg, tmp_reg, table, index_reg);
+            return;
+        }
+    }
+    int64_t disp = ctx_field_offset - 128;
+
+    emit_mem(block, 0, 1, 0, 1, 0x8b, tmp_reg, REG_RBP, NO_INDEX, 0, disp, (disp >= -128 && disp <= 127) ? DISP_8 : DISP_32, 0, 0);
+    host_x86_MOV64_REG_BASE_INDEX_SHIFT(block, dst_reg, tmp_reg, index_reg, 3);
+}
+/*reg = p, from RBP when p is inside cpu_cur*/
 void
 host_x86_MOV64_REG_ADDR(codeblock_t *block, int reg, void *p)
 {
     int64_t offset = rbp_offset(p);
 
-    if (fits_disp32(offset))
+    if (can_use_rbp_disp(p) && fits_disp32(offset))
         emit_mem(block, 0, 1, 0, 1, 0x8d, reg, REG_RBP, NO_INDEX, 0, offset, DISP_32, 0, 0); /*LEA reg, [RBP + offset]*/
     else
         host_x86_MOV64_REG_IMM(block, reg, (uint64_t) (uintptr_t) p);
@@ -982,9 +993,9 @@ host_x86_MOVZX_REG_ABS_16_8(codeblock_t *block, int dst_reg, void *p)
     int64_t offset     = rbp_offset(p);
     int64_t ram_offset = (uintptr_t) p - (((uintptr_t) ram) + 2147483648ULL);
 
-    if (offset >= -128 && offset <= 127)
+    if (can_use_rbp_disp(p) && offset >= -128 && offset <= 127)
         emit_mem(block, 0x66, 0, 0, 2, 0x0fb6, dst_reg, REG_RBP, NO_INDEX, 0, offset, DISP_8, 0, 0); /*MOVZX dst_reg, offset[RBP]*/
-    else if (fits_disp32(offset))
+    else if (can_use_rbp_disp(p) && fits_disp32(offset))
         emit_mem(block, 0x66, 0, 0, 2, 0x0fb6, dst_reg, REG_RBP, NO_INDEX, 0, offset, DISP_32, 0, 0); /*MOVZX dst_reg, offset[RBP]*/
     else if ((ram_offset >= -2147483648LL) && (ram_offset <= 2147483647LL) && (block->flags & CODEBLOCK_NO_IMMEDIATES))
         emit_mem(block, 0x66, 0, 0, 2, 0x0fb6, dst_reg, REG_R12, NO_INDEX, 0, ram_offset, DISP_32, 0, 0); /*MOVZX dst_reg, ram_offset[R12]*/
@@ -999,9 +1010,9 @@ host_x86_MOVZX_REG_ABS_32_8(codeblock_t *block, int dst_reg, void *p)
     int64_t offset     = rbp_offset(p);
     int64_t ram_offset = (uintptr_t) p - (((uintptr_t) ram) + 2147483648ULL);
 
-    if (offset >= -128 && offset <= 127)
+    if (can_use_rbp_disp(p) && offset >= -128 && offset <= 127)
         emit_mem(block, 0, 0, 0, 2, 0x0fb6, dst_reg, REG_RBP, NO_INDEX, 0, offset, DISP_8, 0, 0); /*MOVZX dst_reg, offset[RBP]*/
-    else if (fits_disp32(offset))
+    else if (can_use_rbp_disp(p) && fits_disp32(offset))
         emit_mem(block, 0, 0, 0, 2, 0x0fb6, dst_reg, REG_RBP, NO_INDEX, 0, offset, DISP_32, 0, 0); /*MOVZX dst_reg, offset[RBP]*/
     else if ((ram_offset >= -2147483648LL) && (ram_offset <= 2147483647LL) && (block->flags & CODEBLOCK_NO_IMMEDIATES))
         emit_mem(block, 0, 0, 0, 2, 0x0fb6, dst_reg, REG_R12, NO_INDEX, 0, ram_offset, DISP_32, 0, 0); /*MOVZX dst_reg, ram_offset[R12]*/
@@ -1016,9 +1027,9 @@ host_x86_MOVZX_REG_ABS_32_16(codeblock_t *block, int dst_reg, void *p)
     int64_t offset     = rbp_offset(p);
     int64_t ram_offset = (uintptr_t) p - (((uintptr_t) ram) + 2147483648ULL);
 
-    if (offset >= -128 && offset <= 127)
+    if (can_use_rbp_disp(p) && offset >= -128 && offset <= 127)
         emit_mem(block, 0, 0, 0, 2, 0x0fb7, dst_reg, REG_RBP, NO_INDEX, 0, offset, DISP_8, 0, 0); /*MOVZX dst_reg, offset[RBP]*/
-    else if (fits_disp32(offset))
+    else if (can_use_rbp_disp(p) && fits_disp32(offset))
         emit_mem(block, 0, 0, 0, 2, 0x0fb7, dst_reg, REG_RBP, NO_INDEX, 0, offset, DISP_32, 0, 0); /*MOVZX dst_reg, offset[RBP]*/
     else if ((ram_offset >= -2147483648LL) && (ram_offset <= 2147483647LL) && (block->flags & CODEBLOCK_NO_IMMEDIATES))
         emit_mem(block, 0, 0, 0, 2, 0x0fb7, dst_reg, REG_R12, NO_INDEX, 0, ram_offset, DISP_32, 0, 0); /*MOVZX dst_reg, ram_offset[R12]*/
@@ -1316,12 +1327,15 @@ host_x86_SUB32_ABS_REG(codeblock_t *block, void *p, int src_reg)
     int64_t offset = rbp_offset(p);
 
     codegen_link_store(block, p, 4);
-    if (offset >= -128 && offset <= 127)
+    if (can_use_rbp_disp(p) && offset >= -128 && offset <= 127)
         emit_mem(block, 0, 0, 0, 1, 0x29, src_reg, REG_RBP, NO_INDEX, 0, offset, DISP_8, 0, 0); /*SUB offset[RBP], src_reg*/
-    else if (fits_disp32(offset))
+    else if (can_use_rbp_disp(p) && fits_disp32(offset))
         emit_mem(block, 0, 0, 0, 1, 0x29, src_reg, REG_RBP, NO_INDEX, 0, offset, DISP_32, 0, 0); /*SUB offset[RBP], src_reg*/
-    else
-        fatal("host_x86_SUB32_ABS_REG - out of range %p\n", p);
+    else {
+        int scratch = (src_reg == REG_R9) ? REG_R10 : REG_R9;
+        host_x86_MOV64_REG_IMM(block, scratch, (uintptr_t) p);
+        emit_mem(block, 0, 0, 0, 1, 0x29, src_reg, scratch, NO_INDEX, 0, 0, DISP_AUTO, 0, 0); /*SUB [scratch], src_reg*/
+    }
 }
 
 void

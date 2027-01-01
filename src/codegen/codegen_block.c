@@ -27,15 +27,10 @@
 #include "codegen_public.h"
 #include "codegen_reg.h"
 
-extern int codegen_record_faulted; /* 386_common.c */
+#define codegen_record_faulted (cpu_cur->_codegen_record_faulted) /* 386_common.c */
 
 uint8_t *block_write_data = NULL;
 
-int      codegen_flat_ds;
-int      codegen_flat_ss;
-/*0: not wide, 1: wide, 2: wide0 as well (CPU_STATUS_NOTWIDE0DS)*/
-int      codegen_wide_ds;
-int      codegen_wide_ss;
 int      codegen_v86_64k;
 int      mmx_ebx_ecx_loaded;
 int      codegen_flags_changed = 0;
@@ -570,11 +565,11 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     if (codeblock_hash[BLOCK_HASH(phys, block->status)] != get_block_nr(block))
         return;
     if (cr0 >> 31) {
-        /*The routine can only redo the translation from readlookup2.*/
-        xlat = &readlookup2[virt >> 12];
-        if ((int) *xlat == -1)
-            return;
+        /*The routine can only redo the translation from cpu_cur->_readlookup2.*/
+        xlat     = &readlookup2[virt >> 12];
         xlat_val = *xlat;
+        if ((int) xlat_val == -1)
+            return;
     }
     /*phys may have come from get_phys()'s one-entry cache, which can be
       stale. Only fill if a fresh translation gives the same page.*/
@@ -901,6 +896,14 @@ codegen_reset(void)
     codegen_link_reset();
     codegen_block_link = cpu_dyn_block_link;
 #endif
+    {
+        static int codegen_routines_smp = 0;
+
+        if ((cpu_count > 1) && !codegen_routines_smp) {
+            codegen_routines_smp = 1;
+            codegen_backend_rebuild_routines();
+        }
+    }
 }
 
 void

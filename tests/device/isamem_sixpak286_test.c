@@ -8,7 +8,7 @@
     } \
 } while (0)
 
-int is286 = 1;
+CPU_DEFINE_TEST_STUB_INIT(._is286 = 1);
 
 static struct {
     uint8_t (*read)(uint16_t, void *);

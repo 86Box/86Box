@@ -222,7 +222,7 @@ opMOV_b_imm_a16(uint32_t fetchdat)
 {
     uint8_t temp;
     fetch_ea_16(fetchdat);
-    ILLEGAL_ON((rmdat & 0x38) != 0);
+    ILLEGAL_ON((fetchdat & 0x38) != 0);
     SEG_CHECK_WRITE(cpu_state.ea_seg);
     temp = readmemb_fetch(cs, cpu_state.pc);
     cpu_state.pc++;
@@ -230,7 +230,7 @@ opMOV_b_imm_a16(uint32_t fetchdat)
         return 1;
     seteab(temp);
     CLOCK_CYCLES(timing_rr);
-    PREFETCH_RUN(timing_rr, 3, rmdat, 0, 0, (cpu_mod == 3) ? 1 : 0, 0, 0);
+    PREFETCH_RUN(timing_rr, 3, fetchdat, 0, 0, (cpu_mod == 3) ? 1 : 0, 0, 0);
     return cpu_state.abrt;
 }
 static int
@@ -238,14 +238,14 @@ opMOV_b_imm_a32(uint32_t fetchdat)
 {
     uint8_t temp;
     fetch_ea_32(fetchdat);
-    ILLEGAL_ON((rmdat & 0x38) != 0);
+    ILLEGAL_ON((fetchdat & 0x38) != 0);
     SEG_CHECK_WRITE(cpu_state.ea_seg);
     temp = getbyte();
     if (cpu_state.abrt)
         return 1;
     seteab(temp);
     CLOCK_CYCLES(timing_rr);
-    PREFETCH_RUN(timing_rr, 3, rmdat, 0, 0, (cpu_mod == 3) ? 1 : 0, 0, 1);
+    PREFETCH_RUN(timing_rr, 3, fetchdat, 0, 0, (cpu_mod == 3) ? 1 : 0, 0, 1);
     return cpu_state.abrt;
 }
 
@@ -254,14 +254,14 @@ opMOV_w_imm_a16(uint32_t fetchdat)
 {
     uint16_t temp;
     fetch_ea_16(fetchdat);
-    ILLEGAL_ON((rmdat & 0x38) != 0);
+    ILLEGAL_ON((fetchdat & 0x38) != 0);
     SEG_CHECK_WRITE(cpu_state.ea_seg);
     temp = getword();
     if (cpu_state.abrt)
         return 1;
     seteaw(temp);
     CLOCK_CYCLES(timing_rr);
-    PREFETCH_RUN(timing_rr, 4, rmdat, 0, 0, (cpu_mod == 3) ? 1 : 0, 0, 0);
+    PREFETCH_RUN(timing_rr, 4, fetchdat, 0, 0, (cpu_mod == 3) ? 1 : 0, 0, 0);
     return cpu_state.abrt;
 }
 static int
@@ -269,14 +269,14 @@ opMOV_w_imm_a32(uint32_t fetchdat)
 {
     uint16_t temp;
     fetch_ea_32(fetchdat);
-    ILLEGAL_ON((rmdat & 0x38) != 0);
+    ILLEGAL_ON((fetchdat & 0x38) != 0);
     SEG_CHECK_WRITE(cpu_state.ea_seg);
     temp = getword();
     if (cpu_state.abrt)
         return 1;
     seteaw(temp);
     CLOCK_CYCLES(timing_rr);
-    PREFETCH_RUN(timing_rr, 4, rmdat, 0, 0, (cpu_mod == 3) ? 1 : 0, 0, 1);
+    PREFETCH_RUN(timing_rr, 4, fetchdat, 0, 0, (cpu_mod == 3) ? 1 : 0, 0, 1);
     return cpu_state.abrt;
 }
 static int
@@ -284,14 +284,14 @@ opMOV_l_imm_a16(uint32_t fetchdat)
 {
     uint32_t temp;
     fetch_ea_16(fetchdat);
-    ILLEGAL_ON((rmdat & 0x38) != 0);
+    ILLEGAL_ON((fetchdat & 0x38) != 0);
     SEG_CHECK_WRITE(cpu_state.ea_seg);
     temp = getlong();
     if (cpu_state.abrt)
         return 1;
     seteal(temp);
     CLOCK_CYCLES(timing_rr);
-    PREFETCH_RUN(timing_rr, 6, rmdat, 0, 0, 0, (cpu_mod == 3) ? 1 : 0, 0);
+    PREFETCH_RUN(timing_rr, 6, fetchdat, 0, 0, 0, (cpu_mod == 3) ? 1 : 0, 0);
     return cpu_state.abrt;
 }
 static int
@@ -299,14 +299,14 @@ opMOV_l_imm_a32(uint32_t fetchdat)
 {
     uint32_t temp;
     fetch_ea_32(fetchdat);
-    ILLEGAL_ON((rmdat & 0x38) != 0);
+    ILLEGAL_ON((fetchdat & 0x38) != 0);
     SEG_CHECK_WRITE(cpu_state.ea_seg);
     temp = getlong();
     if (cpu_state.abrt)
         return 1;
     seteal(temp);
     CLOCK_CYCLES(timing_rr);
-    PREFETCH_RUN(timing_rr, 6, rmdat, 0, 0, 0, (cpu_mod == 3) ? 1 : 0, 1);
+    PREFETCH_RUN(timing_rr, 6, fetchdat, 0, 0, 0, (cpu_mod == 3) ? 1 : 0, 1);
     return cpu_state.abrt;
 }
 
@@ -487,7 +487,7 @@ opLEA_w_a16(uint32_t fetchdat)
     ILLEGAL_ON(cpu_mod == 3);
     cpu_state.regs[cpu_reg].w = cpu_state.eaaddr;
     CLOCK_CYCLES(timing_rr);
-    PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 0);
+    PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 0);
     return 0;
 }
 static int
@@ -497,7 +497,7 @@ opLEA_w_a32(uint32_t fetchdat)
     ILLEGAL_ON(cpu_mod == 3);
     cpu_state.regs[cpu_reg].w = cpu_state.eaaddr;
     CLOCK_CYCLES(timing_rr);
-    PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 1);
+    PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 1);
     return 0;
 }
 
@@ -508,7 +508,7 @@ opLEA_l_a16(uint32_t fetchdat)
     ILLEGAL_ON(cpu_mod == 3);
     cpu_state.regs[cpu_reg].l = cpu_state.eaaddr & 0xffff;
     CLOCK_CYCLES(timing_rr);
-    PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 0);
+    PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 0);
     return 0;
 }
 static int
@@ -518,7 +518,7 @@ opLEA_l_a32(uint32_t fetchdat)
     ILLEGAL_ON(cpu_mod == 3);
     cpu_state.regs[cpu_reg].l = cpu_state.eaaddr;
     CLOCK_CYCLES(timing_rr);
-    PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 1);
+    PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 1);
     return 0;
 }
 
@@ -560,12 +560,12 @@ opMOV_b_r_a16(uint32_t fetchdat)
     if (cpu_mod == 3) {
         setr8(cpu_rm, getr8(cpu_reg));
         CLOCK_CYCLES(timing_rr);
-        PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 0);
+        PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 0);
     } else {
         SEG_CHECK_WRITE(cpu_state.ea_seg);
         seteab(getr8(cpu_reg));
         CLOCK_CYCLES(is486 ? 1 : 2);
-        PREFETCH_RUN(2, 2, rmdat, 0, 0, 1, 0, 0);
+        PREFETCH_RUN(2, 2, fetchdat, 0, 0, 1, 0, 0);
     }
     return cpu_state.abrt;
 }
@@ -576,12 +576,12 @@ opMOV_b_r_a32(uint32_t fetchdat)
     if (cpu_mod == 3) {
         setr8(cpu_rm, getr8(cpu_reg));
         CLOCK_CYCLES(timing_rr);
-        PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 1);
+        PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 1);
     } else {
         SEG_CHECK_WRITE(cpu_state.ea_seg);
         seteab(getr8(cpu_reg));
         CLOCK_CYCLES(is486 ? 1 : 2);
-        PREFETCH_RUN(2, 2, rmdat, 0, 0, 1, 0, 1);
+        PREFETCH_RUN(2, 2, fetchdat, 0, 0, 1, 0, 1);
     }
     return cpu_state.abrt;
 }
@@ -592,12 +592,12 @@ opMOV_w_r_a16(uint32_t fetchdat)
     if (cpu_mod == 3) {
         cpu_state.regs[cpu_rm].w = cpu_state.regs[cpu_reg].w;
         CLOCK_CYCLES(timing_rr);
-        PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 0);
+        PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 0);
     } else {
         SEG_CHECK_WRITE(cpu_state.ea_seg);
         seteaw(cpu_state.regs[cpu_reg].w);
         CLOCK_CYCLES(is486 ? 1 : 2);
-        PREFETCH_RUN(2, 2, rmdat, 0, 0, 1, 0, 0);
+        PREFETCH_RUN(2, 2, fetchdat, 0, 0, 1, 0, 0);
     }
     return cpu_state.abrt;
 }
@@ -608,12 +608,12 @@ opMOV_w_r_a32(uint32_t fetchdat)
     if (cpu_mod == 3) {
         cpu_state.regs[cpu_rm].w = cpu_state.regs[cpu_reg].w;
         CLOCK_CYCLES(timing_rr);
-        PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 1);
+        PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 1);
     } else {
         SEG_CHECK_WRITE(cpu_state.ea_seg);
         seteaw(cpu_state.regs[cpu_reg].w);
         CLOCK_CYCLES(is486 ? 1 : 2);
-        PREFETCH_RUN(2, 2, rmdat, 0, 0, 1, 0, 1);
+        PREFETCH_RUN(2, 2, fetchdat, 0, 0, 1, 0, 1);
     }
     return cpu_state.abrt;
 }
@@ -624,12 +624,12 @@ opMOV_l_r_a16(uint32_t fetchdat)
     if (cpu_mod == 3) {
         cpu_state.regs[cpu_rm].l = cpu_state.regs[cpu_reg].l;
         CLOCK_CYCLES(timing_rr);
-        PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 0);
+        PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 0);
     } else {
         SEG_CHECK_WRITE(cpu_state.ea_seg);
         seteal(cpu_state.regs[cpu_reg].l);
         CLOCK_CYCLES(is486 ? 1 : 2);
-        PREFETCH_RUN(2, 2, rmdat, 0, 0, 0, 1, 0);
+        PREFETCH_RUN(2, 2, fetchdat, 0, 0, 0, 1, 0);
     }
     return cpu_state.abrt;
 }
@@ -640,12 +640,12 @@ opMOV_l_r_a32(uint32_t fetchdat)
     if (cpu_mod == 3) {
         cpu_state.regs[cpu_rm].l = cpu_state.regs[cpu_reg].l;
         CLOCK_CYCLES(timing_rr);
-        PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 1);
+        PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 1);
     } else {
         SEG_CHECK_WRITE(cpu_state.ea_seg);
         seteal(cpu_state.regs[cpu_reg].l);
         CLOCK_CYCLES(is486 ? 1 : 2);
-        PREFETCH_RUN(2, 2, rmdat, 0, 0, 0, 1, 1);
+        PREFETCH_RUN(2, 2, fetchdat, 0, 0, 0, 1, 1);
     }
     return cpu_state.abrt;
 }
@@ -657,7 +657,7 @@ opMOV_r_b_a16(uint32_t fetchdat)
     if (cpu_mod == 3) {
         setr8(cpu_reg, getr8(cpu_rm));
         CLOCK_CYCLES(timing_rr);
-        PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 0);
+        PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 0);
     } else {
         uint8_t temp;
         SEG_CHECK_READ(cpu_state.ea_seg);
@@ -667,7 +667,7 @@ opMOV_r_b_a16(uint32_t fetchdat)
             return 1;
         setr8(cpu_reg, temp);
         CLOCK_CYCLES(is486 ? 1 : 4);
-        PREFETCH_RUN(4, 2, rmdat, 1, 0, 0, 0, 0);
+        PREFETCH_RUN(4, 2, fetchdat, 1, 0, 0, 0, 0);
     }
     return 0;
 }
@@ -678,7 +678,7 @@ opMOV_r_b_a32(uint32_t fetchdat)
     if (cpu_mod == 3) {
         setr8(cpu_reg, getr8(cpu_rm));
         CLOCK_CYCLES(timing_rr);
-        PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 1);
+        PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 1);
     } else {
         uint8_t temp;
         SEG_CHECK_READ(cpu_state.ea_seg);
@@ -688,7 +688,7 @@ opMOV_r_b_a32(uint32_t fetchdat)
             return 1;
         setr8(cpu_reg, temp);
         CLOCK_CYCLES(is486 ? 1 : 4);
-        PREFETCH_RUN(4, 2, rmdat, 1, 0, 0, 0, 1);
+        PREFETCH_RUN(4, 2, fetchdat, 1, 0, 0, 0, 1);
     }
     return 0;
 }
@@ -699,7 +699,7 @@ opMOV_r_w_a16(uint32_t fetchdat)
     if (cpu_mod == 3) {
         cpu_state.regs[cpu_reg].w = cpu_state.regs[cpu_rm].w;
         CLOCK_CYCLES(timing_rr);
-        PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 0);
+        PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 0);
     } else {
         uint16_t temp;
         SEG_CHECK_READ(cpu_state.ea_seg);
@@ -709,7 +709,7 @@ opMOV_r_w_a16(uint32_t fetchdat)
             return 1;
         cpu_state.regs[cpu_reg].w = temp;
         CLOCK_CYCLES((is486) ? 1 : 4);
-        PREFETCH_RUN(4, 2, rmdat, 1, 0, 0, 0, 0);
+        PREFETCH_RUN(4, 2, fetchdat, 1, 0, 0, 0, 0);
     }
     return 0;
 }
@@ -720,7 +720,7 @@ opMOV_r_w_a32(uint32_t fetchdat)
     if (cpu_mod == 3) {
         cpu_state.regs[cpu_reg].w = cpu_state.regs[cpu_rm].w;
         CLOCK_CYCLES(timing_rr);
-        PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 1);
+        PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 1);
     } else {
         uint16_t temp;
         SEG_CHECK_READ(cpu_state.ea_seg);
@@ -730,7 +730,7 @@ opMOV_r_w_a32(uint32_t fetchdat)
             return 1;
         cpu_state.regs[cpu_reg].w = temp;
         CLOCK_CYCLES((is486) ? 1 : 4);
-        PREFETCH_RUN(4, 2, rmdat, 1, 0, 0, 0, 1);
+        PREFETCH_RUN(4, 2, fetchdat, 1, 0, 0, 0, 1);
     }
     return 0;
 }
@@ -741,7 +741,7 @@ opMOV_r_l_a16(uint32_t fetchdat)
     if (cpu_mod == 3) {
         cpu_state.regs[cpu_reg].l = cpu_state.regs[cpu_rm].l;
         CLOCK_CYCLES(timing_rr);
-        PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 0);
+        PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 0);
     } else {
         uint32_t temp;
         SEG_CHECK_READ(cpu_state.ea_seg);
@@ -751,7 +751,7 @@ opMOV_r_l_a16(uint32_t fetchdat)
             return 1;
         cpu_state.regs[cpu_reg].l = temp;
         CLOCK_CYCLES(is486 ? 1 : 4);
-        PREFETCH_RUN(4, 2, rmdat, 0, 1, 0, 0, 0);
+        PREFETCH_RUN(4, 2, fetchdat, 0, 1, 0, 0, 0);
     }
     return 0;
 }
@@ -762,7 +762,7 @@ opMOV_r_l_a32(uint32_t fetchdat)
     if (cpu_mod == 3) {
         cpu_state.regs[cpu_reg].l = cpu_state.regs[cpu_rm].l;
         CLOCK_CYCLES(timing_rr);
-        PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 1);
+        PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 1);
     } else {
         uint32_t temp;
         SEG_CHECK_READ(cpu_state.ea_seg);
@@ -772,7 +772,7 @@ opMOV_r_l_a32(uint32_t fetchdat)
             return 1;
         cpu_state.regs[cpu_reg].l = temp;
         CLOCK_CYCLES(is486 ? 1 : 4);
-        PREFETCH_RUN(4, 2, rmdat, 0, 1, 0, 0, 1);
+        PREFETCH_RUN(4, 2, fetchdat, 0, 1, 0, 0, 1);
     }
     return 0;
 }

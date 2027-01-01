@@ -102,7 +102,6 @@ int codegen_block_cycles = 0;
    read and this stands in for it. Real mode: the dumps were taken under an
    operating system, but no form in the corpus is one the K5 prices
    differently by mode. */
-uint16_t cpu_cur_status = 0;
 
 void
 fatal(const char *fmt, ...)
@@ -125,26 +124,14 @@ fatal(const char *fmt, ...)
    cpu_table.c, the same ones timing_regression.c fixes for the same reason.
    No form in this corpus has a memory operand, so nothing here reads them
    except the models' own initialisation. */
-int timing_rr  = 1;
-int timing_rm  = 2;
-int timing_mr  = 3;
-int timing_mm  = 3;
-int timing_int = 4;
-int timing_bnt = 1;
-
-cpu_state_t cpu_state;
-uint32_t    pccache;
-uint8_t    *pccache2;
-
 static CPU  harness_cpu;
-CPU        *cpu_s = &harness_cpu;
+CPU_DEFINE_TEST_STUB_INIT(._cpu_s = &harness_cpu, ._timing_rr = 1, ._timing_rm = 2, ._timing_mr = 3, ._timing_mm = 3, ._timing_int = 4, ._timing_bnt = 1);
 
 /* cpu_set() derives this from the CPU type; cpu.c is not linked here, so the
    selected target carries the mask its arm of that switch produces and this
    reads it. It matters: the Pentium model asks for MMX in four places and
    takes different pairing paths by the answer, so a P55C driven without it is
    a P54C wearing the wrong name. */
-uint32_t cpu_features;
 
 int
 cpu_has_feature(int feature)
@@ -168,8 +155,6 @@ getpccache(UNUSED(uint32_t a))
    image, for the K5); neither is reached here, and these stand in for the
    emulator's definitions so the model links. */
 int codegen_timing_peek      = 0;
-int mem_a20_reset_line       = 0;
-int mem_a20_reset_line_fetch = 0;
 
 uint8_t
 readmembl_nh(UNUSED(uint32_t addr))

@@ -23,7 +23,7 @@
         }                                                              \
     } while (0)
 
-cpu_state_t cpu_state;
+CPU_DEFINE_TEST_STUB();
 double      pci_timing = 5;
 double      cpuclock   = 150000000;
 uint32_t    video_timing_generation;

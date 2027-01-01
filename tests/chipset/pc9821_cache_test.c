@@ -31,9 +31,7 @@
 
 /* ---- The machine, as stubs ---- */
 
-cpu_state_t cpu_state;
-msr_t       msr;
-int         is_k6;
+CPU_DEFINE_TEST_STUB();
 
 static uint8_t (*status_in)(uint16_t port, void *priv);
 static void (*ctrl_out)(uint16_t port, uint8_t val, void *priv);
@@ -136,7 +134,7 @@ check(const char *name, int k6, uint64_t efer, uint32_t cr0_val, int want_l1, in
     void *dev = pc9821an_cache_device.init(&pc9821an_cache_device);
 
     is_k6        = k6;
-    msr.amd_efer = efer;
+    cpu_msr.amd_efer = efer;
     cr0          = cr0_val;
 
     const int l1 = itf_scan(dev, 0x48000, 0x2000);

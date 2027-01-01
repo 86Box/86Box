@@ -7,7 +7,7 @@ int         machine_at_acera1g_init(const machine_t *m) { (void) m; return 0; }
 int         machine_at_advantage40xxd_init(const machine_t *m) { (void) m; return 0; }
 int         machine_at_dells333sl_init(const machine_t *m) { (void) m; return 0; }
 int         machine_at_sb486pv_init(const machine_t *m) { (void) m; return 0; }
-cpu_state_t cpu_state;
+CPU_DEFINE_TEST_STUB();
 double      cpuclock;
 int         disable_doubling;
 int         xga_active;

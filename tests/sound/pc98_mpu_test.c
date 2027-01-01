@@ -1,7 +1,7 @@
 /* Real MPU-401 protocol and native PC-98 I/O; host MIDI/PIC/timers adapted. */
 #include "../../src/sound/snd_mpu401.c"
 
-cpu_state_t     cpu_state;
+CPU_DEFINE_TEST_STUB();
 int             io_delay;
 uint64_t        TIMER_USEC = 1ULL << 32, tsc, timer_target;
 static uint16_t active_irqs, base = 0xe0d0;

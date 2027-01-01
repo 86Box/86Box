@@ -381,7 +381,7 @@ call_far_func(codeblock_t *block, int is32)
 {
 #ifdef CODEGEN_BACKEND_HAS_FAR_ROUT
     if ((far_load_order == FAR_LOAD_ORDER_IA) && ((block->status & (CPU_STATUS_PMODE | CPU_STATUS_V86)) == CPU_STATUS_PMODE))
-        return codegen_call_far_rout[is32][stack32 ? 1 : 0];
+        return codegen_call_far_rout[is32][cpu_stack32 ? 1 : 0];
 #else
     (void) block;
 #endif
@@ -475,7 +475,7 @@ ropRET_16(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UNU
 {
     uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
 
-    if (stack32) {
+    if (cpu_stack32) {
         CHECK_STACK_LIMITS(block, ir, IREG_ESP, 2, IREG_temp3);
         uop_MEM_LOAD_REG(ir, IREG_temp0_W, IREG_SS_base, IREG_ESP);
     } else {
@@ -493,7 +493,7 @@ ropRET_32(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UNU
 {
     uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
 
-    if (stack32) {
+    if (cpu_stack32) {
         CHECK_STACK_LIMITS(block, ir, IREG_ESP, 4, IREG_temp3);
         uop_MEM_LOAD_REG(ir, IREG_pc, IREG_SS_base, IREG_ESP);
     } else {
@@ -513,7 +513,7 @@ ropRET_imm_16(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(
 
     uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
 
-    if (stack32) {
+    if (cpu_stack32) {
         CHECK_STACK_LIMITS(block, ir, IREG_ESP, 2, IREG_temp3);
         uop_MEM_LOAD_REG(ir, IREG_temp0_W, IREG_SS_base, IREG_ESP);
     } else {
@@ -534,7 +534,7 @@ ropRET_imm_32(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED(
 
     uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
 
-    if (stack32) {
+    if (cpu_stack32) {
         CHECK_STACK_LIMITS(block, ir, IREG_ESP, 4, IREG_temp3);
         uop_MEM_LOAD_REG(ir, IREG_pc, IREG_SS_base, IREG_ESP);
     } else {
@@ -571,7 +571,7 @@ retf_pm(codeblock_t *block, ir_data_t *ir, uint32_t op_pc, int is32, int has_imm
       following the Intel Architecture manuals; the routine tests the stack
       width again*/
     if (far_load_order == FAR_LOAD_ORDER_IA)
-        uop_CALL_FUNC(ir, codegen_retf_rout[is32][stack32 ? 1 : 0]);
+        uop_CALL_FUNC(ir, codegen_retf_rout[is32][cpu_stack32 ? 1 : 0]);
     else
 #endif
         uop_CALL_FUNC(ir, pmoderetf_pm_fast);
@@ -603,7 +603,7 @@ ropRETF_16(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UN
 
     uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
 
-    if (stack32) {
+    if (cpu_stack32) {
         uop_MEM_LOAD_REG(ir, IREG_temp0_W, IREG_SS_base, IREG_ESP);
         ip_set = retf_rm_ip_test(ir);
         uop_MEM_LOAD_REG_OFFSET(ir, IREG_temp1_W, IREG_SS_base, IREG_ESP, 2);
@@ -636,7 +636,7 @@ ropRETF_32(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UN
 
     /*CS is read as the dword the op reads, its low word kept: a fault on
       the upper half is taken*/
-    if (stack32) {
+    if (cpu_stack32) {
         uop_MEM_LOAD_REG(ir, IREG_temp0, IREG_SS_base, IREG_ESP);
         uop_MEM_LOAD_REG_OFFSET(ir, IREG_temp1, IREG_SS_base, IREG_ESP, 4);
     } else {
@@ -664,7 +664,7 @@ ropRETF_imm_16(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED
     offset = fastreadw(cs + op_pc);
     uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
 
-    if (stack32) {
+    if (cpu_stack32) {
         uop_MEM_LOAD_REG(ir, IREG_temp0_W, IREG_SS_base, IREG_ESP);
         ip_set = retf_rm_ip_test(ir);
         uop_MEM_LOAD_REG_OFFSET(ir, IREG_temp1_W, IREG_SS_base, IREG_ESP, 2);
@@ -699,7 +699,7 @@ ropRETF_imm_32(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), UNUSED
 
     /*CS is read as the dword the op reads, its low word kept: a fault on
       the upper half is taken*/
-    if (stack32) {
+    if (cpu_stack32) {
         uop_MEM_LOAD_REG(ir, IREG_temp0, IREG_SS_base, IREG_ESP);
         uop_MEM_LOAD_REG_OFFSET(ir, IREG_temp1, IREG_SS_base, IREG_ESP, 4);
     } else {
@@ -920,7 +920,7 @@ ropINT(codeblock_t *block, ir_data_t *ir, uint8_t opcode, uint32_t fetchdat, uin
     call_flags_rebuild(ir, jit_flags_rebuild);
 
     nr_jump_slow = load_cs_rm_tests(ir, 0, jump_slow);
-    uop_MOV_REG_PTR(ir, IREG_temp2, &trap);
+    uop_MOV_REG_PTR(ir, IREG_temp2, &cpu_trap);
 #    ifdef USE_AUTOMATION
     uop_MOV_REG_PTR(ir, IREG_temp3, &automation_int_on);
     uop_OR(ir, IREG_temp2, IREG_temp2, IREG_temp3);

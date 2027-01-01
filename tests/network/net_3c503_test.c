@@ -58,7 +58,7 @@ network_tx(UNUSED(netcard_t *c), uint8_t *buf, int len)
 }
 
 /* Only for the time that polling takes. */
-cpu_state_t cpu_state;
+CPU_DEFINE_TEST_STUB();
 int         isa_cycles = 9;
 
 /* The one timer, in a time of 1 tick per us. */

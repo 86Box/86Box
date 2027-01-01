@@ -805,7 +805,7 @@ FPU_ILLEGAL_a16(uint32_t fetchdat)
         return 1;
     }
     CLOCK_CYCLES(timing_rr);
-    PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 0);
+    PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 0);
     return 0;
 }
 
@@ -826,7 +826,7 @@ FPU_ILLEGAL_a32(uint32_t fetchdat)
         return 1;
     }
     CLOCK_CYCLES(timing_rr);
-    PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 0);
+    PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 0);
     return 0;
 }
 #endif

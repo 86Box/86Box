@@ -30,7 +30,7 @@ static NETSETLINKSTATE net_link;
 
 uint64_t    tsc;
 uint64_t    TIMER_USEC = 1ULL << 32;
-cpu_state_t cpu_state;
+CPU_DEFINE_TEST_STUB();
 int         isa_cycles;
 
 #define CHECK(x)                                                          \

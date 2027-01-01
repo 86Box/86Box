@@ -111,8 +111,7 @@ const device_t fdc_compaticard_ii_device = { .name = "CCII" };
 const device_t fdc_compaticard_iv_device = { .name = "CCIV" };
 const device_t fdc_monster_device = { .name = "Monster" };
 const device_t fdc_qd6500_device = { .name = "QD6500" };
-cpu_state_t cpu_state;
-int is486 = 0;
+CPU_DEFINE_TEST_STUB();
 int isa_cycles = 1;
 int dma_mode(int ch) { (void) ch; return 0; }
 int floppy_ioctl_read_sector(void *p, int t, int h, int s, uint8_t *b) { (void) p; (void) t; (void) h; (void) s; (void) b; return -1; }

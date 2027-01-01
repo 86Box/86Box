@@ -20,7 +20,7 @@ cyrix_smm_insn_check(void)
 static void
 opSVDC_common(uint32_t fetchdat)
 {
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x00: /*ES*/
             cyrix_write_seg_descriptor(easeg + cpu_state.eaaddr, &cpu_state.seg_es);
             writememw(0, easeg + cpu_state.eaaddr + 8, ES);
@@ -85,7 +85,7 @@ opSVDC_a32(uint32_t fetchdat)
 static void
 opRSDC_common(uint32_t fetchdat)
 {
-    switch (rmdat & 0x38) {
+    switch (fetchdat & 0x38) {
         case 0x00: /*ES*/
             cyrix_load_seg_descriptor(easeg + cpu_state.eaaddr, &cpu_state.seg_es);
             ES = readmemw(0, easeg + cpu_state.eaaddr + 8);
@@ -221,8 +221,8 @@ opSVTS_a16(uint32_t fetchdat)
     if (ins_check) {
         fetch_ea_16(fetchdat);
         SEG_CHECK_WRITE(cpu_state.ea_seg);
-        cyrix_write_seg_descriptor(easeg + cpu_state.eaaddr, &tr);
-        writememw(0, easeg + cpu_state.eaaddr + 8, tr.seg);
+        cyrix_write_seg_descriptor(easeg + cpu_state.eaaddr, &cpu_tr);
+        writememw(0, easeg + cpu_state.eaaddr + 8, cpu_tr.seg);
     } else
         x86illegal();
 
@@ -238,8 +238,8 @@ opSVTS_a32(uint32_t fetchdat)
     if (ins_check) {
         fetch_ea_32(fetchdat);
         SEG_CHECK_WRITE(cpu_state.ea_seg);
-        cyrix_write_seg_descriptor(easeg + cpu_state.eaaddr, &tr);
-        writememw(0, easeg + cpu_state.eaaddr + 8, tr.seg);
+        cyrix_write_seg_descriptor(easeg + cpu_state.eaaddr, &cpu_tr);
+        writememw(0, easeg + cpu_state.eaaddr + 8, cpu_tr.seg);
     } else
         x86illegal();
 
@@ -256,8 +256,8 @@ opRSTS_a16(uint32_t fetchdat)
     if (ins_check) {
         fetch_ea_16(fetchdat);
         SEG_CHECK_WRITE(cpu_state.ea_seg);
-        cyrix_write_seg_descriptor(easeg + cpu_state.eaaddr, &tr);
-        writememw(0, easeg + cpu_state.eaaddr + 8, tr.seg);
+        cyrix_write_seg_descriptor(easeg + cpu_state.eaaddr, &cpu_tr);
+        writememw(0, easeg + cpu_state.eaaddr + 8, cpu_tr.seg);
     } else
         x86illegal();
 
@@ -273,8 +273,8 @@ opRSTS_a32(uint32_t fetchdat)
     if (ins_check) {
         fetch_ea_32(fetchdat);
         SEG_CHECK_WRITE(cpu_state.ea_seg);
-        cyrix_write_seg_descriptor(easeg + cpu_state.eaaddr, &tr);
-        writememw(0, easeg + cpu_state.eaaddr + 8, tr.seg);
+        cyrix_write_seg_descriptor(easeg + cpu_state.eaaddr, &cpu_tr);
+        writememw(0, easeg + cpu_state.eaaddr + 8, cpu_tr.seg);
     } else
         x86illegal();
 
@@ -319,12 +319,12 @@ opRDSHR_a16(UNUSED(uint32_t fetchdat))
         if (cpu_mod == 3) {
             cpu_state.regs[cpu_rm].l = cyrix.smhr;
             CLOCK_CYCLES(timing_rr);
-            PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 0);
+            PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 0);
         } else {
             SEG_CHECK_WRITE(cpu_state.ea_seg);
             seteal(cyrix.smhr);
             CLOCK_CYCLES(is486 ? 1 : 2);
-            PREFETCH_RUN(2, 2, rmdat, 0, 0, 0, 1, 0);
+            PREFETCH_RUN(2, 2, fetchdat, 0, 0, 0, 1, 0);
         }
         return cpu_state.abrt;
     } else
@@ -346,12 +346,12 @@ opRDSHR_a32(UNUSED(uint32_t fetchdat))
         if (cpu_mod == 3) {
             cpu_state.regs[cpu_rm].l = cyrix.smhr;
             CLOCK_CYCLES(timing_rr);
-            PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 1);
+            PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 1);
         } else {
             SEG_CHECK_WRITE(cpu_state.ea_seg);
             seteal(cyrix.smhr);
             CLOCK_CYCLES(is486 ? 1 : 2);
-            PREFETCH_RUN(2, 2, rmdat, 0, 0, 0, 1, 1);
+            PREFETCH_RUN(2, 2, fetchdat, 0, 0, 0, 1, 1);
         }
         return cpu_state.abrt;
     } else
@@ -374,7 +374,7 @@ opWRSHR_a16(uint32_t fetchdat)
         if (cpu_mod == 3) {
             cyrix.smhr = cpu_state.regs[cpu_rm].l;
             CLOCK_CYCLES(timing_rr);
-            PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 0);
+            PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 0);
         } else {
             uint32_t temp;
             SEG_CHECK_READ(cpu_state.ea_seg);
@@ -384,7 +384,7 @@ opWRSHR_a16(uint32_t fetchdat)
                 return 1;
             cyrix.smhr = temp;
             CLOCK_CYCLES(is486 ? 1 : 4);
-            PREFETCH_RUN(4, 2, rmdat, 0, 1, 0, 0, 0);
+            PREFETCH_RUN(4, 2, fetchdat, 0, 1, 0, 0, 0);
         }
         return 0;
     } else
@@ -406,7 +406,7 @@ opWRSHR_a32(uint32_t fetchdat)
         if (cpu_mod == 3) {
             cyrix.smhr = cpu_state.regs[cpu_rm].l;
             CLOCK_CYCLES(timing_rr);
-            PREFETCH_RUN(timing_rr, 2, rmdat, 0, 0, 0, 0, 1);
+            PREFETCH_RUN(timing_rr, 2, fetchdat, 0, 0, 0, 0, 1);
         } else {
             uint32_t temp;
             SEG_CHECK_READ(cpu_state.ea_seg);
@@ -416,7 +416,7 @@ opWRSHR_a32(uint32_t fetchdat)
                 return 1;
             cyrix.smhr = temp;
             CLOCK_CYCLES(is486 ? 1 : 4);
-            PREFETCH_RUN(4, 2, rmdat, 0, 1, 0, 0, 1);
+            PREFETCH_RUN(4, 2, fetchdat, 0, 1, 0, 0, 1);
         }
         return 0;
     } else

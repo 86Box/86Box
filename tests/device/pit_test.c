@@ -12,10 +12,10 @@
     } \
 } while (0)
 
-cpu_state_t   cpu_state;
+CPU_DEFINE_TEST_STUB();
 vga_window_t  vga_window;
 uint64_t      tsc;
-int           cpu_use_dynarec, machine, cpu_16bitbus, is286, is386, is486, is8086, isa_cycles = 4;
+int           cpu_use_dynarec, machine, isa_cycles = 4;
 const machine_t machines[1] = { { .name = "Test" } };
 
 static uint64_t   random_state, hash, events;

@@ -47,7 +47,7 @@
     static __attribute__((always_inline)) __inline int                                          \
     rep_movsb_##size(x86seg *seg, int run, int pg)                                              \
     {                                                                                           \
-        addr64 = addr64_2 = 0x00000000;                                                         \
+        cpu_addr64 = cpu_addr64_2 = 0x00000000;                                                         \
         do {                                                                                    \
             uint8_t temp;                                                                       \
                                                                                                 \
@@ -57,9 +57,9 @@
             }                                                                                   \
             high_page = 0;                                                                      \
             if (run) {                                                                          \
-                REP_MMUT(pg, readlookup2, mmut_hit_r, mmut_hit_r_page, seg->base + SRC_REG, &addr64, 1, 0);                  \
+                REP_MMUT(pg, readlookup2, mmut_hit_r, mmut_hit_r_page, seg->base + SRC_REG, &cpu_addr64, 1, 0);                  \
             } else {                                                                            \
-                do_mmut_rb(seg->base, SRC_REG, &addr64);                                        \
+                do_mmut_rb(seg->base, SRC_REG, &cpu_addr64);                                        \
             }                                                                                   \
             if (cpu_state.abrt)                                                                 \
                 break;                                                                          \
@@ -70,23 +70,23 @@
             }                                                                                   \
             high_page = 0;                                                                      \
             if (run) {                                                                          \
-                REP_MMUT(pg, writelookup2, mmut_hit_w, mmut_hit_w_page, es + DEST_REG, &addr64_2, 1, 1);                     \
+                REP_MMUT(pg, writelookup2, mmut_hit_w, mmut_hit_w_page, es + DEST_REG, &cpu_addr64_2, 1, 1);                     \
             } else {                                                                            \
-                do_mmut_wb(es, DEST_REG, &addr64_2);                                            \
+                do_mmut_wb(es, DEST_REG, &cpu_addr64_2);                                            \
             }                                                                                   \
             if (cpu_state.abrt)                                                                 \
                 break;                                                                          \
                                                                                                 \
-            temp = readmemb_n(seg->base, SRC_REG, addr64);                                      \
-            writememb_n(es, DEST_REG, addr64_2, temp);                                          \
+            temp = readmemb_n(seg->base, SRC_REG, cpu_addr64);                                      \
+            writememb_n(es, DEST_REG, cpu_addr64_2, temp);                                          \
         } while (0);                                                                            \
         return cpu_state.abrt;                                                                  \
     }                                                                                           \
     static __attribute__((always_inline)) __inline int                                          \
     rep_movsw_##size(x86seg *seg, int run, int pg)                                              \
     {                                                                                           \
-        addr64a[0] = addr64a[1] = 0x00000000;                                                   \
-        addr64a_2[0] = addr64a_2[1] = 0x00000000;                                               \
+        cpu_addr64a[0] = cpu_addr64a[1] = 0x00000000;                                                   \
+        cpu_addr64a_2[0] = cpu_addr64a_2[1] = 0x00000000;                                               \
         do {                                                                                    \
             uint16_t temp;                                                                      \
                                                                                                 \
@@ -96,9 +96,9 @@
             }                                                                                   \
             high_page = 0;                                                                      \
             if (run) {                                                                          \
-                REP_MMUT(pg, readlookup2, mmut_hit_r, mmut_hit_r_page, seg->base + SRC_REG, addr64a, 2, 0);                  \
+                REP_MMUT(pg, readlookup2, mmut_hit_r, mmut_hit_r_page, seg->base + SRC_REG, cpu_addr64a, 2, 0);                  \
             } else {                                                                            \
-                do_mmut_rw(seg->base, SRC_REG, addr64a);                                        \
+                do_mmut_rw(seg->base, SRC_REG, cpu_addr64a);                                        \
             }                                                                                   \
             if (cpu_state.abrt)                                                                 \
                 break;                                                                          \
@@ -109,23 +109,23 @@
             }                                                                                   \
             high_page = 0;                                                                      \
             if (run) {                                                                          \
-                REP_MMUT(pg, writelookup2, mmut_hit_w, mmut_hit_w_page, es + DEST_REG, addr64a_2, 2, 1);                     \
+                REP_MMUT(pg, writelookup2, mmut_hit_w, mmut_hit_w_page, es + DEST_REG, cpu_addr64a_2, 2, 1);                     \
             } else {                                                                            \
-                do_mmut_ww(es, DEST_REG, addr64a_2);                                            \
+                do_mmut_ww(es, DEST_REG, cpu_addr64a_2);                                            \
             }                                                                                   \
             if (cpu_state.abrt)                                                                 \
                 break;                                                                          \
                                                                                                 \
-            temp = readmemw_n(seg->base, SRC_REG, addr64a);                                     \
-            writememw_n(es, DEST_REG, addr64a_2, temp);                                         \
+            temp = readmemw_n(seg->base, SRC_REG, cpu_addr64a);                                     \
+            writememw_n(es, DEST_REG, cpu_addr64a_2, temp);                                         \
         } while (0);                                                                            \
         return cpu_state.abrt;                                                                  \
     }                                                                                           \
     static __attribute__((always_inline)) __inline int                                          \
     rep_movsl_##size(x86seg *seg, int run, int pg)                                              \
     {                                                                                           \
-        addr64a[0] = addr64a[1] = addr64a[2] = addr64a[3] = 0x00000000;                        \
-        addr64a_2[0] = addr64a_2[1] = addr64a_2[2] = addr64a_2[3] = 0x00000000;                \
+        cpu_addr64a[0] = cpu_addr64a[1] = cpu_addr64a[2] = cpu_addr64a[3] = 0x00000000;                        \
+        cpu_addr64a_2[0] = cpu_addr64a_2[1] = cpu_addr64a_2[2] = cpu_addr64a_2[3] = 0x00000000;                \
         do {                                                                                    \
             uint32_t temp;                                                                      \
                                                                                                 \
@@ -135,9 +135,9 @@
             }                                                                                   \
             high_page = 0;                                                                      \
             if (run) {                                                                          \
-                REP_MMUT(pg, readlookup2, mmut_hit_r, mmut_hit_r_page, seg->base + SRC_REG, addr64a, 4, 0);                  \
+                REP_MMUT(pg, readlookup2, mmut_hit_r, mmut_hit_r_page, seg->base + SRC_REG, cpu_addr64a, 4, 0);                  \
             } else {                                                                            \
-                do_mmut_rl(seg->base, SRC_REG, addr64a);                                        \
+                do_mmut_rl(seg->base, SRC_REG, cpu_addr64a);                                        \
             }                                                                                   \
             if (cpu_state.abrt)                                                                 \
                 break;                                                                          \
@@ -148,15 +148,15 @@
             }                                                                                   \
             high_page = 0;                                                                      \
             if (run) {                                                                          \
-                REP_MMUT(pg, writelookup2, mmut_hit_w, mmut_hit_w_page, es + DEST_REG, addr64a_2, 4, 1);                     \
+                REP_MMUT(pg, writelookup2, mmut_hit_w, mmut_hit_w_page, es + DEST_REG, cpu_addr64a_2, 4, 1);                     \
             } else {                                                                            \
-                do_mmut_wl(es, DEST_REG, addr64a_2);                                            \
+                do_mmut_wl(es, DEST_REG, cpu_addr64a_2);                                            \
             }                                                                                   \
             if (cpu_state.abrt)                                                                 \
                 break;                                                                          \
                                                                                                 \
-            temp = readmeml_n(seg->base, SRC_REG, addr64a);                                     \
-            writememl_n(es, DEST_REG, addr64a_2, temp);                                         \
+            temp = readmeml_n(seg->base, SRC_REG, cpu_addr64a);                                     \
+            writememl_n(es, DEST_REG, cpu_addr64a_2, temp);                                         \
         } while (0);                                                                            \
         return cpu_state.abrt;                                                                  \
     }                                                                                           \
@@ -297,7 +297,7 @@ rep_movsl_block(x86seg *seg, uint32_t src, uint32_t dst, uint32_t n)
         || ((dst_lin | src_lin) & 3) || mem_page_lookup(dst_lin >> 12))
         return 0;
     if (cr0 >> 31)
-        phys = ((addr64a_2[0] & ~0xfff) | (dst_lin & 0xfff)) & rammask;
+        phys = ((cpu_addr64a_2[0] & ~0xfff) | (dst_lin & 0xfff)) & rammask;
     else
         phys = dst_lin & rammask;
     map = write_mapping[phys >> MEM_GRANULARITY_BITS];
@@ -370,16 +370,16 @@ rep_movsl_again(const x86seg *seg, uint32_t src, uint32_t dst, uint32_t n, int32
                      : (dst_e == (uintptr_t) LOOKUP_INV))
             break;
 
-        rep_translated(src_walk ? &src_w : NULL, src_e, src_lin, &mmut_hit_r, &mmut_hit_r_page, addr64a);
-        rep_translated(dst_walk ? &dst_w : NULL, dst_e, dst_lin, &mmut_hit_w, &mmut_hit_w_page, addr64a_2);
+        rep_translated(src_walk ? &src_w : NULL, src_e, src_lin, &mmut_hit_r, &mmut_hit_r_page, cpu_addr64a);
+        rep_translated(dst_walk ? &dst_w : NULL, dst_e, dst_lin, &mmut_hit_w, &mmut_hit_w_page, cpu_addr64a_2);
 
-        val = readmeml_n(src_lin, 0, addr64a);
-        map = write_mapping[(addr64a_2[0] & rammask) >> MEM_GRANULARITY_BITS];
+        val = readmeml_n(src_lin, 0, cpu_addr64a);
+        map = write_mapping[(cpu_addr64a_2[0] & rammask) >> MEM_GRANULARITY_BITS];
         if (dst_walk && !(dst_lin & 3) && map && map->write_l && !cpu_state.abrt) {
             mem_logical_addr = dst_lin;
-            map->write_l(addr64a_2[0] & rammask, val, map->priv);
+            map->write_l(cpu_addr64a_2[0] & rammask, val, map->priv);
         } else
-            writememl_n(dst_lin, 0, addr64a_2, val);
+            writememl_n(dst_lin, 0, cpu_addr64a_2, val);
         if (cpu_state.abrt)
             break;
 

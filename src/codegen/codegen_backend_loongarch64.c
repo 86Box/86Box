@@ -267,7 +267,7 @@ build_load_routine(codeblock_t *block, int size, int is_float, int ea_rule)
     codegen_alloc(block, 128);
     entry = &block_write_data[block_pos];
     host_loong64_SHR_D_IMM(block, REG_A1, REG_A0, 12);
-    host_loong64_MOVX_IMM(block, REG_A2, (uint64_t) (uintptr_t) readlookup2);
+    host_loong64_LDRX_IMM(block, REG_A2, REG_CPUSTATE, (int) offsetof(x86_cpu_t, _readlookup2));
     host_loong64_ALSL_D(block, REG_A2, REG_A1, REG_A2, 3);
     host_loong64_LDRX_IMM(block, REG_A1, REG_A2, 0);
     codegen_alloc(block, 4);
@@ -634,7 +634,7 @@ build_store_routine(codeblock_t *block, int size, int is_float)
     codegen_alloc(block, 128);
     entry = &block_write_data[block_pos];
     host_loong64_SHR_D_IMM(block, REG_A2, REG_A0, 12);
-    host_loong64_MOVX_IMM(block, REG_A3, (uint64_t) (uintptr_t) writelookup2);
+    host_loong64_LDRX_IMM(block, REG_A3, REG_CPUSTATE, (int) offsetof(x86_cpu_t, _writelookup2));
     host_loong64_ALSL_D(block, REG_A3, REG_A2, REG_A3, 3);
     host_loong64_LDRX_IMM(block, REG_A3, REG_A3, 0);
     codegen_alloc(block, 4);
@@ -1264,7 +1264,7 @@ build_rep_routine(codeblock_t *block, int is_stos, int shift, int a32, int (*run
     /*Cycle threshold: one element only when trap is set.*/
     host_loong64_SUB_W_REG(block, REP_END, REP_CYCLES, REG_A1);
     host_loong64_ADDI_W(block, REG_A2, REP_CYCLES, 1);
-    host_loong64_MOVX_IMM(block, REG_TEMP, (uint64_t) (uintptr_t) &trap);
+    host_loong64_MOVX_IMM(block, REG_TEMP, (uint64_t) (uintptr_t) &cpu_trap);
     host_loong64_LDR_W_IMM(block, REG_TEMP, REG_TEMP, 0);
     host_loong64_MASKNEZ(block, REP_END, REP_END, REG_TEMP);
     host_loong64_MASKEQZ(block, REG_A2, REG_A2, REG_TEMP);
@@ -1629,7 +1629,7 @@ build_load_seg_routine(codeblock_t *block, x86seg *seg)
         host_loong64_OR_REG(block, REG_A6, REG_A6, REG_A5);
         host_loong64_LDR_W_IMM(block, REG_A5, REG_A1, LOAD_SEG_ENTRY(desc) + 4);
         host_loong64_UBFX_D(block, REG_A5, REG_A5, 22, 1);
-        host_loong64_MOVX_IMM(block, REG_A4, (uint64_t) (uintptr_t) &stack32);
+        host_loong64_MOVX_IMM(block, REG_A4, (uint64_t) (uintptr_t) &cpu_stack32);
         host_loong64_STR_W_IMM(block, REG_A5, REG_A4, 0);
         host_loong64_SHL_D_IMM(block, REG_A5, REG_A5, 1);
         host_loong64_OR_REG(block, REG_A6, REG_A6, REG_A5);
@@ -1766,7 +1766,7 @@ build_far_cs_load(codeblock_t *block, int cpl_reg)
     host_loong64_STRH_IMM(block, REG_A7, REG_A6, 0);
 
     host_loong64_LDRH_IMM(block, REG_A5, REG_A2, FAR_ENTRY(use32));
-    host_loong64_MOVX_IMM(block, REG_A6, (uint64_t) (uintptr_t) &use32);
+    host_loong64_MOVX_IMM(block, REG_A6, (uint64_t) (uintptr_t) &cpu_use32);
     host_loong64_STR_W_IMM(block, REG_A5, REG_A6, 0);
     host_loong64_MOVX_IMM(block, REG_A6, (uint64_t) (uintptr_t) &oldcpl);
     host_loong64_STR_W_IMM(block, cpl_reg, REG_A6, 0);
@@ -1805,7 +1805,7 @@ build_retf_routine(codeblock_t *block, int is32, int stack_32)
     miss[nr_miss++] = host_loong64_BEQ_(block, REG_A4, REG_ZERO);
     host_loong64_ANDI(block, REG_A5, REG_A5, VM_FLAG);
     miss[nr_miss++] = host_loong64_BNE_(block, REG_A5, REG_ZERO);
-    host_loong64_MOVX_IMM(block, REG_A3, (uint64_t) (uintptr_t) &stack32);
+    host_loong64_MOVX_IMM(block, REG_A3, (uint64_t) (uintptr_t) &cpu_stack32);
     host_loong64_LDR_W_IMM(block, REG_A3, REG_A3, 0);
     if (stack_32)
         miss[nr_miss++] = host_loong64_BEQ_(block, REG_A3, REG_ZERO);
@@ -1921,7 +1921,7 @@ build_call_far_routine(codeblock_t *block, int is32, int stack_32)
     host_loong64_MOVX_IMM(block, REG_A3, (uint64_t) (uintptr_t) &cpu_debug_regs_486);
     host_loong64_LDR_W_IMM(block, REG_A3, REG_A3, 0);
     miss[nr_miss++] = host_loong64_BNE_(block, REG_A3, REG_ZERO);
-    host_loong64_MOVX_IMM(block, REG_A3, (uint64_t) (uintptr_t) &stack32);
+    host_loong64_MOVX_IMM(block, REG_A3, (uint64_t) (uintptr_t) &cpu_stack32);
     host_loong64_LDR_W_IMM(block, REG_A3, REG_A3, 0);
     if (stack_32)
         miss[nr_miss++] = host_loong64_BEQ_(block, REG_A3, REG_ZERO);
@@ -3137,12 +3137,12 @@ codegen_backend_prologue(codeblock_t *block)
     for (int freg = REG_F24; freg <= REG_F31; freg++)
         host_loong64_FST_D_IMM(block, freg, REG_R3, LOONG64_STACKOFF_FP(freg));
 
+    host_loong64_MOV_REG(block, REG_CPUSTATE, REG_A0);
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
     if (block_pos != BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET)
         fatal("codegen_backend_prologue - link entry at %i\n", block_pos);
     link_site = 0;
 #    endif
-    host_loong64_mov_imm(block, REG_CPUSTATE, (uint64_t) (uintptr_t) &cpu_state);
 
 #    ifdef CODEGEN_BACKEND_HAS_ENTRY_CHECK
     if (codegen_entry_check.nr)
@@ -3195,6 +3195,11 @@ codegen_backend_epilogue(codeblock_t *block)
     codegen_mem_cold_emit(block);
     codegen_lazy_stubs_emit(block);
     codegen_allocator_clean_blocks(block->head_mem_block);
+}
+
+void
+codegen_backend_rebuild_routines(void)
+{
 }
 
 #endif

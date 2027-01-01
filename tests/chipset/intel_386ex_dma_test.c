@@ -295,11 +295,8 @@ picint_common(uint16_t num, int level, int set, uint8_t *irq_state)
 }
 
 static CPU cpu_25mhz = { .rspeed = 25000000 };
-CPU       *cpu_s     = &cpu_25mhz;
-cpu_state_t cpu_state;
+CPU_DEFINE_TEST_STUB_INIT(._cpu_s = &cpu_25mhz, ._is286 = 1, ._is386 = 1);
 double      cpu_busspeed = 8000000.0;
-int         is286        = 1;
-int         is_nec       = 0;
 int         machine      = 0;
 const machine_t machines[1];
 
@@ -308,7 +305,6 @@ int machine_xt_ibm5550_init(const machine_t *model) { (void) model; return 0; }
 int machine_xt_ibm5550m_init(const machine_t *model) { (void) model; return 0; }
 int machine_xt_ibm5535_init(const machine_t *model) { (void) model; return 0; }
 void ibm5140_clock_wake(void) { }
-int is386 = 1;
 void cpu_bus_stall(int clocks) { (void) clocks; }
 bool xtce_active(void) { return false; }
 bool xtce_dma_try_request_ex(unsigned wait_clocks, void (*cb)(void *), void *priv) { (void) wait_clocks; (void) cb; (void) priv; return false; }

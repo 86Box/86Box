@@ -14,7 +14,6 @@
 
 pit_intf_t      pit_devs[2];
 int             pit_mode = -1;
-int             is286, is486, is8086, cpu_16bitbus;
 static pit_t    test_pit;
 static pitf_t   test_pitf;
 static int      pit_out1;

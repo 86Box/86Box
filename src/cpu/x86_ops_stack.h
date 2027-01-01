@@ -79,9 +79,9 @@ POP_L_OP(ESP)
 static int
 opPUSHA_w(UNUSED(uint32_t fetchdat))
 {
-    if (stack_frame_fault(stack32 ? (ESP - 16) : ((SP - 16) & 0xffff), 2))
+    if (stack_frame_fault(cpu_stack32 ? (ESP - 16) : ((SP - 16) & 0xffff), 2))
         return 1;
-    if (stack32) {
+    if (cpu_stack32) {
         writememw(ss, ESP - 2, AX);
         writememw(ss, ESP - 4, CX);
         writememw(ss, ESP - 6, DX);
@@ -111,9 +111,9 @@ opPUSHA_w(UNUSED(uint32_t fetchdat))
 static int
 opPUSHA_l(UNUSED(uint32_t fetchdat))
 {
-    if (stack_frame_fault(stack32 ? (ESP - 32) : ((SP - 32) & 0xffff), 4))
+    if (stack_frame_fault(cpu_stack32 ? (ESP - 32) : ((SP - 32) & 0xffff), 4))
         return 1;
-    if (stack32) {
+    if (cpu_stack32) {
         writememl(ss, ESP - 4, EAX);
         writememl(ss, ESP - 8, ECX);
         writememl(ss, ESP - 12, EDX);
@@ -146,9 +146,9 @@ opPOPA_w(UNUSED(uint32_t fetchdat))
 {
     uint16_t di, si, bp, bx, dx, cx, ax;
 
-    if (stack_frame_fault(stack32 ? ESP : SP, 2))
+    if (stack_frame_fault(cpu_stack32 ? ESP : SP, 2))
         return 1;
-    if (stack32) {
+    if (cpu_stack32) {
         di = readmemw(ss, ESP);
         if (cpu_state.abrt)
             return 1;
@@ -211,9 +211,9 @@ opPOPA_l(UNUSED(uint32_t fetchdat))
 {
     uint32_t edi, esi, ebp, ebx, edx, ecx, eax;
 
-    if (stack_frame_fault(stack32 ? ESP : SP, 4))
+    if (stack_frame_fault(cpu_stack32 ? ESP : SP, 4))
         return 1;
-    if (stack32) {
+    if (cpu_stack32) {
         edi = readmeml(ss, ESP);
         if (cpu_state.abrt)
             return 1;
@@ -368,7 +368,7 @@ opPOPW_a16(uint32_t fetchdat)
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 4 : 5);
     }
-    PREFETCH_RUN((cpu_mod == 3) ? 4 : 5, 2, rmdat, 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
+    PREFETCH_RUN((cpu_mod == 3) ? 4 : 5, 2, fetchdat, 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
     return cpu_state.abrt;
 }
 static int
@@ -410,7 +410,7 @@ opPOPW_a32(uint32_t fetchdat)
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 4 : 5);
     }
-    PREFETCH_RUN((cpu_mod == 3) ? 4 : 5, 2, rmdat, 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
+    PREFETCH_RUN((cpu_mod == 3) ? 4 : 5, 2, fetchdat, 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
     return cpu_state.abrt;
 }
 
@@ -454,7 +454,7 @@ opPOPL_a16(uint32_t fetchdat)
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 4 : 5);
     }
-    PREFETCH_RUN((cpu_mod == 3) ? 4 : 5, 2, rmdat, 0, 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
+    PREFETCH_RUN((cpu_mod == 3) ? 4 : 5, 2, fetchdat, 0, 1, 0, (cpu_mod == 3) ? 0 : 1, 0);
     return cpu_state.abrt;
 }
 static int
@@ -496,7 +496,7 @@ opPOPL_a32(uint32_t fetchdat)
     } else {
         CLOCK_CYCLES((cpu_mod == 3) ? 4 : 5);
     }
-    PREFETCH_RUN((cpu_mod == 3) ? 4 : 5, 2, rmdat, 0, 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
+    PREFETCH_RUN((cpu_mod == 3) ? 4 : 5, 2, fetchdat, 0, 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
     return cpu_state.abrt;
 }
 
@@ -525,15 +525,15 @@ opENTER_w(uint32_t fetchdat)
     if (cpu_state.abrt)
         return 1;
     /* The stack size picks SP or ESP, BP or EBP; the operand size the pushes */
-    frame_ptr = stack32 ? ESP : SP;
+    frame_ptr = cpu_stack32 ? ESP : SP;
 
     if (count > 0) {
         while (--count) {
-            if (stack32)
+            if (cpu_stack32)
                 EBP -= 2;
             else
                 BP -= 2;
-            tempw = readmemw(ss, stack32 ? EBP : BP);
+            tempw = readmemw(ss, cpu_stack32 ? EBP : BP);
             if (cpu_state.abrt) {
                 ESP = tempESP;
                 EBP = tempEBP;
@@ -568,7 +568,7 @@ opENTER_w(uint32_t fetchdat)
        ENTER, and Bochs; the 1999 book had the stack size pick it) */
     BP = frame_ptr;
 
-    if (stack32)
+    if (cpu_stack32)
         ESP -= offset;
     else
         SP -= offset;
@@ -604,15 +604,15 @@ opENTER_l(uint32_t fetchdat)
     if (cpu_state.abrt)
         return 1;
     /* The stack size picks SP or ESP, BP or EBP; the operand size the pushes */
-    frame_ptr = stack32 ? ESP : SP;
+    frame_ptr = cpu_stack32 ? ESP : SP;
 
     if (count > 0) {
         while (--count) {
-            if (stack32)
+            if (cpu_stack32)
                 EBP -= 4;
             else
                 BP -= 4;
-            templ = readmeml(ss, stack32 ? EBP : BP);
+            templ = readmeml(ss, cpu_stack32 ? EBP : BP);
             if (cpu_state.abrt) {
                 ESP = tempESP;
                 EBP = tempEBP;
@@ -647,7 +647,7 @@ opENTER_l(uint32_t fetchdat)
        ENTER, and Bochs; the 1999 book had the stack size pick it) */
     EBP = frame_ptr;
 
-    if (stack32)
+    if (cpu_stack32)
         ESP -= offset;
     else
         SP -= offset;
@@ -666,7 +666,7 @@ opLEAVE_w(UNUSED(uint32_t fetchdat))
     uint16_t temp;
 
     /* The stack size picks SP or ESP, the operand size the pop */
-    if (stack32)
+    if (cpu_stack32)
         ESP = EBP;
     else
         SP = BP;
@@ -688,7 +688,7 @@ opLEAVE_l(UNUSED(uint32_t fetchdat))
     uint32_t temp;
 
     /* The stack size picks SP or ESP, the operand size the pop */
-    if (stack32)
+    if (cpu_stack32)
         ESP = EBP;
     else
         SP = BP;
@@ -778,7 +778,7 @@ opPOP_SS_w(uint32_t fetchdat)
     PREFETCH_RUN(is486 ? 3 : 7, 1, -1, 0, 0, 1, 0, 0);
 
     cpu_state.oldpc  = cpu_state.pc;
-    cpu_state.op32   = use32;
+    cpu_state.op32   = cpu_use32;
     cpu_state.ssegs  = 0;
     cpu_state.ea_seg = &cpu_state.seg_ds;
     fetchdat         = fastreadl(cs + cpu_state.pc);
@@ -810,7 +810,7 @@ opPOP_SS_l(uint32_t fetchdat)
     PREFETCH_RUN(is486 ? 3 : 7, 1, -1, 0, 0, 1, 0, 0);
 
     cpu_state.oldpc  = cpu_state.pc;
-    cpu_state.op32   = use32;
+    cpu_state.op32   = cpu_use32;
     cpu_state.ssegs  = 0;
     cpu_state.ea_seg = &cpu_state.seg_ds;
     fetchdat         = fastreadl(cs + cpu_state.pc);

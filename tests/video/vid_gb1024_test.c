@@ -79,7 +79,7 @@ int       machine;
 int       ibm8514_active;
 uint64_t  VGACONST1;
 uint64_t  VGACONST2;
-cpu_state_t cpu_state;
+CPU_DEFINE_TEST_STUB();
 uint8_t   edatlookup[4][4];
 int       enable_overscan;
 int       disable_doubling;

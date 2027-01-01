@@ -8,54 +8,21 @@
 #include "../../src/codegen/codegen_block.c"
 
 /* What the two use from the CPU, platform and machine code */
-cpu_state_t  cpu_state;
-cpu_events_t cpu_events;
+CPU_DEFINE_TEST_STUB_INIT(._cpu_16bitbus = 1, ._is286 = 1, ._is486 = 1, ._cpu_use_exec = 1, ._timing_misaligned = 3);
 __thread int is_cpu_thread = 1;
-uint32_t     abrt_error;
-uint32_t     addr64;
-uint32_t     addr64a[8];
-uint8_t      ccr1;
-uint16_t     cpu_cur_status;
-uint32_t     cpu_features;
-int          cpl_override;
-int          cpl_override_wp_exempt;
-int          cpu_16bitbus = 1; /* the smaller page table, for a quick reset */
-int          cpu_block_end;
-int          cpu_cyrix_alignment;
 int          cpu_mem_prefetch_cycles;
 int          cpu_pc98_hooks;
 int          cpu_prefetch_cycles;
 int          cpu_rom_prefetch_cycles;
-int          cpu_use_exec = 1;
-uint32_t     cr2;
-uint32_t     cr3;
-uint32_t     cr4;
-int          is286 = 1;
-int          is386ex;
-int          is486 = 1;
-int          is6117;
-int          is_cxsmm;
 int          is_pcjr;
-int          isibm486;
 uint32_t     mem_size = 4096;
-uintptr_t    mmut_hit_r;
-uintptr_t    mmut_hit_r2;
-uint32_t     mmut_hit_r2_page;
-uint32_t     mmut_hit_r_page;
-uintptr_t    mmut_hit_w;
-uint32_t     mmut_hit_w_page;
-uint32_t     old_rammask;
-int          read_type;
-int          timing_misaligned = 3;
 uint64_t     tsc;
-int          unmask_a20_in_smm;
 
 static codeblock_t blocks[2];
 static uint32_t    block_hash[HASH_SIZE];
 codeblock_t       *codeblock      = blocks;
 uint32_t          *codeblock_hash = block_hash;
 int                codegen_in_recompile;
-int                codegen_record_faulted;
 #ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
 codegen_link_slot_t codegen_link_slots[BLOCK_SIZE][CODEGEN_LINK_SLOTS];
 #endif

@@ -2,11 +2,9 @@
  * boundaries. Execution and timer callbacks must advance one shared TSC. */
 #include "../../src/cpu/386.c"
 
-cpu_state_t     cpu_state;
+CPU_DEFINE_TEST_STUB();
 uint64_t        tsc;
-int             machine, is286, is386;
-CPU            *cpu_s;
-cpu_family_t   *cpu_f;
+int             machine;
 vga_window_t    vga_window;
 const machine_t machines[] = {
     { .internal_name = "pc9801vx",  .bus_flags = MACHINE_PC98 },

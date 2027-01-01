@@ -16,7 +16,7 @@ uint64_t    TIMER_USEC = 1;
 uint64_t    tsc;
 uint64_t    ISACONST;
 int         cpu_use_dynarec;
-cpu_state_t cpu_state;
+CPU_DEFINE_TEST_STUB();
 
 void  fatal(UNUSED(const char *fmt), ...) { abort(); }
 void  pclog(UNUSED(const char *fmt), ...) { }

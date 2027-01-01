@@ -32,51 +32,19 @@
   that we don't end up with an unnecessarily short block*/
 #define ABRT_EXPECTED 0x80
 
-extern uint8_t opcode;
-
 extern uint8_t flags_p;
 extern uint8_t znptable8[256];
 
-extern uint16_t  last_addr;
 extern uint16_t  zero;
-extern uint16_t  oldcs;
 extern uint16_t  lastcs;
 extern uint16_t  lastpc;
-extern uint16_t *mod1add[2][8];
 extern uint16_t  znptable16[65536];
 
-extern int pfq_pos;
-extern int trap;
-extern int codegen_flat_ss;
-extern int codegen_flat_ds;
-extern int codegen_wide_ss;
-extern int codegen_wide_ds;
-extern int codegen_flat_es;
-extern int timetolive;
 extern int keyboardtimer;
-extern int trap;
-extern int optype;
-extern int stack32;
-extern int oldcpl;
-extern int cpl_override;
-extern int nmi_enable;
-extern int oddeven;
-extern int inttype;
 
-extern uint32_t  use32;
-extern uint32_t  rmdat;
-extern uint32_t  easeg;
-extern uint32_t  oxpc;
 extern uint32_t  flags_zn;
-extern uint32_t  abrt_error;
-extern uint32_t  backupregs[16];
-extern uint32_t *mod1seg[8];
-extern uint32_t *eal_r;
-extern uint32_t *eal_w;
 
-extern int fpu_cycles;
-
-#define fetchdat  rmdat
+#define rmdat    (cpu_cur->_rmdat)
 
 #define setznp168 setznp16
 
@@ -104,19 +72,5 @@ extern int fpu_cycles;
     }
 
 extern void x86illegal(void);
-
-extern uint8_t rep_op;
-extern uint8_t is_smint;
-
-extern uint16_t io_port;
-extern uint32_t io_val;
-/* The size (1, 2 or 4) and direction of the last I/O cycle, for an SMM
-   header that reports it. */
-extern uint8_t  io_size;
-extern uint8_t  io_write;
-/* Set while an I/O cycle's handlers run, and once SMI# is asserted during
-   it: only then is the SMM header's I/O information about that cycle. */
-extern uint8_t  io_cycle;
-extern uint8_t  io_cycle_smi;
 
 #endif /*EMU_X86_H*/

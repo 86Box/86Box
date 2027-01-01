@@ -152,7 +152,7 @@ codegen_generate_reset(void)
 static uint32_t
 codegen_seg_null_gpf(uint32_t seg_nr)
 {
-    static x86seg *const segs[4] = { &cpu_state.seg_ds, &cpu_state.seg_es, &cpu_state.seg_fs, &cpu_state.seg_gs };
+    x86seg *const segs[4] = { &cpu_state.seg_ds, &cpu_state.seg_es, &cpu_state.seg_fs, &cpu_state.seg_gs };
 
     if (segs[seg_nr & 3]->null_sel) {
         x86gpf("Segment null", 0);
@@ -1424,11 +1424,11 @@ codegen_generate_call(uint8_t opcode, OpFn op, uint32_t fetchdat, uint32_t new_p
     int          opcode_shift       = 0;
     int          opcode_mask        = 0x3ff;
     uint32_t     recomp_opcode_mask = 0x1ff;
-    uint32_t     op_32              = use32;
+    uint32_t     op_32              = cpu_use32;
     int          over               = 0;
     int          test_modrm         = 1;
     int          pc_off             = 0;
-    int          in_lock            = 0;
+    int          has_lock           = 0;
     int          lock_illegal       = 0;
     int          is_fpu             = 0;
     uint32_t     next_pc            = 0;
@@ -1502,10 +1502,10 @@ codegen_generate_call(uint8_t opcode, OpFn op, uint32_t fetchdat, uint32_t new_p
                 break;
 
             case 0x66: /*Data size select*/
-                op_32 = ((use32 & 0x100) ^ 0x100) | (op_32 & 0x200);
+                op_32 = ((cpu_use32 & 0x100) ^ 0x100) | (op_32 & 0x200);
                 break;
             case 0x67: /*Address size select*/
-                op_32 = ((use32 & 0x200) ^ 0x200) | (op_32 & 0x100);
+                op_32 = ((cpu_use32 & 0x200) ^ 0x200) | (op_32 & 0x100);
                 break;
 
             case 0xd8:
@@ -1632,12 +1632,12 @@ codegen_generate_call(uint8_t opcode, OpFn op, uint32_t fetchdat, uint32_t new_p
                 break;
 
             case 0xf0: /*LOCK*/
-                if (!in_lock) {
+                if (!has_lock) {
                     lock_pc       = op_pc;
                     lock_cycles   = codegen_block_cycles;
                     lock_read_end = op_pc + 4;
                 }
-                in_lock         = 1;
+                has_lock         = 1;
                 break;
 
             case 0xf2: /*REPNE*/
@@ -1665,7 +1665,7 @@ codegen_generate_call(uint8_t opcode, OpFn op, uint32_t fetchdat, uint32_t new_p
           after 0F or an escape, whose op takes the byte from the fetch
           before. From a LOCK on, only if the LOCK is legal (below)*/
         if (!over && !fetch_walk_valid) {
-            if (!in_lock) {
+            if (!has_lock) {
                 fetch_walk_valid = codegen_fetch_reach(block, cs + op_pc, 4, &fetch_walk);
                 walk_cycles      = codegen_block_cycles;
             } else if (!lock_walk_valid) {
@@ -1677,7 +1677,7 @@ codegen_generate_call(uint8_t opcode, OpFn op, uint32_t fetchdat, uint32_t new_p
           0F or the escape, which fetchdat already holds (the loop's fetch, a
           prefix's read at it, or MOV SS's fetch of the instruction after
           it): they are not read again*/
-        if (in_lock && (op_pc != lock_pc)) {
+        if (has_lock && (op_pc != lock_pc)) {
             /*Past the LOCK's own read, opLOCK reads the byte after each
               prefix up to 14 bytes past the LOCK, the byte after a 0F it
               stops on, and the ModR/M of an opcode it can take: the prefix
@@ -1732,7 +1732,7 @@ generate_call:
     /*A LOCK the instruction can't take is #UD: leave it to the interpreter's.
       Its op looks for the opcode 14 bytes past the LOCK at most, and with
       more prefixes than that stops on one, which no LOCK applies to*/
-    if (in_lock) {
+    if (has_lock) {
         if (((over ? (op_pc - 2) : (op_pc - 1)) - lock_pc) > 14)
             lock_illegal = 1;
         else if (op_table == x86_dynarec_opcodes_0f)
@@ -1766,7 +1766,7 @@ generate_call:
       reads on to the opcode it applies to (14 bytes past it at most), and
       to the ModR/M of an opcode that can be locked, before its #UD (opLOCK);
       the prefixes after it fetch again only when it is legal*/
-    if (in_lock && !fetch_walk_valid) {
+    if (has_lock && !fetch_walk_valid) {
         const int      is_0f     = (op_table == x86_dynarec_opcodes_0f);
         const uint32_t chain_end = over ? (op_pc - 2) : (op_pc - 1);
         uint32_t       last      = lock_pc + 14;

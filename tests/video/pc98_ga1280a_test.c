@@ -17,7 +17,7 @@ static ga1280a_t *ga;
 
 mem_mapping_t *read_mapping[MEM_MAPPINGS_NO];
 mem_mapping_t *write_mapping[MEM_MAPPINGS_NO];
-cpu_state_t    cpu_state;
+CPU_DEFINE_TEST_STUB();
 monitor_t     *video_monitor_pending = &monitor;
 uint32_t       video_timing_generation;
 uint64_t       TIMER_USEC = 1;

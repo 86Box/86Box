@@ -380,7 +380,7 @@ opRET_w_imm(uint32_t fetchdat)
     ret = POP_W();
     if (cpu_state.abrt)
         return 1;
-    if (stack32)
+    if (cpu_stack32)
         ESP += offset;
     else
         SP += offset;
@@ -401,7 +401,7 @@ opRET_l_imm(uint32_t fetchdat)
     ret = POP_L();
     if (cpu_state.abrt)
         return 1;
-    if (stack32)
+    if (cpu_stack32)
         ESP += offset;
     else
         SP += offset;

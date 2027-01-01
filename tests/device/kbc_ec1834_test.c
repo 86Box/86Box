@@ -36,7 +36,7 @@ static int         imr_timing;
 uint64_t        TIMER_USEC = 1ULL << 32; /* one tick per microsecond */
 uint64_t        tsc;
 int             nmi_mask;
-int             hasfpu;
+CPU_DEFINE_TEST_STUB();
 uint32_t        mem_size = 640;
 int             gfxcard[GFXCARD_MAX] = { VID_INTERNAL };
 fdd_drive_t     drives[FDD_NUM];

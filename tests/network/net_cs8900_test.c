@@ -10,7 +10,7 @@
 #define MHZ      25
 #define NVR_FILE "net_cs8900_test_eeprom_cs8900a_1.nvr"
 
-cpu_state_t cpu_state;
+CPU_DEFINE_TEST_STUB();
 vga_window_t vga_window;
 int         cpu_use_dynarec = 1;
 uint64_t    tsc;

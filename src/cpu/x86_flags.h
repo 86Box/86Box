@@ -1,5 +1,3 @@
-extern int tempc;
-
 enum {
     FLAGS_UNKNOWN,
 
@@ -59,7 +57,7 @@ enum {
 };
 
 static __inline int
-ZF_SET(void)
+ZF_SET_cpu(x86_cpu_t * const cpu_cur)
 {
     switch (cpu_state.flags_op) {
         case FLAGS_ZN8:
@@ -109,6 +107,7 @@ ZF_SET(void)
 
     return 0;
 }
+#define ZF_SET() ZF_SET_cpu(cpu_cur)
 
 static __inline int
 NF_SET(void)
@@ -510,24 +509,27 @@ flags_res_valid(void)
     return 1;
 }
 
-static __inline void
-setznp8(uint8_t val)
+static __attribute__((always_inline)) __inline void
+setznp8_cpu(x86_cpu_t * const cpu_cur, uint8_t val)
 {
     cpu_state.flags_op  = FLAGS_ZN8;
     cpu_state.flags_res = val;
 }
-static __inline void
-setznp16(uint16_t val)
+#define setznp8(val) setznp8_cpu(cpu_cur, (val))
+static __attribute__((always_inline)) __inline void
+setznp16_cpu(x86_cpu_t * const cpu_cur, uint16_t val)
 {
     cpu_state.flags_op  = FLAGS_ZN16;
     cpu_state.flags_res = val;
 }
-static __inline void
-setznp32(uint32_t val)
+#define setznp16(val) setznp16_cpu(cpu_cur, (val))
+static __attribute__((always_inline)) __inline void
+setznp32_cpu(x86_cpu_t * const cpu_cur, uint32_t val)
 {
     cpu_state.flags_op  = FLAGS_ZN32;
     cpu_state.flags_res = val;
 }
+#define setznp32(val) setznp32_cpu(cpu_cur, (val))
 
 #define set_flags_shift(op, orig, shift, res) \
     cpu_state.flags_op  = op;                 \
@@ -539,30 +541,33 @@ setznp32(uint32_t val)
     cpu_state.flags_op  = op;     \
     cpu_state.flags_res = res;
 
-static __inline void
-setadd8(uint8_t a, uint8_t b)
+static __attribute__((always_inline)) __inline void
+setadd8_cpu(x86_cpu_t * const cpu_cur, uint8_t a, uint8_t b)
 {
     cpu_state.flags_op1 = a;
     cpu_state.flags_op2 = b;
     cpu_state.flags_res = (a + b) & 0xff;
     cpu_state.flags_op  = FLAGS_ADD8;
 }
-static __inline void
-setadd16(uint16_t a, uint16_t b)
+#define setadd8(a, b) setadd8_cpu(cpu_cur, (a), (b))
+static __attribute__((always_inline)) __inline void
+setadd16_cpu(x86_cpu_t * const cpu_cur, uint16_t a, uint16_t b)
 {
     cpu_state.flags_op1 = a;
     cpu_state.flags_op2 = b;
     cpu_state.flags_res = (a + b) & 0xffff;
     cpu_state.flags_op  = FLAGS_ADD16;
 }
-static __inline void
-setadd32(uint32_t a, uint32_t b)
+#define setadd16(a, b) setadd16_cpu(cpu_cur, (a), (b))
+static __attribute__((always_inline)) __inline void
+setadd32_cpu(x86_cpu_t * const cpu_cur, uint32_t a, uint32_t b)
 {
     cpu_state.flags_op1 = a;
     cpu_state.flags_op2 = b;
     cpu_state.flags_res = a + b;
     cpu_state.flags_op  = FLAGS_ADD32;
 }
+#define setadd32(a, b) setadd32_cpu(cpu_cur, (a), (b))
 static __inline void
 setadd8nc(uint8_t a, uint8_t b)
 {
@@ -591,30 +596,33 @@ setadd32nc(uint32_t a, uint32_t b)
     cpu_state.flags_op  = FLAGS_INC32;
 }
 
-static __inline void
-setsub8(uint8_t a, uint8_t b)
+static __attribute__((always_inline)) __inline void
+setsub8_cpu(x86_cpu_t * const cpu_cur, uint8_t a, uint8_t b)
 {
     cpu_state.flags_op1 = a;
     cpu_state.flags_op2 = b;
     cpu_state.flags_res = (a - b) & 0xff;
     cpu_state.flags_op  = FLAGS_SUB8;
 }
-static __inline void
-setsub16(uint16_t a, uint16_t b)
+#define setsub8(a, b) setsub8_cpu(cpu_cur, (a), (b))
+static __attribute__((always_inline)) __inline void
+setsub16_cpu(x86_cpu_t * const cpu_cur, uint16_t a, uint16_t b)
 {
     cpu_state.flags_op1 = a;
     cpu_state.flags_op2 = b;
     cpu_state.flags_res = (a - b) & 0xffff;
     cpu_state.flags_op  = FLAGS_SUB16;
 }
-static __inline void
-setsub32(uint32_t a, uint32_t b)
+#define setsub16(a, b) setsub16_cpu(cpu_cur, (a), (b))
+static __attribute__((always_inline)) __inline void
+setsub32_cpu(x86_cpu_t * const cpu_cur, uint32_t a, uint32_t b)
 {
     cpu_state.flags_op1 = a;
     cpu_state.flags_op2 = b;
     cpu_state.flags_res = a - b;
     cpu_state.flags_op  = FLAGS_SUB32;
 }
+#define setsub32(a, b) setsub32_cpu(cpu_cur, (a), (b))
 
 static __inline void
 setsub8nc(uint8_t a, uint8_t b)
@@ -644,55 +652,61 @@ setsub32nc(uint32_t a, uint32_t b)
     cpu_state.flags_op  = FLAGS_DEC32;
 }
 
-static __inline void
-setadc8(uint8_t a, uint8_t b)
+static __attribute__((always_inline)) __inline void
+setadc8_cpu(x86_cpu_t * const cpu_cur, uint8_t a, uint8_t b)
 {
     cpu_state.flags_op1 = a;
     cpu_state.flags_op2 = b;
-    cpu_state.flags_res = (a + b + tempc) & 0xff;
+    cpu_state.flags_res = (a + b + cpu_tempc) & 0xff;
     cpu_state.flags_op  = FLAGS_ADC8;
 }
-static __inline void
-setadc16(uint16_t a, uint16_t b)
+#define setadc8(a, b) setadc8_cpu(cpu_cur, (a), (b))
+static __attribute__((always_inline)) __inline void
+setadc16_cpu(x86_cpu_t * const cpu_cur, uint16_t a, uint16_t b)
 {
     cpu_state.flags_op1 = a;
     cpu_state.flags_op2 = b;
-    cpu_state.flags_res = (a + b + tempc) & 0xffff;
+    cpu_state.flags_res = (a + b + cpu_tempc) & 0xffff;
     cpu_state.flags_op  = FLAGS_ADC16;
 }
-static __inline void
-setadc32(uint32_t a, uint32_t b)
+#define setadc16(a, b) setadc16_cpu(cpu_cur, (a), (b))
+static __attribute__((always_inline)) __inline void
+setadc32_cpu(x86_cpu_t * const cpu_cur, uint32_t a, uint32_t b)
 {
     cpu_state.flags_op1 = a;
     cpu_state.flags_op2 = b;
-    cpu_state.flags_res = a + b + tempc;
+    cpu_state.flags_res = a + b + cpu_tempc;
     cpu_state.flags_op  = FLAGS_ADC32;
 }
+#define setadc32(a, b) setadc32_cpu(cpu_cur, (a), (b))
 
-static __inline void
-setsbc8(uint8_t a, uint8_t b)
+static __attribute__((always_inline)) __inline void
+setsbc8_cpu(x86_cpu_t * const cpu_cur, uint8_t a, uint8_t b)
 {
     cpu_state.flags_op1 = a;
     cpu_state.flags_op2 = b;
-    cpu_state.flags_res = (a - (b + tempc)) & 0xff;
+    cpu_state.flags_res = (a - (b + cpu_tempc)) & 0xff;
     cpu_state.flags_op  = FLAGS_SBC8;
 }
-static __inline void
-setsbc16(uint16_t a, uint16_t b)
+#define setsbc8(a, b) setsbc8_cpu(cpu_cur, (a), (b))
+static __attribute__((always_inline)) __inline void
+setsbc16_cpu(x86_cpu_t * const cpu_cur, uint16_t a, uint16_t b)
 {
     cpu_state.flags_op1 = a;
     cpu_state.flags_op2 = b;
-    cpu_state.flags_res = (a - (b + tempc)) & 0xffff;
+    cpu_state.flags_res = (a - (b + cpu_tempc)) & 0xffff;
     cpu_state.flags_op  = FLAGS_SBC16;
 }
-static __inline void
-setsbc32(uint32_t a, uint32_t b)
+#define setsbc16(a, b) setsbc16_cpu(cpu_cur, (a), (b))
+static __attribute__((always_inline)) __inline void
+setsbc32_cpu(x86_cpu_t * const cpu_cur, uint32_t a, uint32_t b)
 {
     cpu_state.flags_op1 = a;
     cpu_state.flags_op2 = b;
-    cpu_state.flags_res = a - (b + tempc);
+    cpu_state.flags_res = a - (b + cpu_tempc);
     cpu_state.flags_op  = FLAGS_SBC32;
 }
+#define setsbc32(a, b) setsbc32_cpu(cpu_cur, (a), (b))
 
 extern void cpu_386_flags_extract(void);
 extern void cpu_386_flags_rebuild(void);
