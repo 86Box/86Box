@@ -1,4 +1,4 @@
-/* PC-98 MS-DOS media import for the real PC-9801-27's fixed 33x256 layout.
+/* PC-98 MS-DOS media import for the current SASI BIOS's 33x256 layout.
  * Relocate complete FAT volumes, preserving their FATs, directories, file
  * contents and DOS installation. Only disk/partition geometry and the DOS
  * boot loader's physical-sector metadata change. No guest BIOS calls are

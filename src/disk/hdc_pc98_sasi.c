@@ -8,14 +8,12 @@
  *
  *          PC-9801-27 SASI hard disk interface - 86Box device.
  *
- *          The board is a C-BUS card carrying a 4 KiB BIOS ROM.  The
- *          PC-9801-27 decodes its disk BIOS in the D6000-D7FFF option-ROM
- *          area; the 4 KiB board ROM used by this implementation is mapped at
- *          D7000h.  Mapping it at D0000h, as an earlier version did, puts a
- *          valid expansion ROM in the wrong C-BUS option-ROM slot.
+ *          This implementation maps the 4 KiB placeholder BIOS at D7000h
+ *          in the D6000-D7FFF C-BUS option-ROM area. The image matches
+ *          the one used for the PC-9801F in MAME.
  *
  *          PC-98 native containers (.hdi, .nhd) are opened through
- *          src/disk/hdd_image.c.  The PC-9801-27 presents 256-byte SASI
+ *          src/disk/hdd_image.c.  The current BIOS uses 256-byte SASI
  *          logical blocks.  On 17x512 containers, the ROM's 33-block track
  *          leaves the upper half of physical sector 16 as padding.
  */

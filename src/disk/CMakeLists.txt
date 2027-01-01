@@ -49,14 +49,16 @@ add_library(hdd OBJECT
     hdc_ide_um8673f.c
     hdc_ide_w83769f.c
     hdd_audio.c
-    # NEC PC-9801-27 SASI & PC-98 onboard IDE interfaces
-    pc98_sasi.c
-    pc98_hdi_import.c
-    hdc_pc98_sasi.c
     hdc_ide_pc98.c
+    # SASI target shared by the Mindset and PC-9801-27
+    pc98_sasi.c
     # Mindset hard disk module
     hdc_mindset_sasi.c
 )
+
+if(DEV_BRANCH)
+    target_sources(hdd PRIVATE hdc_pc98_sasi.c pc98_hdi_import.c)
+endif()
 
 # QCOW2 compressed clusters use deflate or zstd. Both libraries are already
 # required by the CD-ROM image code (libchdr).
