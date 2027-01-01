@@ -205,6 +205,18 @@ recalc_ad1848_filter(const int playback_freq, void *priv)
         low_fir_ad1848_coef[n] /= gain;
 }
 
+/* The codec timer's unit in microseconds, by the crystal I8 selects. The
+   CS4231's are 9.969 and 9.92; a real UltraSound PnP counts in 9.928 us (244
+   periods of 24.576 MHz) and 9.915 us. */
+static double
+ad1848_timer_unit(const ad1848_t *ad1848)
+{
+    if (ad1848->type == AD1848_TYPE_INTERWAVE)
+        return (ad1848->regs[8] & 1) ? 9.915 : 9.928;
+
+    return (ad1848->regs[8] & 1) ? 9.92 : 9.969;
+}
+
 static double
 ad1848_get_default_freq(ad1848_t *ad1848)
 {
@@ -652,7 +664,14 @@ ad1848_write(uint16_t addr, uint8_t val, void *priv)
                         ad1848->adpcm_step_index[0] = ad1848->adpcm_step_index[1] = 0;
                         ad1848->rec_dma_ff = 0;
                         memset(ad1848->record_buffer, 0, sizeof(ad1848->record_buffer));
-                        if (ad1848_rec_latch(ad1848))
+                        /* The InterWave's ADC has its first sample a
+                           fraction of a period after the enable: on a real
+                           UltraSound PnP a record count of N interrupts
+                           N + 0.03 to N + 0.18 periods after it, and every
+                           N + 1 from there. */
+                        if (ad1848->type == AD1848_TYPE_INTERWAVE)
+                            timer_set_delay_u64(&ad1848->rec_timer_count, ad1848_rec_latch(ad1848) ? (ad1848_rec_latch(ad1848) >> 3) : TIMER_USEC);
+                        else if (ad1848_rec_latch(ad1848))
                             timer_set_delay_u64(&ad1848->rec_timer_count, ad1848_rec_latch(ad1848));
                         else
                             timer_set_delay_u64(&ad1848->rec_timer_count, TIMER_USEC);
@@ -705,7 +724,7 @@ ad1848_write(uint16_t addr, uint8_t val, void *priv)
                         if (val & 0x40) {
                             ad1848_log("Timer Enable\n");
                             ad1848_log("Timer value: %04X\n", ((ad1848->regs[21] << 8) + (ad1848->regs[20])));
-                            i8_timebase = (ad1848->regs[8] & 1) ? 9.92 : 9.969;
+                            i8_timebase = ad1848_timer_unit(ad1848);
                             ad1848->irq_timer_count = (ad1848->regs[21] << 8) + ad1848->regs[20];
                             timer_set_delay_u64(&ad1848->cs4231a_irq_timer, (i8_timebase * TIMER_USEC));
                         }
@@ -719,6 +738,9 @@ ad1848_write(uint16_t addr, uint8_t val, void *priv)
                 case 17:
                     if (val & 0x08)
                         ad1848->adpcm_predictor[0] = ad1848->adpcm_predictor[1] = 0;
+                    /* bit 2: the InterWave's variable frequency, at once */
+                    if (ad1848->type == AD1848_TYPE_INTERWAVE)
+                        updatefreq = 1;
                     break;
 
                 case 18 ... 19:
@@ -881,6 +903,8 @@ readonly_x:
                 case 29:
                     if ((ad1848->type != AD1848_TYPE_CS4232) && (ad1848->type != AD1848_TYPE_CS4236) && (ad1848->type != AD1848_TYPE_INTERWAVE))
                         goto readonly_i;
+                    if (ad1848->type == AD1848_TYPE_INTERWAVE)
+                        updatefreq = 1;
                     break;
 
                 case 30:
@@ -1154,6 +1178,15 @@ ad1848_record_own(ad1848_t *ad1848)
     }
 }
 
+/* Index bit 5 (transfer request disable) of the InterWave's codec holds DMA
+   while the interrupt bit is up: on a real UltraSound PnP the 8237's count
+   stands from the interrupt to the write to the status register. */
+static int
+ad1848_iw_dma_held(const ad1848_t *ad1848)
+{
+    return (ad1848->type == AD1848_TYPE_INTERWAVE) && ad1848->trd && (ad1848->status & 0x01);
+}
+
 /* A sample counter has run out: its interrupt. In its mode 3 the InterWave
    gives it only with the counter's enable in I17 (bit 6 for playback, bit 7
    for recording), as a real UltraSound PnP shows. */
@@ -1185,7 +1218,7 @@ ad1848_input_poll(void *priv)
     else
         timer_advance_u64(&ad1848->rec_timer_count, TIMER_USEC * 1000);
 
-    if (ad1848->rec_enable) {
+    if (ad1848->rec_enable && !ad1848_iw_dma_held(ad1848)) {
         const int diff = (int) (int16_t) (ad1848->record_pos_write_mic - ad1848->record_pos_read);
         if ((diff <= 0) || (diff > AD1848_REC_MAX_MARGIN))
             ad1848_record_resync(ad1848);
@@ -1534,6 +1567,9 @@ ad1848_poll(void *priv)
 
     ad1848_update(ad1848);
 
+    if (ad1848->enable && ad1848_iw_dma_held(ad1848))
+        return;
+
     if (ad1848->enable) {
         int32_t temp;
 
@@ -1637,12 +1673,13 @@ cs4231a_irq_poll(void *priv)
 {
     ad1848_t *ad1848 = (ad1848_t *) priv;
 
-    timer_advance_u64(&ad1848->cs4231a_irq_timer, (((ad1848->regs[8] & 1) ? 9.92 : 9.969) * TIMER_USEC));
+    timer_advance_u64(&ad1848->cs4231a_irq_timer, (ad1848_timer_unit(ad1848) * TIMER_USEC));
     ad1848->irq_timer_count--;
 
     if (ad1848->irq_timer_count < 0) {
         ad1848_log("Firing timer IRQ\n");
-        ad1848_irq(ad1848, 1);
+        /* the InterWave's interrupt enable (I10 bit 1) gates the line */
+        ad1848_irq(ad1848, (ad1848->type != AD1848_TYPE_INTERWAVE) || (ad1848->regs[10] & 0x02));
         ad1848_log("Setting timer interrupt bit in I24\n");
         ad1848->regs[24] |= 0x40;
         ad1848_log("Setting global interrupt bit in Status\n");

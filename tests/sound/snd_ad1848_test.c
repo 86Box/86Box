@@ -73,10 +73,13 @@ picint_common(UNUSED(uint16_t num), UNUSED(int level), int set, UNUSED(uint8_t *
 static int      test_dma_byte = DMA_NODATA;
 static uint16_t test_dma_got[4];
 static int      test_dma_count;
+static int      test_dma_reads;
 
 int
 dma_channel_read(UNUSED(int channel))
 {
+    test_dma_reads++;
+
     return test_dma_byte;
 }
 
@@ -764,12 +767,166 @@ interwave_counters(void)
     put_back();
 }
 
+static pc_timer_t test_idle_timer;
+
+/* Runs the timers for the given time. */
+static void
+run_us(const double us)
+{
+    const uint64_t end = tsc + (uint64_t) (us * (double) (TIMER_USEC >> 32));
+
+    while (timer_target <= end) {
+        tsc = timer_target;
+        timer_process();
+    }
+    tsc = end;
+}
+
+/* The microseconds from the codec timer's enable (I16 bit 6) with the count
+   given to its interrupt (I24 bit 6), looked for every microsecond. */
+static int
+timer_irq_us(const int count, const int crystal)
+{
+    int us = 0;
+
+    set_mode(2);
+    wr(8, crystal, 1);
+    wr(16, 0x00, 0);
+    wr(24, 0x00, 0);
+    wr(20, count & 0xff, 0);
+    wr(21, count >> 8, 0);
+    wr(16, 0x40, 0);
+    while (!(rd(24, 0) & 0x40) && (us < 50000)) {
+        run_us(1.0);
+        us++;
+    }
+    wr(16, 0x00, 0);
+    wr(24, 0x00, 0);
+    wr(8, 0x00, 1);
+
+    return us;
+}
+
+/* The samples DMA playback takes in 100 ms. */
+static int
+samples_in_100ms(void)
+{
+    test_dma_reads = 0;
+    run_us(100000.0);
+
+    return test_dma_reads;
+}
+
+/* What else runs in time on the card: index bit 5, the timer's unit and the
+   variable frequency of mode 3. */
+static void
+interwave_timing(void)
+{
+    put_back();
+
+    /* Index bit 5 (transfer request disable): DMA stands from the interrupt
+       to the write to the status register. Without the bit it goes on. */
+    for (int trd = 0; trd < 2; trd++) {
+        set_mode(2);
+        wr(8, 0x00, 1);
+        wr(9, 0x04, 1);
+        wr(10, 0x02, 0);
+        wr(15, 3, 0);
+        wr(14, 0, 0);
+        ad1848_write(2, 0x00, &codec);
+        wr(9, 0x05, 0);
+        ad1848_write(0, trd ? 0x2b : 0x0b, &codec);
+        test_dma_byte  = 0x80;
+        test_dma_reads = 0;
+        for (int n = 0; n < 4; n++)
+            ad1848_poll(&codec);
+        CHECK((test_dma_reads == 4) && (ad1848_read(2, &codec) & 0x01));
+        for (int n = 0; n < 10; n++)
+            ad1848_poll(&codec);
+        CHECK(test_dma_reads == (trd ? 4 : 14));
+        ad1848_write(2, 0x00, &codec);
+        test_dma_reads = 0;
+        for (int n = 0; n < 3; n++)
+            ad1848_poll(&codec);
+        CHECK(test_dma_reads == 3);
+        test_dma_byte = DMA_NODATA;
+        wr(9, 0x04, 0);
+        wr(10, 0x00, 0);
+        ad1848_write(2, 0x00, &codec);
+    }
+
+    /* The timer: a count of N is N + 1 units of 9.928 us with the 24.576 MHz
+       crystal (244 of its periods) and of 9.915 us with the 16.9344 MHz one.
+       The card: 9.93 ms and 9.92 ms for a count of 999. */
+    CHECK(abs(timer_irq_us(999, 0) - 9928) <= 2);
+    CHECK(abs(timer_irq_us(999, 1) - 9915) <= 2);
+    CHECK(abs(timer_irq_us(99, 0) - 993) <= 2);
+    CHECK(abs(timer_irq_us(9, 0) - 99) <= 2);
+
+    /* Recording at 8 kHz with a count of 149: the first interrupt 149.03 to
+       149.18 periods after the enable on the card (18,629 to 18,648 us),
+       the next ones 150 periods apart (18,752 us). */
+    set_mode(2);
+    wr(8, 0x00, 1);
+    wr(28, 0x00, 1);
+    wr(9, 0x04, 1);
+    wr(31, 149, 0);
+    wr(30, 0, 0);
+    ad1848_write(2, 0x00, &codec);
+    wr(9, 0x06, 0);
+    for (int n = 0; n < 2; n++) {
+        int us = 0;
+
+        while (!(ad1848_read(2, &codec) & 0x01) && (us < 40000)) {
+            run_us(5.0);
+            us += 5;
+        }
+        ad1848_write(2, 0x00, &codec);
+        if (n == 0)
+            CHECK((us >= 18625) && (us <= 18655));
+        else
+            CHECK((us >= 18745) && (us <= 18760));
+    }
+    wr(9, 0x04, 0);
+    ad1848_write(2, 0x00, &codec);
+
+    /* The variable frequency (mode 3, I17 bit 2): the crystal over 16 x (48 +
+       I29), from the write on, with no write to I8 needed. The card plays at
+       it within 0.15 %. With the bit clear I29 does nothing. */
+    set_mode(3);
+    wr(17, 0x02, 0);
+    wr(8, 0x00, 1); /* 8 kHz */
+    wr(9, 0x04, 1);
+    wr(15, 0xff, 0);
+    wr(14, 0xff, 0);
+    test_dma_byte = 0x80;
+    wr(9, 0x05, 0);
+    CHECK(abs(samples_in_100ms() - 800) <= 2);
+    wr(29, 0x00, 0);
+    CHECK(abs(samples_in_100ms() - 800) <= 2);
+    wr(17, 0x06, 0); /* 24.576 MHz / (16 x 48) = 32 kHz */
+    CHECK(abs(samples_in_100ms() - 3200) <= 8);
+    wr(29, 0x30, 0); /* 16 kHz */
+    CHECK(abs(samples_in_100ms() - 1600) <= 4);
+    wr(29, 0xff, 0); /* 5069 Hz */
+    CHECK(abs(samples_in_100ms() - 507) <= 2);
+    wr(17, 0x02, 0);
+    CHECK(abs(samples_in_100ms() - 800) <= 2);
+    test_dma_byte = DMA_NODATA;
+    wr(9, 0x04, 0);
+    ad1848_write(2, 0x00, &codec);
+    put_back();
+}
+
 int
 main(void)
 {
     /* 100 timer units to the microsecond */
     TIMER_USEC = 100ULL << 32;
     timer_init();
+    /* the timer list wants a second timer behind the one that runs out */
+    timer_add(&test_idle_timer, NULL, NULL, 0);
+    timer_on_auto(&test_idle_timer, 3600000000.0);
 
     ad1848_init(&codec, AD1848_TYPE_INTERWAVE);
 
@@ -779,6 +936,7 @@ main(void)
     interwave_formats();
     interwave_recording();
     interwave_counters();
+    interwave_timing();
 
     printf("%u checks, %u failures\n", checks, failures);
 
