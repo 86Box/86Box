@@ -3569,10 +3569,14 @@ gus_gf1_ramp_frame(const gus_t *gus, const int d)
 /* The volume is 12 bits with 10 bits below them (rcur); keep says which of
    those the chip has. The GF1 keeps the new volume in its 12 bits before it
    compares it with the ramp's end (gf1.v): a step past the end of the range
-   comes back in at the other end, and the ramp runs on (wraps). The
-   InterWave takes such a step as the end of the ramp: AMD's PLAY.EXE and
-   the module player of Gravis' Windows drivers run a voice's ramp down to a
-   start of 00h and wait for it to stop. */
+   comes back in at the other end, and the ramp runs on (wraps): on a real
+   UltraSound (board 3.7) a ramp down from FC0h to a start of 00h in steps
+   of 63 reads 03Fh, 000h, FC1h, F82h and never stops. The InterWave takes
+   such a step as the end of the ramp: on a real UltraSound PnP, in both
+   modes, the same ramp stops on 000h, one from 050h at rate 7Fh on 001h,
+   and one up from FE0h to an end of FFh on FEFh. AMD's PLAY.EXE and the
+   module player of Gravis' Windows drivers fade a voice out like that and
+   wait for the ramp to stop. */
 static inline __attribute__((always_inline)) int
 gus_step_ramp(gus_t *gus, const int d, const int inc, const int keep, const int wraps)
 {

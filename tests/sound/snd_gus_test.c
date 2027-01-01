@@ -1783,9 +1783,9 @@ interwave_voices(void)
        passes its start or end, where the GF1's runs on from the other end
        of the range. AMD's PLAY.EXE and the module player of Gravis' Windows
        drivers fade a voice out from FC0h to a start of 00h in steps of 63,
-       which lands on 0, and wait for the ramp to stop. (Where the volume
-       stands after a step that does not land on the end follows the ramp
-       above; that is not measured on a card at the ends of the range.) */
+       which lands on 0, and wait for the ramp to stop. A real UltraSound
+       PnP at rate 7Fh (63 in 8 frames), start 00h and end FFh: down from
+       FC0h it stops on 000h, down from 050h on 001h, up from FE0h on FEFh. */
     reg8(0x07, 0x00);
     reg8(0x08, 0xff);
     reg16(0x09, 0xfc0 << 4);
@@ -1794,16 +1794,22 @@ interwave_voices(void)
     run_frames(70);
     CHECK(rd8(0x0d) == 0x41);
     CHECK(volume() == 0x000);
+    reg16(0x09, 0xfc0 << 4);
+    reg8(0x06, 0x7f);
+    reg8(0x0d, 0x40);
+    run_frames(530);
+    CHECK(rd8(0x0d) == 0x41);
+    CHECK(volume() == 0x000);
     reg16(0x09, 0x050 << 4);
     reg8(0x0d, 0x40);
-    run_frames(10);
+    run_frames(20);
     CHECK(rd8(0x0d) == 0x41);
-    CHECK(volume() == 0x011);
+    CHECK(volume() == 0x001);
     reg16(0x09, 0xfe0 << 4);
     reg8(0x0d, 0x00);
     run_frames(10);
     CHECK(rd8(0x0d) == 0x01);
-    CHECK(volume() == 0xfe0);
+    CHECK(volume() == 0xfef);
     reg8(0x07, 0x10);
     reg8(0x08, 0x15);
 
