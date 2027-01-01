@@ -1371,6 +1371,11 @@ codegen_FP_CONTROL_SET(codeblock_t *block, uop_t *uop)
         host_x86_AND32_REG_IMM(block, REG_ESI, ~0x6000);
         host_x86_OR32_REG_REG(block, REG_ECX, REG_ESI);
         host_x86_MOV32_ABS_REG(block, &cpu_state.new_fp_control, REG_ECX);
+        /*and the mask that belongs to it*/
+        host_x86_SHR32_IMM(block, REG_ECX, 13);
+        host_x86_AND32_REG_IMM(block, REG_ECX, 3);
+        host_x86_MOV64_REG_TABLE_INDEX(block, REG_RCX, REG_RSI, (void *) codegen_round_rc_masks, REG_RCX);
+        host_x86_MOV64_ABS_REG(block, &cpu_state.round_rc_mask, REG_RCX);
         host_x86_MOV32_ABS_IMM(block, &fpu_ferr, 0);
         host_x86_MOV32_ABS_IMM(block, &fpu_ignne, 0);
     }
@@ -1462,34 +1467,83 @@ codegen_FADD(codeblock_t *block, uop_t *uop)
 #    endif
     return 0;
 }
+static void codegen_round_rc_s(codeblock_t *block, uop_t *uop, int reg);
+
 /*Add in the control word's directed RC and round to single in that same RC
   before restoring MXCSR. Directed rounding is idempotent across precisions,
   so ADDSD followed by CVTSD2SS in new_fp_control gives the exact single
   result with no double rounding. Rounding to nearest before narrowing (or
   restoring old_fp_control before CVTSD2SS) misrounds non-midpoint sums such
   as ATI3DRAE.DLL's 2.0f + 0.99999994f bias trick for Z (0x403FFFFF -> 3.0f,
-  << 10 = 0).*/
+  << 10 = 0).
+  Loading the MXCSR holds up all before it (4% of Quake), so this only for a
+  sum that is not exact. An exact one, which s - a == b and s - b == a show,
+  is the same in every RC, but for RC down, where x - x is -0.*/
 static int
 codegen_FADD_RC_S(codeblock_t *block, uop_t *uop)
 {
-    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
-    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
-    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
-    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
-    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
-    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+    int      dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int      src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int      src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int      dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int      src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int      src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+    uint8_t *inexact[3];
+    uint8_t *done;
 
     if (REG_IS_D(dest_size) && REG_IS_D(src_size_a) && REG_IS_D(src_size_b)) {
+        codegen_alloc(block, 128); /*for the short jumps*/
+        host_x86_MOVQ_XREG_XREG(block, REG_XMM_TEMP, src_reg_a);
+        host_x86_ADDSD_XREG_XREG(block, REG_XMM_TEMP, src_reg_b);
+        host_x86_MOVQ_REG_XREG(block, REG_RCX, REG_XMM_TEMP);
+        host_x86_SUBSD_XREG_XREG(block, REG_XMM_TEMP, src_reg_a);
+        host_x86_COMISD_XREG_XREG(block, REG_XMM_TEMP, src_reg_b);
+        inexact[0] = host_x86_JNZ_short(block);
+        host_x86_MOVQ_XREG_REG(block, REG_XMM_TEMP, REG_RCX);
+        host_x86_SUBSD_XREG_XREG(block, REG_XMM_TEMP, src_reg_b);
+        host_x86_COMISD_XREG_XREG(block, REG_XMM_TEMP, src_reg_a);
+        inexact[1] = host_x86_JNZ_short(block);
+        host_x86_MOV32_REG_ABS(block, REG_ESI, &cpu_state.new_fp_control);
+        host_x86_CMP32_REG_IMM(block, REG_ESI, cpu_state.old_fp_control | 0x2000);
+        inexact[2] = host_x86_JZ_short(block);
+        host_x86_MOVQ_XREG_REG(block, dest_reg, REG_RCX);
+        done = host_x86_JMP_short(block);
+
+        for (int c = 0; c < 3; c++)
+            *inexact[c] = (uint8_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) inexact[c]) - 1;
         host_x86_LDMXCSR(block, &cpu_state.new_fp_control);
         host_x86_MOVQ_XREG_XREG(block, REG_XMM_TEMP, src_reg_a);
         host_x86_ADDSD_XREG_XREG(block, REG_XMM_TEMP, src_reg_b);
         host_x86_CVTSD2SS_XREG_XREG(block, REG_XMM_TEMP, REG_XMM_TEMP);
         host_x86_LDMXCSR(block, &cpu_state.old_fp_control);
         host_x86_CVTSS2SD_XREG_XREG(block, dest_reg, REG_XMM_TEMP);
+
+        *done = (uint8_t) ((uintptr_t) &block_write_data[block_pos] - (uintptr_t) done) - 1;
+        codegen_round_rc_s(block, uop, dest_reg); /*leaves a single as it is*/
     }
 #    ifdef RECOMPILER_DEBUG
     else
         fatal("codegen_FADD_RC_S %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
+#    endif
+    return 0;
+}
+
+static int
+codegen_FROUND_RC_S(codeblock_t *block, uop_t *uop)
+{
+    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+
+    if (REG_IS_D(dest_size) && REG_IS_D(src_size_a)) {
+        if (dest_reg != src_reg_a)
+            host_x86_MOVQ_XREG_XREG(block, dest_reg, src_reg_a);
+        codegen_round_rc_s(block, uop, dest_reg);
+    }
+#    ifdef RECOMPILER_DEBUG
+    else
+        fatal("codegen_FROUND_RC_S %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
 #    endif
     return 0;
 }
@@ -1955,6 +2009,12 @@ codegen_mem_slow(codeblock_t *block, const mem_slow_t *slow)
     if (slow->misaligned_p)
         jump_here(slow->misaligned_p);
     jump_here(slow->miss_p);
+    if (slow->rout == codegen_round_rc_rout) { /*no access: codegen_round_rc_s()*/
+        host_x86_MOVQ_XREG_XREG(block, REG_XMM_TEMP, slow->dest_reg);
+        host_x86_CALL(block, slow->rout);
+        host_x86_MOVQ_XREG_XREG(block, slow->dest_reg, REG_XMM_TEMP);
+        return;
+    }
     /*An access with a limit test left to make calls the routine behind it.
       Otherwise a byte, word or long store goes straight to its routine's
       entry behind the writelookup2 test, which the block has just done*/
@@ -2035,6 +2095,28 @@ codegen_mem_slow_emit(codeblock_t *block)
     }
     codegen_lazy_site = NULL;
     nr_mem_slow       = 0;
+}
+
+/*Round reg to single in the control word's directed RC.
+  Toward zero the double cut to a single's 24 bits is the result if it is a
+  single, as then no other lies between the two; round_rc_mask makes the cut.
+  In the other modes it cuts nothing, and what is a single already is right.
+  The rest, and a NaN, goes to the routine. Not by the RC of the time it is
+  compiled: the block runs in all three modes.*/
+static void
+codegen_round_rc_s(codeblock_t *block, uop_t *uop, int reg)
+{
+    uint32_t *not_single;
+    uint32_t *nan;
+
+    host_x86_MOVQ_XREG_ABS(block, REG_XMM_TEMP, &cpu_state.round_rc_mask);
+    host_x86_PAND_XREG_XREG(block, reg, REG_XMM_TEMP);
+    host_x86_CVTSD2SS_XREG_XREG(block, REG_XMM_TEMP, reg);
+    host_x86_CVTSS2SD_XREG_XREG(block, REG_XMM_TEMP, REG_XMM_TEMP);
+    host_x86_COMISD_XREG_XREG(block, REG_XMM_TEMP, reg);
+    not_single = host_x86_JNZ_long(block);
+    nan        = host_x86_JP_long(block);
+    codegen_mem_slow_add(block, uop, not_single, nan, 0, reg, 0, codegen_round_rc_rout);
 }
 
 static void
@@ -5173,6 +5255,10 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_FROUND_S &
         UOP_MASK]
     = codegen_FROUND_S,
+
+    [UOP_FROUND_RC_S &
+        UOP_MASK]
+    = codegen_FROUND_RC_S,
     [UOP_FTST &
         UOP_MASK]
     = codegen_FTST,

@@ -1199,6 +1199,63 @@ codegen_FROUND_S(codeblock_t *block, uop_t *uop)
 
     return 0;
 }
+static double
+codegen_round_rc_s(double x)
+{
+    return x87_round_s_rc(x, (cpu_state.new_fp_control >> 3) & 3);
+}
+/*REG_V_TEMP = src_reg (not REG_V_TEMP) with the 29 low bits rounded off in
+  the directed mode rc: cut, or away from zero with RC down and a negative
+  value or RC up and a positive one. EQ if rc is still the control word's RC
+  and the value a single: no other lies between it and src_reg then, so it is
+  x87_round_s_rc()'s result. Not so for a NaN. Changes V1.*/
+static void
+codegen_round_low_29(codeblock_t *block, int src_reg, int rc)
+{
+    if (rc == X87_ROUNDING_CHOP)
+        host_arm64_USHR_V2D(block, REG_V_TEMP, src_reg, 29);
+    else {
+        if (rc == X87_ROUNDING_UP)
+            host_arm64_FNEG_D(block, REG_V_TEMP, src_reg);
+        host_arm64_SSHR_V2D(block, REG_V_TEMP, (rc == X87_ROUNDING_UP) ? REG_V_TEMP : src_reg, 63);
+        host_arm64_USHR_V2D(block, REG_V_TEMP, REG_V_TEMP, 35); /*0x1fffffff or 0*/
+        host_arm64_ADD_D(block, REG_V_TEMP, REG_V_TEMP, src_reg);
+        host_arm64_USHR_V2D(block, REG_V_TEMP, REG_V_TEMP, 29);
+    }
+    host_arm64_SHL_V2D(block, REG_V_TEMP, REG_V_TEMP, 29);
+    host_arm64_FCVT_S_D(block, REG_V1, REG_V_TEMP);
+    host_arm64_FCVT_D_S(block, REG_V1, REG_V1);
+    host_arm64_LDR_IMM_W(block, REG_TEMP, REG_CPUSTATE, (uintptr_t) &cpu_state.new_fp_control - (uintptr_t) &cpu_state);
+    host_arm64_CMP_IMM(block, REG_TEMP, rc << 3);
+    host_arm64_FCCMP_D_EQ(block, REG_V1, REG_V_TEMP, 0);
+}
+/*Round to single in the control word's directed RC, inline in the one it was
+  compiled with; in another, out of the single's range, and a NaN, by a call*/
+static int
+codegen_FROUND_RC_S(codeblock_t *block, uop_t *uop)
+{
+    int       dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int       src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int       dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int       src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    uint32_t *done;
+
+    if (REG_IS_D(dest_size) && REG_IS_D(src_size_a)) {
+        /*The short branch stays within one allocator block*/
+        codegen_alloc(block, 88);
+        codegen_round_low_29(block, src_reg_a, uop->imm_data);
+        if (uop->imm_data != X87_ROUNDING_CHOP)
+            host_arm64_FCCMP_D_EQ(block, src_reg_a, src_reg_a, 0);
+        done = host_arm64_BEQ_SHORT_(block);
+        host_arm64_FMOV_D_D(block, REG_V0, src_reg_a);
+        host_arm64_call(block, codegen_round_rc_s); /*in REG_V_TEMP*/
+        host_arm64_short_branch_set_offset(done, &block_write_data[block_pos]);
+        host_arm64_FMOV_D_D(block, dest_reg, REG_V_TEMP);
+    } else
+        fatal("codegen_FROUND_RC_S %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real);
+
+    return 0;
+}
 static int
 codegen_FTST(codeblock_t *block, uop_t *uop)
 {
@@ -1251,23 +1308,37 @@ codegen_add_rc_s(double a, double b)
 /*Add and narrow to single in the control word's directed RC (x87_add_rc,
   x87_round_s_rc). Directed rounding is idempotent across precisions, so no
   double rounding occurs; narrowing in round-to-nearest misrounds any
-  non-exact single sum.*/
+  non-exact single sum. A sum that is exact as a double (taking either operand
+  off gives the other) rounds as codegen_FROUND_RC_S. Not with RC down, where
+  a zero sum can be -0.*/
 static int
 codegen_FADD_RC_S(codeblock_t *block, uop_t *uop)
 {
-    int dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
-    int src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
-    int src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
-    int dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
-    int src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
-    int src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+    int       dest_reg   = HOST_REG_GET(uop->dest_reg_a_real);
+    int       src_reg_a  = HOST_REG_GET(uop->src_reg_a_real);
+    int       src_reg_b  = HOST_REG_GET(uop->src_reg_b_real);
+    int       dest_size  = IREG_GET_SIZE(uop->dest_reg_a_real);
+    int       src_size_a = IREG_GET_SIZE(uop->src_reg_a_real);
+    int       src_size_b = IREG_GET_SIZE(uop->src_reg_b_real);
+    uint32_t *done       = NULL;
 
     if (REG_IS_D(dest_size) && REG_IS_D(src_size_a) && REG_IS_D(src_size_b)) {
+        codegen_alloc(block, 108); /*for the short branch*/
+        if (uop->imm_data != X87_ROUNDING_DOWN) {
+            host_arm64_FADD_D(block, REG_V2, src_reg_a, src_reg_b);
+            codegen_round_low_29(block, REG_V2, uop->imm_data);
+            host_arm64_FSUB_D(block, REG_V1, REG_V2, src_reg_a);
+            host_arm64_FCCMP_D_EQ(block, REG_V1, src_reg_b, 0);
+            host_arm64_FSUB_D(block, REG_V1, REG_V2, src_reg_b);
+            host_arm64_FCCMP_D_EQ(block, REG_V1, src_reg_a, 0);
+            done = host_arm64_BEQ_SHORT_(block);
+        }
         host_arm64_FMOV_D_D(block, REG_V0, src_reg_a);
         host_arm64_FMOV_D_D(block, REG_V1, src_reg_b);
         host_arm64_call(block, codegen_add_rc_s); /*in REG_V_TEMP*/
-        if (dest_reg != REG_V_TEMP)
-            host_arm64_FMOV_D_D(block, dest_reg, REG_V_TEMP);
+        if (done)
+            host_arm64_short_branch_set_offset(done, &block_write_data[block_pos]);
+        host_arm64_FMOV_D_D(block, dest_reg, REG_V_TEMP);
     } else
         fatal("codegen_FADD_RC_S %02x %02x %02x\n", uop->dest_reg_a_real, uop->src_reg_a_real, uop->src_reg_b_real);
 
@@ -5312,6 +5383,10 @@ const uOpFn uop_handlers[UOP_MAX] = {
     [UOP_FROUND_S &
         UOP_MASK]
     = codegen_FROUND_S,
+
+    [UOP_FROUND_RC_S &
+        UOP_MASK]
+    = codegen_FROUND_RC_S,
     [UOP_FTST &
         UOP_MASK]
     = codegen_FTST,

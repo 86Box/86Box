@@ -21,6 +21,7 @@
 #include "x86seg.h"
 #include "x87_sf.h"
 #include "x87.h"
+#include "x87_add_rc.h"
 #include <86box/io.h>
 #include <86box/mem.h>
 #include <86box/nmi.h>
@@ -525,7 +526,7 @@ x87_dyn_fdiv(uint32_t imm)
     if (x87_legacy_divide(dst, num, den, flags))
         return 1;
     if (!(cpu_state.npxc & 0x300))
-        *dst = (double) (float) *dst;
+        *dst = x87_round_s_rc(*dst, (cpu_state.npxc >> 10) & 3);
     cpu_state.tag[(cpu_state.TOP + dest) & 7] = TAG_VALID;
     return 0;
 }

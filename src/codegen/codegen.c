@@ -1240,11 +1240,11 @@ codegen_fpu_rc_nearest(ir_data_t *ir)
     return 1;
 }
 
-/* As codegen_fpu_rc_nearest(), for an instruction whose interpreted form
-   gives the round to nearest result whatever RC says: FSUB, FSUBR, FMUL,
-   FADD of two registers, FSQRT and FST m32 (x87_ops_arith.h,
-   x87_ops_loadstore.h). Compiling it under a directed RC then changes
-   nothing a guest can see, and keeps a game that renders with RC set to
+/* As codegen_fpu_rc_nearest(), for an instruction that compiles under a
+   directed RC too: FST m32, which rounds to nearest whatever RC says, and
+   FSUB, FSUBR, FMUL, FADD of two registers and FSQRT, which look at RC only
+   to round to single (uop_FROUND_PC), as interpreted (x87_ops_arith.h,
+   x87_ops_loadstore.h). This keeps a game that renders with RC set to
    chop or up (Quake) out of the interpreter. Never returns 0.
    With RC other than nearest its check holds both classes to what they
    are now, PC24 and RC_NZ, not which of the directed modes it is: an
