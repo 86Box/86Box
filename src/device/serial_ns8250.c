@@ -337,9 +337,8 @@ write_fifo(serial_t *dev, uint8_t dat)
 static void
 serial_receive_loopback_break(serial_t *dev)
 {
-    /* In diagnostic loopback the transmitter feeds the receiver internally.
-       Asserting Break therefore receives a zero character with the parity,
-       framing, and break-error indications set. */
+    /* In diagnostic loopback a break delivers a zero character with
+       the stop bit and any parity bit held low. */
     if (dev->fifo_enabled)
         fifo_write_evt(0x00, dev->rcvr_fifo);
     else {
@@ -350,7 +349,10 @@ serial_receive_loopback_break(serial_t *dev)
         dev->int_status |= SERIAL_INT_RECEIVE;
     }
 
-    dev->lsr |= 0x1c;
+    dev->lsr |= 0x18; /* Break and framing error. */
+    /* For zero data only odd and mark parity expect a one. */
+    if ((dev->lcr & 0x18) == 0x08)
+        dev->lsr |= 0x04;
     dev->int_status |= SERIAL_INT_LSR;
     serial_update_ints(dev);
 }
@@ -370,9 +372,11 @@ serial_write_fifo(serial_t *dev, uint8_t dat)
 void
 serial_transmit(serial_t *dev, uint8_t val)
 {
-    if (dev->mctrl & 0x10)
-        write_fifo(dev, val);
-    else if ((dev->ep.be != NULL) && (dev->ep.be->write_byte != NULL))
+    if (dev->mctrl & 0x10) {
+        const unsigned int data_bits = 5 + (dev->lcr & 0x03);
+
+        write_fifo(dev, val & ((1u << data_bits) - 1));
+    } else if ((dev->ep.be != NULL) && (dev->ep.be->write_byte != NULL))
         dev->ep.be->write_byte(dev->ep.be->priv, val);
 }
 
