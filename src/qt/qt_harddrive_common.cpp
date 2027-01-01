@@ -208,7 +208,7 @@ Harddrives::populateSpeeds(QAbstractItemModel *model, SettingsCompleter *sc, int
         model->setData(model->index(r, 0), QObject::tr(hdd_preset_getname(presetIdx)).append(presetCHS));
         model->setData(model->index(r, 0), presetIdx, Qt::UserRole);
 
-        sc->addDevice(nullptr, QObject::tr(hdd_preset_getname(presetIdx)));
+        sc->addDevice(nullptr, QObject::tr(hdd_preset_getname(presetIdx)).append(presetCHS));
     }
 }
 
