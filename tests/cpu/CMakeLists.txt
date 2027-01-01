@@ -9,6 +9,11 @@ if(BUILD_TESTING)
     target_link_libraries(x87_underflow_tests PRIVATE softfloat3e)
     add_test(NAME x87_underflow_tests COMMAND x87_underflow_tests)
 
+    add_executable(x87_fyl2x_tests x87_fyl2x_test.cpp)
+    target_include_directories(x87_fyl2x_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/cpu)
+    target_link_libraries(x87_fyl2x_tests PRIVATE softfloat3e)
+    add_test(NAME x87_fyl2x_tests COMMAND x87_fyl2x_tests)
+
     add_executable(x87_8087_status_tests x87_8087_status_test.c)
     target_include_directories(x87_8087_status_tests PRIVATE
         ${PROJECT_SOURCE_DIR}/src/include

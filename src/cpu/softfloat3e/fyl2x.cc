@@ -24,6 +24,11 @@ these four paragraphs for those parts of this code that are retained.
  * ==========================================================================*/
 
 #define FLOAT128
+
+#include <stdio.h>
+#include <stdint.h>
+#include <86box/86box.h>
+#include "../cpu.h"
 #include "config.h"
 #include "fpu_trans.h"
 #include "specialize.h"
@@ -144,7 +149,7 @@ static float128_t poly_l2p1(float128_t x, softfloat_status_t &status)
 //       1-u             3     5     7           2n+1
 //
 
-floatx80 fyl2x(floatx80 a, floatx80 b, softfloat_status_t &status)
+static floatx80 y_l2x(floatx80 a, floatx80 b, bool check_range, softfloat_status_t &status)
 {
 /*----------------------------------------------------------------------------
 | The pattern for a default generated extended double-precision NaN.
@@ -231,7 +236,7 @@ invalid:
     /* using float128 for approximation */
     /* ******************************** */
 
-    float128_t b128 = softfloat_normRoundPackToF128(bSign, bExp-0x10, bSig, 0, &status);
+    float128_t b128 = softfloat_normRoundPackToF128(bSign, (check_range ? 0x3FFF : bExp)-0x10, bSig, 0, &status);
 
     uint64_t zSig0, zSig1;
     shortShift128Right(aSig<<1, 0, 16, &zSig0, &zSig1);
@@ -239,7 +244,20 @@ invalid:
     x = poly_l2(x, status);
     x = f128_add(x, i32_to_f128(ExpDiff), &status);
     x = f128_mul(x, b128, &status);
-    return f128_to_extF80(x, &status);
+    if (! check_range)
+        return f128_to_extF80(x, &status);
+
+    /* float128 has no more exponent bits than the result: the exponent of b
+       is added here, for the rounding to see an overflow or underflow */
+    struct uint128 zSig = softfloat_shortShiftLeft128(fracF128UI64(x.v64) | BX_CONST64(0x0001000000000000), x.v0, 15);
+    return softfloat_roundPackToExtF80(signF128UI64(x.v64), expF128UI64(x.v64) + bExp - 0x3FFF, zSig.v64, zSig.v0, 80, &status);
+}
+
+/* The manuals of the 8087 and 287 list no overflow or underflow for FYL2X; the
+   80187 rounds them as the 387 does */
+floatx80 fyl2x(floatx80 a, floatx80 b, softfloat_status_t &status)
+{
+    return y_l2x(a, b, (fpu_type >= FPU_287XL) || (fpu_type == FPU_80187), status);
 }
 
 // =================================================
@@ -344,7 +362,8 @@ invalid:
 
     if (aExp >= 0x3FFE) // big argument, |a| >= 1/2
     {
-        return fyl2x(extF80_add(a, floatx80_one, &status), b, status);
+        /* sf_FYL2XP1() rounds toward zero, which must not decide an overflow */
+        return y_l2x(extF80_add(a, floatx80_one, &status), b, false, status);
     }
 
     // handle tiny argument
