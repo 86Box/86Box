@@ -26,7 +26,6 @@ extern "C" {
 #include <86box/sound.h>
 #include <86box/timer.h>
 #include <86box/pit.h>
-#include <86box/pit_fast.h>
 #include "snd_imfc_opp.h"
 #include "z80/z80_wrap.h"
 
@@ -74,10 +73,10 @@ void midi_in_handler(int,
 int device_get_config_int(const char *) { return 0; }
 int device_get_config_hex16(const char *) { return 0; }
 double cpuclock = 1000000.0;
-const pit_intf_t pit_fast_intf = {};
-const device_t i8253_ext_io_fast_device = {};
+const pit_intf_t pit_classic_intf = {};
+const device_t i8253_ext_io_device = {};
 void *device_add_inst(const device_t *, int) { return nullptr; }
-void pitf_device_reset(pitf_t *) {}
+void pit_device_reset(pit_t *) {}
 void *i8251_create(void) { return nullptr; }
 void i8251_destroy(void *) {}
 void i8251_reset_chip(void *) {}

@@ -49,7 +49,6 @@
 #include <86box/sound.h>
 #include <86box/timer.h>
 #include <86box/pit.h>
-#include <86box/pit_fast.h>
 #include <86box/video.h>
 #include <86box/plat_unused.h>
 
@@ -68,7 +67,7 @@ extern void update_tsc(void);
 #define IMFC_Z80_CLOCK     5900000.0
 #define IMFC_YM_CLOCK      4000000U
 #define IMFC_USART_CLOCK   500000.0
-#define IMFC_PIT_FAST_HZ   2000000.0 /* CH2 clock; CH0 = CH2 / 4 (500 kHz) */
+#define IMFC_PIT_HZ   2000000.0 /* CH2 clock; CH0 = CH2 / 4 (500 kHz) */
 #define IMFC_Z80_SYNC_US   250.0
 
 #define TCR_TAC            0x01u
@@ -104,7 +103,7 @@ typedef struct imfc_t {
     imfc_opp_t    *opp;
     i8255_t        piu_pc;
     i8255_t        piu_imf;
-    pitf_t        *pit;
+    pit_t         *pit;
     int            pit_ctrl_write;
     void          *usart;
     void          *snd_src;
@@ -195,7 +194,7 @@ imfc_on_out1_rise(void *priv)
 static void
 imfc_pit_out0(int new_out, int old_out, void *priv)
 {
-    imfc_t *dev = ((pitf_t *) priv)->dev_priv;
+    imfc_t *dev = ((pit_t *) priv)->dev_priv;
 
     if (!dev->pit_ctrl_write && !old_out && new_out)
         imfc_on_out0_rise(dev);
@@ -204,7 +203,7 @@ imfc_pit_out0(int new_out, int old_out, void *priv)
 static void
 imfc_pit_out1(int new_out, int old_out, void *priv)
 {
-    imfc_t *dev = ((pitf_t *) priv)->dev_priv;
+    imfc_t *dev = ((pit_t *) priv)->dev_priv;
 
     if (!dev->pit_ctrl_write && !old_out && new_out)
         imfc_on_out1_rise(dev);
@@ -214,17 +213,17 @@ imfc_pit_out1(int new_out, int old_out, void *priv)
 static void
 imfc_pit_out2(int new_out, int old_out, void *priv)
 {
-    pitf_t *pit = priv;
+    pit_t  *pit = priv;
     imfc_t *dev = pit->dev_priv;
 
     if (!dev->pit_ctrl_write && old_out && !new_out)
-        pit_fast_intf.ctr_clock(pit, 1);
+        pit_classic_intf.ctr_clock(pit, 1);
 }
 
 static void
 imfc_set_pit_clock(imfc_t *dev)
 {
-    pit_fast_intf.set_pit_const(dev->pit, (uint64_t) ((cpuclock / IMFC_PIT_FAST_HZ) * 4294967296.0));
+    pit_classic_intf.set_pit_const(dev->pit, (uint64_t) ((cpuclock / IMFC_PIT_HZ) * 4294967296.0));
 }
 
 static void
@@ -258,12 +257,12 @@ imfc_z80_sync(imfc_t *dev)
     }
 }
 
-/* The fast PIT charges its own ISA bus cost; the IMFC already charges one in imfc_z80_sync_io(). */
+/* The PIT charges its own ISA bus cost; the IMFC already charges one in imfc_z80_sync_io(). */
 static uint8_t
 imfc_pit_read(imfc_t *dev, uint16_t addr)
 {
     const int saved = cycles;
-    uint8_t   ret   = pit_fast_intf.read(addr, dev->pit);
+    uint8_t   ret   = pit_classic_intf.read(addr, dev->pit);
 
     cycles = saved;
     return ret;
@@ -274,7 +273,7 @@ imfc_pit_write(imfc_t *dev, uint16_t addr, uint8_t val)
 {
     const int saved = cycles;
 
-    pit_fast_intf.write(addr, val, dev->pit);
+    pit_classic_intf.write(addr, val, dev->pit);
     cycles = saved;
 }
 
@@ -693,10 +692,10 @@ imfc_reset(void *priv)
     z80_cpu_reset(dev->cpu);
     imfc_opp_reset(dev->opp);
 
-    pitf_device_reset(dev->pit);
-    pit_fast_intf.set_using_timer(dev->pit, 1, 0); /* clocked by OUT2 */
+    pit_device_reset(dev->pit);
+    pit_classic_intf.set_using_timer(dev->pit, 1, 0); /* clocked by OUT2 */
     for (int i = 0; i < 3; i++)
-        pit_fast_intf.set_gate(dev->pit, i, 1);
+        pit_classic_intf.set_gate(dev->pit, i, 1);
 
     i8251_reset_chip(dev->usart);
     i8251_set_clock(dev->usart, IMFC_USART_CLOCK);
@@ -782,13 +781,13 @@ imfc_init(const device_t *info)
     timer_add(&dev->z80_timer, imfc_z80_timer_cb, dev, 0);
     timer_add(&dev->midi_rx_timer, imfc_midi_rx_tick, dev, 0);
 
-    dev->pit           = device_add_inst(&i8253_ext_io_fast_device, -1);
+    dev->pit           = device_add_inst(&i8253_ext_io_device, -1);
     dev->pit->dev_priv = dev;
-    pit_fast_intf.set_clock_div(dev->pit, 0, 4); /* CH0 = CH2 / 4 (500 kHz) */
+    pit_classic_intf.set_clock_div(dev->pit, 0, 4); /* CH0 = CH2 / 4 (500 kHz) */
     imfc_set_pit_clock(dev);
-    pit_fast_intf.set_out_func(dev->pit, 0, imfc_pit_out0);
-    pit_fast_intf.set_out_func(dev->pit, 1, imfc_pit_out1);
-    pit_fast_intf.set_out_func(dev->pit, 2, imfc_pit_out2);
+    pit_classic_intf.set_out_func(dev->pit, 0, imfc_pit_out0);
+    pit_classic_intf.set_out_func(dev->pit, 1, imfc_pit_out1);
+    pit_classic_intf.set_out_func(dev->pit, 2, imfc_pit_out2);
 
     imfc_reset(dev);
 
