@@ -366,7 +366,7 @@ codegen_flags_is_helper(const void *p)
     return (p == (const void *) jit_flags_rebuild) || (p == (const void *) jit_flags_rebuild_v)
         || (p == (const void *) jit_flags_rebuild_zpna) || codegen_flags_is_rebuild_zpna(p) || codegen_flags_is_rebuild_c(p)
         || (p == (const void *) jit_CF_SET) || (p == (const void *) jit_NF_SET) || (p == (const void *) jit_PF_SET)
-        || (p == (const void *) jit_VF_SET) || (p == (const void *) jit_ZF_SET) || codegen_flags_is_read_01(p);
+        || (p == (const void *) jit_VF_SET) || (p == (const void *) jit_ZF_SET) || (p == (const void *) jit_BE_SET) || codegen_flags_is_read_01(p);
 }
 
 JIT_WRAPPER int
@@ -397,6 +397,12 @@ JIT_WRAPPER int
 jit_ZF_SET(void)
 {
     return ZF_SET();
+}
+
+JIT_WRAPPER int
+jit_BE_SET(void)
+{
+    return CF_SET() || ZF_SET();
 }
 
 void
@@ -444,7 +450,7 @@ static int                    flags_inline_nr;
 static codegen_flags_read_t flags_read[FLAGS_READ_MAX];
 static int                  flags_read_nr;
 
-/*The last uop of an SAHF of this block: flags_op is FLAGS_UNKNOWN at run
+/*The last uop of an SAHF or FCOMI of this block: flags_op is FLAGS_UNKNOWN at run
   time after it until a uop or a call sets it. -1 when there is none*/
 static int flags_unknown_at;
 
@@ -555,8 +561,8 @@ codegen_flags_known_use(ir_data_t *ir, int cf_kept)
   of an ordered C call that reads no register: room for its record and its
   reads, which are left out of the counts that end the block and limit
   unrolling, and the registers written after it marked as the call's barrier
-  marks them. 0, changing nothing, when there is no room or the backend has
-  no CMP_SET and TEST_SET: the call stays*/
+  marks them. 0, changing nothing, when there is no room or this isn't
+  enabled for the backend: the call stays*/
 static int
 flags_read_begin(int src_a, int src_b)
 {
@@ -730,7 +736,7 @@ flags_shift_cf(ir_data_t *ir)
     return 1;
 }
 
-/*Whether flags_op is still FLAGS_UNKNOWN from the SAHF recorded in
+/*Whether flags_op is still FLAGS_UNKNOWN from the instruction recorded in
   flags_unknown_at: no jump from before it lands after it, and no uop after
   it writes flags_op or runs C that may set it*/
 static int
@@ -757,19 +763,26 @@ flags_unknown_holds(ir_data_t *ir)
     return 1;
 }
 
-/*CF_SET() (flag C_FLAG), PF_SET() (P_FLAG), or ZF_SET() (Z_FLAG) for a Jcc
-  whose flags op is not one it tests directly. One uop in place of
-  uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp0, jit_{CF,PF,ZF}_SET) for CF
-  after a shift with a constant count, and for any of the three after an
-  SAHF of this block (the bit in flags, as all read it for FLAGS_UNKNOWN);
-  the call otherwise. Returns the register that is nonzero exactly when the
-  flag is set: the Jcc's CMP_IMM_JZ/JNZ_DEST of it must be the next uop*/
+/*CF_SET() (flag C_FLAG), ZF_SET() (Z_FLAG), PF_SET() (P_FLAG) or either of
+  the first two (C_FLAG | Z_FLAG) for a Jcc, SETcc, CMOVcc or FCMOVcc whose
+  flags op is not one it tests directly. One uop in place of
+  uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp0, jit_CF_SET, jit_ZF_SET,
+  jit_PF_SET or jit_BE_SET) for CF after a shift with a constant count, and
+  for any after an SAHF or FCOMI of this block (the bits in flags, as all read
+  them for FLAGS_UNKNOWN); the call otherwise. Returns the register that is
+  nonzero exactly when the flag is set: the uop that tests it against 0 (the
+  Jcc's CMP_IMM_JZ/JNZ_DEST, or a TEST_SET) must be the next one*/
 int
 codegen_flags_jcc_read(ir_data_t *ir, int flag)
 {
-    void *func = (flag == C_FLAG) ? (void *) jit_CF_SET
-               : (flag == P_FLAG) ? (void *) jit_PF_SET
-                                  : (void *) jit_ZF_SET;
+    void *func = (void *) jit_ZF_SET;
+
+    if (flag == C_FLAG)
+        func = (void *) jit_CF_SET;
+    else if (flag == P_FLAG)
+        func = (void *) jit_PF_SET;
+    else if (flag == (C_FLAG | Z_FLAG))
+        func = (void *) jit_BE_SET;
 
     if ((flag == C_FLAG) && flags_shift_cf(ir))
         return IREG_temp0;
@@ -1179,7 +1192,7 @@ codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
     flags_inline_record(start, ir->wr_pos, is_incdec ? (0x8d5 & ~C_FLAG) : 0x8d5);
     return 1;
 #else
-    /*Other backends lack UOP_CMP_SET and UOP_TEST_SET*/
+    /*Not enabled for the other backends*/
     return 0;
 #endif
 }
