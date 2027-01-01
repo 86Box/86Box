@@ -3952,7 +3952,7 @@ gus_iw_frame(gus_t *gus)
        works on those only, voice 5 and not voice 6, in frames as long as
        with 14. The enhanced mode has all 32. */
     count = gus_voices_worked(gus);
-    for (uint8_t d = 0; d < count; d++) {
+    for (int d = 0; d < count; d++) {
         const uint32_t bit      = 1u << d;
         const int32_t  l        = gus->out_l;
         const int32_t  r        = gus->out_r;
@@ -4538,7 +4538,7 @@ gus_get_buffer(int32_t *buffer, uint16_t len, void *priv)
     filters_set_rate(GUS_TONE_CD, (double) sound_stream_rate(I_CD));
 
     gus_update(gus);
-    for (uint16_t c = 0; c < len * 2; c += 2) {
+    for (int c = 0; c < len * 2; c += 2) {
         double temp_l = 0.0;
         double temp_r = 0.0;
         if ((gus->type == GUS_CLASSIC_37) || (gus->type == GUS_MAX) || gus->daughter) {
@@ -4633,7 +4633,7 @@ gus_extreme_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 
     gus_update(gus);
 
-    for (uint16_t c = 0; c < len * 2; c += 2) {
+    for (int c = 0; c < len * 2; c += 2) {
         double temp_l = 0.0;
         double temp_r = 0.0;
         temp_l = (double) gus->buffer[0][c >> 1] * gus->ess->mixer_ess.auxb_l;
