@@ -2453,12 +2453,8 @@ build_link_routine(codeblock_t *block, int is_short)
     host_loong64_LDR_W_IMM(block, REG_A4, REG_T7, (int) offsetof(codeblock_t, link_gen));
     miss[nr_miss++] = host_loong64_BNE_SHORT_(block, REG_T0, REG_A4);
     host_loong64_LDRX_IMM(block, REG_T0, REG_A1, LINK_SLOT(mem_exec));
-    host_loong64_LDRX_IMM(block, REG_A4, REG_A1, LINK_SLOT(hash));
     host_loong64_LDRX_IMM(block, REG_T0, REG_T0, 0);
     miss[nr_miss++] = host_loong64_BEQ_SHORT_(block, REG_T0, REG_ZERO);
-    host_loong64_LDRH_IMM(block, REG_T0, REG_A4, 0);
-    host_loong64_UBFX_D(block, REG_A4, REG_A7, 0, 16);
-    miss[nr_miss++] = host_loong64_BNE_SHORT_(block, REG_T0, REG_A4);
     host_loong64_LDRX_IMM(block, REG_T0, REG_A1, LINK_SLOT(page_mask));
     host_loong64_LDRX_IMM(block, REG_A4, REG_A1, LINK_SLOT(dirty_mask));
     host_loong64_LDRX_IMM(block, REG_A4, REG_A4, 0);

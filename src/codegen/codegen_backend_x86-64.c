@@ -2735,15 +2735,6 @@ build_link_routine(codeblock_t *block, int is_short)
     rx_rr(block, 0, 1, 0x85, REG_RDX, REG_RDX);
     miss[nr_miss++] = rx_jcc(block, RX_CC_Z);
 
-    /*The block lookup: codeblock_hash[] must still name the target. A block
-      that takes the hash slot does not change the target's link_gen, and
-      the C loop would run that block, or the first one the tree walk
-      finds, which may differ in status and code, or compile one*/
-    rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RBX, LINK_SLOT(hash));
-    rx_rm(block, 0, 0, 0x8b, REG_RDX, REG_RDX, 0);
-    rx_rm(block, 0, 0, 0x3b, REG_RDX, REG_RBX, LINK_SLOT(block_nr));
-    miss[nr_miss++] = rx_jcc(block, RX_CC_NZ);
-
     /*The checks made before running the block*/
     rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RBX, LINK_SLOT(dirty_mask));
     rx_rm(block, 0, 1, 0x8b, REG_RDX, REG_RDX, 0);

@@ -750,20 +750,19 @@ codeblock_pc_cs(const codeblock_t *block)
 }
 
 /* Last compiled, clean, single-page block dispatched by exec386_dynarec_dyn().
-   Validated directly against the block's link_gen/valid/phys/dirty_mask so
-   unrelated link_epoch bumps (compiles, TLB evictions, other code-page writes)
-   do not invalidate the MRU entry. */
+   Validated with link_epoch + link_gen so hits avoid chasing block/dirty_mask/
+   mem_exec pointers. */
 #ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
 static struct {
     uint32_t     virt;
     uint32_t     _cs;
     uint32_t     phys;
+    uint32_t     link_epoch;
     uint32_t     link_gen;
     uint32_t     cr0_pg;
     uint16_t     status;
     uint8_t      top_mask;
     uint8_t      top;
-    uint8_t    **mem_exec;
     codeblock_t *block;
 } dyn_last_block;
 #endif
@@ -811,21 +810,16 @@ exec386_dynarec_dyn(const int dbg)
         cpu_cur_status = (cpu_cur_status & ~(CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ)) | fpu_status;
 
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
-    /* Direct-link fast path: validate the slot directly against its target
-       block, translation, hash slot, and dirty mask without requiring an
-       unchanged global link_epoch. */
+    /* Direct-link fast path: when the previous block returned to C for a
+       timer/slice/IRQ check with a slot validated at the current link_epoch,
+       check (exit_pc, exit_cs, epoch) first so misses avoid pointer chases
+       and hits avoid re-validating target/translation/dirty fields. */
     if (from && (from->exit_pc == cpu_state.pc) && (from->exit_cs == cs) &&
-        from->entry && !cpu_state.abrt &&
-        from->block->valid && (from->gen == from->block->link_gen) &&
+        (from->epoch == cpu_state.link_epoch) && !cpu_state.abrt &&
         (from->state == CODEGEN_LINK_STATE(cpu_cur_status, cpu_state.npxc, cr0)) &&
         !from->two_page && !((cpu_state.TOP ^ from->top) & from->top_mask) &&
-        !(from->page_mask & *from->dirty_mask) &&
-        !(from->block->flags & CODEBLOCK_CHECKED) &&
-        (*(from->mem_exec) != NULL) &&
-        (*(from->hash) == from->block_nr) &&
-        (from->rammask == rammask) &&
-        (!from->xlat || (*from->xlat == from->xlat_val)) &&
-        !__atomic_load_n(&cpu_events.link_stop, __ATOMIC_RELAXED)) {
+        !__atomic_load_n(&cpu_events.link_stop, __ATOMIC_RELAXED) &&
+        !(from->block->flags & CODEBLOCK_CHECKED)) {
         const uint32_t virt = cs + cpu_state.pc;
 
         if (((virt ^ get_phys_virt) & ~0xfff) || (get_phys_phys & 0xfff) || (get_phys_phys == from->phys_page)) {
@@ -840,26 +834,23 @@ exec386_dynarec_dyn(const int dbg)
         }
     }
 
-    /* Last-block MRU fast path: validate directly against the block without
-       depending on global link_epoch. */
+    /* Last-block MRU fast path: validate via link_epoch + link_gen. */
     {
         const uint32_t virt = cs + cpu_state.pc;
-        codeblock_t   *last = dyn_last_block.block;
 
-        if ((dyn_last_block.virt == virt) && last && !cpu_state.abrt &&
+        if ((dyn_last_block.virt == virt) &&
+            (dyn_last_block.link_epoch == cpu_state.link_epoch) && !cpu_state.abrt &&
             (dyn_last_block._cs == cs) &&
             (dyn_last_block.status == cpu_cur_status) &&
             (dyn_last_block.cr0_pg == (cr0 & 0x80000000u)) &&
-            last->valid && (dyn_last_block.link_gen == last->link_gen) &&
-            (last->phys == dyn_last_block.phys) &&
+            (dyn_last_block.link_gen == dyn_last_block.block->link_gen) &&
             !((cpu_state.TOP ^ dyn_last_block.top) & dyn_last_block.top_mask) &&
-            !(last->page_mask & *last->dirty_mask) &&
             !((virt ^ get_phys_virt) & ~0xfff) &&
             (get_phys_phys == (dyn_last_block.phys & ~0xfff)) &&
-            (*(dyn_last_block.mem_exec) != NULL)) {
+            !__atomic_load_n(&cpu_events.link_stop, __ATOMIC_RELAXED)) {
             cpu_fetch_device = 0;
             phys_addr        = dyn_last_block.phys;
-            block            = last;
+            block            = dyn_last_block.block;
             valid_block      = 1;
             goto run_block;
         }
@@ -893,32 +884,26 @@ exec386_dynarec_dyn(const int dbg)
         valid_block = codeblock_matches_key(block, key, phys_addr);
         if (!valid_block) {
             /* Check the two secondary ways before walking the per-page BST.
-               Avoid rewriting an occupied primary hash slot on a secondary hit
-               so link_epoch is not bumped by benign hash collisions. */
+               Block linking validates targets by link_gen/state/xlat/dirty_mask
+               directly rather than codeblock_hash[], so promoting into the
+               primary slot does not need to move link_epoch. */
             uint32_t *h2 = codeblock_hash2[hash];
             uint32_t  b0 = h2[0];
 
             if (b0 && codeblock_matches_key(&codeblock[b0], key, phys_addr)) {
-                block       = &codeblock[b0];
-                valid_block = 1;
-                if (!codeblock_hash[hash]) {
-                    codeblock_hash[hash] = b0;
-                    h2[0]                = h2[1];
-                    h2[1]                = 0;
-                }
+                h2[0]                = codeblock_hash[hash];
+                codeblock_hash[hash] = b0;
+                block                = &codeblock[b0];
+                valid_block          = 1;
             } else {
                 uint32_t b1 = h2[1];
 
                 if (b1 && codeblock_matches_key(&codeblock[b1], key, phys_addr)) {
-                    block       = &codeblock[b1];
-                    valid_block = 1;
-                    if (!codeblock_hash[hash]) {
-                        codeblock_hash[hash] = b1;
-                        h2[1]                = 0;
-                    } else {
-                        h2[1] = b0;
-                        h2[0] = b1;
-                    }
+                    h2[1]                = b0;
+                    h2[0]                = codeblock_hash[hash];
+                    codeblock_hash[hash] = b1;
+                    block                = &codeblock[b1];
+                    valid_block          = 1;
                 } else {
                     /* Walk page tree to see if we find the correct block. Whatever
                        the page's code-present bits say: a flush clears them over the
@@ -935,12 +920,9 @@ exec386_dynarec_dyn(const int dbg)
                             if (old0 && (old0 != nr)) {
                                 h2[1] = h2[0];
                                 h2[0] = old0;
-                                codeblock_hash[hash] = nr;
-                                codegen_link_epoch_move();
-                            } else {
-                                codeblock_hash[hash] = nr;
                             }
-                            block = new_block;
+                            codeblock_hash[hash] = nr;
+                            block                = new_block;
                         }
                     }
                 }
@@ -1082,21 +1064,22 @@ exec386_dynarec_dyn(const int dbg)
     if (valid_block && (block->flags & CODEBLOCK_WAS_RECOMPILED))
     {
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
-        if (!(block->flags & (CODEBLOCK_IN_DIRTY_LIST | CODEBLOCK_HAS_PAGE2 | CODEBLOCK_CHECKED)) &&
+        if (codegen_block_link &&
+            !(block->flags & (CODEBLOCK_IN_DIRTY_LIST | CODEBLOCK_HAS_PAGE2 | CODEBLOCK_CHECKED)) &&
             !(block->page_mask & *block->dirty_mask) &&
             !(get_phys_phys & 0xfff) &&
             !(((cs + cpu_state.pc) ^ get_phys_virt) & ~0xfff) &&
             (get_phys_phys == (phys_addr & ~0xfff))) {
-            dyn_last_block.virt     = cs + cpu_state.pc;
-            dyn_last_block._cs      = cs;
-            dyn_last_block.phys     = phys_addr;
-            dyn_last_block.link_gen = block->link_gen;
-            dyn_last_block.cr0_pg   = cr0 & 0x80000000u;
-            dyn_last_block.status   = cpu_cur_status;
-            dyn_last_block.top_mask = (block->flags & CODEBLOCK_STATIC_TOP) ? 7 : 0;
-            dyn_last_block.top      = (block->flags & CODEBLOCK_STATIC_TOP) ? block->TOP : 0;
-            dyn_last_block.mem_exec = &_mem_exec[phys_addr >> MEM_GRANULARITY_BITS];
-            dyn_last_block.block    = block;
+            dyn_last_block.virt       = cs + cpu_state.pc;
+            dyn_last_block._cs        = cs;
+            dyn_last_block.phys       = phys_addr;
+            dyn_last_block.link_epoch = cpu_state.link_epoch;
+            dyn_last_block.link_gen   = block->link_gen;
+            dyn_last_block.cr0_pg     = cr0 & 0x80000000u;
+            dyn_last_block.status     = cpu_cur_status;
+            dyn_last_block.top_mask   = (block->flags & CODEBLOCK_STATIC_TOP) ? 7 : 0;
+            dyn_last_block.top        = (block->flags & CODEBLOCK_STATIC_TOP) ? block->TOP : 0;
+            dyn_last_block.block      = block;
         }
 run_block:;
         codegen_link_slot_t *(*code)(void) = (void *) &block->data[BLOCK_START];
@@ -1104,7 +1087,9 @@ run_block:;
         const int link = codegen_block_link;
 
         /* from may predate the reset that turned linking off. */
-        if ((from != NULL) && link && !from_linked_fast)
+        if ((from != NULL) && link && !from_linked_fast &&
+            (!from->fixed || ((from->exit_pc == cpu_state.pc) && (from->exit_cs == cs)) ||
+             __atomic_load_n(&cpu_events.link_stop, __ATOMIC_RELAXED)))
             codegen_link_patch(from, block, phys_addr);
 #    else
         void (*code)(void) = (void *) &block->data[BLOCK_START];
@@ -1142,8 +1127,10 @@ run_block:;
             rf_flag_no_clear = 0;
 
 #    ifdef CODEGEN_BACKEND_HAS_BLOCK_LINK
-        if (x86_was_reset)
-            link_from = NULL;
+        if (x86_was_reset) {
+            link_from                 = NULL;
+            dyn_last_block.link_epoch = 0;
+        }
 #    endif
         if (x86_was_reset)
             codegen_reset();

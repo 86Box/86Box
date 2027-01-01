@@ -412,6 +412,54 @@ reg_is_native_size(ir_reg_t ir_reg)
     return native_requested_sizes[native_size][requested_size >> IREG_SIZE_SHIFT];
 }
 
+static int host_reg_sets_inited;
+
+static void
+codegen_reg_sets_init(void)
+{
+    int c;
+
+    host_reg_set.regs          = _host_regs;
+    host_reg_set.dirty         = _host_reg_dirty;
+    host_reg_set.reg_list      = codegen_host_reg_list;
+    host_reg_set.nr_regs       = CODEGEN_HOST_REGS;
+    host_reg_set.all_mask      = (uint16_t) ((1u << CODEGEN_HOST_REGS) - 1u);
+    host_reg_set.volatile_mask = 0;
+    host_reg_set.byte_ok_mask  = 0;
+    for (c = 0; c < CODEGEN_HOST_REGS; c++) {
+        if (!(codegen_host_reg_list[c].flags & HOST_REG_FLAG_NO_BYTE))
+            host_reg_set.byte_ok_mask |= (uint16_t) (1u << c);
+        if (codegen_host_reg_list[c].flags & HOST_REG_FLAG_VOLATILE)
+            host_reg_set.volatile_mask |= (uint16_t) (1u << c);
+        host_reg_set.regs[c]  = invalid_ir_reg;
+        host_reg_set.dirty[c] = 0;
+    }
+    host_reg_set.free_mask  = host_reg_set.all_mask;
+    host_reg_set.dirty_mask = 0;
+    host_reg_set.locked     = 0;
+    memset(host_reg_set.slots, 0, sizeof(host_reg_set.slots));
+
+    host_fp_reg_set.regs          = host_fp_regs;
+    host_fp_reg_set.dirty         = host_fp_reg_dirty;
+    host_fp_reg_set.reg_list      = codegen_host_fp_reg_list;
+    host_fp_reg_set.nr_regs       = CODEGEN_HOST_FP_REGS;
+    host_fp_reg_set.all_mask      = (uint16_t) ((1u << CODEGEN_HOST_FP_REGS) - 1u);
+    host_fp_reg_set.volatile_mask = 0;
+    for (c = 0; c < CODEGEN_HOST_FP_REGS; c++) {
+        if (codegen_host_fp_reg_list[c].flags & HOST_REG_FLAG_VOLATILE)
+            host_fp_reg_set.volatile_mask |= (uint16_t) (1u << c);
+        host_fp_reg_set.regs[c]  = invalid_ir_reg;
+        host_fp_reg_set.dirty[c] = 0;
+    }
+    host_fp_reg_set.byte_ok_mask = host_fp_reg_set.all_mask;
+    host_fp_reg_set.free_mask    = host_fp_reg_set.all_mask;
+    host_fp_reg_set.dirty_mask   = 0;
+    host_fp_reg_set.locked       = 0;
+    memset(host_fp_reg_set.slots, 0, sizeof(host_fp_reg_set.slots));
+
+    host_reg_sets_inited = 1;
+}
+
 void
 codegen_check_regs(void)
 {
@@ -442,6 +490,7 @@ codegen_check_regs(void)
             fatal("Register number %d outside cpu_state!\n", i);
         }
     }
+    codegen_reg_sets_init();
 }
 
 void
@@ -449,34 +498,13 @@ codegen_reg_reset(void)
 {
     int c;
 
-    host_reg_set.regs         = _host_regs;
-    host_reg_set.dirty        = _host_reg_dirty;
-    host_reg_set.reg_list     = codegen_host_reg_list;
-    host_reg_set.locked       = 0;
-    host_reg_set.nr_regs      = CODEGEN_HOST_REGS;
-    host_reg_set.all_mask      = (uint16_t) ((1u << CODEGEN_HOST_REGS) - 1u);
+    if (UNLIKELY(!host_reg_sets_inited))
+        codegen_reg_sets_init();
+
+    host_reg_set.locked        = 0;
     host_reg_set.dirty_mask    = 0;
-    host_reg_set.volatile_mask = 0;
-    host_reg_set.byte_ok_mask  = 0;
-    for (c = 0; c < CODEGEN_HOST_REGS; c++) {
-        if (!(codegen_host_reg_list[c].flags & HOST_REG_FLAG_NO_BYTE))
-            host_reg_set.byte_ok_mask |= (uint16_t) (1u << c);
-        if (codegen_host_reg_list[c].flags & HOST_REG_FLAG_VOLATILE)
-            host_reg_set.volatile_mask |= (uint16_t) (1u << c);
-    }
-    host_fp_reg_set.regs          = host_fp_regs;
-    host_fp_reg_set.dirty         = host_fp_reg_dirty;
-    host_fp_reg_set.reg_list      = codegen_host_fp_reg_list;
-    host_fp_reg_set.locked        = 0;
-    host_fp_reg_set.nr_regs       = CODEGEN_HOST_FP_REGS;
-    host_fp_reg_set.all_mask      = (uint16_t) ((1u << CODEGEN_HOST_FP_REGS) - 1u);
-    host_fp_reg_set.dirty_mask    = 0;
-    host_fp_reg_set.volatile_mask = 0;
-    for (c = 0; c < CODEGEN_HOST_FP_REGS; c++) {
-        if (codegen_host_fp_reg_list[c].flags & HOST_REG_FLAG_VOLATILE)
-            host_fp_reg_set.volatile_mask |= (uint16_t) (1u << c);
-    }
-    host_fp_reg_set.byte_ok_mask = host_fp_reg_set.all_mask;
+    host_fp_reg_set.locked     = 0;
+    host_fp_reg_set.dirty_mask = 0;
 
     codegen_reg_in_place = 0;
     dirty_ir_regs[0] = dirty_ir_regs[1] = 0;
@@ -493,14 +521,10 @@ codegen_reg_reset(void)
             reg_version[c][0].uncounted = 0;
         }
     }
-    for (c = 0; c < CODEGEN_HOST_REGS; c++) {
-        host_reg_assign(&host_reg_set, c, invalid_ir_reg);
-        host_reg_set.dirty[c] = 0;
-    }
-    for (c = 0; c < CODEGEN_HOST_FP_REGS; c++) {
-        host_reg_assign(&host_fp_reg_set, c, invalid_ir_reg);
-        host_fp_reg_set.dirty[c] = 0;
-    }
+    for (uint16_t occ = (uint16_t) (~host_reg_set.free_mask & host_reg_set.all_mask); occ; occ &= occ - 1)
+        host_reg_assign(&host_reg_set, __builtin_ctz(occ), invalid_ir_reg);
+    for (uint16_t occ = (uint16_t) (~host_fp_reg_set.free_mask & host_fp_reg_set.all_mask); occ; occ &= occ - 1)
+        host_reg_assign(&host_fp_reg_set, __builtin_ctz(occ), invalid_ir_reg);
 
     reg_dead_list        = 0;
     max_version_refcount = 0;

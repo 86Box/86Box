@@ -765,6 +765,9 @@ static void mem_ap_fill(uint32_t addr, int read);
 static __inline const mem_ap_entry_t *
 mem_ap_lookup(uint32_t addr)
 {
+    if (LIKELY(!mem_ap_used))
+        return NULL;
+
     const mem_ap_entry_t *e = &mem_ap[(addr >> 12) & (MEM_AP_ENTRIES - 1)];
 
     if ((e->tag != ((addr >> 12) | MEM_AP_VALID)) || cpu_state.abrt || cpu_dr_armed)
@@ -796,6 +799,9 @@ mem_ap_walked(const mem_ap_entry_t *e, uint32_t addr)
 static __inline const mem_hp_entry_t *
 mem_hp_lookup(uint32_t addr, int rw)
 {
+    if (LIKELY(!mem_hp_used))
+        return NULL;
+
     const mem_hp_entry_t *e = &mem_hp[rw][MEM_HP_INDEX(addr)];
 
     if ((e->tag != ((addr >> 12) | MEM_HP_VALID)) || cpu_state.abrt || cpu_dr_armed || GDBSTUB_WATCHED(addr))
@@ -1472,19 +1478,11 @@ mem_addr_translate(uint32_t addr, uint32_t chunk_start, uint32_t len)
     return chunk_start + (addr & mask);
 }
 
-/* For RAM the processor sees at bus address phys but which is stored at
-   ram[ram_addr], as addwritelookup_remapped(). */
-MEM_ALWAYS_INLINE void
-addreadlookup_remapped_inline(uint32_t virt, uint32_t phys, uint32_t ram_addr)
+/* Cold path for addreadlookup_remapped_inline(): handles is_compare, held
+   ring-3 override entries, and GDB watchpoints out of line. */
+static __attribute__((noinline, cold)) void
+addreadlookup_remapped_slow(uint32_t virt, uint32_t phys, uint32_t ram_addr)
 {
-    /* Nothing goes in while a debug register breakpoint is armed, so that
-       every access is checked (cpu_dr7_update()). Nothing goes in from a
-       device thread either: its physical reads have no linear address,
-       mem_logical_addr then holds the CPU thread's current one, and the
-       table is the CPU thread's alone. */
-    if (UNLIKELY(!is_cpu_thread || (virt == 0xffffffff) || cpu_dr_armed))
-        return;
-
     if (GDBSTUB_WATCHED(virt))
         return;
 
@@ -1496,8 +1494,6 @@ addreadlookup_remapped_inline(uint32_t virt, uint32_t phys, uint32_t ram_addr)
     if (UNLIKELY(readlookup2[index] != (uintptr_t) LOOKUP_INV))
         return;
 
-    /* Held: the page is in already. An access that is not one of those the
-       entry is held for has passed its own walk and lets it into the table. */
     if (UNLIKELY(mem_held_num)) {
         const int held = readlookup_held_at(index);
 
@@ -1518,8 +1514,6 @@ addreadlookup_remapped_inline(uint32_t virt, uint32_t phys, uint32_t ram_addr)
     if (readlookup[cur_rln] != (int) 0xffffffff) {
         const uint32_t old_page = (uint32_t) readlookup[cur_rln];
 
-        /* An entry a string instruction saved for this page goes with it
-           (386_common.h). */
         if (UNLIKELY(old_page == (is_compare ? mmut_hit_r2_page : mmut_hit_r_page)))
             *(is_compare ? &mmut_hit_r2 : &mmut_hit_r) = (uintptr_t) LOOKUP_INV;
         readlookup2_clear(large_offset | old_page);
@@ -1531,8 +1525,6 @@ addreadlookup_remapped_inline(uint32_t virt, uint32_t phys, uint32_t ram_addr)
             readlookup_held[large_offset | old_page] = 0;
     }
 
-    /* Held when the page's own walk says ring 3 may not read it; the bit
-       below, from the last walk alone, stays what it was. */
     ptr = (uintptr_t) &ram[(uintptr_t) (ram_addr & ~0xFFF) - (uintptr_t) (virt & ~0xfff)];
     if (!large_offset) {
         if (UNLIKELY((phys ^ ram_addr) & ~0xfff))
@@ -1567,6 +1559,69 @@ addreadlookup_remapped_inline(uint32_t virt, uint32_t phys, uint32_t ram_addr)
     *rln = (*rln + 1) & (cachesize - 1);
     if (UNLIKELY(readl_used[is_compare] < cachesize))
         readl_used[is_compare]++;
+
+    cycles -= 9;
+}
+
+/* For RAM the processor sees at bus address phys but which is stored at
+   ram[ram_addr], as addwritelookup_remapped(). */
+MEM_ALWAYS_INLINE void
+addreadlookup_remapped_inline(uint32_t virt, uint32_t phys, uint32_t ram_addr)
+{
+    /* Nothing goes in while a debug register breakpoint is armed, so that
+       every access is checked (cpu_dr7_update()). Nothing goes in from a
+       device thread either: its physical reads have no linear address,
+       mem_logical_addr then holds the CPU thread's current one, and the
+       table is the CPU thread's alone. */
+    if (UNLIKELY(!is_cpu_thread || (virt == 0xffffffff) || cpu_dr_armed))
+        return;
+
+    if (UNLIKELY(is_compare || mem_held_num || (cpl_override && (CPL == 3)) || GDBSTUB_WATCHED(virt))) {
+        addreadlookup_remapped_slow(virt, phys, ram_addr);
+        return;
+    }
+
+    const uint32_t vpage = virt >> 12;
+
+    if (UNLIKELY(readlookup2[vpage] != (uintptr_t) LOOKUP_INV))
+        return;
+
+    const int cur_rln   = readlnext[0];
+    const int old_entry = readlookup[cur_rln];
+
+    if (LIKELY(old_entry != (int) 0xffffffff)) {
+        const uint32_t old_page = (uint32_t) old_entry;
+
+        if (UNLIKELY(old_page == mmut_hit_r_page))
+            mmut_hit_r = (uintptr_t) LOOKUP_INV;
+        readlookup2_clear(old_page);
+        readlookup_flags[old_page] = 0;
+        codegen_link_epoch_move_cpu();
+    }
+
+    const int       paging   = !!(cr0 >> 31);
+    const int       walk_hit = paging && (mmu_walk_page == vpage);
+    const uintptr_t ptr      = (uintptr_t) &ram[(uintptr_t) (ram_addr & ~0xFFF) - (uintptr_t) (virt & ~0xfff)];
+
+    if (UNLIKELY((phys ^ ram_addr) & ~0xfff))
+        readlookup_flags[vpage] = READLOOKUP_MOVED;
+    else if (paging) {
+        const uint64_t wf = walk_hit ? mmu_walk_frame
+                                     : ((mmu_walk_prev_page == vpage) ? mmu_walk_prev_frame : 0xffffffffffffffffULL);
+
+        readlookup_flags[vpage] = (wf == (uint64_t) (ram_addr & ~0xfff)) ? READLOOKUP_FETCH : 0;
+    } else
+        readlookup_flags[vpage] = 0;
+
+    readlookup2_set(vpage, ptr);
+    readlookup[cur_rln] = (int) vpage;
+    if (!paging || (walk_hit && ((mmu_walk_flags & 4) == 4)))
+        readlookup_ring0_mask[cur_rln >> 6] &= ~((uint64_t) 1 << (cur_rln & 63));
+    else
+        readlookup_ring0_mask[cur_rln >> 6] |= ((uint64_t) 1 << (cur_rln & 63));
+    readlnext[0] = (cur_rln + 1) & (cachesize - 1);
+    if (UNLIKELY(readl_used[0] < cachesize))
+        readl_used[0]++;
 
     cycles -= 9;
 }
@@ -1626,40 +1681,22 @@ page_written_over(page_t *page, uint32_t virt)
     return (uintptr_t) page->mem - (uintptr_t) (virt & ~0xfff);
 }
 
-/* For RAM the processor sees at bus address phys but which is stored at
-   ram[ram_addr]: code is tracked by bus address, so phys picks the page the
-   check for code is made on, and ram_addr where the writes go. */
-MEM_ALWAYS_INLINE void
-addwritelookup_remapped_inline(uint32_t virt, uint32_t phys, uint32_t ram_addr)
+/* Cold path for addwritelookup_remapped_inline(): handles code-tracked pages,
+   held ring-3 override entries, WP-exempt walks, and GDB watchpoints out of line. */
+static __attribute__((noinline, cold)) void
+addwritelookup_remapped_slow(uint32_t virt, uint32_t phys, uint32_t ram_addr)
 {
     page_t   *pl    = NULL;
     uintptr_t ptr   = (uintptr_t) LOOKUP_INV;
     uintptr_t carry = (uintptr_t) LOOKUP_INV;
     int       held  = -1;
 
-    /* As in addreadlookup(), device threads included: a device-thread
-       physical write has no linear address, mem_logical_addr then holds the
-       CPU thread's current one, and the table is the CPU thread's alone.
-       The RAM write handlers mark code pages dirty themselves, so
-       page_lookup is not needed for that meanwhile. */
-    if (!is_cpu_thread || (virt == 0xffffffff) || cpu_dr_armed)
-        return;
-
     if (GDBSTUB_WATCHED(virt))
         return;
 
-    if (page_lookup[virt >> 12])
-        return;
-
-    /* No entry for a write that its walk let through only because its kind
-       is exempt from CR0.WP, on a processor where descriptor and stack
-       writes are not: the entry would let those through without a walk. */
     if (!(cpl_override_wp_exempt & CPL_OVERRIDE_ON) && mmu_walk_wp_exempted(virt))
         return;
 
-    /* Held, as in addreadlookup(). Only page_lookup ends the call above, so
-       a page held for writelookup2 alone gets a new entry as one in that
-       table does; what it holds for writelookup2 stays with it. */
     if (mem_held_num)
         held = writelookup_held_at(virt >> 12);
     if (held >= 0) {
@@ -1676,8 +1713,6 @@ addwritelookup_remapped_inline(uint32_t virt, uint32_t phys, uint32_t ram_addr)
     if (writelookup[writelnext] != -1) {
         const uint32_t old_page = (uint32_t) writelookup[writelnext];
 
-        /* An entry a string instruction saved for this page goes with it
-           (386_common.h). */
         if (UNLIKELY(old_page == mmut_hit_w_page))
             mmut_hit_w = (uintptr_t) LOOKUP_INV;
         page_lookup[old_page] = NULL;
@@ -1688,24 +1723,17 @@ addwritelookup_remapped_inline(uint32_t virt, uint32_t phys, uint32_t ram_addr)
     if ((carry != (uintptr_t) LOOKUP_INV) && (writelookup_held_at(virt >> 12) < 0))
         carry = (uintptr_t) LOOKUP_INV;
 
-    /* A page holds code not only when a block starts in it (block) but also
-       when a block crossing a page boundary ends in it (block_2). Writes to
-       such a page must take the tracked page_lookup path, or self-modifying
-       code in the second page never invalidates the spanning block. */
 #ifdef USE_DYNAREC
     if (pages[phys >> 12].block || pages[phys >> 12].block_2 || (phys & ~0xfff) == recomp_page) {
 #else
     if (pages[phys >> 12].block || pages[phys >> 12].block_2) {
 #endif
         pl = &pages[phys >> 12];
-        /* A pointer already there stays: it can be to another page, whose page
-           table entry was changed without a flush. */
         if ((carry == (uintptr_t) LOOKUP_INV) && (writelookup2[virt >> 12] == (uintptr_t) LOOKUP_INV))
             carry = page_written_over(pl, virt);
     } else
         ptr = (uintptr_t) &ram[(uintptr_t) (ram_addr & ~0xFFF) - (uintptr_t) (virt & ~0xfff)];
 
-    /* Held when the page's own walk says ring 3 may not write it. */
     if (cpl_override && (CPL == 3) && mmu_walk_denies(virt, 6)) {
         writelookup_held_page[writelnext] = pl;
         writelookup_held_ptr[writelnext]  = pl ? carry : ptr;
@@ -1733,6 +1761,64 @@ addwritelookup_remapped_inline(uint32_t virt, uint32_t phys, uint32_t ram_addr)
         writelookup_ring0_mask[writelnext >> 6] |= ((uint64_t) 1 << (writelnext & 63));
     writelookup[writelnext++] = virt >> 12;
     writelnext &= (cachesize - 1);
+    if (UNLIKELY(writel_used < cachesize))
+        writel_used++;
+
+    cycles -= 9;
+}
+
+/* For RAM the processor sees at bus address phys but which is stored at
+   ram[ram_addr]: code is tracked by bus address, so phys picks the page the
+   check for code is made on, and ram_addr where the writes go. */
+MEM_ALWAYS_INLINE void
+addwritelookup_remapped_inline(uint32_t virt, uint32_t phys, uint32_t ram_addr)
+{
+    if (UNLIKELY(!is_cpu_thread || (virt == 0xffffffff) || cpu_dr_armed))
+        return;
+
+    const uint32_t vpage = virt >> 12;
+
+    if (UNLIKELY(page_lookup[vpage] != NULL))
+        return;
+
+    const page_t *page = &pages[phys >> 12];
+
+#ifdef USE_DYNAREC
+    if (UNLIKELY(mem_held_num || (cpl_override && (CPL == 3)) ||
+                 (!(cpl_override_wp_exempt & CPL_OVERRIDE_ON) && mmu_walk_wp_exempted(virt)) ||
+                 GDBSTUB_WATCHED(virt) ||
+                 page->block || page->block_2 || ((phys & ~0xfff) == recomp_page))) {
+#else
+    if (UNLIKELY(mem_held_num || (cpl_override && (CPL == 3)) ||
+                 (!(cpl_override_wp_exempt & CPL_OVERRIDE_ON) && mmu_walk_wp_exempted(virt)) ||
+                 GDBSTUB_WATCHED(virt) ||
+                 page->block || page->block_2)) {
+#endif
+        addwritelookup_remapped_slow(virt, phys, ram_addr);
+        return;
+    }
+
+    const int cur_wln   = writelnext;
+    const int old_entry = writelookup[cur_wln];
+
+    if (LIKELY(old_entry != -1)) {
+        const uint32_t old_page = (uint32_t) old_entry;
+
+        if (UNLIKELY(old_page == mmut_hit_w_page))
+            mmut_hit_w = (uintptr_t) LOOKUP_INV;
+        page_lookup[old_page] = NULL;
+        writelookup2_clear(old_page);
+    }
+
+    const uintptr_t ptr = (uintptr_t) &ram[(uintptr_t) (ram_addr & ~0xFFF) - (uintptr_t) (virt & ~0xfff)];
+
+    writelookup2_set(vpage, ptr);
+    if (mmu_ring3_may_use(virt, 6))
+        writelookup_ring0_mask[cur_wln >> 6] &= ~((uint64_t) 1 << (cur_wln & 63));
+    else
+        writelookup_ring0_mask[cur_wln >> 6] |= ((uint64_t) 1 << (cur_wln & 63));
+    writelookup[cur_wln] = (int) vpage;
+    writelnext           = (cur_wln + 1) & (cachesize - 1);
     if (UNLIKELY(writel_used < cachesize))
         writel_used++;
 

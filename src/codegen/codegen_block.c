@@ -583,24 +583,8 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
         codegen_link_epoch_move_cpu();
     }
 
-    /*Only a compiled block the hash already points to.*/
+    /*Only a compiled block off the dirty list.*/
     if ((block->flags & (CODEBLOCK_WAS_RECOMPILED | CODEBLOCK_IN_DIRTY_LIST)) != CODEBLOCK_WAS_RECOMPILED)
-        return;
-    if (codeblock_hash[BLOCK_HASH(phys, block->status)] != get_block_nr(block))
-        return;
-    if (cr0 >> 31) {
-        /*The routine can only redo the translation from readlookup2.*/
-        xlat = &readlookup2[virt >> 12];
-        if ((int) *xlat == -1)
-            return;
-        xlat_val = *xlat;
-    }
-    /*phys may have come from get_phys()'s one-entry cache, which can be
-      stale. Only fill if a fresh translation gives the same page.*/
-    if (cr0 >> 31) {
-        if ((((uint32_t) ((xlat_val + (virt & ~0xfff)) - (uintptr_t) ram)) & ~0xfff) != (phys & ~0xfff))
-            return;
-    } else if (((virt & rammask) & ~0xfff) != (phys & ~0xfff))
         return;
 
     /*The exit's own slot, whatever it held. An interrupt or a trap may have
@@ -608,6 +592,20 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     slot = from;
     if (slot->fixed && ((slot->exit_pc != cpu_state.pc) || (slot->exit_cs != cs)))
         return;
+
+    if (cr0 >> 31) {
+        /*The routine can only redo the translation from readlookup2.*/
+        xlat = &readlookup2[virt >> 12];
+        if ((int) *xlat == -1)
+            return;
+        xlat_val = *xlat;
+        /*phys may have come from get_phys()'s one-entry cache, which can be
+          stale. Only fill if a fresh translation gives the same page.*/
+        if ((((uint32_t) ((xlat_val + (virt & ~0xfff)) - (uintptr_t) ram)) & ~0xfff) != page)
+            return;
+    } else if (((virt & rammask) & ~0xfff) != page)
+        return;
+
     /* A previously linked exit can return to the dispatcher for timing or
        event checks. The block generation covers the target's compiled state;
        current CPU and translation guards still have to match the record. */
@@ -643,8 +641,15 @@ codegen_link_patch(codegen_link_slot_t *from, codeblock_t *block, uint32_t phys)
     slot->dirty_mask = block->dirty_mask;
     slot->entry      = &block->data[BLOCK_START + CODEGEN_LINK_ENTRY_OFFSET];
 #    ifdef CODEGEN_BACKEND_HAS_LINK_SETS
-    if (other_target)
-        codegen_link_targets[CODEGEN_LINK_TARGET(virt)] = *slot;
+    if (other_target) {
+        codegen_link_slot_t *tgt = &codegen_link_targets[CODEGEN_LINK_TARGET(virt)];
+
+        if (!tgt->entry || (tgt->exit_pc != slot->exit_pc) || (tgt->exit_cs != slot->exit_cs) ||
+            (tgt->block != slot->block) || (tgt->gen != slot->gen) || (tgt->state != slot->state) ||
+            (tgt->phys_page != slot->phys_page) || (tgt->xlat != slot->xlat) ||
+            (tgt->xlat_val != slot->xlat_val) || (tgt->rammask != slot->rammask))
+            *tgt = *slot;
+    }
 #    endif
 }
 #else

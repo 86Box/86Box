@@ -2444,13 +2444,9 @@ build_link_routine(codeblock_t *block, int is_short)
     host_arm64_LDR_IMM_W(block, REG_W13, REG_X16, offsetof(codeblock_t, link_gen));
     host_arm64_CMP_REG(block, REG_W10, REG_W13);
     miss[nr_miss++] = host_arm64_BNE_SHORT_(block);
-    host_arm64_LDP_IMM_X(block, REG_X10, REG_X13, REG_X1, LINK_SLOT(mem_exec));
+    host_arm64_LDR_IMM_X(block, REG_X10, REG_X1, LINK_SLOT(mem_exec));
     host_arm64_LDR_IMM_X(block, REG_X10, REG_X10, 0);
     miss[nr_miss++] = host_arm64_CBZ_SHORT_(block, REG_X10);
-    host_arm64_LDRH_IMM(block, REG_W10, REG_X13, 0);
-    host_arm64_EOR_REG(block, REG_W10, REG_W10, REG_W9, 0);
-    host_arm64_TST_IMM(block, REG_W10, 0xffff);
-    miss[nr_miss++] = host_arm64_BNE_SHORT_(block);
     host_arm64_LDP_IMM_X(block, REG_X10, REG_X13, REG_X1, LINK_SLOT(page_mask));
     host_arm64_LDR_IMM_X(block, REG_X13, REG_X13, 0);
     host_arm64_TSTX_REG(block, REG_X13, REG_X10);
