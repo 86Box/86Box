@@ -499,13 +499,17 @@ next_pixel(upd7220_t *g, unsigned direction)
     step_dot(g, direction, effective_pitch(g, true));
 }
 
-/* PC-9821V200, RDAT98 1.8 pages 1 and B: on the 72020 both PIO
+/* After a word or byte of WDAT or RDAT. In graphics mode the mask turns by a
+ * dot, and the address moves only when the mask leaves the word, in both
+ * directions (measured on an EC 1834 and on a PC-9821V200; the uPD7220A is
+ * assumed to do the same).
+ * PC-9821V200, RDAT98 1.8 pages 1 and B: on the 72020 both PIO
  * directions use the drawing pitch, even for a whole-word step. */
 static void
-step_pio(upd7220_t *g, bool read)
+step_pio(upd7220_t *g)
 {
     const bool     enhanced = g->model == upd72020;
-    const bool     dots     = enhanced ? bitmap_drawing(g) : read && (g->mode & 0x22) == 2;
+    const bool     dots     = enhanced ? bitmap_drawing(g) : (g->mode & 0x22) == 2;
     const uint16_t pitch    = effective_pitch(g, enhanced);
 
     if (dots && !g->wg)
@@ -790,11 +794,12 @@ figure_step(upd7220_t *g)
 {
     uint32_t i = g->work_index;
     if (g->work_kind == WORK_WDAT) {
-        /* On the 72020 the byte selection positions the input data.
-         * The entire execution mask still participates in the write. */
-        unsigned type = g->model == upd72020 ? 0 : (g->cr >> 3) & 3;
-        write_vram_op(g, type, g->cr & 3, g->work_data, g->mask);
-        step_pio(g, false);
+        /* The byte selection only positions the input data. "The unspecified
+         * byte is treated as all zeros" (uPD7220 data sheet, WDAT), and the
+         * entire execution mask still participates in the write (seen on a
+         * PC-9821V200, and on an EC 1834 in all three modes). */
+        write_vram_op(g, 0, g->cr & 3, g->work_data, g->mask);
+        step_pio(g);
         if (++g->work_index > g->figs.dc)
             finish_work(g);
         return;
@@ -936,7 +941,7 @@ finish_rdat_read(upd7220_t *g)
 {
     /* CURD sees the step after the last read too. */
     g->transfer_words_left--;
-    step_pio(g, true);
+    step_pio(g);
 }
 
 static void
@@ -1295,15 +1300,12 @@ accept_param(upd7220_t *g, uint8_t data)
             else
                 g->pattern = w;
 
-            /* A uPD7220 in graphics mode expands data bit 0 over the
-             * selected transfer lane.  The uPD7220A CURS write-gate bit
-             * disables that legacy behavior and permits raw bitmap data. */
-            if (bitmap_drawing(g) && !g->wg) {
-                if (g->model == upd72020)
-                    w = (w & 1) ? 0xffff : 0;
-                else
-                    w = (g->pr[0] & 1) ? transfer_mask(type, 0xffff) : 0;
-            }
+            /* A uPD7220 in graphics mode expands bit 0 of the positioned word
+             * over the mask, so a high byte acts as 0.  The uPD7220A CURS
+             * write-gate bit disables that legacy behavior and permits raw
+             * bitmap data. */
+            if (bitmap_drawing(g) && !g->wg)
+                w = (w & 1) ? 0xffff : 0;
 
             g->work_data = w;
             start_figure(g, WORK_WDAT);

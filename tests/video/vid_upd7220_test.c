@@ -1032,8 +1032,72 @@ pio_word_aliases(upd7220_model_t model)
         CHECK(g.sr & UPD7220_SR_DRAW);
         CHECK(g.pattern == (high ? 0x3c00 : 0x003c));
         upd7220_advance(&g, 128);
-        CHECK(ram[0x100] == (high ? 0x3c5a : 0x5a3c));
+        /* The other byte counts as zeros (data sheet, WDAT). */
+        CHECK(ram[0x100] == (high ? 0x3c00 : 0x003c));
         CHECK(g.pattern == 0x3412);
+    }
+}
+
+/* Measured on an EC 1834 (uPD7220), 80 words a line. */
+static void
+wdat_steps(upd7220_model_t model)
+{
+    static const struct {
+        uint8_t  op;
+        uint8_t  mode;
+        uint8_t  dir;
+        uint8_t  dc;
+        uint16_t mask;
+        uint16_t data;
+        uint16_t ground;
+        uint32_t ead;
+        uint16_t end_mask;
+        int      second; /* where the last word is written, from the first */
+        uint16_t word[2];
+    } c[] = {
+        /* Graphics mode: dots to the right, left, down and across. */
+        { 0x23, 2, 2, 0, 0x0001, 0xffff, 0, 0x7f00, 0x0002, 1, { 0x0001, 0 } },
+        { 0x23, 2, 2, 15, 0x0001, 0xffff, 0, 0x7f01, 0x0001, 1, { 0xffff, 0 } },
+        { 0x23, 2, 2, 20, 0x0001, 0xffff, 0, 0x7f01, 0x0020, 1, { 0xffff, 0x001f } },
+        { 0x23, 2, 2, 3, 0x8001, 0xffff, 0, 0x7f01, 0x0018, 1, { 0x8001, 0x000f } },
+        { 0x23, 2, 2, 3, 0xffff, 0xffff, 0, 0x7f04, 0xffff, 3, { 0xffff, 0xffff } },
+        { 0x23, 2, 2, 3, 0x0000, 0xffff, 0, 0x7f00, 0x0000, 1, { 0, 0 } },
+        { 0x23, 2, 6, 20, 0x0100, 0xffff, 0, 0x7eff, 0x0008, -1, { 0x01ff, 0xfff0 } },
+        { 0x23, 2, 0, 3, 0x8001, 0xffff, 0, 0x8040, 0x8001, 240, { 0x8001, 0x8001 } },
+        { 0x23, 2, 3, 20, 0x0100, 0xffff, 0, 0x7871, 0x2000, -1599, { 0x0100, 0x1000 } },
+        { 0x21, 2, 2, 5, 0x0003, 0xffff, 0, 0x7f00, 0x00c0, 1, { 0x0041, 0 } },
+        { 0x22, 2, 2, 5, 0x0001, 0xffff, 0xffff, 0x7f00, 0x0040, 1, { 0xffc0, 0xffff } },
+        /* Bytes there: bit 0 of the word with the byte in place counts. */
+        { 0x33, 2, 2, 20, 0x0001, 0xff, 0, 0x7f01, 0x0020, 1, { 0xffff, 0x001f } },
+        { 0x3b, 2, 2, 20, 0x0001, 0xff, 0, 0x7f01, 0x0020, 1, { 0, 0 } },
+        { 0x30, 2, 2, 1, 0xffff, 0x34, 0xffff, 0x7f02, 0xffff, 1, { 0, 0 } },
+        { 0x38, 2, 2, 1, 0x0ff0, 0x35, 0xffff, 0x7f00, 0x3fc0, 1, { 0xe00f, 0xffff } },
+        /* Mixed mode: whole words, and a byte clears the other one. */
+        { 0x23, 0, 2, 1, 0x00ff, 0x1234, 0, 0x7f02, 0x00ff, 1, { 0x0034, 0x0034 } },
+        { 0x30, 0, 2, 1, 0xffff, 0x35, 0xffff, 0x7f02, 0xffff, 1, { 0x0035, 0x0035 } },
+        { 0x38, 0, 2, 1, 0xffff, 0x35, 0xffff, 0x7f02, 0xffff, 1, { 0x3500, 0x3500 } },
+        { 0x38, 0, 2, 1, 0x0ff0, 0x35, 0xffff, 0x7f02, 0x0ff0, 1, { 0xf50f, 0xf50f } },
+        { 0x32, 0, 2, 1, 0xffff, 0x35, 0xffff, 0x7f02, 0xffff, 1, { 0xffca, 0xffca } }
+    };
+
+    for (unsigned i = 0; i < sizeof(c) / sizeof(c[0]); i++) {
+        const uint8_t figs_data[] = { c[i].dir, c[i].dc, 0 };
+        const uint8_t data[]      = { (uint8_t) c[i].data, (uint8_t) (c[i].data >> 8) };
+        int           ok;
+
+        col_graphics();
+        g.model = model;
+        for (unsigned a = 0x7000; a < 0x9000; a++)
+            ram[a] = c[i].ground;
+        param(0x0f, 0x14 | c[i].mode);
+        cursor(0x7f00, 0);
+        mask(c[i].mask);
+        cmd(0x4c, figs_data, sizeof(figs_data));
+        cmd(c[i].op, data, (c[i].op & 0x10) ? 1 : 2);
+        ok = g.ead == c[i].ead && g.mask == c[i].end_mask && ram[0x7f00] == c[i].word[0] && ram[0x7f00 + c[i].second] == c[i].word[1];
+        if (!ok)
+            printf("  WDAT case %u, model %d: EAD %04X mask %04X words %04X %04X\n", i, (int) model, (unsigned) g.ead, g.mask, ram[0x7f00], ram[0x7f00 + c[i].second]);
+        CHECK(ok);
     }
 }
 
@@ -1269,6 +1333,8 @@ main(void)
     partial_timing(upd7220a);
     pio_word_aliases(upd7220);
     pio_word_aliases(upd7220a);
+    wdat_steps(upd7220);
+    wdat_steps(upd7220a);
     v200_figs();
     v200_interrupt_figure();
     v200_transfers();
