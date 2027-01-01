@@ -274,7 +274,7 @@ esfm_drv_close(void *priv)
 static int
 esfm_drv_clock(const esfm_drv_t *dev)
 {
-    return (dev->clock != NULL) ? *dev->clock : music_pos_global;
+    return SOUND_CLOCK(dev->clock, music_pos_global);
 }
 
 /* Renders samples [from, to) of the block. */

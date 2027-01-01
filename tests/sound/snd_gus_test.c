@@ -146,6 +146,12 @@ sound_source_get_pos_ptr(UNUSED(void *src))
     return &test_clock;
 }
 
+int
+sound_source_clock_read(const int *clock)
+{
+    return *clock;
+}
+
 void
 sound_source_set_label(UNUSED(void *src), UNUSED(const char *what))
 {

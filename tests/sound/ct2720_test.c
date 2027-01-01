@@ -2,6 +2,12 @@
    Controller transfers themselves are covered by pc98_dma_test.c. */
 #include "../../src/sound/snd_sb.c"
 
+int
+sound_source_clock_read(const int *clock)
+{
+    return *clock;
+}
+
 static unsigned checks, failures;
 static uint16_t irq_lines;
 static uint8_t drq;

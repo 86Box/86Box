@@ -5018,7 +5018,7 @@ ess_dac2_update(void *priv)
 {
     sb_t *ess = (sb_t *) priv;
 
-    const int clk = (ess->dac2_clock != NULL) ? *ess->dac2_clock : sound_pos_global;
+    const int clk = SOUND_CLOCK(ess->dac2_clock, sound_pos_global);
 
     for (; ess->ess_dac2_pos < clk; ess->ess_dac2_pos++) {
         ess->ess_dac2_buffer[ess->ess_dac2_pos * 2]     = *(int16_t *) &ess->ess_dac2_datl;

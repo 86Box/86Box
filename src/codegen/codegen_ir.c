@@ -94,7 +94,22 @@ codegen_ir_set_unroll(int count, int start, int first_instruction)
 static void
 duplicate_uop(ir_data_t *ir, uop_t *uop, int offset)
 {
-    uop_t *new_uop = uop_alloc_unroll(ir, uop->type);
+    const uint32_t uop_type = uop->type;
+    uop_t         *new_uop;
+    int            pos;
+
+    if (UNLIKELY(ir->wr_pos >= UOP_NR_MAX))
+        fatal("Exceeded uOP max\n");
+
+    pos     = ir->wr_pos++;
+    new_uop = &ir->uops[pos];
+    *new_uop = *uop;
+    new_uop->jump_list_next = -1;
+
+    if (uop_type & UOP_TYPE_JUMP)
+        ir->jump_uops[ir->nr_jump_uops++] = pos;
+    if (uop_type & UOP_TYPE_IR_ORDER)
+        codegen_reg_mark_as_required();
 
     if (!ir_reg_is_invalid(uop->src_reg_a))
         new_uop->src_reg_a = codegen_reg_read(uop->src_reg_a.reg);
@@ -103,21 +118,10 @@ duplicate_uop(ir_data_t *ir, uop_t *uop, int offset)
     if (!ir_reg_is_invalid(uop->src_reg_c))
         new_uop->src_reg_c = codegen_reg_read(uop->src_reg_c.reg);
     if (!ir_reg_is_invalid(uop->dest_reg_a))
-        new_uop->dest_reg_a = codegen_reg_write(uop->dest_reg_a.reg, ir->wr_pos - 1);
+        new_uop->dest_reg_a = codegen_reg_write(uop->dest_reg_a.reg, pos);
 
-    new_uop->type      = uop->type;
-    new_uop->imm_data  = uop->imm_data;
-    new_uop->imm_data2 = uop->imm_data2;
-    new_uop->p         = uop->p;
-    new_uop->pc        = uop->pc;
-#if defined __ARM_EABI__ || defined _ARM_ || defined _M_ARM || defined __aarch64__ || defined _M_ARM64 || defined __loongarch_lp64
-    new_uop->is_a16   = uop->is_a16;
-#endif
-    new_uop->late_limits = uop->late_limits;
-
-    if (uop->jump_dest_uop != -1) {
+    if (uop->jump_dest_uop != -1)
         new_uop->jump_dest_uop = uop->jump_dest_uop + offset;
-    }
 }
 
 /*A copy of a flag read compiled in place of a call (codegen_flags_read_t).

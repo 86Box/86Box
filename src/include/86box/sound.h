@@ -90,6 +90,7 @@ extern void *          sound_source_add_stream(uint8_t stream,
                                                void (*get_buffer)(int32_t *buffer, uint16_t len, void *priv),
                                                void *priv);
 extern const int *     sound_source_get_pos_ptr(void *src);
+extern int             sound_source_clock_read(const int *clock);
 extern double          sound_source_get_phase(void *src);
 extern void            sound_source_set_rate(void *src, double rate);
 extern void            sound_source_set_rate_by_clock(const int *clock, double rate);
@@ -101,7 +102,7 @@ extern uint64_t        sound_source_phase_delay(void *src, pc_timer_t *timer, ui
 
 /* The position of a card-owned source's clock, or fallback (a shared clock)
    for a card that has none. */
-#define SOUND_CLOCK(clk, fallback) (((clk) != NULL) ? *(clk) : (fallback))
+#define SOUND_CLOCK(clk, fallback) (((clk) != NULL) ? sound_source_clock_read(clk) : (fallback))
 extern void            sound_source_remove(void *src);
 extern int             sound_source_get_count(void);
 extern void            sound_source_set_label(void *src, const char *what);

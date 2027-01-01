@@ -54,7 +54,7 @@ cms_log(const char *fmt, ...)
 static void
 cms_update_legacy(cms_t *cms)
 {
-    const int clk = (cms->clock != NULL) ? *cms->clock : sound_pos_global;
+    const int clk = SOUND_CLOCK(cms->clock, sound_pos_global);
 
     for (; cms->pos < clk; cms->pos++) {
         int16_t out_l = 0;
@@ -143,7 +143,7 @@ cms_chips_close(cms_t *cms)
 void
 cms_update(cms_t *cms)
 {
-    const int clk = (cms->clock != NULL) ? *cms->clock : sound_pos_global;
+    const int clk = SOUND_CLOCK(cms->clock, sound_pos_global);
     int       len = clk - cms->pos;
 
     if (cms->saa[0] == NULL) {

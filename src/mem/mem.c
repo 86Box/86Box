@@ -243,13 +243,25 @@ mem_log(const char *fmt, ...)
 #    define mem_log(fmt, ...)
 #endif
 
-int
-mem_addr_is_ram(uint32_t addr)
+#if defined(__GNUC__) || defined(__clang__)
+#    define MEM_ALWAYS_INLINE __attribute__((always_inline)) static __inline
+#else
+#    define MEM_ALWAYS_INLINE static __inline
+#endif
+
+MEM_ALWAYS_INLINE int
+mem_addr_is_ram_inline(uint32_t addr)
 {
     const mem_mapping_t *mapping = read_mapping[addr >> MEM_GRANULARITY_BITS];
 
-    return (mapping == &ram_low_mapping) || (mapping == &ram_high_mapping) || (mapping == &ram_mid_mapping) ||
+    return (mapping == &ram_high_mapping) || (mapping == &ram_low_mapping) || (mapping == &ram_mid_mapping) ||
            (mapping == &ram_mid_mapping2) || (mapping == &ram_remapped_mapping);
+}
+
+int
+mem_addr_is_ram(uint32_t addr)
+{
+    return mem_addr_is_ram_inline(addr);
 }
 
 /* Linear pages whose writes go through an AGP aperture to RAM, so that a
@@ -1183,7 +1195,7 @@ mmu_walk_denied(uint64_t f, int rw, int user, int wp)
     return rw && !(f & 2) && !(cpl_override & cpl_override_wp_exempt) && (user || wp);
 }
 
-static __inline uint64_t
+MEM_ALWAYS_INLINE uint64_t
 mmutranslatereal_normal(uint32_t addr, int rw)
 {
     uint32_t  temp;
@@ -1315,7 +1327,7 @@ mmutranslatereal_pae(uint32_t addr, int rw)
     return ((temp & ~0xfffULL) + ((uint64_t) (addr & 0xfff))) & 0x000000ffffffffffULL;
 }
 
-static __inline uint64_t
+MEM_ALWAYS_INLINE uint64_t
 mmutranslatereal_inline(uint32_t addr, int rw)
 {
     /* Fast path to return invalid without any call if an exception has occurred beforehand. */
@@ -1332,20 +1344,6 @@ uint64_t
 mmutranslatereal(uint32_t addr, int rw)
 {
     return mmutranslatereal_inline(addr, rw);
-}
-
-/* Slow path of get_phys(): translate, check RAM, and fill readlookup in one
-   call so the common present-4K PTE walk stays inlined. */
-uint32_t
-mem_get_phys_slow(uint32_t addr)
-{
-    const uint64_t pa64 = mmutranslatereal_inline(addr, 0);
-    uint32_t       phys = (pa64 > 0xffffffffULL) ? 0xffffffffu : (uint32_t) pa64;
-
-    phys = (phys & rammask) & ~0xfff;
-    if (LIKELY(!cpu_state.abrt) && mem_addr_is_ram(phys))
-        addreadlookup_remapped(addr, phys, mem_ram_addr(phys));
-    return phys;
 }
 
 /* This is needed because the old recompiler calls this to check for page fault. */
@@ -1476,20 +1474,9 @@ mem_addr_translate(uint32_t addr, uint32_t chunk_start, uint32_t len)
 
 /* For RAM the processor sees at bus address phys but which is stored at
    ram[ram_addr], as addwritelookup_remapped(). */
-void
-addreadlookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
+MEM_ALWAYS_INLINE void
+addreadlookup_remapped_inline(uint32_t virt, uint32_t phys, uint32_t ram_addr)
 {
-    const uint32_t vpage        = virt >> 12;
-    const uint32_t large_offset = is_compare ? 1048576 : 0;
-    const uint32_t small_offset = is_compare ? 256 : 0;
-    const uint32_t index        = large_offset | vpage;
-    int           *rln          = &(readlnext[is_compare]);
-    const int      cur_rln      = *rln | (int) small_offset;
-    const int      paging       = !!(cr0 >> 31);
-    const int      walk_hit     = paging && (mmu_walk_page == vpage);
-    uintptr_t      ptr;
-    int            ring3_ok;
-
     /* Nothing goes in while a debug register breakpoint is armed, so that
        every access is checked (cpu_dr7_update()). Nothing goes in from a
        device thread either: its physical reads have no linear address,
@@ -1500,6 +1487,11 @@ addreadlookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
 
     if (GDBSTUB_WATCHED(virt))
         return;
+
+    const uint32_t vpage        = virt >> 12;
+    const uint32_t large_offset = is_compare ? 1048576 : 0;
+    const uint32_t small_offset = is_compare ? 256 : 0;
+    const uint32_t index        = large_offset | vpage;
 
     if (UNLIKELY(readlookup2[index] != (uintptr_t) LOOKUP_INV))
         return;
@@ -1516,6 +1508,13 @@ addreadlookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
         }
     }
 
+    int           *rln      = &(readlnext[is_compare]);
+    const int      cur_rln  = *rln | (int) small_offset;
+    const int      paging   = !!(cr0 >> 31);
+    const int      walk_hit = paging && (mmu_walk_page == vpage);
+    uintptr_t      ptr;
+    int            ring3_ok;
+
     if (readlookup[cur_rln] != (int) 0xffffffff) {
         const uint32_t old_page = (uint32_t) readlookup[cur_rln];
 
@@ -1524,9 +1523,10 @@ addreadlookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
         if (UNLIKELY(old_page == (is_compare ? mmut_hit_r2_page : mmut_hit_r_page)))
             *(is_compare ? &mmut_hit_r2 : &mmut_hit_r) = (uintptr_t) LOOKUP_INV;
         readlookup2_clear(large_offset | old_page);
-        codegen_link_epoch_move_cpu();
-        if (!large_offset)
+        if (!large_offset) {
             readlookup_flags[old_page] = 0;
+            codegen_link_epoch_move_cpu();
+        }
         if (UNLIKELY(mem_held_num))
             readlookup_held[large_offset | old_page] = 0;
     }
@@ -1572,9 +1572,29 @@ addreadlookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
 }
 
 void
+addreadlookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
+{
+    addreadlookup_remapped_inline(virt, phys, ram_addr);
+}
+
+void
 addreadlookup(uint32_t virt, uint32_t phys)
 {
-    addreadlookup_remapped(virt, phys, phys);
+    addreadlookup_remapped_inline(virt, phys, phys);
+}
+
+/* Slow path of get_phys(): translate, check RAM, and fill readlookup in one
+   flat function with the common present-4K PTE walk and lookup fill inlined. */
+uint32_t
+mem_get_phys_slow(uint32_t addr)
+{
+    const uint64_t pa64 = mmutranslatereal_inline(addr, 0);
+    uint32_t       phys = (pa64 > 0xffffffffULL) ? 0xffffffffu : (uint32_t) pa64;
+
+    phys = (phys & rammask) & ~0xfff;
+    if (LIKELY(!cpu_state.abrt) && mem_addr_is_ram_inline(phys))
+        addreadlookup_remapped_inline(addr, phys, mem_ram_addr(phys));
+    return phys;
 }
 
 void
@@ -1609,8 +1629,8 @@ page_written_over(page_t *page, uint32_t virt)
 /* For RAM the processor sees at bus address phys but which is stored at
    ram[ram_addr]: code is tracked by bus address, so phys picks the page the
    check for code is made on, and ram_addr where the writes go. */
-void
-addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
+MEM_ALWAYS_INLINE void
+addwritelookup_remapped_inline(uint32_t virt, uint32_t phys, uint32_t ram_addr)
 {
     page_t   *pl    = NULL;
     uintptr_t ptr   = (uintptr_t) LOOKUP_INV;
@@ -1717,6 +1737,12 @@ addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
         writel_used++;
 
     cycles -= 9;
+}
+
+void
+addwritelookup_remapped(uint32_t virt, uint32_t phys, uint32_t ram_addr)
+{
+    addwritelookup_remapped_inline(virt, phys, ram_addr);
 }
 
 /* The first code fetch after RESET on the Intel486 and the Am486DX/DX2:
@@ -2121,8 +2147,14 @@ readmembl(uint32_t addr)
     addr = (uint32_t) (addr64 & mem_read_rammask(addr));
 
     map = mem_handler_map(read_mapping[addr >> MEM_GRANULARITY_BITS]);
-    if (map && map->read_b) {
-        mem_hp_fill(mem_logical_addr, addr64, map, 0);
+    if (LIKELY(map && map->read_b)) {
+        if (LIKELY((map->read_b == mem_read_ram) && !is_pcjr)) {
+            if (cpu_use_exec)
+                addreadlookup_remapped_inline(mem_logical_addr, addr, addr);
+            return ram[addr];
+        }
+        if (UNLIKELY(_mem_exec[addr >> MEM_GRANULARITY_BITS] == NULL))
+            mem_hp_fill(mem_logical_addr, addr64, map, 0);
         return map->read_b(addr, map->priv);
     }
 
@@ -2165,8 +2197,13 @@ writemembl_slow(uint32_t addr, uint8_t val)
     addr = (uint32_t) (addr64 & rammask);
 
     map = mem_handler_map(write_mapping[addr >> MEM_GRANULARITY_BITS]);
-    if (map && map->write_b) {
-        mem_hp_fill(mem_logical_addr, addr64, map, 1);
+    if (LIKELY(map && map->write_b)) {
+        if (LIKELY((map->write_b == mem_write_ram) && !is_pcjr)) {
+            mem_write_ram(addr, val, NULL);
+            return;
+        }
+        if (UNLIKELY(_mem_exec[addr >> MEM_GRANULARITY_BITS] == NULL))
+            mem_hp_fill(mem_logical_addr, addr64, map, 1);
         map->write_b(addr, val, map->priv);
     }
 }
@@ -2423,8 +2460,14 @@ readmemwl(uint32_t addr)
 
     map = mem_handler_map(read_mapping[addr >> MEM_GRANULARITY_BITS]);
 
-    if (map && map->read_w) {
-        mem_hp_fill(va, addr64a[0], map, 0);
+    if (LIKELY(map && map->read_w)) {
+        if (LIKELY(map->read_w == mem_read_ramw)) {
+            if (cpu_use_exec)
+                addreadlookup_remapped_inline(mem_logical_addr, addr, addr);
+            return *(uint16_t *) &ram[addr];
+        }
+        if (UNLIKELY(_mem_exec[addr >> MEM_GRANULARITY_BITS] == NULL))
+            mem_hp_fill(va, addr64a[0], map, 0);
         const uint16_t val = map->read_w(addr, map->priv);
 
         if (!(va & 1) && (cr0 >> 31) && (map->flags & MEM_MAPPING_EXTERNAL) && agpgart_is_aperture(map))
@@ -2526,15 +2569,21 @@ writememwl_slow(uint32_t addr, uint16_t val)
     addr = addr64a[0] & rammask;
 
     map = mem_handler_map(write_mapping[addr >> MEM_GRANULARITY_BITS]);
-    if (!map)
+    if (UNLIKELY(!map))
         return;
 
-    mem_hp_fill(va, addr64a[0], map, 1);
+    if (LIKELY(map->write_w == mem_write_ramw)) {
+        mem_write_ramw(addr, val, NULL);
+        return;
+    }
+
+    if (UNLIKELY(_mem_exec[addr >> MEM_GRANULARITY_BITS] == NULL))
+        mem_hp_fill(va, addr64a[0], map, 1);
     if (map->write_w)
         map->write_w(addr, val, map->priv);
     else
         mem_handler_write(map, addr, val, 2);
-    if ((map->flags & MEM_MAPPING_EXTERNAL) && (cr0 >> 31) && agpgart_is_aperture(map))
+    if (UNLIKELY(map->flags & MEM_MAPPING_EXTERNAL) && (cr0 >> 31) && agpgart_is_aperture(map))
         mem_ap_fill(va, 0);
 }
 
@@ -2771,7 +2820,7 @@ readmemll(uint32_t addr)
     if (LIKELY(map && map->read_l)) {
         if (LIKELY(map->read_l == mem_read_raml)) {
             if (cpu_use_exec)
-                addreadlookup(mem_logical_addr, addr);
+                addreadlookup_remapped_inline(mem_logical_addr, addr, addr);
             return *(uint32_t *) &ram[addr];
         }
         if (UNLIKELY(_mem_exec[addr >> MEM_GRANULARITY_BITS] == NULL))
@@ -4346,7 +4395,7 @@ mem_write_ram(uint32_t addr, uint8_t val, UNUSED(void *priv))
     if (cpu_use_exec) {
         page_t *page = &pages[addr >> 12];
 
-        addwritelookup(mem_logical_addr, addr);
+        addwritelookup_remapped_inline(mem_logical_addr, addr, addr);
         if (UNLIKELY(mem_page_needs_write_track(page, addr)))
             mem_write_ramb_page(addr, val, page);
         else
@@ -4365,7 +4414,7 @@ mem_write_ramw(uint32_t addr, uint16_t val, UNUSED(void *priv))
     if (cpu_use_exec) {
         page_t *page = &pages[addr >> 12];
 
-        addwritelookup(mem_logical_addr, addr);
+        addwritelookup_remapped_inline(mem_logical_addr, addr, addr);
         if (UNLIKELY(mem_page_needs_write_track(page, addr)))
             mem_write_ramw_page(addr, val, page);
         else
@@ -4384,7 +4433,7 @@ mem_write_raml(uint32_t addr, uint32_t val, UNUSED(void *priv))
     if (cpu_use_exec) {
         page_t *page = &pages[addr >> 12];
 
-        addwritelookup(mem_logical_addr, addr);
+        addwritelookup_remapped_inline(mem_logical_addr, addr, addr);
         if (UNLIKELY(mem_page_needs_write_track(page, addr)))
             mem_write_raml_page(addr, val, page);
         else

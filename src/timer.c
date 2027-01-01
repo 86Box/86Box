@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 #include <86box/86box.h>
@@ -15,8 +16,24 @@ uint64_t timer_target;
 int       timer_cb_active = 0;
 uint128_t timer_cb_ts     = 0;
 
-/*Enabled timers are stored in a linked list, with the first timer to expire at
-  the head.*/
+/* Enabled timers are stored in a contiguous binary min-heap keyed by
+   (ts_integer, ts_frac, seq), preserving exact FIFO tie-breaking for
+   equal timestamps (matching TIMER_LESS_THAN) in O(log n) L1-resident ops. */
+#define TIMER_HEAP_STATIC_CAP 256
+
+typedef struct timer_heap_entry_t {
+    uint64_t    ts_integer;
+    uint64_t    seq;
+    pc_timer_t *timer;
+    uint32_t    ts_frac;
+} timer_heap_entry_t;
+
+static timer_heap_entry_t  timer_heap_static[TIMER_HEAP_STATIC_CAP];
+static timer_heap_entry_t *timer_heap     = timer_heap_static;
+static uint32_t            timer_heap_len = 0;
+static uint32_t            timer_heap_cap = TIMER_HEAP_STATIC_CAP;
+static uint64_t            timer_seq      = 0;
+
 pc_timer_t *timer_head = NULL;
 
 /* Are we initialized? */
@@ -24,108 +41,181 @@ int timer_inited = 0;
 
 static void timer_advance_ex(pc_timer_t *timer, int start);
 
+static __inline int
+timer_heap_less(const timer_heap_entry_t *a, const timer_heap_entry_t *b)
+{
+    const int64_t diff = (int64_t) (a->ts_integer - b->ts_integer);
+
+    if (diff != 0)
+        return diff < 0;
+    if (a->ts_frac != b->ts_frac)
+        return a->ts_frac < b->ts_frac;
+    return a->seq < b->seq;
+}
+
+static void
+timer_heap_grow(void)
+{
+    const uint32_t      new_cap = timer_heap_cap * 2;
+    timer_heap_entry_t *new_buf;
+
+    if (timer_heap == timer_heap_static) {
+        new_buf = (timer_heap_entry_t *) malloc(sizeof(timer_heap_entry_t) * new_cap);
+        if (!new_buf)
+            fatal("timer_heap_grow: out of memory\n");
+        memcpy(new_buf, timer_heap_static, sizeof(timer_heap_entry_t) * timer_heap_len);
+    } else {
+        new_buf = (timer_heap_entry_t *) realloc(timer_heap, sizeof(timer_heap_entry_t) * new_cap);
+        if (!new_buf)
+            fatal("timer_heap_grow: out of memory\n");
+    }
+    timer_heap     = new_buf;
+    timer_heap_cap = new_cap;
+}
+
+static __inline void
+timer_heap_sift_up(uint32_t idx)
+{
+    const timer_heap_entry_t entry = timer_heap[idx];
+
+    while (idx > 0) {
+        const uint32_t parent = (idx - 1) >> 1;
+
+        if (!timer_heap_less(&entry, &timer_heap[parent]))
+            break;
+        timer_heap[idx]                 = timer_heap[parent];
+        timer_heap[idx].timer->heap_pos = idx + 1;
+        idx                             = parent;
+    }
+    timer_heap[idx]       = entry;
+    entry.timer->heap_pos = idx + 1;
+}
+
+static __inline void
+timer_heap_sift_down(uint32_t idx)
+{
+    const timer_heap_entry_t entry = timer_heap[idx];
+    const uint32_t           len   = timer_heap_len;
+
+    while (1) {
+        const uint32_t left  = (idx << 1) + 1;
+        const uint32_t right = left + 1;
+        uint32_t       best  = idx;
+
+        if (left >= len)
+            break;
+        if (timer_heap_less(&timer_heap[left], &entry))
+            best = left;
+        if ((right < len) && timer_heap_less(&timer_heap[right], (best == idx) ? &entry : &timer_heap[best]))
+            best = right;
+        if (best == idx)
+            break;
+        timer_heap[idx]                 = timer_heap[best];
+        timer_heap[idx].timer->heap_pos = idx + 1;
+        idx                             = best;
+    }
+    timer_heap[idx]       = entry;
+    entry.timer->heap_pos = idx + 1;
+}
+
 void
 timer_enable(pc_timer_t *timer)
 {
-    pc_timer_t *timer_node = timer_head;
+    uint32_t idx;
 
     if (timer->flags & TIMER_ENABLED)
         timer_disable(timer);
 
-    if (timer->next || timer->prev)
+    if (timer->heap_pos || timer->next || timer->prev)
         fatal("timer_enable - timer->next\n");
 
     timer->flags |= TIMER_ENABLED;
 
-    /*List currently empty - add to head*/
-    if (!timer_head) {
-        timer_head = timer;
-        timer->next = timer->prev = NULL;
-        timer_target = timer_head->ts_integer;
-        return;
-    }
+    if (UNLIKELY(timer_heap_len == timer_heap_cap))
+        timer_heap_grow();
 
-    timer_node = timer_head;
+    idx                  = timer_heap_len++;
+    timer_heap[idx].ts_integer = timer->ts_integer;
+    timer_heap[idx].seq        = ++timer_seq;
+    timer_heap[idx].timer      = timer;
+    timer_heap[idx].ts_frac    = timer->ts_frac;
+    timer_heap_sift_up(idx);
 
-    while (1) {
-        /*
-           Timer expires before timer_node.
-           Add to list in front of timer_node
-         */
-        if (TIMER_LESS_THAN(timer, timer_node)) {
-            timer->next = timer_node;
-            timer->prev = timer_node->prev;
-            timer_node->prev = timer;
-            if (timer->prev)
-                timer->prev->next = timer;
-            else {
-                timer_head = timer;
-                timer_target = timer_head->ts_integer;
-            }
-            return;
-        }
-
-        /*
-           timer_node is last in the list.
-           Add timer to end of list
-         */
-        if (!timer_node->next) {
-            timer_node->next = timer;
-            timer->prev = timer_node;
-            return;
-        }
-
-        timer_node = timer_node->next;
+    if (timer->heap_pos == 1) {
+        timer_head   = timer;
+        timer_target = timer->ts_integer;
     }
 }
 
 void
 timer_disable(pc_timer_t *timer)
 {
+    uint32_t idx;
+
     if (!timer_inited || (timer == NULL) || !(timer->flags & TIMER_ENABLED))
         return;
 
-    if (!timer->next && !timer->prev && (timer != timer_head))
+    if (!timer->heap_pos || (timer->heap_pos > timer_heap_len) || (timer_heap[timer->heap_pos - 1].timer != timer))
         fatal("timer_disable(): Attempting to disable an isolated "
               "non-head timer incorrectly marked as enabled\n");
 
     timer->flags &= ~TIMER_ENABLED;
     timer->in_callback = 0;
 
-    if (timer->prev)
-        timer->prev->next = timer->next;
-    else
-        timer_head = timer->next;
-    if (timer->next)
-        timer->next->prev = timer->prev;
-    timer->prev = timer->next = NULL;
+    idx             = timer->heap_pos - 1;
+    timer->heap_pos = 0;
+    timer->prev     = timer->next = NULL;
+
+    timer_heap_len--;
+    if (idx < timer_heap_len) {
+        timer_heap[idx]                 = timer_heap[timer_heap_len];
+        timer_heap[idx].timer->heap_pos = idx + 1;
+        if ((idx > 0) && timer_heap_less(&timer_heap[idx], &timer_heap[(idx - 1) >> 1]))
+            timer_heap_sift_up(idx);
+        else
+            timer_heap_sift_down(idx);
+    }
+
+    timer_head = timer_heap_len ? timer_heap[0].timer : NULL;
+    if (timer_heap_len && (idx == 0))
+        timer_target = timer_heap[0].ts_integer;
 }
 
 static void
 timer_remove_head(void)
 {
-    if (timer_head) {
-        pc_timer_t *timer = timer_head;
-        timer_head = timer->next;
-        timer_head->prev = NULL;
-        timer->next = timer->prev = NULL;
+    if (timer_heap_len) {
+        pc_timer_t *timer = timer_heap[0].timer;
+
+        timer->heap_pos = 0;
+        timer->next     = timer->prev = NULL;
         timer->flags &= ~TIMER_ENABLED;
+
+        timer_heap_len--;
+        if (timer_heap_len) {
+            timer_heap[0]                 = timer_heap[timer_heap_len];
+            timer_heap[0].timer->heap_pos = 1;
+            timer_heap_sift_down(0);
+            timer_head = timer_heap[0].timer;
+        } else {
+            timer_head = NULL;
+        }
     }
 }
 
 void
 timer_process(void)
 {
-    if (!timer_head)
+    if (!timer_heap_len)
         return;
 
     vga_window_drop();
 
-    while (1) {
-        pc_timer_t *timer = timer_head;
-
-        if (!TIMER_LESS_THAN_VAL(timer, (uint64_t) tsc))
+    while (timer_heap_len) {
+        if ((int64_t) (timer_heap[0].ts_integer - (uint64_t) tsc) > 0)
             break;
+
+        pc_timer_t *timer = timer_heap[0].timer;
 
         timer_remove_head();
 
@@ -151,30 +241,34 @@ timer_process(void)
         }
     }
 
-    timer_target = timer_head->ts_integer;
+    if (timer_heap_len)
+        timer_target = timer_heap[0].ts_integer;
 }
 
 void
 timer_close(void)
 {
-    pc_timer_t *t = timer_head;
-
-    /* Set all timers' prev and next to NULL so it is assured that
-       timers that are not in calloc'd structs don't keep pointing
-       to timers that may be in calloc'd structs. */
-    while (t != NULL) {
-        pc_timer_t *next = t->next;
+    /* Clear all enabled timers so structs are left clean and detached. */
+    for (uint32_t i = 0; i < timer_heap_len; i++) {
+        pc_timer_t *t = timer_heap[i].timer;
 
         t->prev = t->next = NULL;
+        t->heap_pos       = 0;
         t->flags &= ~(TIMER_ENABLED | TIMER_SPLIT);
         t->in_callback = 0;
         t->period      = 0.0;
-        t              = next;
     }
 
-    timer_head   = NULL;
-    timer_target = 0;
-    timer_inited = 0;
+    if (timer_heap != timer_heap_static) {
+        free(timer_heap);
+        timer_heap     = timer_heap_static;
+        timer_heap_cap = TIMER_HEAP_STATIC_CAP;
+    }
+    timer_heap_len = 0;
+    timer_seq      = 0;
+    timer_head     = NULL;
+    timer_target   = 0;
+    timer_inited   = 0;
 }
 
 void
@@ -285,20 +379,19 @@ timer_set_new_tsc(uint64_t new_tsc)
     }
 #endif
 
-    if (!timer_head) {
+    if (!timer_heap_len) {
         tsc = new_tsc;
         return;
     }
 
-    timer = timer_head;
-    timer_target = new_tsc + (int64_t)(timer_get_ts_int(timer_head) - (uint64_t)tsc);
+    const int64_t delta = (int64_t) (new_tsc - (uint64_t) tsc);
 
-    while (timer) {
-        int64_t offset_from_current_tsc = (int64_t)(timer_get_ts_int(timer) - (uint64_t)tsc);
-        timer->ts_integer = new_tsc + offset_from_current_tsc;
-
-        timer = timer->next;
+    for (uint32_t i = 0; i < timer_heap_len; i++) {
+        timer                    = timer_heap[i].timer;
+        timer->ts_integer       += (uint64_t) delta;
+        timer_heap[i].ts_integer = timer->ts_integer;
     }
+    timer_target = timer_heap[0].ts_integer;
 
     tsc = new_tsc;
 }

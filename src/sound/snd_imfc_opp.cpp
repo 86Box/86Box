@@ -213,7 +213,7 @@ private:
     uint32_t
     now() const
     {
-        return m_clock_ptr ? (uint32_t) *m_clock_ptr : 0u;
+        return m_clock_ptr ? (uint32_t) sound_source_clock_read(m_clock_ptr) : 0u;
     }
 
     void

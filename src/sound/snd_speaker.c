@@ -228,7 +228,7 @@ speaker_set_rate(speaker_t *dev, int rate)
 static double
 speaker_now(const speaker_t *dev)
 {
-    return (double) *dev->clock + sound_source_get_phase(dev->clock_src);
+    return (double) sound_source_clock_read(dev->clock) + sound_source_get_phase(dev->clock_src);
 }
 
 static void

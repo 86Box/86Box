@@ -71,6 +71,7 @@ void io_removehandler(uint16_t, uint16_t,
 void *sound_source_add_stream(uint8_t, void (*)(int32_t *, uint16_t, void *), void *) { return nullptr; }
 void sound_source_remove(void *) {}
 const int *sound_source_get_pos_ptr(void *) { return nullptr; }
+int sound_source_clock_read(const int *clock) { return *clock; }
 void midi_stream_write(midi_t *, uint8_t) {}
 void midi_in_handler(int,
                      void (*)(void *, uint8_t *, uint32_t),

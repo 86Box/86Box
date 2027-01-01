@@ -166,7 +166,7 @@ static void emu8k_run(emu8k_t *emu8k);
 static inline int
 emu8k_clock(const emu8k_t *emu8k)
 {
-    return (emu8k->clock != NULL) ? *emu8k->clock : wavetable_pos_global;
+    return SOUND_CLOCK(emu8k->clock, wavetable_pos_global);
 }
 
 /* cubic and linear tables resolution. Note: higher than 10 does not improve the result. */

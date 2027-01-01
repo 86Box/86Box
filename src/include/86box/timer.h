@@ -44,6 +44,7 @@ typedef struct pc_timer_t {
 
     struct pc_timer_t *prev;
     struct pc_timer_t *next;
+    uint32_t           heap_pos; /* 1-based index in timer heap; 0 = not enabled */
 } pc_timer_t;
 
 #ifdef __cplusplus

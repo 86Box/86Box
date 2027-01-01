@@ -33,6 +33,8 @@ typedef struct host_reg_set_t {
     host_reg_def_t *reg_list;
     uint16_t        locked;
     uint16_t        free_mask;
+    uint16_t        dirty_mask;
+    uint16_t        volatile_mask;
     uint16_t        all_mask;
     uint16_t        byte_ok_mask;
     int             nr_regs;
@@ -57,9 +59,22 @@ host_reg_assign(host_reg_set_t *reg_set, int c, ir_reg_t ir_reg)
     if (new_reg != IREG_INVALID) {
         reg_set->slots[new_reg] |= (1 << c);
         reg_set->free_mask &= ~(1 << c);
-    } else
+    } else {
         reg_set->free_mask |= (1 << c);
+        reg_set->dirty[c] = 0;
+        reg_set->dirty_mask &= (uint16_t) ~(1u << c);
+    }
     reg_set->regs[c] = ir_reg;
+}
+
+static inline void
+host_reg_set_dirty(host_reg_set_t *reg_set, int c, uint8_t dirty)
+{
+    reg_set->dirty[c] = dirty;
+    if (dirty)
+        reg_set->dirty_mask |= (uint16_t) (1u << c);
+    else
+        reg_set->dirty_mask &= (uint16_t) ~(1u << c);
 }
 
 uint64_t dirty_ir_regs[2] = { 0, 0 };
@@ -439,18 +454,28 @@ codegen_reg_reset(void)
     host_reg_set.reg_list     = codegen_host_reg_list;
     host_reg_set.locked       = 0;
     host_reg_set.nr_regs      = CODEGEN_HOST_REGS;
-    host_reg_set.all_mask     = (uint16_t) ((1u << CODEGEN_HOST_REGS) - 1u);
-    host_reg_set.byte_ok_mask = 0;
+    host_reg_set.all_mask      = (uint16_t) ((1u << CODEGEN_HOST_REGS) - 1u);
+    host_reg_set.dirty_mask    = 0;
+    host_reg_set.volatile_mask = 0;
+    host_reg_set.byte_ok_mask  = 0;
     for (c = 0; c < CODEGEN_HOST_REGS; c++) {
         if (!(codegen_host_reg_list[c].flags & HOST_REG_FLAG_NO_BYTE))
             host_reg_set.byte_ok_mask |= (uint16_t) (1u << c);
+        if (codegen_host_reg_list[c].flags & HOST_REG_FLAG_VOLATILE)
+            host_reg_set.volatile_mask |= (uint16_t) (1u << c);
     }
-    host_fp_reg_set.regs         = host_fp_regs;
-    host_fp_reg_set.dirty        = host_fp_reg_dirty;
-    host_fp_reg_set.reg_list     = codegen_host_fp_reg_list;
-    host_fp_reg_set.locked       = 0;
-    host_fp_reg_set.nr_regs      = CODEGEN_HOST_FP_REGS;
-    host_fp_reg_set.all_mask     = (uint16_t) ((1u << CODEGEN_HOST_FP_REGS) - 1u);
+    host_fp_reg_set.regs          = host_fp_regs;
+    host_fp_reg_set.dirty         = host_fp_reg_dirty;
+    host_fp_reg_set.reg_list      = codegen_host_fp_reg_list;
+    host_fp_reg_set.locked        = 0;
+    host_fp_reg_set.nr_regs       = CODEGEN_HOST_FP_REGS;
+    host_fp_reg_set.all_mask      = (uint16_t) ((1u << CODEGEN_HOST_FP_REGS) - 1u);
+    host_fp_reg_set.dirty_mask    = 0;
+    host_fp_reg_set.volatile_mask = 0;
+    for (c = 0; c < CODEGEN_HOST_FP_REGS; c++) {
+        if (codegen_host_fp_reg_list[c].flags & HOST_REG_FLAG_VOLATILE)
+            host_fp_reg_set.volatile_mask |= (uint16_t) (1u << c);
+    }
     host_fp_reg_set.byte_ok_mask = host_fp_reg_set.all_mask;
 
     codegen_reg_in_place = 0;
@@ -742,7 +767,7 @@ codegen_reg_writeback(host_reg_set_t *reg_set, codeblock_t *block, int c, int in
 
     if (invalidate)
         host_reg_assign(reg_set, c, invalid_ir_reg);
-    reg_set->dirty[c] = 0;
+    host_reg_set_dirty(reg_set, c, 0);
 }
 
 #ifdef CODEGEN_BACKEND_HAS_MOV_IMM
@@ -1108,7 +1133,7 @@ codegen_reg_alloc_read_reg(codeblock_t *block, ir_reg_t ir_reg, int *host_reg_id
             codegen_reg_writeback(reg_set, block, c, 1);
         codegen_reg_load(reg_set, block, c, ir_reg);
         reg_set->locked |= (1 << c);
-        reg_set->dirty[c] = 0;
+        host_reg_set_dirty(reg_set, c, 0);
     }
 
     reg_version[IREG_GET_REG(reg_set->regs[c].reg)][reg_set->regs[c].version].refcount--;
@@ -1148,7 +1173,7 @@ codegen_reg_alloc_write_reg(codeblock_t *block, ir_reg_t ir_reg)
 #endif
 
         host_reg_assign(reg_set, c, ir_reg);
-        reg_set->dirty[c] = 1;
+        host_reg_set_dirty(reg_set, c, 1);
         return reg_set->reg_list[c].reg | IREG_GET_SIZE(ir_reg.reg);
     }
 
@@ -1193,7 +1218,7 @@ codegen_reg_alloc_write_reg(codeblock_t *block, ir_reg_t ir_reg)
     lazy_pending_drop(IREG_GET_REG(ir_reg.reg));
 #endif
     host_reg_assign(reg_set, c, ir_reg);
-    reg_set->dirty[c] = 1;
+    host_reg_set_dirty(reg_set, c, 1);
     return reg_set->reg_list[c].reg | IREG_GET_SIZE(ir_reg.reg);
 }
 
@@ -1251,7 +1276,7 @@ codegen_reg_rename(codeblock_t *block, ir_reg_t src, ir_reg_t dst)
     lazy_pending_drop(IREG_GET_REG(dst.reg));
 #endif
     host_reg_assign(reg_set, target, dst);
-    reg_set->dirty[target] = 1;
+    host_reg_set_dirty(reg_set, target, 1);
 #if 0
     pclog("renamed reg %i dest=%i.%i\n", target, dst.reg, dst.version);
 #endif
@@ -1260,7 +1285,7 @@ codegen_reg_rename(codeblock_t *block, ir_reg_t src, ir_reg_t dst)
     for (uint16_t slots = reg_set->slots[IREG_GET_REG(dst.reg)] & ~(1 << target); slots; slots &= slots - 1) {
         c = __builtin_ctz(slots);
         host_reg_assign(reg_set, c, invalid_ir_reg);
-        reg_set->dirty[c] = 0;
+        host_reg_set_dirty(reg_set, c, 0);
     }
 }
 
@@ -1273,10 +1298,8 @@ codegen_reg_drop_cycles(void)
 {
     host_reg_set_t *reg_set = &host_reg_set;
 
-    for (int c = 0; c < reg_set->nr_regs; c++) {
-        if (!ir_reg_is_invalid(reg_set->regs[c]) && IREG_GET_REG(reg_set->regs[c].reg) == IREG_cycles && !reg_set->dirty[c])
-            host_reg_assign(reg_set, c, invalid_ir_reg);
-    }
+    for (uint16_t m = reg_set->slots[IREG_cycles] & ~reg_set->dirty_mask; m; m &= m - 1)
+        host_reg_assign(reg_set, __builtin_ctz(m), invalid_ir_reg);
 }
 
 void
@@ -1289,29 +1312,24 @@ codegen_reg_flush(UNUSED(ir_data_t *ir), codeblock_t *block)
     lazy_pending_store_all(block);
 #endif
     reg_set = &host_reg_set;
-    for (c = 0; c < reg_set->nr_regs; c++) {
-        if (!ir_reg_is_invalid(reg_set->regs[c]) && reg_set->dirty[c]) {
-            codegen_reg_writeback(reg_set, block, c, 0);
-        }
-        /*The C code behind an ordered access (a memory access's slow path,
-          a device's handler) charges its own cycles to cpu_state._cycles: a
-          copy kept past it would be written back over them*/
-        if ((reg_set->reg_list[c].flags & HOST_REG_FLAG_VOLATILE) ||
-            (!ir_reg_is_invalid(reg_set->regs[c]) && (IREG_GET_REG(reg_set->regs[c].reg) == IREG_cycles))) {
-            host_reg_assign(reg_set, c, invalid_ir_reg);
-            reg_set->dirty[c] = 0;
-        }
+    for (uint16_t d = reg_set->dirty_mask; d; d &= d - 1)
+        codegen_reg_writeback(reg_set, block, __builtin_ctz(d), 0);
+    /*The C code behind an ordered access (a memory access's slow path,
+      a device's handler) charges its own cycles to cpu_state._cycles: a
+      copy kept past it would be written back over them*/
+    for (uint16_t dropped = (reg_set->volatile_mask | reg_set->slots[IREG_cycles]) & ~reg_set->free_mask; dropped; dropped &= dropped - 1) {
+        c = __builtin_ctz(dropped);
+        host_reg_assign(reg_set, c, invalid_ir_reg);
+        host_reg_set_dirty(reg_set, c, 0);
     }
 
     reg_set = &host_fp_reg_set;
-    for (c = 0; c < reg_set->nr_regs; c++) {
-        if (!ir_reg_is_invalid(reg_set->regs[c]) && reg_set->dirty[c]) {
-            codegen_reg_writeback(reg_set, block, c, 0);
-        }
-        if (reg_set->reg_list[c].flags & HOST_REG_FLAG_VOLATILE) {
-            host_reg_assign(reg_set, c, invalid_ir_reg);
-            reg_set->dirty[c] = 0;
-        }
+    for (uint16_t d = reg_set->dirty_mask; d; d &= d - 1)
+        codegen_reg_writeback(reg_set, block, __builtin_ctz(d), 0);
+    for (uint16_t dropped = reg_set->volatile_mask & ~reg_set->free_mask; dropped; dropped &= dropped - 1) {
+        c = __builtin_ctz(dropped);
+        host_reg_assign(reg_set, c, invalid_ir_reg);
+        host_reg_set_dirty(reg_set, c, 0);
     }
 }
 
@@ -1336,31 +1354,28 @@ codegen_reg_flush_lazy(ir_data_t *ir, codeblock_t *block)
       only its own host register's dirty flag, so the dirty registers can be
       sorted before any is written back*/
     reg_set = &host_reg_set;
-    for (c = 0; c < reg_set->nr_regs; c++) {
-        if (!ir_reg_is_invalid(reg_set->regs[c]) && reg_set->dirty[c]) {
-            if (!(lazy_volatile_slots & (1 << c)) && ireg_lazy_deferrable[IREG_GET_REG(reg_set->regs[c].reg)])
-                deferred |= (1 << c);
-            else
-                written |= (1 << c);
-        }
+    for (uint16_t d = reg_set->dirty_mask; d; d &= d - 1) {
+        c = __builtin_ctz(d);
+        if (!(lazy_volatile_slots & (1 << c)) && ireg_lazy_deferrable[IREG_GET_REG(reg_set->regs[c].reg)])
+            deferred |= (1 << c);
+        else
+            written |= (1 << c);
     }
     for (; written; written &= written - 1)
         codegen_reg_writeback(reg_set, block, __builtin_ctz(written), 0);
-    for (uint16_t dropped = lazy_volatile_slots | reg_set->slots[IREG_cycles]; dropped; dropped &= dropped - 1) {
+    for (uint16_t dropped = (lazy_volatile_slots | reg_set->slots[IREG_cycles]) & ~reg_set->free_mask; dropped; dropped &= dropped - 1) {
         c = __builtin_ctz(dropped);
         host_reg_assign(reg_set, c, invalid_ir_reg);
-        reg_set->dirty[c] = 0;
+        host_reg_set_dirty(reg_set, c, 0);
     }
 
     reg_set = &host_fp_reg_set;
-    for (c = 0; c < reg_set->nr_regs; c++) {
-        if (!ir_reg_is_invalid(reg_set->regs[c]) && reg_set->dirty[c]) {
-            codegen_reg_writeback(reg_set, block, c, 0);
-        }
-        if (reg_set->reg_list[c].flags & HOST_REG_FLAG_VOLATILE) {
-            host_reg_assign(reg_set, c, invalid_ir_reg);
-            reg_set->dirty[c] = 0;
-        }
+    for (uint16_t d = reg_set->dirty_mask; d; d &= d - 1)
+        codegen_reg_writeback(reg_set, block, __builtin_ctz(d), 0);
+    for (uint16_t dropped = reg_set->volatile_mask & ~reg_set->free_mask; dropped; dropped &= dropped - 1) {
+        c = __builtin_ctz(dropped);
+        host_reg_assign(reg_set, c, invalid_ir_reg);
+        host_reg_set_dirty(reg_set, c, 0);
     }
 
     list     = &lazy_lists[nr_lazy_lists];
@@ -1397,10 +1412,12 @@ static struct {
     uint8_t  dirty[CODEGEN_HOST_REGS];
     uint16_t slots[IREG_COUNT];
     uint16_t free_mask;
+    uint16_t dirty_mask;
     ir_reg_t fp_regs[CODEGEN_HOST_FP_REGS];
     uint8_t  fp_dirty[CODEGEN_HOST_FP_REGS];
     uint16_t fp_slots[IREG_COUNT];
     uint16_t fp_free_mask;
+    uint16_t fp_dirty_mask;
 #    ifdef CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
     struct {
         uint32_t imm;
@@ -1420,11 +1437,13 @@ codegen_reg_cold_snapshot(void)
     memcpy(cold_state.regs, host_reg_set.regs, sizeof(cold_state.regs));
     memcpy(cold_state.dirty, host_reg_set.dirty, sizeof(cold_state.dirty));
     memcpy(cold_state.slots, host_reg_set.slots, sizeof(cold_state.slots));
-    cold_state.free_mask = host_reg_set.free_mask;
+    cold_state.free_mask  = host_reg_set.free_mask;
+    cold_state.dirty_mask = host_reg_set.dirty_mask;
     memcpy(cold_state.fp_regs, host_fp_reg_set.regs, sizeof(cold_state.fp_regs));
     memcpy(cold_state.fp_dirty, host_fp_reg_set.dirty, sizeof(cold_state.fp_dirty));
     memcpy(cold_state.fp_slots, host_fp_reg_set.slots, sizeof(cold_state.fp_slots));
-    cold_state.fp_free_mask = host_fp_reg_set.free_mask;
+    cold_state.fp_free_mask  = host_fp_reg_set.free_mask;
+    cold_state.fp_dirty_mask = host_fp_reg_set.dirty_mask;
 #    ifdef CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
     memcpy(cold_state.lazy_pending, lazy_pending, sizeof(cold_state.lazy_pending));
     cold_state.nr_lazy_pending      = nr_lazy_pending;
@@ -1442,11 +1461,13 @@ codegen_reg_cold_restore(void)
     memcpy(host_reg_set.regs, cold_state.regs, sizeof(cold_state.regs));
     memcpy(host_reg_set.dirty, cold_state.dirty, sizeof(cold_state.dirty));
     memcpy(host_reg_set.slots, cold_state.slots, sizeof(cold_state.slots));
-    host_reg_set.free_mask = cold_state.free_mask;
+    host_reg_set.free_mask  = cold_state.free_mask;
+    host_reg_set.dirty_mask = cold_state.dirty_mask;
     memcpy(host_fp_reg_set.regs, cold_state.fp_regs, sizeof(cold_state.fp_regs));
     memcpy(host_fp_reg_set.dirty, cold_state.fp_dirty, sizeof(cold_state.fp_dirty));
     memcpy(host_fp_reg_set.slots, cold_state.fp_slots, sizeof(cold_state.fp_slots));
-    host_fp_reg_set.free_mask = cold_state.fp_free_mask;
+    host_fp_reg_set.free_mask  = cold_state.fp_free_mask;
+    host_fp_reg_set.dirty_mask = cold_state.fp_dirty_mask;
     host_reg_set.locked       = 0;
     host_fp_reg_set.locked    = 0;
 #    ifdef CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
@@ -1476,7 +1497,7 @@ codegen_reg_cold_drop(codeblock_t *block, int ireg)
         if (reg_set->dirty[c])
             codegen_reg_writeback(reg_set, block, c, 0);
         host_reg_assign(reg_set, c, invalid_ir_reg);
-        reg_set->dirty[c] = 0;
+        host_reg_set_dirty(reg_set, c, 0);
     }
 }
 
@@ -1522,9 +1543,10 @@ codegen_reg_cold_rejoin(codeblock_t *block)
             continue;
         if (ireg_data[IREG_GET_REG(ir_reg.reg)].is_volatile && !ir_get_refcount(ir_reg)) {
             cold_state.slots[IREG_GET_REG(ir_reg.reg)] &= ~(1 << c);
-            cold_state.free_mask |= (1 << c);
-            cold_state.regs[c]  = invalid_ir_reg;
-            cold_state.dirty[c] = 0;
+            cold_state.free_mask  |= (1 << c);
+            cold_state.dirty_mask &= ~(1 << c);
+            cold_state.regs[c]     = invalid_ir_reg;
+            cold_state.dirty[c]    = 0;
             continue;
         }
         codegen_reg_load(&host_reg_set, block, c, ir_reg);
@@ -1536,9 +1558,10 @@ codegen_reg_cold_rejoin(codeblock_t *block)
             continue;
         if (ireg_data[IREG_GET_REG(ir_reg.reg)].is_volatile && !ir_get_refcount(ir_reg)) {
             cold_state.fp_slots[IREG_GET_REG(ir_reg.reg)] &= ~(1 << c);
-            cold_state.fp_free_mask |= (1 << c);
-            cold_state.fp_regs[c]  = invalid_ir_reg;
-            cold_state.fp_dirty[c] = 0;
+            cold_state.fp_free_mask  |= (1 << c);
+            cold_state.fp_dirty_mask &= ~(1 << c);
+            cold_state.fp_regs[c]     = invalid_ir_reg;
+            cold_state.fp_dirty[c]    = 0;
             continue;
         }
         codegen_reg_load(&host_fp_reg_set, block, c, ir_reg);
@@ -1552,28 +1575,21 @@ void
 codegen_reg_flush_invalidate(UNUSED(ir_data_t *ir), codeblock_t *block)
 {
     host_reg_set_t *reg_set;
-    int             c;
 
 #ifdef CODEGEN_BACKEND_HAS_LAZY_WRITEBACK
     lazy_pending_store_all(block);
 #endif
     reg_set = &host_reg_set;
-    for (c = 0; c < reg_set->nr_regs; c++) {
-        if (!ir_reg_is_invalid(reg_set->regs[c]) && reg_set->dirty[c]) {
-            codegen_reg_writeback(reg_set, block, c, 1);
-        }
-        host_reg_assign(reg_set, c, invalid_ir_reg);
-        reg_set->dirty[c] = 0;
-    }
+    for (uint16_t d = reg_set->dirty_mask; d; d &= d - 1)
+        codegen_reg_writeback(reg_set, block, __builtin_ctz(d), 1);
+    for (uint16_t used = (~reg_set->free_mask) & reg_set->all_mask; used; used &= used - 1)
+        host_reg_assign(reg_set, __builtin_ctz(used), invalid_ir_reg);
 
     reg_set = &host_fp_reg_set;
-    for (c = 0; c < reg_set->nr_regs; c++) {
-        if (!ir_reg_is_invalid(reg_set->regs[c]) && reg_set->dirty[c]) {
-            codegen_reg_writeback(reg_set, block, c, 1);
-        }
-        host_reg_assign(reg_set, c, invalid_ir_reg);
-        reg_set->dirty[c] = 0;
-    }
+    for (uint16_t d = reg_set->dirty_mask; d; d &= d - 1)
+        codegen_reg_writeback(reg_set, block, __builtin_ctz(d), 1);
+    for (uint16_t used = (~reg_set->free_mask) & reg_set->all_mask; used; used &= used - 1)
+        host_reg_assign(reg_set, __builtin_ctz(used), invalid_ir_reg);
 }
 
 /*Process dead register list, and optimise out register versions and uOPs where

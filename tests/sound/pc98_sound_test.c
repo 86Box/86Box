@@ -112,6 +112,7 @@ sound_source_add_stream(uint8_t stream, void (*fn)(int32_t *, uint16_t, void *),
     return priv;
 }
 const int *sound_source_get_pos_ptr(void *src) { return src ? &sound_pos_global : NULL; }
+int sound_source_clock_read(const int *clock) { return *clock; }
 void
 sound_source_remove(void *src)
 {

@@ -308,13 +308,15 @@ public:
         if (m_type == FM_YMF278B && is_48k())
             return m_buffer;
 
+        const int target = sound_source_clock_read(m_buf_pos_global);
+
         if (m_worker != nullptr) {
             /* The rest of the block counts for the copy too. */
             shadow_advance();
-            snd_worker_sync(m_worker, *m_buf_pos_global);
-        } else if (m_buf_pos < *m_buf_pos_global) {
-            render(m_buf_pos, *m_buf_pos_global);
-            m_buf_pos = *m_buf_pos_global;
+            snd_worker_sync(m_worker, target);
+        } else if (m_buf_pos < target) {
+            render(m_buf_pos, target);
+            m_buf_pos = target;
         }
 
         return m_buffer;
@@ -334,7 +336,7 @@ public:
     virtual void write(uint16_t addr, uint8_t data) override
     {
         if (m_worker != nullptr) {
-            snd_worker_write(m_worker, *m_buf_pos_global, addr, data);
+            snd_worker_write(m_worker, sound_source_clock_read(m_buf_pos_global), addr, data);
             shadow_advance();
             m_shadow->write(addr, data);
             return;
@@ -350,7 +352,7 @@ public:
             /* OPL4 reads can change the chip: the first status read after
                a reset or NEW2 returns the ID, memory reads move the address. */
             if (m_type == FM_YMF278B)
-                snd_worker_write(m_worker, *m_buf_pos_global, YMFM_APPLY_READ | addr, 0);
+                snd_worker_write(m_worker, sound_source_clock_read(m_buf_pos_global), YMFM_APPLY_READ | addr, 0);
             shadow_advance();
             return m_shadow->read(addr);
         }
@@ -373,7 +375,7 @@ public:
     void timer_expired(uint32_t tnum)
     {
         if (m_worker != nullptr) {
-            snd_worker_write(m_worker, *m_buf_pos_global, YMFM_APPLY_TIMER | tnum, 0);
+            snd_worker_write(m_worker, sound_source_clock_read(m_buf_pos_global), YMFM_APPLY_TIMER | tnum, 0);
             shadow_advance();
         } else
             update();
@@ -439,7 +441,7 @@ private:
     void shadow_advance()
     {
         if constexpr (ymfm_has_advance_status<ChipType>::value) {
-            const int pos = *m_buf_pos_global;
+            const int pos = sound_source_clock_read(m_buf_pos_global);
 
             if (pos > m_shadow_pos) {
                 m_shadow->advance_status(chip_samples(pos - m_shadow_pos));
@@ -470,7 +472,7 @@ private:
     {
         YMFMChip *drv = static_cast<YMFMChip *>(priv);
 
-        snd_worker_advance(drv->m_worker, *drv->m_buf_pos_global);
+        snd_worker_advance(drv->m_worker, sound_source_clock_read(drv->m_buf_pos_global));
         timer_on_auto(&drv->m_advance_timer, YMFM_ADVANCE_US);
     }
 

@@ -37,6 +37,7 @@ typedef struct sound_source_t {
 
     int                    cls;        /* Stream class + 1, 0 for none. */
     int                    pos;
+    int                    step;       /* Samples spanned by the active timer interval. */
     int                    gain;       /* Per-source gain in dB. */
     char                   key[64];    /* Configuration key of the gain. */
     char                   label[192]; /* What the user sees. */
@@ -69,6 +70,99 @@ typedef struct sound_source_t {
 /* Needed for recalculation on backend change. */
 static sound_source_t *first_sound_source = NULL;
 static sound_source_t *last_sound_source  = NULL;
+
+/* Flat map from &src->pos to src for O(1) lazy clock reads without per-sample timers. */
+#define SOUND_SOURCE_CLOCK_MAP_MAX 64
+static const int      *src_clock_ptrs[SOUND_SOURCE_CLOCK_MAP_MAX];
+static sound_source_t *src_clock_map[SOUND_SOURCE_CLOCK_MAP_MAX];
+static int             src_clock_count    = 0;
+static int             src_clock_overflow = 0;
+
+static void
+sound_source_clock_register(sound_source_t *src)
+{
+    if (src_clock_count < SOUND_SOURCE_CLOCK_MAP_MAX) {
+        src_clock_ptrs[src_clock_count] = &src->pos;
+        src_clock_map[src_clock_count]  = src;
+        src_clock_count++;
+    } else
+        src_clock_overflow++;
+}
+
+static void
+sound_source_clock_unregister(const sound_source_t *src)
+{
+    for (int i = 0; i < src_clock_count; i++) {
+        if (src_clock_map[i] == src) {
+            src_clock_count--;
+            src_clock_ptrs[i] = src_clock_ptrs[src_clock_count];
+            src_clock_map[i]  = src_clock_map[src_clock_count];
+            return;
+        }
+    }
+    if (src_clock_overflow > 0)
+        src_clock_overflow--;
+}
+
+static int
+sound_source_block_step(const sound_source_t *src, const int rem)
+{
+    if (rem <= 1)
+        return (rem > 0) ? rem : 1;
+    if (!src->latch)
+        return rem;
+
+    /* Keep step * latch well inside timer_advance_u64()'s 31-bit integer
+       cycle range (0x7fffffff << 32). */
+    const uint64_t max_step = 0x3fffffff00000000ULL / src->latch;
+    if ((uint64_t) rem > max_step)
+        return (max_step > 0) ? (int) max_step : 1;
+
+    return rem;
+}
+
+static inline int
+sound_source_live_pos(const sound_source_t *src)
+{
+    if (src->in_block || !src->latch || (src->step <= 0) || !timer_is_enabled((pc_timer_t *) &src->timer))
+        return src->pos;
+
+    const uint128_t now  = timer_get_now_u64();
+    const uint128_t due  = ((uint128_t) src->timer.ts_integer << 32) | src->timer.ts_frac;
+    const uint128_t span = (uint128_t) src->latch * (uint64_t) src->step;
+    const int128_t  rem  = (int128_t) (due - now);
+    int             pos;
+
+    if (rem <= 0)
+        pos = src->pos + src->step - 1;
+    else if ((uint128_t) rem >= span)
+        pos = src->pos;
+    else
+        pos = src->pos + (int) ((span - (uint128_t) rem) / src->latch);
+
+    if (pos >= src->buffer_size)
+        pos = src->buffer_size - 1;
+    if (pos < src->pos)
+        pos = src->pos;
+
+    return pos;
+}
+
+int
+sound_source_clock_read(const int *clock)
+{
+    for (int i = 0; i < src_clock_count; i++) {
+        if (src_clock_ptrs[i] == clock)
+            return sound_source_live_pos(src_clock_map[i]);
+    }
+    if (UNLIKELY(src_clock_overflow)) {
+        for (const sound_source_t *src = first_sound_source; src != NULL; src = src->next) {
+            if (&src->pos == clock)
+                return sound_source_live_pos(src);
+        }
+    }
+    return *clock;
+}
 
 /* What the sources of a stream class have produced together, for automation.
    The class has a timeline of frames at its stream's rate, and each source's
@@ -287,9 +381,10 @@ static double
 sound_source_since_last(const sound_source_t *src)
 {
     /* Modulo 2^64 cycles, as TIMER_LESS_THAN_VAL does: the TSC can wrap. */
-    const int64_t cycles = (int64_t) ((uint64_t) tsc - src->timer.ts_integer);
+    const int64_t  cycles = (int64_t) ((uint64_t) tsc - src->timer.ts_integer);
+    const uint64_t span   = src->latch * (uint64_t) ((src->step > 0) ? src->step : 1);
 
-    return ((double) cycles * 4294967296.0) - (double) src->timer.ts_frac + (double) src->latch;
+    return ((double) cycles * 4294967296.0) - (double) src->timer.ts_frac + (double) span;
 }
 
 /* Frames of its class's timeline from the start of a source's running block
@@ -316,40 +411,53 @@ void
 sound_source_speed_changed(void)
 {
     for (sound_source_t *src = first_sound_source; src != NULL; src = src->next) {
-        const double   rate    = (src->req_rate > 0.0) ? src->req_rate : (double) src->sample_rate;
-        const uint64_t old     = src->latch;
-        const uint64_t latch   = (rate > 0.0) ? (uint64_t) ((double) TIMER_USEC * (1000000.0 / rate)) : old;
-        const int      running = timer_is_enabled(&src->timer);
-        double         left    = 0.0; /* Timer units to the next sample, at the old clock; < 0 if overdue. */
+        const double   rate     = (src->req_rate > 0.0) ? src->req_rate : (double) src->sample_rate;
+        const uint64_t old      = src->latch;
+        const uint64_t latch    = (rate > 0.0) ? (uint64_t) ((double) TIMER_USEC * (1000000.0 / rate)) : old;
+        const int      running  = timer_is_enabled(&src->timer);
+        const int      old_pos  = src->pos;
+        const int      cur_pos  = running ? sound_source_live_pos(src) : src->pos;
+        const int      adv      = cur_pos - old_pos;
+        double         left     = 0.0; /* Timer units to the active timer due time, at the old clock; < 0 if overdue. */
         double         left_new = 0.0;
 
         if ((latch == old) || (old == 0))
             continue;
 
         if (running) {
-            left     = (double) old - sound_source_since_last(src);
+            const int    cur_step = (src->step > 0) ? src->step : 1;
+            const double old_span = (double) old * (double) cur_step;
+
+            left     = old_span - sound_source_since_last(src);
             left_new = (double) llrint(left * ((double) latch / (double) old));
             timer_advance_u64(&src->timer, (uint64_t) (int64_t) (left_new - left));
+            if (adv > 0) {
+                src->pos  = cur_pos;
+                src->step = (cur_step > adv) ? (cur_step - adv) : 1;
+            }
         }
 
         if (src->cls != 0) {
-            const sound_class_mix_t *mix  = sound_class_mix_get((uint8_t) (src->cls - 1));
-            const double             p_old = mix->period;
-            const double             p_new = sound_class_period(mix->rate);
+            const sound_class_mix_t *mix           = sound_class_mix_get((uint8_t) (src->cls - 1));
+            const double             p_old         = mix->period;
+            const double             p_new         = sound_class_period(mix->rate);
+            const int                rem_other     = (src->step > 1) ? (src->step - 1) : 0;
+            const double             sample_l_old  = left - ((double) rem_other * (double) old);
+            const double             sample_l_new  = left_new - ((double) rem_other * (double) latch);
             /* The sample being made: the part before the change, as it went at
                the old clock, and the rest at the new one. */
-            const double             made  = ((double) old - left) / p_old;
-            const double             fix   = running ? (made + (left_new / p_new) - ((double) latch / p_new)) : 0.0;
+            const double             made          = ((double) old - sample_l_old) / p_old;
+            const double             fix           = running ? (made + (sample_l_new / p_new) - ((double) latch / p_new)) : 0.0;
 
-            if (src->tsplit == src->pos)
+            if (src->tsplit == cur_pos)
                 /* Still the sample being made at the last change. */
                 src->tfix += fix;
             else {
                 /* The samples before the change share what they took. */
-                const double span = sound_source_class_span(src, src->pos);
+                const double span = sound_source_class_span(src, cur_pos);
 
-                src->tstep0 = (src->pos > 0) ? (span / (double) src->pos) : 0.0;
-                src->tsplit = src->pos;
+                src->tstep0 = (cur_pos > 0) ? (span / (double) cur_pos) : 0.0;
+                src->tsplit = cur_pos;
                 src->tfix   = fix;
             }
         }
@@ -382,7 +490,7 @@ sound_source_class_pending(const uint8_t stream)
         return 0;
 
     /* First, as it can move the timeline. */
-    span   = sound_source_class_span(src, src->pos);
+    span   = sound_source_class_span(src, sound_source_live_pos(src));
     frames = (int64_t) floor(src->tpos + span) - mix->emit;
     return (frames < 0) ? 0 : ((frames > INT32_MAX) ? INT32_MAX : (int) frames);
 }
@@ -424,7 +532,7 @@ sound_source_get_pos(void *priv)
 {
     const sound_source_t *src = (sound_source_t *) priv;
 
-    return src->pos;
+    return sound_source_live_pos(src);
 }
 
 static void
@@ -490,7 +598,8 @@ sound_source_set_sample_rate(void *priv)
     sound_source_alloc_buffers(src);
     sound_source_do_init(src);
 
-    timer_set_delay_u64(&src->timer, src->latch);
+    src->step = sound_source_block_step(src, src->buffer_size);
+    timer_set_delay_u64(&src->timer, src->latch * (uint64_t) src->step);
     src->tsplit = -1;
     src->tfix   = 0.0;
     src->tpos   = now;
@@ -559,17 +668,17 @@ sound_source_apply_rate(sound_source_t *src)
 
     if (rate == src->sample_rate) {
         /* Same host rate: only follow the exact period, to stay in step with the card. */
-        const uint64_t latch = (uint64_t) ((double) TIMER_USEC * (1000000.0 / src->req_rate));
+        const uint64_t old_latch = src->latch;
+        const uint64_t latch     = (uint64_t) ((double) TIMER_USEC * (1000000.0 / src->req_rate));
 
-        /* The next sample is due one old period on: it takes the difference
-           more on the timeline. */
-        if ((src->cls != 0) && (latch != src->latch)) {
-            src->tsplit = 0;
-            src->tstep0 = 0.0;
-            src->tfix   = ((double) src->latch - (double) latch) / sound_class_mix_get((uint8_t) (src->cls - 1))->period;
+        if (latch != old_latch) {
+            if (timer_is_enabled(&src->timer) && (src->step > 0)) {
+                const int64_t delta = (int64_t) (latch - old_latch) * (int64_t) src->step;
+
+                timer_advance_u64(&src->timer, (uint64_t) delta);
+            }
+            src->latch = latch;
         }
-
-        src->latch = latch;
         return;
     }
 
@@ -624,10 +733,13 @@ sound_source_switch_rate(sound_source_t *src)
     void *       old;
     /* The first sample at the new rate is one new period from now: the time
        since the last one at the old rate is in neither. */
-    const double now = (src->cls != 0) ? (src->tpos + sound_source_class_now(src)) : 0.0;
+    const double now     = (src->cls != 0) ? (src->tpos + sound_source_class_now(src)) : 0.0;
+    const int    cur_pos = sound_source_live_pos(src);
 
-    if (src->pos > 0)
-        sound_source_block(src, src->pos);
+    if (cur_pos > 0) {
+        src->pos = cur_pos;
+        sound_source_block(src, cur_pos);
+    }
 
     old      = src->src;
     src->src = NULL;
@@ -644,9 +756,10 @@ sound_source_switch_rate(sound_source_t *src)
        where they end instead of dropping them. */
     src->src = sound_backend_replace_source(old, src->sample_rate, src->buffer_size * 2);
 
-    /* The next sample at the new rate is one new period away. */
+    /* Arm the new block at the new rate. */
     if (timer_is_enabled(&src->timer)) {
-        timer_set_delay_u64(&src->timer, src->latch);
+        src->step = sound_source_block_step(src, src->buffer_size);
+        timer_set_delay_u64(&src->timer, src->latch * (uint64_t) src->step);
         src->tsplit = -1;
         src->tfix   = 0.0;
         src->tpos   = now;
@@ -658,17 +771,24 @@ sound_source_poll(void *priv)
 {
     sound_source_t *src = (sound_source_t *) priv;
 
-    timer_advance_u64(&src->timer, src->latch);
+    src->pos += src->step;
 
-    src->pos++;
+    if (src->pos >= src->buffer_size) {
+        const int frames = src->buffer_size;
 
-    if (src->pos == src->buffer_size) {
-        sound_source_block(src, src->buffer_size);
+        src->step = sound_source_block_step(src, src->buffer_size);
+        timer_advance_u64(&src->timer, src->latch * (uint64_t) src->step);
+
+        src->pos = frames;
+        sound_source_block(src, frames);
 
         src->pos = 0;
 
         if (src->req_rate != 0.0)
             sound_source_apply_rate(src);
+    } else {
+        src->step = sound_source_block_step(src, src->buffer_size - src->pos);
+        timer_advance_u64(&src->timer, src->latch * (uint64_t) src->step);
     }
 }
 
@@ -731,6 +851,7 @@ sound_source_close(void *priv)
 {
     sound_source_t *src = (sound_source_t *) priv;
 
+    sound_source_clock_unregister(src);
     sound_source_do_close(src);
 
     if (src->prev != NULL)
@@ -777,6 +898,7 @@ sound_source_init(const device_t *info)
 
     last_sound_source       = src;
 
+    sound_source_clock_register(src);
     sound_source_identify(src);
 
     return src;
@@ -797,6 +919,7 @@ sound_source_link(sound_source_t *src)
         last_sound_source->next = src;
 
     last_sound_source = src;
+    sound_source_clock_register(src);
 }
 
 static void *sound_source_add_unmerged(int sample_rate, int frames,
@@ -896,13 +1019,25 @@ sound_source_add_stream(const uint8_t stream,
            Its next sample is due with the peer's, which places it on the
            timeline. */
         if ((peer != NULL) && (peer != src) && timer_is_enabled(&peer->timer)) {
-            /* Due with the peer's next sample, or now if that is overdue. */
-            const double next = sound_source_class_span(peer, peer->pos + 1);
-            const double now  = sound_source_class_now(peer);
+            const uint64_t rem = (uint64_t) timer_get_remaining_u64(&peer->timer);
 
-            src->pos  = (int) (((int64_t) peer->pos * src->buffer_size) / peer->buffer_size);
-            timer_set_delay_u64(&src->timer, timer_get_remaining_u64(&peer->timer));
-            src->tpos = peer->tpos + ((now > next) ? now : next) - ((double) (src->pos + 1) * sound_source_class_step(src));
+            if ((peer->sample_rate == src->sample_rate) && (peer->buffer_size == src->buffer_size) &&
+                (peer->latch == src->latch)) {
+                src->pos  = peer->pos;
+                src->step = peer->step;
+                timer_set_delay_u64(&src->timer, rem);
+                src->tpos = peer->tpos;
+            } else {
+                const int      peer_pos    = sound_source_live_pos(peer);
+                const double   next        = sound_source_class_span(peer, peer_pos + 1);
+                const double   now         = sound_source_class_now(peer);
+                const uint64_t next_sample = peer->latch ? (rem % peer->latch) : 0;
+
+                src->pos  = (int) (((int64_t) peer_pos * src->buffer_size) / peer->buffer_size);
+                src->step = sound_source_block_step(src, src->buffer_size - src->pos);
+                timer_set_delay_u64(&src->timer, next_sample + (src->latch * (uint64_t) ((src->step > 1) ? (src->step - 1) : 0)));
+                src->tpos = peer->tpos + ((now > next) ? now : next) - ((double) (src->pos + 1) * sound_source_class_step(src));
+            }
         } else if ((peer != NULL) && (peer != src)) {
             const double now = sound_source_class_now(peer);
 
@@ -942,10 +1077,17 @@ sound_source_get_phase(void *priv)
     /* In a timer callback, take the time the event was due: the CPU may
        have run on past it before timers were processed. */
     {
-        const int128_t rem = (int128_t) ((((uint128_t) src->timer.ts_integer << 32) | src->timer.ts_frac) -
-                                         timer_get_now_u64());
+        const uint128_t now  = timer_get_now_u64();
+        const uint128_t due  = ((uint128_t) src->timer.ts_integer << 32) | src->timer.ts_frac;
+        const uint128_t span = (uint128_t) src->latch * (uint64_t) ((src->step > 0) ? src->step : 1);
+        const int128_t  rem  = (int128_t) (due - now);
 
-        phase = 1.0 - ((double) ((rem > 0) ? rem : 0) / (double) src->latch);
+        if (rem <= 0)
+            phase = 1.0;
+        else if ((uint128_t) rem >= span)
+            phase = 0.0;
+        else
+            phase = (double) (uint64_t) ((span - (uint128_t) rem) % src->latch) / (double) src->latch;
     }
     if (phase < 0.0)
         phase = 0.0;
