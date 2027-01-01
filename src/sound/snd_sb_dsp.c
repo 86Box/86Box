@@ -315,6 +315,19 @@ sb_irq_update_pic(void *priv, const int set)
         picintc(1 << dsp->sb_irqnum);
 }
 
+/*
+   A Sound Blaster 16 has separate 8-bit (2xEh) and 16-bit (2xFh) acknowledges. Reading either
+   drops the IRQ line, and it rises again if the other interrupt is still pending: a new edge
+   for the PIC. Measured on a card with DSP 4.13. Clones and cards that route the interrupt
+   themselves are left out.
+ */
+static int
+sb_has_split_ack(const sb_dsp_t *dsp)
+{
+    return (dsp->sb_type >= SB16_DSP_404) && (dsp->sb_subtype == SB_SUBTYPE_DEFAULT) &&
+           (dsp->irq_update == sb_irq_update_pic);
+}
+
 void
 sb_update_mask(sb_dsp_t *dsp, int irqm8, int irqm16, int irqm401)
 {
@@ -2705,7 +2718,11 @@ sb_read(uint16_t addr, void *priv)
             break;
         case 0xE: /* Read data ready */
             dsp->irq_update(dsp->irq_priv, 0);
-            dsp->sb_irq8 = dsp->sb_irq16 = 0;
+            dsp->sb_irq8 = 0;
+            if (!sb_has_split_ack(dsp))
+                dsp->sb_irq16 = 0;
+            else if (dsp->sb_irq16 && !dsp->sb_irqm16)
+                dsp->irq_update(dsp->irq_priv, 1);
             dsp->sb_irqtmr = 0;
             dsp->ess_irq_generic = dsp->ess_irq_dmactr = false;
             dsp->ess_irq_fifohe  = 0;
@@ -2734,6 +2751,10 @@ sb_read(uint16_t addr, void *priv)
                 dsp->sb_irq16 = 0;
                 if (!dsp->sb_irq8 && !dsp->sb_irqtmr)
                     dsp->irq_update(dsp->irq_priv, 0);
+                else if (dsp->sb_irq8 && !dsp->sb_irqm8 && sb_has_split_ack(dsp)) {
+                    dsp->irq_update(dsp->irq_priv, 0);
+                    dsp->irq_update(dsp->irq_priv, 1);
+                }
                 sb_dsp_log("SB 16-bit ACK read 0xFF\n");
                 ret = 0xff;
             } else if (dsp->ess_extended_mode && dsp->ess_fifo_count) {
