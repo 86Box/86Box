@@ -1898,6 +1898,8 @@ ad1848_init(ad1848_t *ad1848, uint8_t type)
 
     ad1848_log("AD1848: init(%02X)\n", type);
 
+    /* the type first: the rate set below chooses the output filter by it */
+    ad1848->type   = type;
     ad1848->status = 0xcc;
     ad1848->index = ad1848->trd = 0;
     ad1848->mce                 = 0x40;
@@ -2017,8 +2019,6 @@ ad1848_init(ad1848_t *ad1848, uint8_t type)
     /* the ADC's gain: 0 to +22.5 dB in 1.5 dB steps */
     for (c = 0; c < 16; c++)
         ad1848_adc_gain[c] = pow(10.0, (1.5 * (double) c) / 20.0);
-
-    ad1848->type = type;
 
     timer_add(&ad1848->timer_count, ad1848_poll, ad1848, 0);
     timer_add(&ad1848->rec_timer_count, ad1848_input_poll, ad1848, 0);
