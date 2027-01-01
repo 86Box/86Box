@@ -435,6 +435,7 @@ typedef struct gus_t {
     uint16_t lmc_dma_conf;
     uint8_t  gus_avoice;
     uint64_t effects_addr[32];
+    int32_t  effects_sum[8]; /* the effects accumulators */
 
     /* InterWave LFO processing */
     uint8_t  lfo_cur_voice       : 5;
@@ -1264,7 +1265,6 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                         gus->start[gus->voice]  = (gus->start[gus->voice] & 0x7FFFFFFF) | ((uint64_t) (val & 0x03) << 31);
                         gus->end[gus->voice]  = (gus->end[gus->voice] & 0x7FFFFFFF) | ((uint64_t) (val & 0x03) << 31);
                         gus->cur[gus->voice]  = (gus->cur[gus->voice] & 0x7FFFFFFF) | ((uint64_t) (val & 0x03) << 31);
-                        gus->effects_addr[gus->voice] = (gus->effects_addr[gus->voice] & 0x7FFFFFFF) | ((uint64_t) (val & 0x03) << 31);
                     }
                     break;
                 case 0x11: /* Synthesizer Effects Address High */
@@ -3136,6 +3136,80 @@ gus_iw_mix_voice(gus_t *gus, const int d)
         gus->out_l += gus_vol_scale(s, vol - gus_iw_pan_att[pan]);
         gus->out_r += gus_vol_scale(s, vol - gus_iw_pan_att[15 - pan]);
     }
+
+    /* What the voice sends to the effects accumulators chosen in 14h, in the
+       enhanced mode: its sample at the volume less the effects volume, or
+       (15h bit 4) at the effects volume alone. Each accumulator is kept in
+       16 bits after every addition. */
+    if (gus->iw_enhanced && gus->effects_accum[d]) {
+        const int     evol = gus->effects_vol[d] >> 4;
+        const int32_t send = gus_vol_scale(s, (gus->synth_mode[d] & 0x10) ? evol : (vol - evol));
+
+        for (int a = 0; a < 8; a++) {
+            if (gus->effects_accum[d] & (1 << a)) {
+                const int32_t sum = gus->effects_sum[a] + send;
+
+                gus->effects_sum[a] = (sum > 32767) ? 32767 : ((sum < -32768) ? -32768 : sum);
+            }
+        }
+    }
+}
+
+/* Whether the effects path needs the InterWave to work on voice d in every
+   frame: it sends to an accumulator, or it takes one. */
+static int
+gus_iw_effects_voice(const gus_t *gus, const int d)
+{
+    return (gus->synth_mode[d] & 0x01) || (gus->iw_enhanced && gus->effects_accum[d]);
+}
+
+/* An effects processor of the InterWave (15h bit 0): voice d takes the
+   effects accumulator d mod 8 when the chip works on it, after it has read
+   its own samples and sent them. It writes the accumulator to the card's
+   memory as a 16-bit sample at its effects address (11h, 12h: 22 bits of
+   words, under the two bits of 10h) and clears it; reading the memory back
+   some frames later as an ordinary voice, it is a delay. The write address
+   goes up by one a frame, whatever the voice's rate is. From END it goes
+   to START if the voice is a forward loop with the PCM operation bit (the
+   ring of gus_iw_ring(), of the same length), and to 0 in every other
+   case. A stopped voice does not write and its address stands, but it
+   clears its accumulator all the same. In the GF1 mode nothing is sent, and
+   an effects processor left running writes zeros.
+
+   All of this is what a real UltraSound PnP does, where the memory port
+   reads every word of it back: what is sent (for 11 samples, 31 pairs of
+   volume and effects volume and 8 values of the volume LFO register), the
+   limit after each addition (+max, +max, -max gives 003Fh), who takes the
+   accumulator (two processors on one get what was sent since the other
+   took it), the write address at END, and the delays (with the write
+   address n above the read address the output is n frames late; with both
+   equal it is a whole line late, since the voice reads before it writes). */
+static void
+gus_iw_effects_take(gus_t *gus, const int d)
+{
+    int32_t *sum = &gus->effects_sum[d & 7];
+
+    if (!(gus->ctrl[d] & 3)) {
+        uint32_t       cell  = (uint32_t) (gus->effects_addr[d] >> 9) & 0x3fffff;
+        const uint32_t upper = gus->iw_enhanced ? ((uint32_t) gus->synth_upper[d] << 22) : 0;
+        const uint32_t at    = ((upper | cell) << 1) & 0xffffff;
+        const uint32_t low   = gus_ram_at(gus, at);
+        const uint32_t high  = gus_ram_at(gus, at + 1);
+
+        if (low < gus->gus_end_ram)
+            gus->ram[low] = *sum & 0xff;
+        if (high < gus->gus_end_ram)
+            gus->ram[high] = (*sum >> 8) & 0xff;
+
+        if (cell < ((uint32_t) (gus->end[d] >> 9) & 0x3fffff))
+            cell++;
+        else if (((gus->ctrl[d] & 0x58) == 0x08) && (gus->rctrl[d] & 4))
+            cell = (uint32_t) (gus->start[d] >> 9) & 0x3fffff;
+        else
+            cell = 0;
+        gus->effects_addr[d] = (uint64_t) cell << 9;
+    }
+    *sum = 0;
 }
 
 /* One voice of the GF1 for one frame, in the chip's arithmetic (gf1.v, as
@@ -3642,6 +3716,8 @@ gus_iw_frame(gus_t *gus)
             const int inc = gus_iw_inc(gus, d);
 
             gus_iw_mix_voice(gus, d);
+            if (gus->synth_mode[d] & 0x01)
+                gus_iw_effects_take(gus, d);
             moving = gus_iw_slew_voice(gus, d);
 
             /* The address and the ramp step as on the GF1 (gus_step_wave()),
@@ -3659,7 +3735,9 @@ gus_iw_frame(gus_t *gus)
             if (!(gus->rctrl[d] & 3) || (gus->rctrl[d] & 0x20))
                 ramp_end = gus_step_ramp(gus, d, gus->rfreq[d], 0x3fffff);
 
-            rest = (gus->ctrl[d] & 3) && (gus->rctrl[d] & 3) && !moving;
+            /* a voice on the effects path adds to an accumulator or takes
+               one in every frame */
+            rest = (gus->ctrl[d] & 3) && (gus->rctrl[d] & 3) && !moving && !gus_iw_effects_voice(gus, d);
         }
 
         /* at rest: it adds the same until the guest writes to the card, and

@@ -2454,6 +2454,343 @@ peek24(const uint32_t addr)
     return port_in(0x307);
 }
 
+#define FX_SAMPLE 0x1800 /* the word the sending voices stand on (bytes from 3000h) */
+#define FX_LINE   0x8000 /* the effects processor's line, in words (bytes from 10000h) */
+
+static uint16_t
+peek16(const uint32_t word)
+{
+    return peek(2 * word) | (peek((2 * word) + 1) << 8);
+}
+
+static void
+poke16(const uint32_t word, const uint16_t val)
+{
+    poke(2 * word, val & 0xff);
+    poke((2 * word) + 1, val >> 8);
+}
+
+/* Voice v as an effects processor: its loop, where it reads and where it
+   writes. It is switched on last. */
+static void
+fx_processor(const int v, const uint8_t ctrl, const uint8_t ramp_ctrl, const uint32_t start, const uint32_t end,
+             const uint32_t at, const uint32_t write_at)
+{
+    voice(v);
+    reg8(0x15, 0x02);
+    reg8(0x00, ctrl | 0x03);
+    reg8(0x0d, ramp_ctrl);
+    address(0x02, start, 0);
+    address(0x04, end, 0);
+    address(0x0a, at, 0);
+    address(0x11, write_at, 0);
+    reg16(0x01, 0x400);
+    reg16(0x09, 0);
+    reg16(0x16, 0);
+    reg16(0x1d, 0);
+    reg8(0x14, 0x00);
+    reg8(0x00, ctrl);
+    reg8(0x15, 0x01);
+}
+
+/* Voice v stopped on a 16-bit sample, sending it to the accumulators of
+   `to` by the normal path (mode 00h) or the alternate one (10h). */
+static void
+fx_sender(const int v, const uint32_t word, const uint16_t vol, const uint16_t evol, const uint8_t to, const uint8_t mode)
+{
+    voice(v);
+    reg8(0x15, 0x02);
+    reg8(0x00, 0x07);
+    reg8(0x0d, 0x03);
+    address(0x0a, word, 0);
+    reg16(0x09, vol << 4);
+    reg16(0x16, evol << 4);
+    reg16(0x1d, evol << 4);
+    reg8(0x14, to);
+    reg8(0x15, mode);
+}
+
+/* The selected voice's effects address. */
+static uint32_t
+fx_write_at(void)
+{
+    return ((uint32_t) (rd16(0x11) & 0x7fff) << 7) | (rd16(0x12) >> 9);
+}
+
+/* What voice 4 writes once the card has settled: its line is nine words. */
+static uint16_t
+fx_word(void)
+{
+    run_frames(12);
+    return peek16(FX_LINE + 2);
+}
+
+/* The InterWave's effects path. Every voice can send its sample to any of
+   eight accumulators (14h); a voice with 15h bit 0 takes the accumulator of
+   its number mod 8, writes it into the card's memory at its effects address
+   and reads it back later as its own samples: a delay. All the words below
+   were read from the memory of a real UltraSound PnP, where the path writes
+   them. The test's card is a classic one, told to be an InterWave for these
+   checks. */
+static void
+interwave_effects(void)
+{
+    static const uint16_t samples[4] = { 0x7fff, 0x1234, 0x8000, 0xedcb };
+    /* volume, effects volume, and the words for the four samples */
+    static const uint16_t alt[5][6] = {
+        { 0xfff, 0xfff, 0x7fbf, 0x122a, 0x8040, 0xedd4 },
+        { 0xfff, 0xe55, 0x2a9f, 0x060f, 0xd560, 0xf9ef },
+        { 0xfff, 0x7ff, 0x007f, 0x0012, 0xff80, 0xffed },
+        { 0xfff, 0x000, 0x0000, 0x0000, 0xffff, 0xffff },
+        { 0x000, 0xfff, 0x7fbf, 0x122a, 0x8040, 0xedd4 }
+    };
+    static const uint16_t normal[5][6] = {
+        { 0xfff, 0x000, 0x7fbf, 0x122a, 0x8040, 0xedd4 },
+        { 0xfff, 0x1ab, 0x2a7f, 0x060b, 0xd580, 0xf9f4 },
+        { 0xe55, 0x123, 0x131f, 0x02b8, 0xece0, 0xfd47 },
+        { 0x800, 0x801, 0x0000, 0x0000, 0xffff, 0xffff },
+        { 0xfff, 0xfff, 0x0000, 0x0000, 0xffff, 0xffff }
+    };
+    /* a word in a line whose voice feeds itself at half the level */
+    static const uint16_t halves[7] = { 0x3cde, 0x1e5f, 0x0f27, 0x078f, 0x03c5, 0x01e1, 0x00f0 };
+
+    card_reset();
+    card_is_interwave();
+    gus_iw_power_on(gus);
+    reg8(0x19, 0x01);
+
+    /* What a voice sends: by the alternate path its sample at the effects
+       volume, by the normal one at the volume less the effects volume. A
+       negative sample at no volume still sends -1. */
+    fx_processor(4, 0x0c, 0x07, FX_LINE, FX_LINE + 8, FX_LINE, FX_LINE + 4);
+    fx_sender(1, FX_SAMPLE, 0xfff, 0xfff, 0x10, 0x10);
+    for (int i = 0; i < 5; i++) {
+        for (int k = 0; k < 4; k++) {
+            poke16(FX_SAMPLE, samples[k]);
+            voice(1);
+            reg8(0x15, 0x10);
+            reg16(0x09, alt[i][0] << 4);
+            reg16(0x16, alt[i][1] << 4);
+            reg16(0x1d, alt[i][1] << 4);
+            CHECK(fx_word() == alt[i][2 + k]);
+            reg8(0x15, 0x00);
+            reg16(0x09, normal[i][0] << 4);
+            reg16(0x16, normal[i][1] << 4);
+            reg16(0x1d, normal[i][1] << 4);
+            CHECK(fx_word() == normal[i][2 + k]);
+        }
+    }
+    /* the volume LFO's register counts on the normal path only */
+    poke16(FX_SAMPLE, 0x7fff);
+    voice(1);
+    reg16(0x09, 0xe00 << 4);
+    reg16(0x16, 0);
+    reg16(0x1d, 0);
+    reg8(0x18, 0x10);
+    CHECK(fx_word() == 0x27ff);
+    reg8(0x18, 0x80);
+    CHECK(fx_word() == 0x07ff);
+    reg8(0x15, 0x10);
+    reg16(0x16, 0xe00 << 4);
+    reg16(0x1d, 0xe00 << 4);
+    CHECK(fx_word() == 0x1fff);
+    reg8(0x18, 0x00);
+    /* a voice that is switched off sends nothing; no bit in 14h, nothing */
+    reg8(0x15, 0x12);
+    CHECK(fx_word() == 0x0000);
+    reg8(0x15, 0x10);
+    reg8(0x14, 0x20);
+    CHECK(fx_word() == 0x0000);
+
+    /* The accumulators are kept in 16 bits after every addition, in the
+       order of the voices. */
+    poke16(FX_SAMPLE, 0x7fff);
+    poke16(FX_SAMPLE + 4, 0x8000);
+    fx_sender(1, FX_SAMPLE, 0xfff, 0xfff, 0x10, 0x10);
+    fx_sender(2, FX_SAMPLE, 0xfff, 0xfff, 0x10, 0x10);
+    CHECK(fx_word() == 0x7fff);
+    fx_sender(3, FX_SAMPLE + 4, 0xfff, 0xfff, 0x10, 0x10);
+    CHECK(fx_word() == 0x003f);
+    fx_sender(1, FX_SAMPLE + 4, 0xfff, 0xfff, 0x10, 0x10);
+    fx_sender(3, FX_SAMPLE, 0xfff, 0xfff, 0x10, 0x10);
+    CHECK(fx_word() == 0x7fbe);
+    fx_sender(2, FX_SAMPLE + 4, 0xfff, 0xfff, 0x10, 0x10);
+    CHECK(fx_word() == 0xffbf);
+    for (int v = 1; v < 4; v++) {
+        voice(v);
+        reg8(0x14, 0x00);
+        reg8(0x15, 0x02);
+    }
+
+    /* Who takes an accumulator: the next effects processor on it in the
+       order of the voices. Voices 4 and 12 both have accumulator 4. */
+    poke16(FX_SAMPLE, 0x4000);
+    fx_processor(12, 0x0c, 0x07, FX_LINE + 0x40, FX_LINE + 0x48, FX_LINE + 0x40, FX_LINE + 0x44);
+    fx_sender(1, FX_SAMPLE, 0xfff, 0xfff, 0x10, 0x10);
+    CHECK(fx_word() == 0x3fe0);
+    CHECK(peek16(FX_LINE + 0x42) == 0x0000);
+    reg8(0x15, 0x02);
+    fx_sender(8, FX_SAMPLE, 0xfff, 0xfff, 0x10, 0x10);
+    CHECK(fx_word() == 0x0000);
+    CHECK(peek16(FX_LINE + 0x42) == 0x3fe0);
+    reg8(0x15, 0x02);
+    fx_sender(20, FX_SAMPLE, 0xfff, 0xfff, 0x10, 0x10);
+    CHECK(fx_word() == 0x3fe0);
+    CHECK(peek16(FX_LINE + 0x42) == 0x0000);
+    reg8(0x14, 0x00);
+    reg8(0x15, 0x02);
+    voice(12);
+    reg8(0x15, 0x02);
+
+    /* While nobody takes it an accumulator keeps adding, up to its limit.
+       An effects processor that is stopped clears it without writing. */
+    poke16(FX_SAMPLE, 0x0100);
+    run_frames(1); /* voice 4 takes what voice 20 sent last */
+    voice(4);
+    reg8(0x15, 0x02);
+    fx_sender(1, FX_SAMPLE, 0xfff, 0xfff, 0x10, 0x10);
+    run_frames(20);
+    fx_processor(4, 0x0c, 0x07, FX_LINE, FX_LINE + 0x40, FX_LINE, FX_LINE);
+    run_frames(2);
+    CHECK(peek16(FX_LINE) == 21 * 255);
+    CHECK(peek16(FX_LINE + 1) == 255);
+    reg8(0x15, 0x02);
+    run_frames(200);
+    fx_processor(4, 0x0c, 0x07, FX_LINE, FX_LINE + 0x40, FX_LINE, FX_LINE);
+    run_frames(1);
+    CHECK(peek16(FX_LINE) == 0x7fff);
+    reg8(0x00, 0x0f);
+    poke16(FX_LINE + 1, 0xeeee);
+    run_frames(20);
+    CHECK(fx_write_at() == FX_LINE + 1);
+    reg8(0x00, 0x0c);
+    run_frames(1);
+    CHECK(peek16(FX_LINE + 1) == 255);
+
+    /* The write address goes up by one a frame and is written on END. From
+       there it goes to START when the voice is a forward loop with the PCM
+       operation bit, and to 0 when it is not; its own rate does not count,
+       and an 8-bit voice writes words all the same. */
+    for (int i = 0; i < 6; i++) {
+        /* 00h, 0Dh, the rate, and whether START follows END */
+        static const uint16_t how[6][4] = {
+            { 0x0c, 0x07, 0x400, 1 },
+            { 0x0c, 0x03, 0x400, 0 },
+            { 0x04, 0x07, 0x400, 0 },
+            { 0x1c, 0x07, 0x400, 0 },
+            { 0x0c, 0x07, 0x800, 1 },
+            { 0x08, 0x07, 0x400, 1 }
+        };
+
+        for (int k = 0; k < 8; k++) {
+            poke16(k, 0xeeee);
+            poke16(FX_LINE + k, 0xeeee);
+            poke16(FX_LINE + 0x3c + k, 0xeeee);
+        }
+        fx_processor(4, how[i][0], how[i][1], FX_LINE, FX_LINE + 0x40, FX_LINE, FX_LINE + 0x3e);
+        reg16(0x01, how[i][2]);
+        run_frames(3);
+        CHECK(peek16(FX_LINE + 0x3e) == 255);
+        CHECK(peek16(FX_LINE + 0x40) == 255);
+        CHECK(peek16(FX_LINE + 0x41) == 0xeeee);
+        CHECK(fx_write_at() == (how[i][3] ? FX_LINE : 0));
+        run_frames(2);
+        CHECK(peek16(how[i][3] ? (FX_LINE + 1) : 1) == 255);
+        CHECK(peek16(how[i][3] ? 1 : (FX_LINE + 1)) == 0xeeee);
+        CHECK(fx_write_at() == (how[i][3] ? FX_LINE : 0) + 2);
+    }
+    /* above END it is written once and goes the same way */
+    fx_processor(4, 0x0c, 0x07, FX_LINE, FX_LINE + 0x40, FX_LINE, FX_LINE + 0x44);
+    run_frames(1);
+    CHECK(peek16(FX_LINE + 0x44) == 255);
+    CHECK(fx_write_at() == FX_LINE);
+    voice(1);
+    reg8(0x14, 0x00);
+    reg8(0x15, 0x02);
+
+    /* The voice reads before it writes, and sends what it read in the same
+       frame. Fed back to itself at half the level (effects volume EFFh), a
+       word comes back halved once for every pass of the distance between the
+       read and the write address: 3CDEh, 1E5Fh, 0F27h ... At no distance it
+       takes a whole line (65 frames). A negative word ends at -1 and stays. */
+    for (int dist = 1; dist <= 8; dist += (dist == 2) ? 6 : 1) {
+        for (int k = 0; k <= 0x40; k++)
+            poke16(FX_LINE + k, 0);
+        poke16(FX_LINE, halves[0]);
+        fx_processor(4, 0x0c, 0x07, FX_LINE, FX_LINE + 0x40, FX_LINE, FX_LINE + dist);
+        reg16(0x16, 0xeff << 4);
+        reg16(0x1d, 0xeff << 4);
+        reg8(0x14, 0x10);
+        reg8(0x15, 0x11);
+        run_frames(6 * dist + 1);
+        for (int k = 1; k < 7; k++) {
+            CHECK(peek16(FX_LINE + (k * dist)) == halves[k]);
+            if (dist > 1)
+                CHECK(peek16(FX_LINE + (k * dist) - 1) == 0x0000);
+        }
+    }
+    for (int k = 0; k <= 0x40; k++)
+        poke16(FX_LINE + k, 0);
+    poke16(FX_LINE, halves[0]);
+    fx_processor(4, 0x0c, 0x07, FX_LINE, FX_LINE + 0x40, FX_LINE, FX_LINE);
+    reg16(0x16, 0xeff << 4);
+    reg16(0x1d, 0xeff << 4);
+    reg8(0x14, 0x10);
+    reg8(0x15, 0x11);
+    run_frames(65);
+    CHECK(peek16(FX_LINE) == halves[1]);
+    CHECK(peek16(FX_LINE + 1) == 0x0000);
+    run_frames(1);
+    CHECK(peek16(FX_LINE) == halves[2]);
+    poke16(FX_LINE + 10, 0xfcfc);
+    fx_processor(4, 0x0c, 0x07, FX_LINE, FX_LINE + 0x40, FX_LINE + 10, FX_LINE + 11);
+    reg16(0x16, 0xeff << 4);
+    reg16(0x1d, 0xeff << 4);
+    reg8(0x14, 0x10);
+    reg8(0x15, 0x11);
+    run_frames(30);
+    CHECK(peek16(FX_LINE + 11) == 0xfe7e);
+    CHECK(peek16(FX_LINE + 12) == 0xff3f);
+    CHECK(peek16(FX_LINE + 20) == 0xffff);
+    CHECK(peek16(FX_LINE + 40) == 0xffff);
+    reg8(0x14, 0x00);
+    reg16(0x16, 0);
+    reg16(0x1d, 0);
+
+    /* In the GF1 mode nothing is sent, but an effects processor among the
+       active voices goes on writing: zeros. One above them stands. */
+    poke16(FX_SAMPLE, 0x4000);
+    fx_processor(4, 0x0c, 0x07, FX_LINE, FX_LINE + 0x40, FX_LINE, FX_LINE);
+    fx_processor(21, 0x0c, 0x07, FX_LINE + 0x80, FX_LINE + 0xc0, FX_LINE + 0x80, FX_LINE + 0x80);
+    fx_sender(1, FX_SAMPLE, 0xfff, 0x000, 0x30, 0x00);
+    run_frames(70);
+    CHECK(peek16(FX_LINE + 0x20) == 0x3fe0);
+    CHECK(peek16(FX_LINE + 0xa0) == 0x3fe0);
+    reg8(0x19, 0x00);
+    voice(4);
+    CHECK(rd8(0x15) == 0x01);
+    reg8(0x0e, 0xcd);
+    run_frames(70);
+    CHECK(peek16(FX_LINE + 0x20) == 0x0000);
+    CHECK(peek16(FX_LINE + 0xa0) == 0x3fe0);
+    reg8(0x19, 0x01);
+    run_frames(70);
+    CHECK(peek16(FX_LINE + 0x20) == 0x3fe0);
+
+    for (int v = 0; v < 32; v++) {
+        voice(v);
+        reg8(0x14, 0x00);
+        reg8(0x15, 0x02);
+    }
+    /* the other tests' voices stand on the first bytes of the memory */
+    for (int k = 0; k < 8; k++)
+        poke16(k, 0);
+    gus->iw_bank_mask[0] = 0;
+    gus->type            = GUS_CLASSIC;
+    card_reset();
+    run_frames(200);
+}
+
 /* The InterWave's memory is four banks, which its DRAM configuration (52h
    bits 3-0) puts one after the other, each as long as the configuration
    names it; the address goes to the bank as it is. What a real UltraSound
@@ -3001,6 +3338,7 @@ main(void)
     interwave_mix();
     interwave_ring();
     interwave_registers();
+    interwave_effects();
     interwave_memory();
     dac_holds();
     beyond_the_count();
