@@ -529,7 +529,7 @@ ibm8514_accel_out_fifo(svga_t *svga, uint16_t port, uint32_t val, int len)
             if (len == 2) {
                 dev->v_sync_start = val;
                 dev->v_sync_start &= 0x1fff;
-                ibm8514_log(dev->log,"IBM 8514/A compatible: V_SYNCSTART write 1AE8 = %d\n", dev->v_syncstart);
+                ibm8514_log(dev->log,"IBM 8514/A compatible: V_SYNCSTART write 1AE8 = %d\n", dev->v_sync_start);
                 ibm8514_log(dev->log,"IBM 8514/A compatible: (0x%04x): vsyncstart=0x%02x.\n", port, val);
                 svga_recalctimings(svga);
             } else {
@@ -541,11 +541,7 @@ ibm8514_accel_out_fifo(svga_t *svga, uint16_t port, uint32_t val, int len)
             if (len == 1) {
                 WRITE8(port, dev->v_sync_start, val >> 8);
                 dev->v_sync_start &= 0x1fff;
-                dev->v_syncstart = dev->v_sync_start + 1;
-                if (dev->interlace)
-                    dev->v_syncstart >>= 1;
-
-                ibm8514_log(dev->log,"IBM 8514/A compatible: V_SYNCSTART write 1AE8 = %d\n", dev->v_syncstart);
+                ibm8514_log(dev->log,"IBM 8514/A compatible: V_SYNCSTART write 1AE8 = %d\n", dev->v_sync_start);
                 ibm8514_log(dev->log,"IBM 8514/A compatible: (0x%04x): vsyncstart=0x%02x.\n", port, val);
                 svga_recalctimings(svga);
             }
@@ -4428,6 +4424,35 @@ ibm8514_output_recalctimings(svga_t *svga)
     }
 }
 
+static int
+ibm8514_vertical_count(const ibm8514_t *dev, int value)
+{
+    /* The Y counter skips bit 2 in normal mode and bits 1 and 2 in
+       minimum mode. The registers hold the last count, starting at 0. */
+    if ((dev->disp_cntl & 0x06) == 0)
+        return ((value >> 3) << 1) + (value & 1) + 1;
+    return ((value >> 3) << 2) + (value & 3) + 1;
+}
+
+static void
+ibm8514_field_timings(ibm8514_t *dev)
+{
+    /* Default to the 1024x768 timings until the registers are set. */
+    dev->v_total     = dev->v_total_reg ? ibm8514_vertical_count(dev, dev->v_total_reg) : 817;
+    dev->v_syncstart = dev->v_sync_start ? ibm8514_vertical_count(dev, dev->v_sync_start) : 769;
+    dev->dispend     = dev->vdisp;
+
+    if (dev->interlace) {
+        /* Count half-lines, rounding up only for the even field.
+           displine retains the current parity after oddeven flips at sync. */
+        int round_up = !(dev->displine & 1);
+
+        dev->v_total     = (dev->v_total + round_up) >> 1;
+        dev->v_syncstart = (dev->v_syncstart + round_up) >> 1;
+        dev->dispend     = (dev->dispend + round_up) >> 1;
+    }
+}
+
 void
 ibm8514_poll(void *priv)
 {
@@ -4777,6 +4802,8 @@ ibm8514_poll(void *priv)
                     dev->scanline       = (svga->crtc[0x8] & 0x1f);
                     dev->dispon   = 1;
                     dev->displine = (dev->interlace && dev->oddeven) ? 1 : 0;
+                    if (dev->interlace && !dev->extensions)
+                        ibm8514_field_timings(dev);
 
                     svga->x_add = svga->left_overscan;
 
@@ -4805,21 +4832,7 @@ ibm8514_recalctimings(svga_t *svga)
             if (dev->h_total == 1) /*Default to 1024x768 87hz 8514/A htotal timings if it goes to 0.*/
                 dev->h_total = 0x9e;
 
-            dev->vdisp = (dev->v_disp + 1) >> 1;
-            if ((dev->vdisp == 478) || (dev->vdisp == 766))
-                dev->vdisp += 2;
-
-            dev->v_total = dev->v_total_reg + 1;
-            if (dev->v_total == 1)
-                dev->v_total = 0x0669;
-            if (dev->interlace)
-                dev->v_total >>= 1;
-
-            dev->v_syncstart = dev->v_sync_start + 1;
-            if (dev->v_syncstart == 1)
-                dev->v_syncstart = 0x0601;
-            if (dev->interlace)
-                dev->v_syncstart >>= 1;
+            dev->vdisp = ibm8514_vertical_count(dev, dev->v_disp);
 
             dev->rowcount = !!(dev->disp_cntl & 0x08);
 
@@ -4833,20 +4846,14 @@ ibm8514_recalctimings(svga_t *svga)
                 }
             }
 
+            ibm8514_field_timings(dev);
             dev->h_disp = dev->hdisp;
-            dev->dispend = dev->vdisp;
             dev->h_disp_time = dev->hdisp >> 3;
 
             if (dev->accel.advfunc_cntl & 0x04)
                 svga->clock_8514 = (cpuclock * (double) (1ULL << 32)) / 44900000.0;
             else
                 svga->clock_8514 = (cpuclock * (double) (1ULL << 32)) / 25175000.0;
-
-            if ((dev->dispend == 478) || (dev->dispend == 766))
-                dev->dispend += 2;
-
-            if (dev->interlace)
-                dev->dispend >>= 1;
 
             dev->pitch = 1024;
             dev->rowoffset = 0x80;
