@@ -2132,6 +2132,109 @@ interwave_mix(void)
     run_frames(200);
 }
 
+/* Voice 1 on the samples 0, 1, 2 ... (their numbers), with a loop from 10 to
+   30, set to a place and started. */
+static void
+ring_voice(const uint8_t ctrl, const uint8_t ramp_ctrl, const uint16_t rate, const uint32_t at, const uint16_t frac)
+{
+    voice(1);
+    reg8(0x00, 0x03);
+    reg8(0x0d, ramp_ctrl);
+    address(0x02, 0x2800 + 10, 0);
+    address(0x04, 0x2800 + 30, 0);
+    address(0x0a, 0x2800 + at, frac);
+    reg16(0x01, rate);
+    reg8(0x00, ctrl);
+}
+
+/* Where voice 1 stands after some more frames, in 512ths of a sample. */
+static uint32_t
+ring_after(const int frames)
+{
+    run_frames(frames);
+    return position() - (0x2800 << 9);
+}
+
+/* The InterWave's ring: in the enhanced mode a forward loop with the PCM
+   operation bit (0Dh bit 2) has one sample more, and between its last
+   sample and its first it interpolates. The places are those a real
+   UltraSound PnP visits (a voice on numbered samples, written down frame by
+   frame through the effects path). The test's card is a classic one, told
+   to be an InterWave for these checks. */
+static void
+interwave_ring(void)
+{
+    int32_t l;
+    int32_t r;
+
+    card_reset();
+    card_is_interwave();
+    gus_iw_power_on(gus);
+    for (int i = 0; i < 48; i++)
+        poke(0x2800 + i, i);
+    reg8(0x19, 0x01);
+    voice(1);
+    reg8(0x15, 0x00);
+    reg16(0x09, 0xfff << 4);
+    reg16(0x0c, 0x0000);
+
+    /* without the bit: 30, then 11 */
+    ring_voice(0x08, 0x03, 0x400, 25, 0);
+    CHECK(ring_after(5) == (30 << 9));
+    CHECK(ring_after(1) == (11 << 9));
+    /* with it: 30, 10, 11, and around in 21 frames */
+    ring_voice(0x08, 0x07, 0x400, 25, 0);
+    CHECK(ring_after(5) == (30 << 9));
+    CHECK(ring_after(1) == (10 << 9));
+    CHECK(ring_after(1) == (11 << 9));
+    CHECK(ring_after(20) == (10 << 9));
+    /* at a rate of 2.0: 27, 29, 10, 12 ... 30, 11 */
+    ring_voice(0x08, 0x07, 0x800, 25, 0);
+    CHECK(ring_after(2) == (29 << 9));
+    CHECK(ring_after(1) == (10 << 9));
+    CHECK(ring_after(10) == (30 << 9));
+    CHECK(ring_after(1) == (11 << 9));
+    /* at 0.25 the address runs on to 30.75 and is at 10 after that; without
+       the bit it goes from 30 to 10.25 */
+    ring_voice(0x08, 0x07, 0x100, 29, 0);
+    CHECK(ring_after(4) == (30 << 9));
+    CHECK(ring_after(3) == ((30 << 9) | 384));
+    CHECK(ring_after(1) == (10 << 9));
+    ring_voice(0x08, 0x03, 0x100, 29, 0);
+    CHECK(ring_after(4) == (30 << 9));
+    CHECK(ring_after(1) == ((10 << 9) | 128));
+    /* a loop that runs backwards or both ways is the same with the bit */
+    ring_voice(0x48, 0x07, 0x400, 15, 0);
+    CHECK(ring_after(5) == (10 << 9));
+    CHECK(ring_after(1) == (29 << 9));
+    ring_voice(0x18, 0x07, 0x400, 25, 0);
+    CHECK(ring_after(5) == (30 << 9));
+    CHECK(ring_after(1) == (29 << 9));
+    /* and there is no ring in the GF1 mode */
+    reg8(0x19, 0x00);
+    ring_voice(0x08, 0x07, 0x400, 25, 0);
+    CHECK(ring_after(5) == (30 << 9));
+    CHECK(ring_after(1) == (11 << 9));
+    reg8(0x19, 0x01);
+
+    /* half a sample past the end the ring plays the middle of the samples
+       at 30 and at 10; a plain loop does not get there, and the samples
+       after it are those at 30 and 31 */
+    ring_voice(0x0b, 0x07, 0x400, 30, 256);
+    playing(&l, &r);
+    CHECK(l == 5110);
+    ring_voice(0x0b, 0x03, 0x400, 30, 256);
+    playing(&l, &r);
+    CHECK(l == 7792);
+
+    reg8(0x00, 0x03);
+    reg16(0x09, 0);
+    gus->iw_bank_mask[0] = 0;
+    gus->type            = GUS_CLASSIC;
+    card_reset();
+    run_frames(200);
+}
+
 /* The InterWave's registers as a real UltraSound PnP reads them back: a bit
    that is not there reads 0, the address registers have 13 bits in the GF1
    mode and 15 in the enhanced mode, the offsets and effects volumes 12. The
@@ -2896,6 +2999,7 @@ main(void)
     data_ports();
     interwave_voices();
     interwave_mix();
+    interwave_ring();
     interwave_registers();
     interwave_memory();
     dac_holds();

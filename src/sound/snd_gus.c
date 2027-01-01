@@ -3089,6 +3089,21 @@ gus_iw_slew_voice(gus_t *gus, const int d)
         || (offsets && ((gus->r_offset[d] ^ gus->r_offset_final[d]) & 0xfff0));
 }
 
+/* Whether an InterWave voice's loop is a ring: in the enhanced mode a forward
+   loop with the PCM operation bit (0Dh bit 2) has END - START + 1 samples.
+   The address runs on past END, the sample after the one at END is the one
+   at START, and at END + 1 the address is taken back to START. On a real
+   UltraSound PnP a voice from 10 to 30 visits 29, 30, 10, 11 at a rate of
+   1.0 (30, 11, 12 without the bit) and 27, 29, 10, 12 at 2.0; at 0.25 it
+   plays three steps from the sample at 30 to the one at 10 after 30.
+   Backwards and bidirectional loops do not change with the bit, and the GF1
+   mode does not have this. */
+static int
+gus_iw_ring(const gus_t *gus, const int d)
+{
+    return gus->iw_enhanced && ((gus->ctrl[d] & 0x58) == 0x08) && (gus->rctrl[d] & 4);
+}
+
 /* One voice of the InterWave for one frame. A real UltraSound PnP does what
    the GF1 does, in both of its modes: the same volume curve (within 0.04 dB
    from EFFh down to 5FFh), interpolation at every rate, 16-bit samples as
@@ -3101,8 +3116,9 @@ gus_iw_mix_voice(gus_t *gus, const int d)
 {
     const uint32_t addr = (uint32_t) (gus->cur[d] >> 9);
     const int      frac = gus->cur[d] & 0x1ff;
+    const int      seam = gus_iw_ring(gus, d) && (addr == (uint32_t) (gus->end[d] >> 9));
     const int32_t  s0   = gus_iw_sample(gus, d, addr);
-    const int32_t  s1   = gus_iw_sample(gus, d, addr + 1);
+    const int32_t  s1   = gus_iw_sample(gus, d, seam ? (uint32_t) (gus->start[d] >> 9) : (addr + 1));
     const int32_t  s    = (int16_t) (((s0 * (512 - frac)) >> 9) + ((s1 * frac) >> 9));
     int            vol  = (gus->rcur[d] >> 10) + (4 * (int8_t) gus->lfo_vol[d]);
 
@@ -3172,12 +3188,15 @@ gus_step_wave(gus_t *gus, const int d, const uint64_t inc, const uint64_t mask)
     /* without a mask the sum does not wrap (the InterWave: 24 bits of
        address and 9 of fraction) */
     const uint64_t keep = mask ? mask : 0x1ffffffffULL;
+    const int      ring = !mask && gus_iw_ring(gus, d);
     const int64_t  lo   = (int64_t) (gus->start[d] & keep);
     const int64_t  hi   = (int64_t) (gus->end[d] & keep);
+    /* a ring's address runs up to the sample after END (gus_iw_ring()) */
+    const int64_t  top  = hi + (ring ? 511 : 0);
     const int      down = !!(gus->ctrl[d] & 0x40);
     const int64_t  sum  = down ? ((int64_t) gus->cur[d] - (int64_t) inc) : ((int64_t) gus->cur[d] + (int64_t) inc);
     const int64_t  next = mask ? (int64_t) ((uint64_t) sum & mask) : sum;
-    const int      past = down ? (next < lo) : (next > hi);
+    const int      past = down ? (next < lo) : (next > top);
 
     if (gus->ctrl[d] & 3)
         return past;
@@ -3185,12 +3204,12 @@ gus_step_wave(gus_t *gus, const int d, const uint64_t inc, const uint64_t mask)
     if (!past)
         gus->cur[d] = (uint64_t) next;
     else {
-        const int64_t over = down ? (lo - next) : (next - hi);
+        const int64_t over = down ? (lo - next) : (next - top);
 
         if (gus->ctrl[d] & 8) {
             if (gus->ctrl[d] & 0x10)
                 gus->ctrl[d] ^= 0x40;
-            gus->cur[d] = (uint64_t) ((gus->ctrl[d] & 0x40) ? (hi - over) : (lo + over)) & keep;
+            gus->cur[d] = (uint64_t) ((gus->ctrl[d] & 0x40) ? (hi - over) : (lo + over - ring)) & keep;
         } else if (gus->rctrl[d] & 4)
             gus->cur[d] = (uint64_t) next & keep; /* rollover: the IRQ, and on it goes */
         else
