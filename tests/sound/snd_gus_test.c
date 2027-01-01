@@ -1481,6 +1481,97 @@ dac_holds(void)
     CHECK(l == 0);
 }
 
+/* The microseconds from the start of a one-shot voice of 400 samples at one
+   sample a frame to its wave IRQ in 2x6, or 0 if there is none in 14 ms. */
+static int
+one_shot_us(const uint8_t count, const int v)
+{
+    int us = 0;
+
+    card_reset();
+    reg8(0x0e, count);
+    run_us(2000);
+    voice(v);
+    reg8(0x00, 0x03);
+    address(0x02, 0x1000, 0);
+    address(0x04, 0x1000 + 400, 0);
+    address(0x0a, 0x1000, 0);
+    reg16(0x01, 0x400);
+    reg16(0x09, 0);
+    reg8(0x0d, 0x03);
+    reg8(0x00, 0x20);
+    while (!(port_in(0x206) & 0x20) && (us < 14000)) {
+        run_us(10);
+        us += 10;
+    }
+    voice(v);
+    reg8(0x00, 0x03);
+    rd8(0x0f);
+
+    return (us < 14000) ? us : 0;
+}
+
+/* Fewer than 14 voices written to 0Eh, as a real UltraSound (board 3.7) takes
+   it: the GF1 works on the voices written and its frame has 16 periods of the
+   9.8784 MHz clock for each, so the card gets faster (the manuals give 14 as
+   the least, and the UltraSound PnP does keep the frame of 14). With one
+   voice the frame is that of three, with two that of four. The times are the
+   card's, from the start of a one-shot voice of 400 samples to its IRQ. */
+static void
+fewer_voices(void)
+{
+    static const struct {
+        uint8_t count;
+        int     us;
+    } frames[] = {
+        { 0xcd, 9108 }, /* 14 voices: 22.69 us a frame */
+        { 0xcc, 8457 },
+        { 0xcb, 7818 },
+        { 0xca, 7165 },
+        { 0xc9, 6506 },
+        { 0xc8, 5859 },
+        { 0xc7, 5213 },
+        { 0xc6, 4559 },
+        { 0xc5, 3908 }, /* six voices: 9.74 us a frame, 102.9 kHz */
+        { 0xc4, 3276 },
+        { 0xc3, 2625 },
+        { 0xc2, 1974 }, /* three voices: 4.92 us */
+        { 0xc1, 2625 }, /* two voices: as four */
+        { 0xc0, 1970 }, /* one voice: as three */
+        { 0xce, 9758 }, /* 15 voices */
+        /* the other bits of the register do not count */
+        { 0x05, 3910 },
+        { 0x45, 3926 },
+        { 0x85, 3928 },
+        { 0x00, 1972 }
+    };
+
+    for (unsigned i = 0; i < (sizeof(frames) / sizeof(frames[0])); i++) {
+        const int us = one_shot_us(frames[i].count, 0);
+
+        CHECK(abs(us - frames[i].us) <= ((frames[i].us / 100) + 10));
+    }
+
+    /* the voices that run: as many as written, from one on */
+    CHECK(one_shot_us(0xc5, 5) != 0);
+    CHECK(one_shot_us(0xc5, 6) == 0);
+    CHECK(one_shot_us(0xc5, 13) == 0);
+    CHECK(one_shot_us(0xc0, 1) == 0);
+    CHECK(one_shot_us(0xc1, 1) != 0);
+    CHECK(one_shot_us(0xc1, 2) == 0);
+    CHECK(one_shot_us(0xc2, 2) != 0);
+    CHECK(one_shot_us(0xc2, 3) == 0);
+    CHECK(one_shot_us(0xc3, 3) != 0);
+    CHECK(one_shot_us(0xc3, 4) == 0);
+    CHECK(one_shot_us(0xcd, 13) != 0);
+    CHECK(one_shot_us(0xcd, 14) == 0);
+
+    /* the register reads its five bits back (E5h on the card) */
+    reg8(0x0e, 0x85);
+    CHECK(rd8(0x0e) == 0xe5);
+    card_reset();
+}
+
 /* A voice on 20 samples at one sample a frame, with its wave IRQ enabled. */
 static void
 irq_voice(const int v, const uint8_t ctrl, const uint32_t at)
@@ -3945,6 +4036,7 @@ main(void)
     wide_as_narrow();
     low_byte_counts();
     more_voices();
+    fewer_voices();
     rest_positions();
     loop_ends();
     ramp_steps();

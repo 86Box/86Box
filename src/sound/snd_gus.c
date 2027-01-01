@@ -493,11 +493,6 @@ gus_dma_of(const gus_t *gus, const uint8_t code)
     return gus_dmas[code & 7];
 }
 
-int gusfreqs[] = {
-    44100, 41160, 38587, 36317, 34300, 32494, 30870, 29400, 28063, 26843, 25725, 24696,
-    23746, 22866, 22050, 21289, 20580, 19916, 19293
-};
-
 /* The GF1 mixes at a rate that drops with the number of active voices (the
    InterWave's enhanced mode stays at 44.1 kHz). Its source does not follow:
    it stays at 44.1 kHz, the rate at up to 14 voices, and gus_update() brings
@@ -518,8 +513,16 @@ gus_update_samp_rate(gus_t *gus)
            16 periods of 9.8784 MHz a voice, which would be 685.71, 713.14
            and 877.71. */
         rate = 16934400.0 / floor((27.5 * gus->voices) - 1.0);
-    } else if ((gus->voices >= 14) && (gus->type != GUS_INTERWAVE))
-        rate = (double) gusfreqs[gus->voices - 14];
+    } else if (gus->type != GUS_INTERWAVE) {
+        /* The GF1: 16 periods of its 9.8784 MHz clock for every voice, also
+           below the 14 the manuals give as the least: a real UltraSound
+           (board 3.7) has 22.69 us a frame at 14 voices, 9.74 us at six and
+           4.92 us at three. With one voice the frame is that of three and
+           with two that of four (4.91 and 6.55 us). */
+        const int slots = (gus->voices < 3) ? (gus->voices + 2) : gus->voices;
+
+        rate = 9878400.0 / (16.0 * (double) slots);
+    }
 
     gus->samp_latch = (uint64_t) (TIMER_USEC * (1000000.0 / rate));
     sound_source_set_rate(gus->src_snd, 44100.0);
@@ -1395,13 +1398,24 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
 
                 case 0xE:
                     gus->gus_avoice = val;
-                    gus->voices = (val & 63) + 1;
-                    if (gus->voices > 32)
-                        gus->voices = 32;
-                    if (gus->voices < 14)
-                        gus->voices = 14;
-                    if (gus->type != GUS_INTERWAVE)
+                    if (gus->type != GUS_INTERWAVE) {
+                        /* The GF1 works on as many voices as the five bits
+                           say, from one on, and its frame gets shorter
+                           with them (gus_update_samp_rate()); the other
+                           bits do not count. On a real UltraSound (board
+                           3.7) with C5h written voice 5 runs and voice 6
+                           does not, and 05h, 45h and 85h do the same. */
+                        gus->voices = (val & 0x1f) + 1;
                         gus->global = val;
+                    } else {
+                        /* the InterWave keeps the frame of 14 voices below
+                           that (gus_iw_frame() works on those written) */
+                        gus->voices = (val & 63) + 1;
+                        if (gus->voices > 32)
+                            gus->voices = 32;
+                        if (gus->voices < 14)
+                            gus->voices = 14;
+                    }
                     gus_update_samp_rate(gus);
                     break;
 
