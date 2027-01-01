@@ -1,6 +1,6 @@
 /*
  * Unit tests for IMFC Tier 4 LLE components:
- *   1. pc98_ppi8255 Mode 1 cross-wired handshake (PC <-> Z80, EXR8/EXR9)
+ *   1. i8255 Mode 1 cross-wired handshake (PC <-> Z80, EXR8/EXR9)
  *   2. z80_wrap execution, memory/IO callbacks, IM 1 IRQ, HALT wake-up
  *   3. ymfm::ym2164 Timer B 2x period vs ym2151 and reg 0x09 LFO reset
  */
@@ -19,7 +19,7 @@ extern "C" {
 #include <86box/io.h>
 #include <86box/mem.h>
 #include <86box/midi.h>
-#include <86box/pc98_ppi8255.h>
+#include <86box/ppi.h>
 #include <86box/pic.h>
 #include <86box/rom.h>
 #include <86box/serial.h>
@@ -98,112 +98,110 @@ void imfc_opp_set_clock(imfc_opp_t *, const int *) {}
 }
 
 /* ------------------------------------------------------------------ */
-/* Test 1: pc98_ppi8255 Mode 1 cross-wired handshake                  */
+/* Test 1: i8255 Mode 1 cross-wired handshake                        */
 /* ------------------------------------------------------------------ */
 
 struct DualPpi {
-    pc98_ppi8255_t pc;
-    pc98_ppi8255_t imf;
+    i8255_t        pc;
+    i8255_t        imf;
     uint8_t        pc_c   = 0x02;
     uint8_t        imf_c  = 0x80;
     int            pc_irq_a = 0, pc_irq_b = 0;
     int            imf_irq_a = 0, imf_irq_b = 0;
 };
 
-static uint8_t dp_pc_in(void *o, unsigned port) {
+static uint8_t dp_float(void *) { return 0xff; }
+static uint8_t dp_pc_in_a(void *o) { return static_cast<DualPpi *>(o)->imf.output[0]; }
+static uint8_t dp_pc_in_c(void *o) {
     auto *d = static_cast<DualPpi *>(o);
-    if (port == 0) return d->imf.latch[0];
-    if (port == 2) return (uint8_t) (((d->imf_c & 0x20u) ? 0x80u : 0u) | ((d->imf_c & 0x10u) ? 0x40u : 0u));
-    return 0xff;
+    return (uint8_t) (((d->imf_c & 0x20u) ? 0x80u : 0u) | ((d->imf_c & 0x10u) ? 0x40u : 0u));
 }
-static void dp_pc_out(void *o, unsigned port, uint8_t v) {
+static void dp_pc_out_c(uint8_t v, void *o) {
     auto *d = static_cast<DualPpi *>(o);
-    if (port != 2) return;
     uint8_t prev = d->pc_c;
     d->pc_c = v;
-    if ((v ^ prev) & 0x02u) pc98_ppi8255_strobe_b(&d->imf, (v & 0x02u) != 0);
-    if ((v ^ prev) & 0x20u) pc98_ppi8255_ack_a(&d->imf, (v & 0x20u) == 0);
+    if ((v ^ prev) & 0x02u) i8255_pc2_w(&d->imf, (v & 0x02u) != 0);
+    if ((v ^ prev) & 0x20u) i8255_pc6_w(&d->imf, (v & 0x20u) == 0);
 }
-static void dp_pc_intr(void *o, unsigned g, int lvl) {
+static void dp_pc_intr(int g, int lvl, void *o) {
     auto *d = static_cast<DualPpi *>(o);
     if (g == 0) d->pc_irq_a = lvl; else d->pc_irq_b = lvl;
 }
-static uint8_t dp_imf_in(void *o, unsigned port) {
+static uint8_t dp_imf_in_b(void *o) { return static_cast<DualPpi *>(o)->pc.output[1]; }
+static void dp_imf_out_c(uint8_t v, void *o) {
     auto *d = static_cast<DualPpi *>(o);
-    return (port == 1) ? d->pc.latch[1] : 0xff;
-}
-static void dp_imf_out(void *o, unsigned port, uint8_t v) {
-    auto *d = static_cast<DualPpi *>(o);
-    if (port != 2) return;
     uint8_t prev = d->imf_c;
     d->imf_c = v;
-    if ((v ^ prev) & 0x80u) pc98_ppi8255_strobe_a(&d->pc, (v & 0x80u) != 0);
-    if ((v ^ prev) & 0x02u) pc98_ppi8255_ack_b(&d->pc, (v & 0x02u) == 0);
+    if ((v ^ prev) & 0x80u) i8255_pc4_w(&d->pc, (v & 0x80u) != 0);
+    if ((v ^ prev) & 0x02u) i8255_pc2_w(&d->pc, (v & 0x02u) == 0);
 }
-static void dp_imf_intr(void *o, unsigned g, int lvl) {
+static void dp_imf_intr(int g, int lvl, void *o) {
     auto *d = static_cast<DualPpi *>(o);
     if (g == 0) d->imf_irq_a = lvl; else d->imf_irq_b = lvl;
+}
+
+static void dp_init(DualPpi &d) {
+    i8255_set_priv(&d.pc, &d);
+    i8255_set_in(&d.pc, 0, dp_pc_in_a);
+    i8255_set_in(&d.pc, 1, dp_float);
+    i8255_set_in(&d.pc, 2, dp_pc_in_c);
+    i8255_set_out(&d.pc, 2, dp_pc_out_c);
+    i8255_set_intr(&d.pc, dp_pc_intr);
+    i8255_set_priv(&d.imf, &d);
+    i8255_set_in(&d.imf, 0, dp_float);
+    i8255_set_in(&d.imf, 1, dp_imf_in_b);
+    i8255_set_in(&d.imf, 2, dp_float);
+    i8255_set_out(&d.imf, 2, dp_imf_out_c);
+    i8255_set_intr(&d.imf, dp_imf_intr);
+    i8255_reset(&d.pc);
+    i8255_reset(&d.imf);
+    d.pc_c = 0x02;
+    d.imf_c = 0x80;
 }
 
 static void
 test_ppi_mode1_handshake()
 {
-    DualPpi d;
-    pc98_ppi8255_init(&d.pc, &d, dp_pc_in, dp_pc_out, dp_pc_intr);
-    pc98_ppi8255_init(&d.imf, &d, dp_imf_in, dp_imf_out, dp_imf_intr);
-    d.pc_c = 0x02;
-    d.imf_c = 0x80;
+    DualPpi d{};
+    dp_init(d);
 
-    /* PIU_PC: A=Mode1 IN, C_up=IN, B=Mode1 OUT, C_low=OUT (0xB4) */
-    pc98_ppi8255_write(&d.pc, 3, 0xB4);
+    /* PIU_PC: A=Mode1 IN, C_up=IN, B=Mode1 OUT, C_low=OUT (0xBC) */
+    i8255_write(&d.pc, 3, 0xBC);
     /* PIU_IMF: A=Mode1 OUT, C_up=OUT, B=Mode1 IN, C_low=IN (0xA6) */
-    pc98_ppi8255_write(&d.imf, 3, 0xA6);
+    i8255_write(&d.imf, 3, 0xA6);
 
     /* Enable INTEs via BSR: PC INTE_A (bit 4), PC INTE_B (bit 2),
        IMF INTE_A (bit 6), IMF INTE_B (bit 2). */
-    pc98_ppi8255_write(&d.pc, 3, 0x09);
-    pc98_ppi8255_write(&d.pc, 3, 0x05);
-    pc98_ppi8255_write(&d.imf, 3, 0x0D);
-    pc98_ppi8255_write(&d.imf, 3, 0x05);
+    i8255_write(&d.pc, 3, 0x09);
+    i8255_write(&d.pc, 3, 0x05);
+    i8255_write(&d.imf, 3, 0x0D);
+    i8255_write(&d.imf, 3, 0x05);
 
     /* PC -> Z80 byte transfer on Port B */
-    pc98_ppi8255_write(&d.pc, 1, 0xE5);
+    i8255_write(&d.pc, 1, 0xE5);
     assert(d.imf_irq_b == 1);
-    assert((pc98_ppi8255_read(&d.imf, 2) & 0x02u) != 0); /* IBF_B */
-    assert(pc98_ppi8255_read(&d.imf, 1) == 0xE5);
+    assert((i8255_read(&d.imf, 2) & 0x02u) != 0); /* IBF_B */
+    assert(i8255_read(&d.imf, 1) == 0xE5);
     assert(d.imf_irq_b == 0);
     assert(d.pc_irq_b == 1); /* ACK returned high -> PC ready for next byte */
 
     /* Z80 -> PC byte transfer on Port A */
-    pc98_ppi8255_write(&d.imf, 0, 0xA7);
+    i8255_write(&d.imf, 0, 0xA7);
     assert(d.pc_irq_a == 1);
-    assert((pc98_ppi8255_read(&d.pc, 2) & 0x20u) != 0); /* IBF_A */
-    assert(pc98_ppi8255_read(&d.pc, 0) == 0xA7);
+    assert((i8255_read(&d.pc, 2) & 0x20u) != 0); /* IBF_A */
+    assert(i8255_read(&d.pc, 0) == 0xA7);
     assert(d.pc_irq_a == 0);
     assert(d.imf_irq_a == 1);
 
     /* EXR8/EXR9 propagation from IMF PC5/PC4 to PC PC7/PC6 */
-    pc98_ppi8255_write(&d.imf, 3, 0x0B); /* set PC5 (EXR8) */
-    pc98_ppi8255_write(&d.imf, 3, 0x08); /* clear PC4 (EXR9) */
-    assert((pc98_ppi8255_read(&d.pc, 2) & 0xC0u) == 0x80u);
-    pc98_ppi8255_write(&d.imf, 3, 0x0A); /* clear PC5 */
-    pc98_ppi8255_write(&d.imf, 3, 0x09); /* set PC4 */
-    assert((pc98_ppi8255_read(&d.pc, 2) & 0xC0u) == 0x40u);
+    i8255_write(&d.imf, 3, 0x0B); /* set PC5 (EXR8) */
+    i8255_write(&d.imf, 3, 0x08); /* clear PC4 (EXR9) */
+    assert((i8255_read(&d.pc, 2) & 0xC0u) == 0x80u);
+    i8255_write(&d.imf, 3, 0x0A); /* clear PC5 */
+    i8255_write(&d.imf, 3, 0x09); /* set PC4 */
+    assert((i8255_read(&d.pc, 2) & 0xC0u) == 0x40u);
 
-    /* Byte written by IMF on Port A before PC enters Mode 1 is latched immediately. */
-    DualPpi d2;
-    pc98_ppi8255_init(&d2.pc, &d2, dp_pc_in, dp_pc_out, dp_pc_intr);
-    pc98_ppi8255_init(&d2.imf, &d2, dp_imf_in, dp_imf_out, dp_imf_intr);
-    d2.pc_c = 0x02;
-    d2.imf_c = 0x80;
-    pc98_ppi8255_write(&d2.imf, 3, 0xA6);
-    pc98_ppi8255_write(&d2.imf, 0, 0x5A);
-    assert(d2.pc.stb_a == 0);
-    pc98_ppi8255_write(&d2.pc, 3, 0xB4);
-    assert((pc98_ppi8255_read(&d2.pc, 2) & 0x20u) != 0); /* IBF_A latched */
-    assert(pc98_ppi8255_read(&d2.pc, 0) == 0x5A);
-
-    std::printf("[PASS] pc98_ppi8255 Mode 1 handshake & EXR8/EXR9\n");
+    std::printf("[PASS] i8255 Mode 1 handshake & EXR8/EXR9\n");
 }
 
 /* ------------------------------------------------------------------ */

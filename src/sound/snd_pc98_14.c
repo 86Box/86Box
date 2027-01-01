@@ -15,7 +15,7 @@
 #include <86box/device.h>
 #include <86box/io.h>
 #include <86box/mem.h>
-#include <86box/pc98_ppi8255.h>
+#include <86box/ppi.h>
 #include <86box/pc98_log.h>
 #include <86box/pc98_rom.h>
 #include <86box/pic.h>
@@ -43,7 +43,7 @@ static const char *const odd_rom[]         = PC98_14_ROM_PATHS("vfz01_00.bin");
 static const int         interrupt_lines[] = { 3, 10, 12, 13 }; /* INT0, INT41, INT5, INT6 */
 
 typedef struct pc98_14_t {
-    pc98_ppi8255_t ppi;
+    i8255_t        ppi;
     pitf_t        *pit;
     tms3631        chip;
     tms3631_mix    mix;
@@ -102,8 +102,8 @@ static void
 pc98_14_update_gains(pc98_14_t *dev)
 {
     /* PA and PB drive the right and left MC1408 envelope DACs, respectively. */
-    const float right = dev->ppi.dir_a ? 0.0f : dev->ppi.latch[0] / 255.0f;
-    const float left  = dev->ppi.dir_b ? 0.0f : dev->ppi.latch[1] / 255.0f;
+    const float right = (dev->ppi.control & 0x10) ? 0.0f : dev->ppi.output[I8255_PORT_A] / 255.0f;
+    const float left  = (dev->ppi.control & 0x02) ? 0.0f : dev->ppi.output[I8255_PORT_B] / 255.0f;
 
     for (unsigned ch = 0; ch < TMS3631_CHANNELS; ++ch) {
         const bool  enabled      = (dev->mask & (1u << ch)) != 0;
@@ -115,20 +115,23 @@ pc98_14_update_gains(pc98_14_t *dev)
 }
 
 static void
-pc98_14_ppi_output(void *priv, unsigned port, uint8_t value)
+pc98_14_ppi_out_c(uint8_t value, void *priv)
 {
     pc98_14_t *dev = priv;
-    if (port == 2) {
-        /* DATA is PC5:0, WCLK is PC6 and CE is PC7. Only driven outputs
-           reach the chip. Mode 0 is the board's normal configuration. */
-        const uint8_t upper = dev->ppi.dir_c_upper || dev->ppi.mode_a ? 0 : 0xf0;
-        const uint8_t lower = dev->ppi.dir_c_lower ? 0 : dev->ppi.mode_b ? 0x08
-                                                                         : 0x0f;
-        value &= upper | lower;
-        tms3631_set_pins(&dev->chip, (value & 0x80) != 0, (value & 0x40) != 0, value);
-    } else {
-        pc98_14_update_gains(dev);
-    }
+
+    /* DATA is PC5:0, WCLK is PC6 and CE is PC7. Only driven outputs
+       reach the chip. Mode 0 is the board's normal configuration. */
+    const uint8_t upper = (dev->ppi.control & 0x08) || (dev->ppi.control & 0x60) ? 0 : 0xf0;
+    const uint8_t lower = (dev->ppi.control & 0x01) ? 0 : (dev->ppi.control & 0x04) ? 0x08
+                                                                                    : 0x0f;
+    value &= upper | lower;
+    tms3631_set_pins(&dev->chip, (value & 0x80) != 0, (value & 0x40) != 0, value);
+}
+
+static void
+pc98_14_ppi_out_ab(UNUSED(uint8_t value), void *priv)
+{
+    pc98_14_update_gains((pc98_14_t *) priv);
 }
 
 static void
@@ -166,7 +169,7 @@ pc98_14_in(uint16_t port, void *priv)
     if (addr == 0x008e)
         return dev->switches;
     if (addr >= dev->base && addr <= dev->base + 4)
-        return pc98_ppi8255_read(&dev->ppi, (addr - dev->base) >> 1);
+        return i8255_read(&dev->ppi, (uint8_t) ((addr - dev->base) >> 1));
     switch (addr - dev->base) {
         case 0x100:
         case 0x102:
@@ -192,7 +195,7 @@ pc98_14_out(uint16_t port, uint8_t value, void *priv)
         case 4:
         case 6:
             pc98_14_update(dev, (unsigned) SOUND_CLOCK(dev->sound_clock, sound_pos_global));
-            pc98_ppi8255_write(&dev->ppi, (unsigned) offset >> 1, value);
+            i8255_write(&dev->ppi, (uint8_t) (offset >> 1), value);
             break;
         case 0x100:
         case 0x102:
@@ -262,7 +265,7 @@ pc98_14_reset(void *priv)
     pitf_device_reset(dev->pit);
     dev->pit->counters[2].out = 0;
     pit_fast_intf.set_gate(dev->pit, 2, 1);
-    pc98_ppi8255_reset(&dev->ppi);
+    i8255_reset(&dev->ppi);
     tms3631_reset(&dev->chip);
     dev->mask       = 0;
     dev->remainder  = 0;
@@ -319,7 +322,10 @@ pc98_14_init(const device_t *info)
         pc98_14_load_rom(&dev->bios, rom_address);
 
     tms3631_init(&dev->chip, TMS3631_RI104, PC98_14_TONE_HZ);
-    pc98_ppi8255_init(&dev->ppi, dev, NULL, pc98_14_ppi_output, NULL);
+    i8255_set_priv(&dev->ppi, dev);
+    i8255_set_out(&dev->ppi, I8255_PORT_A, pc98_14_ppi_out_ab);
+    i8255_set_out(&dev->ppi, I8255_PORT_B, pc98_14_ppi_out_ab);
+    i8255_set_out(&dev->ppi, I8255_PORT_C, pc98_14_ppi_out_c);
     dev->pit           = device_add_inst(&i8253_ext_io_fast_device, -1);
     dev->pit->dev_priv = dev;
     pc98_14_set_pit_clock(dev);

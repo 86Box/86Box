@@ -134,8 +134,12 @@ port_c_upper_mode(const i8255_t *dev)
 static void
 set_intr(i8255_t *dev, int port, int state)
 {
+    const int changed = !!dev->intr[port] != !!state;
+
     dev->intr[port] = state;
     i8255_output_pc(dev);
+    if (changed && dev->intr_cb)
+        dev->intr_cb(port, !!state, dev->priv);
 }
 
 static void
@@ -322,9 +326,11 @@ write_mode1(i8255_t *dev, int port, uint8_t data)
         dev->output[port] = data;
         i8255_out_cb(dev, port, data);
 
-        /* Writing the output latch drops OBF and clears INTR. */
-        set_obf(dev, port, 0);
+        /* Writing the output latch drops OBF and clears INTR. INTR goes
+           first: an acknowledge may come back synchronously from the
+           out callback. */
         set_intr(dev, port, 0);
+        set_obf(dev, port, 0);
     }
 }
 
@@ -334,8 +340,8 @@ write_mode2(i8255_t *dev, uint8_t data)
     dev->output[PORT_A] = data;
     i8255_out_cb(dev, PORT_A, data);
 
-    set_obf(dev, PORT_A, 0);
     set_intr(dev, PORT_A, 0);
+    set_obf(dev, PORT_A, 0);
 }
 
 /* Drives port C: output-latch bits, handshake signals, and the floating
@@ -446,6 +452,15 @@ set_mode(i8255_t *dev, uint8_t data)
     if (!(dev->flags & I8255_DONT_CLEAR_OUTPUT_LATCHES))
         dev->output[PORT_C] = 0;
     dev->input[PORT_C] = 0;
+
+    /* A mode set also drops both INTR outputs. */
+    for (int port = PORT_A; port <= PORT_B; port++) {
+        if (dev->intr[port]) {
+            dev->intr[port] = 0;
+            if (dev->intr_cb)
+                dev->intr_cb(port, 0, dev->priv);
+        }
+    }
 
     i8255_output_pc(dev);
 }
@@ -739,6 +754,12 @@ void
 i8255_set_tri(i8255_t *dev, int port, uint8_t (*func)(void *priv))
 {
     dev->tri[port] = func;
+}
+
+void
+i8255_set_intr(i8255_t *dev, void (*func)(int port, int state, void *priv))
+{
+    dev->intr_cb = func;
 }
 
 void

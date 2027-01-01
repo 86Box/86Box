@@ -42,7 +42,7 @@
 #include <86box/io.h>
 #include <86box/mem.h>
 #include <86box/midi.h>
-#include <86box/pc98_ppi8255.h>
+#include <86box/ppi.h>
 #include <86box/pic.h>
 #include <86box/rom.h>
 #include <86box/serial.h>
@@ -102,8 +102,8 @@ typedef struct imfc_t {
 
     z80_cpu_t     *cpu;
     imfc_opp_t    *opp;
-    pc98_ppi8255_t piu_pc;
-    pc98_ppi8255_t piu_imf;
+    i8255_t        piu_pc;
+    i8255_t        piu_imf;
     pitf_t        *pit;
     int            pit_ctrl_write;
     void          *usart;
@@ -141,7 +141,7 @@ typedef struct imfc_t {
 static int
 imfc_tcs(const imfc_t *dev)
 {
-    return (dev->timer_a_q || dev->timer_b_q || dev->piu_pc.intr_a || dev->piu_pc.intr_b) ? 1 : 0;
+    return (dev->timer_a_q || dev->timer_b_q || dev->piu_pc.intr[0] || dev->piu_pc.intr[1]) ? 1 : 0;
 }
 
 static void
@@ -302,23 +302,31 @@ imfc_z80_timer_cb(void *priv)
 /* ------------------------------------------------------------------ */
 
 static uint8_t
-imfc_piu_pc_in_cb(void *opaque, unsigned port)
+imfc_piu_pc_in_a(void *opaque)
 {
     const imfc_t *dev = (const imfc_t *) opaque;
-    if (port == 0)
-        return dev->piu_imf.latch[0];
-    if (port == 2) {
-        return (uint8_t) (((dev->imf_port_c & 0x20u) ? 0x80u : 0u) |
-                          ((dev->imf_port_c & 0x10u) ? 0x40u : 0u));
-    }
+    return dev->piu_imf.output[I8255_PORT_A];
+}
+
+static uint8_t
+imfc_piu_pc_in_c(void *opaque)
+{
+    const imfc_t *dev = (const imfc_t *) opaque;
+    return (uint8_t) (((dev->imf_port_c & 0x20u) ? 0x80u : 0u) |
+                      ((dev->imf_port_c & 0x10u) ? 0x40u : 0u));
+}
+
+static uint8_t
+imfc_piu_float(UNUSED(void *opaque))
+{
     return 0xffu;
 }
 
 static void
-imfc_piu_pc_out_cb(void *opaque, unsigned port, uint8_t value)
+imfc_piu_pc_out_c(uint8_t value, void *opaque)
 {
     imfc_t *dev = (imfc_t *) opaque;
-    if (dev->in_reset || port != 2)
+    if (dev->in_reset)
         return;
 
     const uint8_t prev = dev->pc_port_c;
@@ -326,15 +334,15 @@ imfc_piu_pc_out_cb(void *opaque, unsigned port, uint8_t value)
 
     /* PC Port B /OBF (PC1) -> Z80 Port B /STB (PC2) */
     if ((value ^ prev) & 0x02u)
-        pc98_ppi8255_strobe_b(&dev->piu_imf, (value & 0x02u) != 0);
+        i8255_pc2_w(&dev->piu_imf, (value & 0x02u) != 0);
 
     /* PC Port A IBF (PC5) -> Z80 Port A /ACK (PC6, inverted) */
     if ((value ^ prev) & 0x20u)
-        pc98_ppi8255_ack_a(&dev->piu_imf, (value & 0x20u) == 0);
+        i8255_pc6_w(&dev->piu_imf, (value & 0x20u) == 0);
 }
 
 static void
-imfc_piu_pc_intr_cb(void *opaque, UNUSED(unsigned group), UNUSED(int level))
+imfc_piu_pc_intr_cb(UNUSED(int group), UNUSED(int level), void *opaque)
 {
     imfc_t *dev = (imfc_t *) opaque;
     if (!dev->in_reset)
@@ -342,19 +350,17 @@ imfc_piu_pc_intr_cb(void *opaque, UNUSED(unsigned group), UNUSED(int level))
 }
 
 static uint8_t
-imfc_piu_imf_in_cb(void *opaque, unsigned port)
+imfc_piu_imf_in_b(void *opaque)
 {
     const imfc_t *dev = (const imfc_t *) opaque;
-    if (port == 1)
-        return dev->piu_pc.latch[1];
-    return 0xffu;
+    return dev->piu_pc.output[I8255_PORT_B];
 }
 
 static void
-imfc_piu_imf_out_cb(void *opaque, unsigned port, uint8_t value)
+imfc_piu_imf_out_c(uint8_t value, void *opaque)
 {
     imfc_t *dev = (imfc_t *) opaque;
-    if (dev->in_reset || port != 2)
+    if (dev->in_reset)
         return;
 
     const uint8_t prev = dev->imf_port_c;
@@ -362,15 +368,15 @@ imfc_piu_imf_out_cb(void *opaque, unsigned port, uint8_t value)
 
     /* Z80 Port A /OBF (PC7) -> PC Port A /STB (PC4) */
     if ((value ^ prev) & 0x80u)
-        pc98_ppi8255_strobe_a(&dev->piu_pc, (value & 0x80u) != 0);
+        i8255_pc4_w(&dev->piu_pc, (value & 0x80u) != 0);
 
     /* Z80 Port B IBF (PC1) -> PC Port B /ACK (PC2, inverted) */
     if ((value ^ prev) & 0x02u)
-        pc98_ppi8255_ack_b(&dev->piu_pc, (value & 0x02u) == 0);
+        i8255_pc2_w(&dev->piu_pc, (value & 0x02u) == 0);
 }
 
 static void
-imfc_piu_imf_intr_cb(void *opaque, unsigned group, int level)
+imfc_piu_imf_intr_cb(int group, int level, void *opaque)
 {
     imfc_t *dev = (imfc_t *) opaque;
     if (dev->in_reset)
@@ -511,7 +517,7 @@ imfc_z80_read_io(void *priv, uint16_t port)
         case 0x21:
         case 0x22:
         case 0x23:
-            return pc98_ppi8255_read(&dev->piu_imf, port & 3u);
+            return i8255_read(&dev->piu_imf, (uint8_t) (port & 3u));
         default:
             return 0xffu;
     }
@@ -538,7 +544,7 @@ imfc_z80_write_io(void *priv, uint16_t port, uint8_t val)
         case 0x21:
         case 0x22:
         case 0x23:
-            pc98_ppi8255_write(&dev->piu_imf, port & 3u, val);
+            i8255_write(&dev->piu_imf, (uint8_t) (port & 3u), val);
             break;
         default:
             break;
@@ -568,7 +574,7 @@ imfc_read(uint16_t port, void *priv)
         case 0x1:
         case 0x2:
         case 0x3:
-            return pc98_ppi8255_read(&dev->piu_pc, off);
+            return i8255_read(&dev->piu_pc, (uint8_t) off);
         case 0x4:
         case 0x5:
         case 0x6:
@@ -598,7 +604,7 @@ imfc_write(uint16_t port, uint8_t val, void *priv)
         case 0x1:
         case 0x2:
         case 0x3:
-            pc98_ppi8255_write(&dev->piu_pc, off, val);
+            i8255_write(&dev->piu_pc, (uint8_t) off, val);
             break;
         case 0x4:
         case 0x5:
@@ -696,8 +702,8 @@ imfc_reset(void *priv)
     i8251_set_clock(dev->usart, IMFC_USART_CLOCK);
     i8251_set_dsr(dev->usart, 1); /* TCR.EXT8 = 0 -> /DSR asserted -> status bit 7 = 1 */
 
-    pc98_ppi8255_reset(&dev->piu_pc);
-    pc98_ppi8255_reset(&dev->piu_imf);
+    i8255_reset(&dev->piu_pc);
+    i8255_reset(&dev->piu_imf);
     dev->pc_port_c  = 0x02u;
     dev->imf_port_c = 0x80u;
 
@@ -752,8 +758,19 @@ imfc_init(const device_t *info)
         return NULL;
     }
 
-    pc98_ppi8255_init(&dev->piu_pc, dev, imfc_piu_pc_in_cb, imfc_piu_pc_out_cb, imfc_piu_pc_intr_cb);
-    pc98_ppi8255_init(&dev->piu_imf, dev, imfc_piu_imf_in_cb, imfc_piu_imf_out_cb, imfc_piu_imf_intr_cb);
+    i8255_set_priv(&dev->piu_pc, dev);
+    i8255_set_in(&dev->piu_pc, I8255_PORT_A, imfc_piu_pc_in_a);
+    i8255_set_in(&dev->piu_pc, I8255_PORT_B, imfc_piu_float);
+    i8255_set_in(&dev->piu_pc, I8255_PORT_C, imfc_piu_pc_in_c);
+    i8255_set_out(&dev->piu_pc, I8255_PORT_C, imfc_piu_pc_out_c);
+    i8255_set_intr(&dev->piu_pc, imfc_piu_pc_intr_cb);
+
+    i8255_set_priv(&dev->piu_imf, dev);
+    i8255_set_in(&dev->piu_imf, I8255_PORT_A, imfc_piu_float);
+    i8255_set_in(&dev->piu_imf, I8255_PORT_B, imfc_piu_imf_in_b);
+    i8255_set_in(&dev->piu_imf, I8255_PORT_C, imfc_piu_float);
+    i8255_set_out(&dev->piu_imf, I8255_PORT_C, imfc_piu_imf_out_c);
+    i8255_set_intr(&dev->piu_imf, imfc_piu_imf_intr_cb);
 
     dev->midi_be.write_byte = imfc_midi_tx_byte;
     dev->midi_be.priv       = dev;

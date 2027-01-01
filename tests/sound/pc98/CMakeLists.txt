@@ -11,7 +11,6 @@ endif()
 add_executable(pc98_sound_tests
     ../pc98_sound_test.c
     ../../../src/ppi.c
-    ../../../src/device/pc98_ppi8255.c
     ../../../src/pit_fast.c
     ../../../src/sound/snd_pc98_14.c
     ../../../src/sound/tms3631/tms3631.c
