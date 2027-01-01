@@ -663,6 +663,21 @@ gus_voice_irq_ack(gus_t *gus)
     }
 }
 
+/* The InterWave's emulation interrupts (a write to the AdLib data register,
+   to 2x6 or 2xC, a read of 2xE, the general purpose registers) are levels on
+   IRQ channel 1, as a real UltraSound PnP shows with its two channels on
+   different IRQs: the line is up as long as one of their flags is. A flag
+   comes up only while its enable is set. Those with their enable in 45h fall
+   when it is cleared, those with it in 2xF by a write to 2xB index 5. */
+static int
+gus_emu_irq_level(const gus_t *gus)
+{
+    if ((gus->type != GUS_INTERWAVE) || gus->sb_nmi)
+        return 0;
+
+    return (gus->ad_status & 0x19) || (gus->usrr & 0xf8);
+}
+
 void
 gus_update_int_status(gus_t *gus)
 {
@@ -689,6 +704,8 @@ gus_update_int_status(gus_t *gus)
         irq_pending = 1; /*DMA TC interrupt pending*/
     if ((gus->irqstatus & 0x80) && (gus->adc_ctrl & 0x20))
         irq_pending = 1; /*ADC DMA TC interrupt pending*/
+    if (gus_emu_irq_level(gus))
+        irq_pending = 1; /*AdLib or Sound Blaster emulation interrupt pending*/
 
     midi_irq_pending = gus->midi_status & MIDI_INT_MASTER;
 
@@ -725,6 +742,32 @@ gus_update_int_status(gus_t *gus)
         else
             picintc(1 << gus->irq_midi);
     }
+}
+
+/* An emulation interrupt: to NMI if the card sends them there. Otherwise the
+   InterWave holds its IRQ line up (gus_emu_irq_level()), and the GF1 cards'
+   is raised. */
+static void
+gus_emu_irq(gus_t *gus)
+{
+    if (gus->sb_nmi)
+        nmi_raise();
+    else if (gus->type == GUS_INTERWAVE)
+        gus_update_int_status(gus);
+    else if (gus->irq != -1)
+        picint(1 << gus->irq);
+}
+
+/* A flag of the AdLib status register whose interrupt 45h enables: bit 0 for
+   a write to the data register (45h bit 1), bits 3 and 4 for writes to 2x6
+   and 2xC (45h bit 5). The InterWave sets it only with the enable. */
+static void
+gus_emu_flag(gus_t *gus, const uint8_t flag, const uint8_t enable)
+{
+    if ((gus->sb_ctrl & enable) || (gus->type != GUS_INTERWAVE))
+        gus->ad_status |= flag;
+    if (gus->sb_ctrl & enable)
+        gus_emu_irq(gus);
 }
 
 void
@@ -847,12 +890,36 @@ gus_input_poll(void *priv)
     }
 }
 
+/* A general purpose register was read or written at its emulation address:
+   its flag in the 2xF read, and its interrupt with the enable in 2xF. On the
+   InterWave the flag comes only with the enable and is the interrupt, on IRQ
+   channel 1 (a real UltraSound PnP; gus_emu_irq_level()). */
+static void
+gus_gp_event(gus_t *gus, const uint8_t enable, const uint8_t flag)
+{
+    if (gus->type == GUS_INTERWAVE) {
+        if (gus->reg_ctrl & enable) {
+            gus->usrr |= flag;
+            gus_emu_irq(gus);
+        }
+        return;
+    }
+
+    if (gus->reg_ctrl & enable) {
+        if (gus->sb_nmi)
+            nmi_raise();
+        else if (gus->irq_midi != -1)
+            picint(1 << gus->irq_midi);
+    }
+    gus->usrr |= flag;
+}
+
 void
 gus_gp_write(uint16_t addr, uint8_t val, void *priv)
 {
-    gus_t   *gus = (gus_t *) priv;
+    gus_t *gus = (gus_t *) priv;
 
-    uint8_t port = addr & 1;
+    const int port = (addr == gus->cur_gp1) ? 0 : 1;
 
     gus_log(gus->log, "GUS GP write: port = %i, val = %02X\n", port, val);
 
@@ -860,23 +927,11 @@ gus_gp_write(uint16_t addr, uint8_t val, void *priv)
         switch (port) {
             case 0:
                 gus->gp1_in = val;
-                if (gus->reg_ctrl & 0x08) {
-                    if (gus->sb_nmi)
-                        nmi_raise();
-                    else if (gus->irq_midi != -1)
-                        picint(1 << gus->irq_midi);
-                }
-                gus->usrr |= 0x08;
+                gus_gp_event(gus, 0x08, 0x08);
                 break;
             case 1:
                 gus->gp2_in = val;
-                if (gus->reg_ctrl & 0x10) {
-                    if (gus->sb_nmi)
-                        nmi_raise();
-                    else if (gus->irq_midi != -1)
-                        picint(1 << gus->irq_midi);
-                }
-                gus->usrr |= 0x20;
+                gus_gp_event(gus, 0x10, 0x20);
                 break;
         }
     }
@@ -885,32 +940,20 @@ gus_gp_write(uint16_t addr, uint8_t val, void *priv)
 uint8_t
 gus_gp_read(uint16_t addr, void *priv)
 {
-    gus_t   *gus = (gus_t *) priv;
+    gus_t  *gus = (gus_t *) priv;
     uint8_t ret = 0;
 
-    uint8_t port = addr & 1;
+    const int port = (addr == gus->cur_gp1) ? 0 : 1;
 
     if (gus->reg_ctrl & 0x40) {
         switch (port) {
             case 0:
-                if (gus->reg_ctrl & 0x08) {
-                    if (gus->sb_nmi)
-                        nmi_raise();
-                    else if (gus->irq_midi != -1)
-                        picint(1 << gus->irq_midi);
-                }
                 ret = gus->gp1_out;
-                gus->usrr |= 0x10;
+                gus_gp_event(gus, 0x08, 0x10);
                 break;
             case 1:
-                if (gus->reg_ctrl & 0x10) {
-                    if (gus->sb_nmi)
-                        nmi_raise();
-                    else if (gus->irq_midi != -1)
-                        picint(1 << gus->irq_midi);
-                }
                 ret = gus->gp2_out;
-                gus->usrr |= 0x40;
+                gus_gp_event(gus, 0x10, 0x40);
                 break;
         }
     } else
@@ -919,6 +962,41 @@ gus_gp_read(uint16_t addr, void *priv)
     gus_log(gus->log, "GUS GP read: port = %i, val = %02X\n", port, ret);
 
     return ret;
+}
+
+/* Where the general purpose registers answer once their address registers
+   (2xB index 3 and 4) were written: at 3xxh on the GF1 cards; on the InterWave
+   the compatibility register (59h) has address bits 9 and 8, bits 1-0 for
+   register 1 and 3-2 for register 2. */
+static void
+gus_gp_remap(gus_t *gus, int set1, int set2)
+{
+    const int      iw  = (gus->type == GUS_INTERWAVE);
+    const uint16_t gp1 = (iw ? ((gus->compat & 0x03) << 8) : 0x300) + gus->gp1_addr;
+    const uint16_t gp2 = (iw ? ((gus->compat & 0x0c) << 6) : 0x300) + gus->gp2_addr;
+
+    if (gus->cur_gp1 && (set1 || (gus->cur_gp1 != gp1))) {
+        io_removehandler(gus->cur_gp1, 0x0001, gus_gp_read, NULL, NULL, gus_gp_write, NULL, NULL, gus);
+        gus->cur_gp1 = 0;
+        set1         = 1;
+    }
+    if (gus->cur_gp2 && (set2 || (gus->cur_gp2 != gp2))) {
+        io_removehandler(gus->cur_gp2, 0x0001, gus_gp_read, NULL, NULL, gus_gp_write, NULL, NULL, gus);
+        gus->cur_gp2 = 0;
+        set2         = 1;
+    }
+    /* (address 000h, the InterWave's with 59h and the register at 0, is
+       "nowhere" here) */
+    if (set1 && gp1) {
+        io_sethandler(gp1, 0x0001, gus_gp_read, NULL, NULL, gus_gp_write, NULL, NULL, gus);
+        gus->cur_gp1 = gp1;
+        gus_log(gus->log, "GUS GP 1 address change: new addr = %04X\n", gus->cur_gp1);
+    }
+    if (set2 && gp2) {
+        io_sethandler(gp2, 0x0001, gus_gp_read, NULL, NULL, gus_gp_write, NULL, NULL, gus);
+        gus->cur_gp2 = gp2;
+        gus_log(gus->log, "GUS GP 2 address change: new addr = %04X\n", gus->cur_gp2);
+    }
 }
 
 void
@@ -1625,8 +1703,10 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     break;
 
                 case 0x59: /* Compatibility */
-                    if (gus->type == GUS_INTERWAVE)
+                    if (gus->type == GUS_INTERWAVE) {
                         gus->compat = val;
+                        gus_gp_remap(gus, 0, 0);
+                    }
                     break;
 
                 case 0x5a: /* Decode Control */
@@ -1705,13 +1785,7 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
         case 0x209:
             if ((gus->tctrl & GUS_TIMER_CTRL_AUTO) || gus->adcommand != 4) {
                 gus->ad_data = val;
-                gus->ad_status |= 0x01;
-                if (gus->sb_ctrl & 0x02) {
-                    if (gus->sb_nmi)
-                        nmi_raise();
-                    else if (gus->irq != -1)
-                        picint(1 << gus->irq);
-                }
+                gus_emu_flag(gus, 0x01, 0x02);
             } else if (!(gus->tctrl & GUS_TIMER_CTRL_AUTO) && gus->adcommand == 4) {
                 if (val & 0x80) {
                     gus->ad_status &= ~0x60;
@@ -1804,27 +1878,23 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     break;
                 case 3:
                     if (gus->type > GUS_CLASSIC) {
-                        if (gus->cur_gp1)
-                            io_removehandler(0x300 + gus->gp1_addr, 0x0001, gus_gp_read, NULL, NULL, gus_gp_write, NULL, NULL, gus);
                         gus->gp1_addr = val;
-                        io_sethandler(0x300 + gus->gp1_addr, 0x0001, gus_gp_read, NULL, NULL, gus_gp_write, NULL, NULL, gus);
-                        gus->cur_gp1 = 0x300 + gus->gp1_addr;
-                        gus_log(gus->log, "GUS GP 1 address change: new addr = %04X\n", gus->cur_gp1);
+                        gus_gp_remap(gus, 1, 0);
                     }
                     break;
                 case 4:
                     if (gus->type > GUS_CLASSIC) {
-                        if (gus->cur_gp2)
-                            io_removehandler(0x300 + gus->gp2_addr, 0x0001, gus_gp_read, NULL, NULL, gus_gp_write, NULL, NULL, gus);
                         gus->gp2_addr = val;
-                        io_sethandler(0x300 + gus->gp2_addr, 0x0001, gus_gp_read, NULL, NULL, gus_gp_write, NULL, NULL, gus);
-                        gus->cur_gp2 = 0x300 + gus->gp2_addr;
-                        gus_log(gus->log, "GUS GP 2 address change: new addr = %04X\n", gus->cur_gp2);
+                        gus_gp_remap(gus, 0, 1);
                     }
                     break;
                 case 5:
+                    /* the flags of the 2xF read, and on the InterWave
+                       their interrupt with them */
                     if (gus->type > GUS_CLASSIC)
                         gus->usrr = 0;
+                    if (gus->type == GUS_INTERWAVE)
+                        gus_update_int_status(gus);
                     break;
                 case 6:
                     if (gus->type > GUS_CLASSIC && gus->type != GUS_INTERWAVE) {
@@ -1855,25 +1925,13 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
             break;
 
         case 0x206:
-            gus->ad_status |= 0x08;
-            if (gus->sb_ctrl & 0x20) {
-                if (gus->sb_nmi)
-                    nmi_raise();
-                else if (gus->irq != -1)
-                    picint(1 << gus->irq);
-            }
+            gus_emu_flag(gus, 0x08, 0x20);
             break;
         case 0x20a:
             gus->sb_2xa = val;
             break;
         case 0x20c:
-            gus->ad_status |= 0x10;
-            if (gus->sb_ctrl & 0x20) {
-                if (gus->sb_nmi)
-                    nmi_raise();
-                else if (gus->irq != -1)
-                    picint(1 << gus->irq);
-            }
+            gus_emu_flag(gus, 0x10, 0x20);
             fallthrough;
         case 0x20d:
             gus->sb_2xc = val;
@@ -2102,7 +2160,11 @@ gus_read(uint16_t addr, void *priv)
             return val;
 
         case 0x20F:
-            if (gus->type > GUS_CLASSIC)
+            /* The InterWave's: bit 0 reads 1, bit 1 is the enable of the
+               IRQ and DMA lines (2x0 bit 3), above them the flags. */
+            if (gus->type == GUS_INTERWAVE)
+                val = gus->usrr | 0x01 | ((gus->latch_enable & 0x08) ? 0x02 : 0x00);
+            else if (gus->type > GUS_CLASSIC)
                 val = gus->usrr;
             else
                 val = 0xff;
@@ -2508,14 +2570,10 @@ gus_read(uint16_t addr, void *priv)
                 gus->sb_2xc ^= 0x80;
             break;
         case 0x20e:
+            /* the read's own interrupt: 2xF bit 7 is all it needs */
             if (gus->type == GUS_INTERWAVE && (gus->reg_ctrl & 0x80)) {
                 gus->usrr |= 0x80;
-                if (gus->sb_ctrl & 0x20) {
-                    if (gus->sb_nmi)
-                        nmi_raise();
-                    else if (gus->irq != -1)
-                        picint(1 << gus->irq);
-                }
+                gus_emu_irq(gus);
             }
             gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, gus->sb_2xe);
             return gus->sb_2xe;
@@ -2535,7 +2593,9 @@ gus_read(uint16_t addr, void *priv)
             break;
 
         case 0x209:
-            gus->ad_status &= ~0x01;
+            /* the InterWave's data flag stays until 45h bit 1 is cleared */
+            if (gus->type != GUS_INTERWAVE)
+                gus->ad_status &= ~0x01;
 #ifdef OLD_NMI_BEHAVIOR
             nmi = 0;
 #endif /* OLD_NMI_BEHAVIOR */

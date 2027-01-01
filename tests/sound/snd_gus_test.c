@@ -102,9 +102,13 @@ log_open(UNUSED(const char *dev_name))
     return NULL;
 }
 
+/* The ports the card has its general purpose registers at. */
+static uint16_t test_gp_ports[2];
+static int      test_gp_count;
+
 void
-io_sethandler(UNUSED(uint16_t base), UNUSED(uint16_t size),
-              UNUSED(uint8_t (*inb)(uint16_t port, void *priv)),
+io_sethandler(uint16_t base, UNUSED(uint16_t size),
+              uint8_t (*inb)(uint16_t port, void *priv),
               UNUSED(uint16_t (*inw)(uint16_t port, void *priv)),
               UNUSED(uint32_t (*inl)(uint16_t port, void *priv)),
               UNUSED(void (*outb)(uint16_t port, uint8_t val, void *priv)),
@@ -112,6 +116,27 @@ io_sethandler(UNUSED(uint16_t base), UNUSED(uint16_t size),
               UNUSED(void (*outl)(uint16_t port, uint32_t val, void *priv)),
               UNUSED(void *priv))
 {
+    if ((inb == gus_gp_read) && (test_gp_count < 2))
+        test_gp_ports[test_gp_count++] = base;
+}
+
+void
+io_removehandler(uint16_t base, UNUSED(uint16_t size),
+                 uint8_t (*inb)(uint16_t port, void *priv),
+                 UNUSED(uint16_t (*inw)(uint16_t port, void *priv)),
+                 UNUSED(uint32_t (*inl)(uint16_t port, void *priv)),
+                 UNUSED(void (*outb)(uint16_t port, uint8_t val, void *priv)),
+                 UNUSED(void (*outw)(uint16_t port, uint16_t val, void *priv)),
+                 UNUSED(void (*outl)(uint16_t port, uint32_t val, void *priv)),
+                 UNUSED(void *priv))
+{
+    if (inb != gus_gp_read)
+        return;
+    if ((test_gp_count == 2) && (test_gp_ports[0] == base))
+        test_gp_ports[0] = test_gp_ports[1];
+    else if (!test_gp_count || (test_gp_ports[test_gp_count - 1] != base))
+        abort();
+    test_gp_count--;
 }
 
 void *
@@ -125,9 +150,22 @@ gameport_remap(UNUSED(void *priv), UNUSED(uint16_t address))
 {
 }
 
+/* The InterWave's line out switch (2x0 bit 1) goes on to the codec. */
 void
-picint_common(UNUSED(uint16_t num), UNUSED(int level), UNUSED(int set), UNUSED(uint8_t *irq_state))
+ad1848_update_cd_vol(UNUSED(ad1848_t *ad1848))
 {
+}
+
+/* The IRQ lines, a bit each. */
+static uint16_t test_irq_lines;
+
+void
+picint_common(uint16_t num, UNUSED(int level), int set, UNUSED(uint8_t *irq_state))
+{
+    if (set)
+        test_irq_lines |= num;
+    else
+        test_irq_lines &= ~num;
 }
 
 /* The MIDI transmitter of midi.c without its timer: midi_byte_out() lets the
@@ -278,7 +316,6 @@ void ad1848_setirq(ad1848_t *ad1848, int irq) { abort(); }
 void ad1848_set_source(ad1848_t *ad1848, void *src) { abort(); }
 void ad1848_speed_changed(ad1848_t *ad1848) { abort(); }
 void ad1848_update(ad1848_t *ad1848) { abort(); }
-void ad1848_update_cd_vol(ad1848_t *ad1848) { abort(); }
 void ad1848_write(uint16_t addr, uint8_t val, void *priv) { abort(); }
 void *device_add(const device_t *dev) { abort(); }
 int dma_channel_write(int channel, uint16_t val) { abort(); }
@@ -302,7 +339,6 @@ void ide_handlers(uint8_t board, int set) { abort(); }
 void ide_pnp_config_changed(uint8_t ld, isapnp_device_config_t *config, void *priv) { abort(); }
 void ide_set_base_addr(int board, int base, uint16_t port) { abort(); }
 void ide_set_irq(int board, int irq) { abort(); }
-void io_removehandler(uint16_t base, uint16_t size, uint8_t (*inb)(uint16_t port, void *priv), uint16_t (*inw)(uint16_t port, void *priv), uint32_t (*inl)(uint16_t port, void *priv), void (*outb)(uint16_t port, uint8_t val, void *priv), void (*outw)(uint16_t port, uint16_t val, void *priv), void (*outl)(uint16_t port, uint32_t val, void *priv), void *priv) { abort(); }
 void *isapnp_add_card(uint8_t *rom, uint16_t rom_size, void (*config_changed)(uint8_t ld, isapnp_device_config_t *config, void *priv), void (*csn_changed)(uint8_t csn, void *priv), uint8_t (*read_vendor_reg)(uint8_t ld, uint8_t reg, void *priv), void (*write_vendor_reg)(uint8_t ld, uint8_t reg, uint8_t val, void *priv), void *priv) { abort(); }
 void log_close(void *priv) { abort(); }
 void midi_in_handler(int set, void (*msg)(void *priv, uint8_t *msg, uint32_t len), int (*sysex)(void *priv, uint8_t *buffer, uint32_t len, int abort), int (*remain)(void *priv), void *priv) { abort(); }
@@ -2791,6 +2827,197 @@ interwave_effects(void)
     run_frames(200);
 }
 
+/* The IRQ status (2x6), the AdLib status (2x8), the 2xF read and the line of
+   IRQ channel 1 are as given, and channel 2's line is down. */
+static int
+emu_state(const uint8_t irq_status, const uint8_t adlib_status, const uint8_t usrr, const int irq1)
+{
+    return (port_in(0x206) == irq_status) && (port_in(0x208) == adlib_status) && (port_in(0x20f) == usrr) && (!!(test_irq_lines & (1 << 7)) == irq1) && !(test_irq_lines & (1 << 11));
+}
+
+/* 2xB index 5 written: the flags of the 2xF read go. */
+static void
+emu_clear(void)
+{
+    port_out(0x20f, 0x05);
+    port_out(0x20b, 0x00);
+    port_out(0x20f, 0x00);
+}
+
+/* The InterWave's AdLib and Sound Blaster emulation interrupts, step for
+   step as on a real UltraSound PnP set up with IRQ 7 for channel 1 and IRQ
+   11 for channel 2, both masked at the PC's interrupt controllers, where the
+   lines can be read. Each source has a flag that comes up only while its
+   enable is set, and the line of channel 1 is up as long as a flag is. The
+   ones enabled in 45h fall when the enable is cleared, the ones enabled in
+   2xF by a write to 2xB index 5, and by nothing else. */
+static void
+interwave_emulation(void)
+{
+    uint8_t compat;
+
+    card_reset();
+    card_is_interwave();
+    gus->irq      = 7;
+    gus->irq_midi = 11;
+    port_out(0x200, 0x08);
+    reg8(0x45, 0x00);
+    emu_clear();
+    gus_update_int_status(gus);
+    CHECK(emu_state(0x00, 0x00, 0x03, 0));
+
+    /* the references: a timer on channel 1, the MIDI port on channel 2 */
+    reg8(0x46, 0xff);
+    reg8(0x45, 0x04);
+    run_us(100);
+    timer_start(0x01);
+    run_us(200);
+    CHECK((port_in(0x206) == 0x04) && (test_irq_lines == (1 << 7)));
+    timer_start(0x00);
+    timer_start(0x80);
+    reg8(0x45, 0x00);
+    CHECK(emu_state(0x00, 0x00, 0x03, 0));
+    port_out(0x300, 0x20);
+    CHECK(test_irq_lines == (1 << 11));
+    port_out(0x300, 0x03);
+    port_out(0x300, 0x00);
+    CHECK(emu_state(0x00, 0x00, 0x03, 0));
+
+    /* the AdLib data register: without 45h bit 1 a write is only kept */
+    port_out(0x208, 0x01);
+    port_out(0x209, 0x33);
+    CHECK(emu_state(0x00, 0x00, 0x03, 0) && (port_in(0x209) == 0x33));
+    reg8(0x45, 0x02);
+    CHECK(emu_state(0x00, 0x00, 0x03, 0));
+    port_out(0x209, 0x44);
+    CHECK(emu_state(0x10, 0x01, 0x03, 1));
+    /* reads clear nothing, nor does the timers' reset bit or 2xB index 5 */
+    CHECK((port_in(0x209) == 0x44) && emu_state(0x10, 0x01, 0x03, 1));
+    port_out(0x208, 0x04);
+    port_out(0x209, 0x80);
+    CHECK((port_in(0x209) == 0x44) && emu_state(0x10, 0x01, 0x03, 1));
+    emu_clear();
+    CHECK(emu_state(0x10, 0x01, 0x03, 1));
+    reg8(0x45, 0x00);
+    CHECK(emu_state(0x00, 0x00, 0x03, 0));
+    reg8(0x45, 0x02);
+    CHECK(emu_state(0x00, 0x00, 0x03, 0));
+    reg8(0x45, 0x00);
+
+    /* writes to 2x6 and 2xC, with 45h bit 5 */
+    port_out(0x206, 0x00);
+    CHECK(emu_state(0x00, 0x00, 0x03, 0));
+    reg8(0x45, 0x20);
+    port_out(0x206, 0x00);
+    CHECK(emu_state(0x10, 0x08, 0x03, 1));
+    port_out(0x20c, 0x5a);
+    CHECK(emu_state(0x10, 0x18, 0x03, 1) && (port_in(0x20c) == 0x5a));
+    emu_clear();
+    CHECK(emu_state(0x10, 0x18, 0x03, 1));
+    reg8(0x45, 0x00);
+    CHECK(emu_state(0x00, 0x00, 0x03, 0));
+    /* 2xD writes 2xC without the interrupt */
+    reg8(0x45, 0x20);
+    port_out(0x20d, 0xc3);
+    CHECK(emu_state(0x00, 0x00, 0x03, 0) && (port_in(0x20c) == 0xc3));
+    reg8(0x45, 0x00);
+
+    /* a read of 2xE, with 2xF bit 7 and nothing of 45h */
+    port_out(0x20e, 0x99);
+    CHECK((port_in(0x20e) == 0x99) && emu_state(0x00, 0x00, 0x03, 0));
+    port_out(0x20f, 0x80);
+    CHECK((port_in(0x20e) == 0x99) && emu_state(0x00, 0x00, 0x83, 1));
+    /* the enable cleared: flag and line stay */
+    port_out(0x20f, 0x00);
+    CHECK(emu_state(0x00, 0x00, 0x83, 1));
+    reg8(0x45, 0x20);
+    reg8(0x45, 0x00);
+    CHECK(emu_state(0x00, 0x00, 0x83, 1));
+    emu_clear();
+    CHECK(emu_state(0x00, 0x00, 0x03, 0));
+    /* a read without the enable brings nothing, also when enabled later */
+    CHECK((port_in(0x20e) == 0x99) && emu_state(0x00, 0x00, 0x03, 0));
+    port_out(0x20f, 0x80);
+    CHECK(emu_state(0x00, 0x00, 0x03, 0));
+    port_out(0x20f, 0x00);
+
+    /* 2xF bit 1 is 2x0 bit 3 */
+    port_out(0x200, 0x00);
+    CHECK(port_in(0x20f) == 0x01);
+    port_out(0x200, 0x08);
+    CHECK(port_in(0x20f) == 0x03);
+
+    /* The general purpose registers at 2A0h and 2A1h: address bits 9-8 in
+       59h, the rest in 2xB index 3 and 4. */
+    port_out(0x303, 0x59);
+    compat = port_in(0x305);
+    reg8(0x59, (compat & 0xf0) | 0x0a);
+    port_out(0x20f, 0x03);
+    port_out(0x20b, 0xa0);
+    port_out(0x20f, 0x04);
+    port_out(0x20b, 0xa1);
+    CHECK((test_gp_count == 2) && (test_gp_ports[0] == 0x2a0) && (test_gp_ports[1] == 0x2a1));
+    /* the side written through 2xB is read at the address, and the other way */
+    port_out(0x20f, 0x01);
+    port_out(0x20b, 0x5a);
+    port_out(0x20f, 0x02);
+    port_out(0x20b, 0xa5);
+    port_out(0x20f, 0x40);
+    CHECK((gus_gp_read(0x2a0, gus) == 0x5a) && (gus_gp_read(0x2a1, gus) == 0xa5));
+    gus_gp_write(0x2a0, 0xc3, gus);
+    gus_gp_write(0x2a1, 0x3c, gus);
+    port_out(0x20f, 0x41);
+    CHECK(port_in(0x20b) == 0xc3);
+    port_out(0x20f, 0x42);
+    CHECK(port_in(0x20b) == 0x3c);
+    /* none of that was enabled: no flag, and none when enabled afterwards */
+    port_out(0x20f, 0x58);
+    CHECK(emu_state(0x00, 0x00, 0x03, 0));
+    /* register 1 with 2xF bit 3: a read is bit 4 of the 2xF read, a write bit 3 */
+    gus_gp_read(0x2a0, gus);
+    CHECK(emu_state(0x00, 0x00, 0x13, 1));
+    gus_gp_write(0x2a0, 0x11, gus);
+    CHECK(emu_state(0x00, 0x00, 0x1b, 1));
+    /* the enables and the access bit cleared: flag and line stay */
+    port_out(0x20f, 0x40);
+    CHECK(emu_state(0x00, 0x00, 0x1b, 1));
+    port_out(0x20f, 0x08);
+    CHECK(emu_state(0x00, 0x00, 0x1b, 1));
+    emu_clear();
+    CHECK(emu_state(0x00, 0x00, 0x03, 0));
+    /* register 2 with 2xF bit 4: a write is bit 5, a read bit 6 */
+    port_out(0x20f, 0x50);
+    gus_gp_write(0x2a1, 0x22, gus);
+    CHECK(emu_state(0x00, 0x00, 0x23, 1));
+    gus_gp_read(0x2a1, gus);
+    CHECK(emu_state(0x00, 0x00, 0x63, 1));
+    emu_clear();
+    /* each with the other one's enable: nothing */
+    port_out(0x20f, 0x50);
+    gus_gp_read(0x2a0, gus);
+    gus_gp_write(0x2a0, 0x12, gus);
+    CHECK(emu_state(0x00, 0x00, 0x03, 0));
+    port_out(0x20f, 0x48);
+    gus_gp_read(0x2a1, gus);
+    gus_gp_write(0x2a1, 0x12, gus);
+    CHECK(emu_state(0x00, 0x00, 0x03, 0));
+    /* without the access bit the addresses are not the card's */
+    port_out(0x20f, 0x18);
+    CHECK((gus_gp_read(0x2a0, gus) == 0xff) && (gus_gp_read(0x2a1, gus) == 0xff));
+    gus_gp_write(0x2a0, 0x56, gus);
+    CHECK(emu_state(0x00, 0x00, 0x03, 0));
+    port_out(0x20f, 0x41);
+    CHECK(port_in(0x20b) == 0x12);
+
+    /* the addresses follow 59h */
+    reg8(0x59, (compat & 0xf0) | 0x0f);
+    CHECK((test_gp_count == 2) && (test_gp_ports[0] == 0x3a0) && (test_gp_ports[1] == 0x3a1));
+    reg8(0x59, compat);
+    port_out(0x20f, 0x00);
+    gus->type = GUS_CLASSIC;
+    card_reset();
+}
+
 /* The InterWave's synthesizer goes into its codec where the AUX1 pins are,
    when I17 bit 1 of the codec says so: with the bit clear a real UltraSound
    PnP has nothing of it on its line output (86 dB down), nor in a recording
@@ -3433,6 +3660,7 @@ main(void)
     interwave_registers();
     interwave_effects();
     interwave_synth_switch();
+    interwave_emulation();
     interwave_memory();
     dac_holds();
     beyond_the_count();
