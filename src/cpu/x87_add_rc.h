@@ -122,8 +122,8 @@ x87_add_rc(double a, double b, int rc)
 
 /* Round double x to IEEE 754 single precision (24-bit significand) in x87
    rounding mode rc, returned as a double. Matches (double) (float) x when
-   rc is round to nearest, and clamps finite overflows to +/-FLT_MAX or
-   +/-inf according to rc. */
+   rc is round to nearest or x a NaN, and clamps finite overflows to
+   +/-FLT_MAX or +/-inf according to rc. */
 static inline double
 x87_round_s_rc(double x, int rc)
 {
@@ -132,10 +132,23 @@ x87_round_s_rc(double x, int rc)
     int      exp;
     int      away;
 
-    if ((rc == X87_RC_NEAREST) || !isfinite(x) || (x == 0.0))
-        return (rc == X87_RC_NEAREST) ? (double) (float) x : x;
+    if ((rc == X87_RC_NEAREST) || isnan(x))
+        return (double) (float) x;
 
     memcpy(&u, &x, sizeof(u));
+    if (rc == X87_RC_CHOP) {
+        /* The short way (Quake's divides): x cut to 24 bits is the result
+           if it is a single, as then no other lies between the two. */
+        double         cut;
+        const uint64_t c = u & ~UINT64_C(0x1fffffff);
+
+        memcpy(&cut, &c, sizeof(cut));
+        if ((double) (float) cut == cut)
+            return cut;
+    }
+    if (isinf(x) || (x == 0.0))
+        return x;
+
     neg  = (int) (u >> 63);
     exp  = (int) ((u >> 52) & 0x7ff) - 1023;
     away = (rc == X87_RC_DOWN) ? neg : ((rc == X87_RC_UP) ? !neg : 0);

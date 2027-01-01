@@ -95,4 +95,21 @@ if(BUILD_TESTING)
         )
         add_test(NAME written_over_page_test COMMAND written_over_page_test)
     endif()
+
+    add_executable(page_fault_test page_fault_test.c ${PROJECT_SOURCE_DIR}/src/mem/mmu_2386.c)
+    target_include_directories(page_fault_test PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    target_compile_options(page_fault_test PRIVATE
+        $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-ffunction-sections;-fdata-sections>
+        # As for phys_read_thread_test: the warning is about mem.c's layout.
+        $<$<C_COMPILER_ID:Clang,AppleClang>:-Wno-static-in-inline>
+    )
+    target_link_options(page_fault_test PRIVATE
+        $<$<PLATFORM_ID:Darwin>:-Wl,-dead_strip>
+        $<$<AND:$<NOT:$<PLATFORM_ID:Darwin>>,$<C_COMPILER_ID:GNU,Clang>>:-Wl,--gc-sections>
+    )
+    add_test(NAME page_fault_test COMMAND page_fault_test)
 endif()

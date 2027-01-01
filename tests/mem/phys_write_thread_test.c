@@ -30,6 +30,7 @@ int          cpl_override_wp_exempt;
 int          cpu_16bitbus;
 int          cpu_cyrix_alignment;
 uint32_t     cpu_features;
+int          cpu_iscyrix;
 int          cpu_mem_prefetch_cycles;
 int          cpu_pc98_hooks;
 int          cpu_prefetch_cycles;

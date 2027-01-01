@@ -83,11 +83,13 @@ port_92_readw(uint16_t port, void *priv)
 static void
 port_92_pulse(UNUSED(void *priv))
 {
-    softresetx86_from(SOFT_RESET_PORT92); /* Pulse reset! */
-    cpu_set_edx();
-    if (machines[machine].init == machine_at_pl5600d_init)
-        smbase = 0x00030000;
+    int src = SOFT_RESET_PORT92;
 
+    if (machines[machine].init == machine_at_pl5600d_init)
+        src |= SOFT_RESET_SMBASE;
+
+    softresetx86_from(src); /* Pulse reset! */
+    cpu_set_edx();
     flushmmucache();
 
     cpu_alt_reset = 1;
