@@ -5965,34 +5965,36 @@ skip_pixel:
     mystique->blitter_complete_refcount++;
 }
 
-/* The source bit of a blit that expands one plane of colour pixels (bltmod BPLAN): of the pixel at a
-   pixel address, the plane that the funoff field of SHIFT names (bits 21-16, kept with stylelen). */
+/* The source bit of a blit that expands one plane of colour pixels (bltmod BPLAN): the one that the
+   funoff field of SHIFT (bits 21-16, kept with stylelen) counts from the start of the pixel at a pixel
+   address. The field is signed (-32 to 31) and may leave the pixel: on a real Millennium (2064W) at 8
+   bits per pixel, 10 is bit 2 of the next pixel, and 63 (-1) is bit 7 of the one before. */
 static __inline int
 mystique_plane_bit(const mystique_t *mystique, uint32_t src_addr)
 {
-    const svga_t *svga  = &mystique->svga;
-    const int     plane = mystique->dwgreg.stylelen & 0x1f;
-    uint32_t      pixel;
+    const svga_t *svga = &mystique->svga;
+    const int     bit  = ((mystique->dwgreg.stylelen & 0x3f) ^ 0x20) - 0x20;
+    uint32_t      addr;
 
     switch (mystique->maccess_running & MACCESS_PWIDTH_MASK) {
         case MACCESS_PWIDTH_8:
-            pixel = svga->vram[src_addr & mystique->vram_mask];
+            addr = src_addr;
             break;
 
         case MACCESS_PWIDTH_16:
-            pixel = ((const uint16_t *) svga->vram)[src_addr & mystique->vram_mask_w];
+            addr = src_addr * 2;
             break;
 
         case MACCESS_PWIDTH_32:
-            pixel = ((const uint32_t *) svga->vram)[src_addr & mystique->vram_mask_l];
+            addr = src_addr * 4;
             break;
 
         default:
-            pixel = *(const uint32_t *) &svga->vram[(src_addr * 3) & mystique->vram_mask];
+            addr = src_addr * 3;
             break;
     }
 
-    return (pixel >> plane) & 1;
+    return (svga->vram[(addr + (bit >> 3)) & mystique->vram_mask] >> (bit & 7)) & 1;
 }
 
 static void
