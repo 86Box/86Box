@@ -142,7 +142,7 @@ pc98_pit_speed_changed(void *priv)
 
     pit_devs[0].set_pit_const(d->pit, pit_const);
     if (!d->fast)
-        timer_set_delay_u64(&((pit_t *) d->pit)->callback_timer, pit_const >> 1);
+        pit_restart_timer((pit_t *) d->pit);
 }
 
 static void
