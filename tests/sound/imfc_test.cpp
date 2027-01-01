@@ -36,7 +36,7 @@ uint64_t TIMER_USEC = 1ULL << 32;
 int isa_cycles = 1;
 int cpu_use_dynarec = 0;
 int sound_sample_rate = 48000;
-int cycles = 0;
+unsigned char cpu_state[65536]; /* only the layout-opaque symbol is needed; snd_imfc.c is built as C */
 void sub_cycles(int) {}
 void update_tsc(void) {}
 void picint_common(uint16_t, int, int, uint8_t *) {}

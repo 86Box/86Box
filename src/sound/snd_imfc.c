@@ -55,6 +55,7 @@
 
 #include "snd_imfc_opp.h"
 #include "z80/z80_wrap.h"
+#include "cpu.h"
 
 extern int  isa_cycles;
 extern void update_tsc(void);
@@ -255,6 +256,26 @@ imfc_z80_sync(imfc_t *dev)
         dev->z80_cycles -= (double) z80_cpu_execute(dev->cpu, run);
         dev->z80_in_sync = 0;
     }
+}
+
+/* The fast PIT charges its own ISA bus cost; the IMFC already charges one in imfc_z80_sync_io(). */
+static uint8_t
+imfc_pit_read(imfc_t *dev, uint16_t addr)
+{
+    const int saved = cycles;
+    uint8_t   ret   = pit_fast_intf.read(addr, dev->pit);
+
+    cycles = saved;
+    return ret;
+}
+
+static void
+imfc_pit_write(imfc_t *dev, uint16_t addr, uint8_t val)
+{
+    const int saved = cycles;
+
+    pit_fast_intf.write(addr, val, dev->pit);
+    cycles = saved;
 }
 
 static void
@@ -551,7 +572,7 @@ imfc_read(uint16_t port, void *priv)
         case 0x4:
         case 0x5:
         case 0x6:
-            return pit_fast_intf.read((uint16_t) (off - 4u), dev->pit);
+            return imfc_pit_read(dev, (uint16_t) (off - 4u));
         case 0xc:
         case 0xd:
         case 0xe:
@@ -582,11 +603,11 @@ imfc_write(uint16_t port, uint8_t val, void *priv)
         case 0x4:
         case 0x5:
         case 0x6:
-            pit_fast_intf.write((uint16_t) (off - 4u), val, dev->pit);
+            imfc_pit_write(dev, (uint16_t) (off - 4u), val);
             break;
         case 0x7:
             dev->pit_ctrl_write = 1;
-            pit_fast_intf.write(3, val, dev->pit);
+            imfc_pit_write(dev, 3, val);
             dev->pit_ctrl_write = 0;
             break;
         case 0x8:
