@@ -261,6 +261,9 @@ msgstr "NTSC-Japan (NTSC-M-JP)"
 msgid "%1 (%L2 fields/s)"
 msgstr "%1 (%L2 кадров/с)"
 
+msgid "%1 (%L2 MHz)"
+msgstr ""
+
 msgid "Images"
 msgstr "Изображения"
 
@@ -488,6 +491,9 @@ msgstr "Параметры"
 
 msgid "Sound Gain"
 msgstr "Усиление звука"
+
+msgid "%1 dB"
+msgstr ""
 
 msgid "New Image"
 msgstr "Новый образ"
@@ -865,6 +871,9 @@ msgstr "Контроллер гибких дисков:"
 msgid "Floppy disk controller"
 msgstr "Контроллер гибких дисков"
 
+msgid "U 8272 D C08 (4 and 8 MHz)"
+msgstr ""
+
 msgid "CD-ROM controller:"
 msgstr "Контроллер CD-ROM:"
 
@@ -921,6 +930,9 @@ msgstr "Третичный контроллер IDE"
 
 msgid "Quaternary IDE controller"
 msgstr "Четвертичный контроллер IDE"
+
+msgid "80-conductor cable"
+msgstr ""
 
 msgid "Hard disk controllers"
 msgstr "Контроллеры жёстких дисков"
@@ -986,6 +998,9 @@ msgstr "Встроенный %1"
 
 msgid "Onboard S3 86C928 (1 MB, An/U8W)"
 msgstr "Встроенный S3 86C928 (1 МБ, An/U8W)"
+
+msgid "Onboard Cirrus Logic GD5430 window accelerator"
+msgstr ""
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
 msgstr "Плата MPEG WSN-V (MELCO MBO-D, S3 Scenic/MX2)"
@@ -1221,6 +1236,18 @@ msgstr "С&тример %1 (%2): %3"
 
 msgid "Tape images"
 msgstr "Образы магнитной ленты"
+
+msgid "Drive model"
+msgstr ""
+
+msgid "Cartridge image"
+msgstr ""
+
+msgid "Cartridge capacity"
+msgstr ""
+
+msgid "Write protect"
+msgstr ""
 
 msgid "Image %1"
 msgstr "Образ %1"
@@ -1923,6 +1950,9 @@ msgstr "640 КБ (2DD)"
 msgid "CPU mode"
 msgstr "Режим процессора"
 
+msgid "V (V30-8 MHz equivalent)"
+msgstr ""
+
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Интерфейс NEC PC-9801-27 SASI"
 
@@ -1986,11 +2016,44 @@ msgstr "Память ADPCM Chibi-oto (256 КиБ)"
 msgid "Sound BIOS at CC000H (SW2)"
 msgstr "Sound BIOS по адресу CC000H (SW2)"
 
+msgid "CD audio cabled to line-in"
+msgstr ""
+
 msgid "Port base"
 msgstr "Базовый порт"
 
 msgid "Interrupt level"
 msgstr "Уровень прерывания"
+
+msgid "I/O address jumper value (2C2)"
+msgstr ""
+
+msgid "Interrupt level (1L1)"
+msgstr ""
+
+msgid "16-foot stop"
+msgstr ""
+
+msgid "8-foot stop"
+msgstr ""
+
+msgid "4-foot stop"
+msgstr ""
+
+msgid "2-foot stop"
+msgstr ""
+
+msgid "Channels 1–2 left trim"
+msgstr ""
+
+msgid "Channels 1–2 right trim"
+msgstr ""
+
+msgid "Use onboard mono speaker"
+msgstr ""
+
+msgid "Onboard speaker volume"
+msgstr ""
 
 msgid "20 MB (8-head)"
 msgstr "20 МБ (8 головок)"
@@ -2040,8 +2103,29 @@ msgstr "Картридж %1: %2"
 msgid "Car&tridge %1: %2"
 msgstr "Кар&тридж %1: %2"
 
+msgid "Cartridge %1 (%2): %3"
+msgstr ""
+
+msgid "Car&tridge %1 (%2): %3"
+msgstr ""
+
 msgid "Cartridge images"
 msgstr "Образы картриджей"
+
+msgid "Select cartridge image"
+msgstr ""
+
+msgid "Hard Disk ROM"
+msgstr ""
+
+msgid "Video Titler ROM"
+msgstr ""
+
+msgid "Unable to load cartridge"
+msgstr ""
+
+msgid "The cartridge image could not be loaded. Check the file format, ROM checksum, or the matching ROM files are in the same folder."
+msgstr ""
 
 msgid "Resume execution"
 msgstr "Возобновить выполнение"
@@ -2856,6 +2940,12 @@ msgstr "МиБ"
 msgid "GiB"
 msgstr "ГиБ"
 
+msgid "%1 KiB"
+msgstr ""
+
+msgid "%1 MiB"
+msgstr ""
+
 msgid "Adapter 1"
 msgstr "Адаптер 1"
 
@@ -3047,6 +3137,9 @@ msgstr "Жёсткий диск"
 
 msgid "BIOS Revision"
 msgstr "Версия BIOS"
+
+msgid "Tekram DC-390F BIOS 3.23 (incl. 0 sec delay option)"
+msgstr ""
 
 msgid "BIOS Version"
 msgstr "Версия BIOS"
@@ -3342,6 +3435,15 @@ msgstr "Управлять громкостью MIDI"
 msgid "Memory size"
 msgstr "Размер памяти"
 
+msgid "Delay memory size"
+msgstr ""
+
+msgid "64K x 4 (16K words)"
+msgstr ""
+
+msgid "256K x 4 (64K words)"
+msgstr ""
+
 msgid "EMU8000 Address"
 msgstr "Адрес EMU8000"
 
@@ -3360,6 +3462,12 @@ msgstr "Включить команду 0x04 «Выход из 86Box»"
 msgid "Display type"
 msgstr "Тип дисплея"
 
+msgid "Composite (TV)"
+msgstr ""
+
+msgid "RGB (Monitor)"
+msgstr ""
+
 msgid "Composite type"
 msgstr "Тип композитного видео"
 
@@ -3377,6 +3485,24 @@ msgstr "Display Enhancement Board (GO329)"
 
 msgid "Monitor type"
 msgstr "Тип монитора"
+
+msgid "Full Page Pivot (48 kHz)"
+msgstr ""
+
+msgid "PrecisionColor Pivot (Multi-frequency)"
+msgstr ""
+
+msgid "Landscape-only (Multi-frequency)"
+msgstr ""
+
+msgid "Pivot orientation"
+msgstr ""
+
+msgid "Landscape"
+msgstr ""
+
+msgid "Portrait"
+msgstr ""
 
 msgid "Character set"
 msgstr "Набор символов"
@@ -3506,9 +3632,6 @@ msgstr "Стандартная память"
 
 msgid "260H (default)"
 msgstr "260H (по умолчанию)"
-
-msgid "Fill base memory from (KB, 0 = no fill)"
-msgstr "Заполнять базовую память начиная с (КБ, 0 = не заполнять)"
 
 msgid "Fill base memory from (KB)"
 msgstr "Заполнять базовую память начиная с (КБ)"
@@ -4551,6 +4674,9 @@ msgstr "Шрифт Mincho"
 
 msgid "Gothic font"
 msgstr "Шрифт Gothic"
+
+msgid "Font files"
+msgstr ""
 
 msgid "ESC/P (Japanese)"
 msgstr "ESC/P (Японский)"
@@ -5724,6 +5850,12 @@ msgstr "Журналировать статистику Dynarec"
 msgid "Disable APIC"
 msgstr "Отключить APIC"
 
+msgid "Expose BIOS MP tables"
+msgstr ""
+
+msgid "Enable uniprocessor APIC probe mode"
+msgstr ""
+
 msgid "Base memory"
 msgstr "Базовая память"
 
@@ -5732,6 +5864,33 @@ msgstr "Частота 1"
 
 msgid "Clock 2"
 msgstr "Частота 2"
+
+msgid "Oscillator crystal"
+msgstr ""
+
+msgid "16 MHz (stock)"
+msgstr ""
+
+msgid "20 MHz (stock)"
+msgstr ""
+
+msgid "Custom/modified"
+msgstr ""
+
+msgid "Drive busy time after a command"
+msgstr ""
+
+msgid "Instant (not faithful)"
+msgstr ""
+
+msgid "750 ms (measured)"
+msgstr ""
+
+msgid "Drive settle time after SRST"
+msgstr ""
+
+msgid "2.5 s (measured)"
+msgstr ""
 
 msgid "Chain address"
 msgstr "Адрес цепочки"
@@ -5747,6 +5906,12 @@ msgstr "Устройство 2"
 
 msgid "Unit 3"
 msgstr "Устройство 3"
+
+msgid "Unit 7"
+msgstr ""
+
+msgid "7Fh (PC Convertible default)"
+msgstr ""
 
 msgid "Power-off delay (ms)"
 msgstr "Задержка выключения (мс)"
@@ -5804,6 +5969,9 @@ msgstr "Контроллер гибких дисков включён (пере�
 
 msgid "DMA 2 (Fixed IRQ 6)"
 msgstr "DMA 2 (фиксированный IRQ 6)"
+
+msgid "Enable Autoboot"
+msgstr ""
 
 msgid "1.2MB Spindle Speed"
 msgstr "Скорость шпинделя 1,2 МБ"
@@ -6243,6 +6411,12 @@ msgstr "A (шрифт 16)"
 msgid "B (Font 24)"
 msgstr "B (шрифт 24)"
 
+msgid "Async adapter (COM1)"
+msgstr ""
+
+msgid "Async adapter (COM2)"
+msgstr ""
+
 msgid "EISA slot"
 msgstr "Слот EISA"
 
@@ -6297,6 +6471,18 @@ msgstr "Полный дуплекс (10BASE-T и AUI)"
 msgid "Enable SCSI BIOS"
 msgstr "Включить BIOS SCSI"
 
+msgid "AHA-274xT (twin channel)"
+msgstr ""
+
+msgid "AHA-2744W (Wide, differential)"
+msgstr ""
+
+msgid "AHA-3950U2B (Channel B Narrow SE)"
+msgstr ""
+
+msgid "AHA-3950U2D (Dual Wide LVD)"
+msgstr ""
+
 msgid "Daughter card address"
 msgstr "Адрес дочерней платы"
 
@@ -6327,8 +6513,17 @@ msgstr "Порт Wave"
 msgid "Mix rear channels into the stereo output"
 msgstr "Микшировать задние каналы в стереовыход"
 
+msgid "CD audio input level"
+msgstr ""
+
 msgid "Game port"
 msgstr "Игровой порт"
+
+msgid "Port 1 Address"
+msgstr ""
+
+msgid "Port 2 Address"
+msgstr ""
 
 msgid "Write diagnostic log"
 msgstr "Записывать диагностический журнал"
@@ -6519,17 +6714,41 @@ msgstr "Опция цветной графики"
 msgid "Video input decoder"
 msgstr "Декодер видеовхода"
 
+msgid "Graphics card and timing"
+msgstr ""
+
+msgid "Enable RISC dynamic recompiler"
+msgstr ""
+
 msgid "Model shared VRAM timing"
 msgstr "Моделировать тайминги общей VRAM"
 
 msgid "Model native RISC cache timing"
 msgstr "Моделировать тайминги собственного кэша RISC"
 
+msgid "Mathematical perspective correction"
+msgstr ""
+
+msgid "Allow unaligned DMA data addresses"
+msgstr ""
+
 msgid "Keep DMA enabled across card soft reset"
 msgstr "Сохранять DMA включённым при программном сбросе карты"
 
+msgid "Accept legacy zero DMA list terminator"
+msgstr ""
+
+msgid "Allow STEP Z clear in triangle mode"
+msgstr ""
+
+msgid "Allow unaligned native control register access"
+msgstr ""
+
 msgid "Allow packed RGB palette reads"
 msgstr "Разрешить чтение палитры в упакованном RGB"
+
+msgid "Allow one depth step in read-only multiplicative passes"
+msgstr ""
 
 msgid "Enable VPX 3225D video pixel decoder"
 msgstr "Включить видеодекодер пикселей VPX 3225D"

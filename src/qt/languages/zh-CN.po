@@ -257,6 +257,9 @@ msgstr "NTSC-Japan (NTSC-M-JP)"
 msgid "%1 (%L2 fields/s)"
 msgstr "%1 (%L2 场/秒)"
 
+msgid "%1 (%L2 MHz)"
+msgstr "%1 (%L2 MHz)"
+
 msgid "Images"
 msgstr "图片"
 
@@ -483,6 +486,9 @@ msgstr "首选项"
 
 msgid "Sound Gain"
 msgstr "音量增益"
+
+msgid "%1 dB"
+msgstr "%1 dB"
 
 msgid "New Image"
 msgstr "新建镜像"
@@ -860,6 +866,9 @@ msgstr "软盘控制器:"
 msgid "Floppy disk controller"
 msgstr "软盘控制器"
 
+msgid "U 8272 D C08 (4 and 8 MHz)"
+msgstr "U 8272 D C08 (4 和 8 MHz)"
+
 msgid "CD-ROM controller:"
 msgstr "CD-ROM 控制器:"
 
@@ -916,6 +925,9 @@ msgstr "第三 IDE 控制器"
 
 msgid "Quaternary IDE controller"
 msgstr "第四 IDE 控制器"
+
+msgid "80-conductor cable"
+msgstr "80 芯排线"
 
 msgid "Hard disk controllers"
 msgstr "硬盘控制器"
@@ -979,6 +991,9 @@ msgstr "板载 %1"
 
 msgid "Onboard S3 86C928 (1 MB, An/U8W)"
 msgstr "板载 S3 86C928 (1 MB, An/U8W)"
+
+msgid "Onboard Cirrus Logic GD5430 window accelerator"
+msgstr "板载 Cirrus Logic GD5430 窗口加速器"
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
 msgstr "WSN-V MPEG 解码板 (MELCO MBO-D, S3 Scenic/MX2)"
@@ -1210,6 +1225,18 @@ msgstr "磁带(&T) %1 (%2): %3"
 
 msgid "Tape images"
 msgstr "磁带镜像"
+
+msgid "Drive model"
+msgstr "驱动器型号"
+
+msgid "Cartridge image"
+msgstr "磁带盒镜像"
+
+msgid "Cartridge capacity"
+msgstr "磁带盒容量"
+
+msgid "Write protect"
+msgstr "写保护"
 
 msgid "Image %1"
 msgstr "镜像 %1"
@@ -1904,6 +1931,9 @@ msgstr "640 KB (2DD)"
 msgid "CPU mode"
 msgstr "CPU 模式"
 
+msgid "V (V30-8 MHz equivalent)"
+msgstr "V (相当于 8 MHz 的 V30)"
+
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 SASI 卡"
 
@@ -1967,11 +1997,44 @@ msgstr "升级为 Chibi-oto ADPCM 采样内存 (256 KiB)"
 msgid "Sound BIOS at CC000H (SW2)"
 msgstr "CC000H 处的音频 BIOS (SW2)"
 
+msgid "CD audio cabled to line-in"
+msgstr "将 CD 音频线接至线路输入"
+
 msgid "Port base"
 msgstr "端口基址"
 
 msgid "Interrupt level"
 msgstr "中断级别"
+
+msgid "I/O address jumper value (2C2)"
+msgstr "I/O 地址跳线值 (2C2)"
+
+msgid "Interrupt level (1L1)"
+msgstr "中断级别 (1L1)"
+
+msgid "16-foot stop"
+msgstr "16 英尺音栓"
+
+msgid "8-foot stop"
+msgstr "8 英尺音栓"
+
+msgid "4-foot stop"
+msgstr "4 英尺音栓"
+
+msgid "2-foot stop"
+msgstr "2 英尺音栓"
+
+msgid "Channels 1–2 left trim"
+msgstr "通道 1–2 左声道微调"
+
+msgid "Channels 1–2 right trim"
+msgstr "通道 1–2 右声道微调"
+
+msgid "Use onboard mono speaker"
+msgstr "使用板载单声道扬声器"
+
+msgid "Onboard speaker volume"
+msgstr "板载扬声器音量"
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8 磁头)"
@@ -2021,8 +2084,29 @@ msgstr "卡式磁带 %1: %2"
 msgid "Car&tridge %1: %2"
 msgstr "卡式磁带(&T) %1: %2"
 
+msgid "Cartridge %1 (%2): %3"
+msgstr "卡带 %1 (%2): %3"
+
+msgid "Car&tridge %1 (%2): %3"
+msgstr "卡带(&T) %1 (%2): %3"
+
 msgid "Cartridge images"
 msgstr "卡式磁带镜像"
+
+msgid "Select cartridge image"
+msgstr "选择卡带镜像"
+
+msgid "Hard Disk ROM"
+msgstr "硬盘 ROM"
+
+msgid "Video Titler ROM"
+msgstr "视频字幕机 ROM"
+
+msgid "Unable to load cartridge"
+msgstr "无法加载卡带"
+
+msgid "The cartridge image could not be loaded. Check the file format, ROM checksum, or the matching ROM files are in the same folder."
+msgstr "无法加载卡带镜像。请检查文件格式和 ROM 校验和，并确认配套的 ROM 文件位于同一文件夹中。"
 
 msgid "Resume execution"
 msgstr "恢复执行"
@@ -2849,6 +2933,12 @@ msgstr "MiB"
 msgid "GiB"
 msgstr "GiB"
 
+msgid "%1 KiB"
+msgstr "%1 KiB"
+
+msgid "%1 MiB"
+msgstr "%1 MiB"
+
 msgid "Adapter 1"
 msgstr "适配器 1"
 
@@ -3040,6 +3130,9 @@ msgstr "硬盘"
 
 msgid "BIOS Revision"
 msgstr "BIOS修订版本"
+
+msgid "Tekram DC-390F BIOS 3.23 (incl. 0 sec delay option)"
+msgstr "Tekram DC-390F BIOS 3.23 (含 0 秒延迟选项)"
 
 msgid "BIOS Version"
 msgstr "BIOS 版本"
@@ -3243,7 +3336,7 @@ msgid "Receive MIDI input"
 msgstr "接收 MIDI 输入"
 
 msgid "Add loopback noise for diagnostics"
-msgstr ""
+msgstr "为诊断添加环回噪声"
 
 msgid "Low DMA"
 msgstr "低 DMA"
@@ -3335,6 +3428,15 @@ msgstr "控制 MIDI 音量"
 msgid "Memory size"
 msgstr "内存大小"
 
+msgid "Delay memory size"
+msgstr "延迟存储器容量"
+
+msgid "64K x 4 (16K words)"
+msgstr "64K × 4 (16K 字)"
+
+msgid "256K x 4 (64K words)"
+msgstr "256K × 4 (64K 字)"
+
 msgid "EMU8000 Address"
 msgstr "EMU8000 地址"
 
@@ -3353,6 +3455,12 @@ msgstr "启用命令 0x04 \"退出 86Box\""
 msgid "Display type"
 msgstr "显示类型"
 
+msgid "Composite (TV)"
+msgstr "复合视频 (电视机)"
+
+msgid "RGB (Monitor)"
+msgstr "RGB (显示器)"
+
 msgid "Composite type"
 msgstr "复合视频类型"
 
@@ -3370,6 +3478,24 @@ msgstr "显示增强板 (GO329)"
 
 msgid "Monitor type"
 msgstr "显示器类型"
+
+msgid "Full Page Pivot (48 kHz)"
+msgstr "Full Page Pivot (48 kHz)"
+
+msgid "PrecisionColor Pivot (Multi-frequency)"
+msgstr "PrecisionColor Pivot (多频)"
+
+msgid "Landscape-only (Multi-frequency)"
+msgstr "仅横向 (多频)"
+
+msgid "Pivot orientation"
+msgstr "屏幕旋转方向"
+
+msgid "Landscape"
+msgstr "横向"
+
+msgid "Portrait"
+msgstr "纵向"
 
 msgid "Character set"
 msgstr "字符集"
@@ -3499,9 +3625,6 @@ msgstr "常规内存"
 
 msgid "260H (default)"
 msgstr "260H (默认)"
-
-msgid "Fill base memory from (KB, 0 = no fill)"
-msgstr "基本内存填充起始地址 (KB，0 表示不填充)"
 
 msgid "Fill base memory from (KB)"
 msgstr "基本内存填充起始地址 (KB)"
@@ -4554,6 +4677,9 @@ msgstr "明朝体"
 
 msgid "Gothic font"
 msgstr "黑体"
+
+msgid "Font files"
+msgstr "字体文件"
 
 msgid "ESC/P (Japanese)"
 msgstr "ESC/P (日文)"
@@ -5737,6 +5863,12 @@ msgstr "记录动态重编译统计信息"
 msgid "Disable APIC"
 msgstr "禁用 APIC"
 
+msgid "Expose BIOS MP tables"
+msgstr "向客户机提供 BIOS 多处理器 (MP) 表"
+
+msgid "Enable uniprocessor APIC probe mode"
+msgstr "启用单处理器 APIC 探测模式"
+
 msgid "Base memory"
 msgstr "基本内存"
 
@@ -5745,6 +5877,33 @@ msgstr "时钟 1"
 
 msgid "Clock 2"
 msgstr "时钟 2"
+
+msgid "Oscillator crystal"
+msgstr "振荡器晶体"
+
+msgid "16 MHz (stock)"
+msgstr "16 MHz (原厂)"
+
+msgid "20 MHz (stock)"
+msgstr "20 MHz (原厂)"
+
+msgid "Custom/modified"
+msgstr "自定义/改装"
+
+msgid "Drive busy time after a command"
+msgstr "收到命令后驱动器的忙碌时间"
+
+msgid "Instant (not faithful)"
+msgstr "立即完成 (与实机不符)"
+
+msgid "750 ms (measured)"
+msgstr "750 毫秒 (实测)"
+
+msgid "Drive settle time after SRST"
+msgstr "软件复位 (SRST) 后驱动器的稳定时间"
+
+msgid "2.5 s (measured)"
+msgstr "2.5 秒 (实测)"
 
 msgid "Chain address"
 msgstr "菊花链地址"
@@ -5760,6 +5919,12 @@ msgstr "单元 2"
 
 msgid "Unit 3"
 msgstr "单元 3"
+
+msgid "Unit 7"
+msgstr "单元 7"
+
+msgid "7Fh (PC Convertible default)"
+msgstr "7Fh (PC Convertible 默认值)"
 
 msgid "Power-off delay (ms)"
 msgstr "关机延迟 (毫秒)"
@@ -5817,6 +5982,9 @@ msgstr "启用软驱控制器 (跳线)"
 
 msgid "DMA 2 (Fixed IRQ 6)"
 msgstr "DMA 2 (固定使用 IRQ 6)"
+
+msgid "Enable Autoboot"
+msgstr "启用自动引导"
 
 msgid "1.2MB Spindle Speed"
 msgstr "1.2 MB 软驱主轴转速"
@@ -6256,6 +6424,12 @@ msgstr "A (16 点阵字体)"
 msgid "B (Font 24)"
 msgstr "B (24 点阵字体)"
 
+msgid "Async adapter (COM1)"
+msgstr "异步通信适配器 (COM1)"
+
+msgid "Async adapter (COM2)"
+msgstr "异步通信适配器 (COM2)"
+
 msgid "EISA slot"
 msgstr "EISA 插槽"
 
@@ -6310,6 +6484,18 @@ msgstr "全双工 (10BASE-T 及 AUI)"
 msgid "Enable SCSI BIOS"
 msgstr "启用 SCSI BIOS"
 
+msgid "AHA-274xT (twin channel)"
+msgstr "AHA-274xT (双通道)"
+
+msgid "AHA-2744W (Wide, differential)"
+msgstr "AHA-2744W (Wide，差分)"
+
+msgid "AHA-3950U2B (Channel B Narrow SE)"
+msgstr "AHA-3950U2B (通道 B，Narrow SE)"
+
+msgid "AHA-3950U2D (Dual Wide LVD)"
+msgstr "AHA-3950U2D (双通道 Wide LVD)"
+
 msgid "Daughter card address"
 msgstr "子卡地址"
 
@@ -6340,8 +6526,17 @@ msgstr "波形端口"
 msgid "Mix rear channels into the stereo output"
 msgstr "将后置声道混音到立体声输出"
 
+msgid "CD audio input level"
+msgstr "CD 音频输入电平"
+
 msgid "Game port"
 msgstr "游戏端口"
+
+msgid "Port 1 Address"
+msgstr "端口 1 地址"
+
+msgid "Port 2 Address"
+msgstr "端口 2 地址"
 
 msgid "Write diagnostic log"
 msgstr "写入诊断日志"
@@ -6532,17 +6727,41 @@ msgstr "彩色图形选件"
 msgid "Video input decoder"
 msgstr "视频输入解码器"
 
+msgid "Graphics card and timing"
+msgstr "显卡与时序"
+
+msgid "Enable RISC dynamic recompiler"
+msgstr "启用 RISC 动态重编译器"
+
 msgid "Model shared VRAM timing"
 msgstr "模拟共享显存时序"
 
 msgid "Model native RISC cache timing"
 msgstr "模拟原生 RISC 缓存时序"
 
+msgid "Mathematical perspective correction"
+msgstr "使用数学计算校正透视"
+
+msgid "Allow unaligned DMA data addresses"
+msgstr "允许未对齐的 DMA 数据地址"
+
 msgid "Keep DMA enabled across card soft reset"
 msgstr "显卡软重置期间保持 DMA 启用"
 
+msgid "Accept legacy zero DMA list terminator"
+msgstr "兼容使用零值终止 DMA 列表的旧格式"
+
+msgid "Allow STEP Z clear in triangle mode"
+msgstr "允许在三角形模式下清除 STEP Z"
+
+msgid "Allow unaligned native control register access"
+msgstr "允许对原生控制寄存器进行非对齐访问"
+
 msgid "Allow packed RGB palette reads"
 msgstr "允许读取打包的 RGB 调色板"
+
+msgid "Allow one depth step in read-only multiplicative passes"
+msgstr "在深度缓冲只读的乘法混合阶段允许一个深度步长的误差"
 
 msgid "Enable VPX 3225D video pixel decoder"
 msgstr "启用 VPX 3225D 视频像素解码器"
