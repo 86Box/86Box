@@ -2084,6 +2084,8 @@ bt_init(const device_t *info)
     memset(dev->eeprom_data, 0x00, sizeof(dev->eeprom_data));
     dev->board    = bt_is878(dev) ? device_get_config_int("board") : BT_BOARD_GENERIC;
     dev->fm_radio = !!device_get_config_int("fm_radio");
+    if ((philips_tuner_model_t) tuner_model != PHILIPS_TUNER_AUTO)
+        dev->fm_radio = philips_tuner_model_has_fm((philips_tuner_model_t) tuner_model);
     if (dev->board == BT_BOARD_AVERTV) {
         /* AVerTV GO with FM (1461:0007) or without (1461:0008); the
            subsystem IDs at FCh-FFh are uploaded at reset. The tuner bytes:

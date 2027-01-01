@@ -23,6 +23,8 @@ typedef struct philips_tuner_t philips_tuner_t;
    never do. fm_radio fits one to an automatic tuner when the card has it. */
 philips_tuner_t *philips_tuner_init(void *bus, uint8_t addr, philips_tuner_model_t model,
                                    struct video_input_consumer_t *source, bool fm_radio);
+/* Whether an explicit tuner model has FM radio hardware. */
+bool             philips_tuner_model_has_fm(philips_tuner_model_t model);
 void philips_tuner_close(philips_tuner_t *tuner);
 void philips_tuner_reset(philips_tuner_t *tuner);
 

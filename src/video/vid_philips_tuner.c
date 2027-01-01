@@ -203,7 +203,7 @@ philips_tuner_band(const philips_tuner_t *tuner)
 
 /* FMxxxx tuners have the FM IF and demodulator, selected by port P2;
    FIxxxx tuners are TV-only and P2 is a plain output. */
-static bool
+bool
 philips_tuner_model_has_fm(philips_tuner_model_t model)
 {
     return model == PHILIPS_TUNER_FM1216 || model == PHILIPS_TUNER_FM1236;
