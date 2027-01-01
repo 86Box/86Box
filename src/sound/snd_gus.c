@@ -178,8 +178,6 @@ typedef struct gus_t {
     uint32_t frame;     /* the GF1's frame counter */
     uint8_t  ctrl[32];
     uint8_t  rctrl[32];
-    int      curvol[32];
-    int      pan_l[32];
     int      pan_r[32];
     int      t1on;
     int      t2on;
@@ -528,8 +526,6 @@ gus_update_samp_rate(gus_t *gus)
     gus->samp_latch = (uint64_t) (TIMER_USEC * (1000000.0 / rate));
     sound_source_set_rate(gus->src_snd, 44100.0);
 }
-
-double vol16bit[4096];
 
 double ics2101_att[128];
 
@@ -1239,7 +1235,7 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     break;
 
                 case 9: /*Current volume*/
-                    gus->curvol[gus->voice] = gus->rcur[gus->voice] = (gus->rcur[gus->voice] & ~(0xff << 6)) | (val << 6);
+                    gus->rcur[gus->voice] = (gus->rcur[gus->voice] & ~(0xff << 6)) | (val << 6);
                     break;
 
                 case 0xA: /*Current addr high*/
@@ -1403,7 +1399,7 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                     gus->rend[gus->voice] = val << 14;
                     break;
                 case 9: /*Current volume*/
-                    gus->curvol[gus->voice] = gus->rcur[gus->voice] = (gus->rcur[gus->voice] & ~(0xff << 14)) | (val << 14);
+                    gus->rcur[gus->voice] = (gus->rcur[gus->voice] & ~(0xff << 14)) | (val << 14);
                     break;
 
                 case 0xA: /*Current addr high*/
@@ -1425,7 +1421,6 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                        position is in bits 11-8 of it (gus_iw_mix_voice()) */
                     if (gus->type == GUS_INTERWAVE)
                         gus->r_offset[gus->voice] = (val << 8) | (gus->r_offset[gus->voice] & 0xFF);
-                    gus->pan_l[gus->voice] = 15 - (val & 0xf);
                     gus->pan_r[gus->voice] = (val & 0xf);
                     break;
                 case 0xD: /*Ramp control*/
@@ -1921,7 +1916,7 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                voice and leave the index at 04h; in the GF1 mode the bit
                does nothing and reads 0. */
             if ((gus->type == GUS_INTERWAVE) && gus->iw_enhanced && gus->voice_autoinc)
-                gus->global++;
+                gus->global = (gus->global + 1) & 0xff;
             break;
         case 0x307: /*DRAM access*/
         {
@@ -2026,7 +2021,7 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
 
                         /* Bit 7 of this register fires/clears the secondary IRQ when in combine IRQs mode
                            (on the InterWave in that mode alone: the programmer's guide, "UDCI") */
-                        if ((gus->irq2 != -1) && ((gus->type != GUS_INTERWAVE) || (gus->irq_ctrl & 0x40))) {
+                        if ((gus->irq2 > 0) && ((gus->type != GUS_INTERWAVE) || (gus->irq_ctrl & 0x40))) {
                             if (val & 0x80)
                                 picint(1 << gus->irq2);
                             else
@@ -3009,7 +3004,7 @@ gus_out_init(const double rate)
     double      *band  = (double *) calloc((2 * half) + 1, sizeof(double));
     double       sum   = 0.0;
 
-    if (gus_out_step_ready || (low == NULL) || (band == NULL)) {
+    if ((low == NULL) || (band == NULL)) {
         free(low);
         free(band);
         return;
@@ -5093,7 +5088,6 @@ gus_reset(void *priv)
 {
     gus_t   *gus = (gus_t *) priv;
     int      c;
-    double   out     = 1.0;
 
     if (gus == NULL)
         return;
@@ -5134,11 +5128,6 @@ gus_reset(void *priv)
     memset(gus->frame_hist, 0x00, sizeof(gus->frame_hist));
     memset(gus->frame_hist_latch, 0x00, sizeof(gus->frame_hist_latch));
 
-    for (c = 4095; c >= 0; c--) {
-        vol16bit[c] = out;
-        out /= 1.002709201; /* 0.0235 dB Steps */
-    }
-
     gus->voices     = 14;
     gus->gus_avoice = 0xcd;
 
@@ -5150,18 +5139,16 @@ gus_reset(void *priv)
     gus->addr = 0;
     gus->dmaaddr = 0;
     gus->voice = 0;
-    memset(gus->start, 0x00, 32 * sizeof(uint32_t));
-    memset(gus->end, 0x00, 32 * sizeof(uint32_t));
-    memset(gus->cur, 0x00, 32 * sizeof(uint32_t));
-    memset(gus->startx, 0x00, 32 * sizeof(uint32_t));
-    memset(gus->endx, 0x00, 32 * sizeof(uint32_t));
-    memset(gus->curx, 0x00, 32 * sizeof(uint32_t));
+    memset(gus->start, 0x00, sizeof(gus->start));
+    memset(gus->end, 0x00, sizeof(gus->end));
+    memset(gus->cur, 0x00, sizeof(gus->cur));
+    memset(gus->startx, 0x00, sizeof(gus->startx));
+    memset(gus->endx, 0x00, sizeof(gus->endx));
+    memset(gus->curx, 0x00, sizeof(gus->curx));
     memset(gus->rstart, 0x00, 32 * sizeof(int));
     memset(gus->rend, 0x00, 32 * sizeof(int));
     memset(gus->rcur, 0x00, 32 * sizeof(int));
     memset(gus->freq, 0x00, 32 * sizeof(uint16_t));
-    memset(gus->curvol, 0x00, 32 * sizeof(int));
-    memset(gus->pan_l, 0x00, 32 * sizeof(int));
     memset(gus->pan_r, 0x00, 32 * sizeof(int));
     gus->t1on = 0;
     gus->t2on = 0;
@@ -5237,6 +5224,29 @@ gus_reset(void *priv)
         gus->mpu401b  = 0x30;
     }
 
+    /* what the voices, the IRQ latch and the data ports keep between writes */
+    gus->reset = 0;
+    memset(gus->rrate, 0x00, sizeof(gus->rrate));
+    memset(gus->lfo_freq, 0x00, sizeof(gus->lfo_freq));
+    memset(gus->lfo_vol, 0x00, sizeof(gus->lfo_vol));
+    memset(gus->effects_accum, 0x00, sizeof(gus->effects_accum));
+    memset(gus->effects_sum, 0x00, sizeof(gus->effects_sum));
+    memset(gus->cur_half, 0x00, sizeof(gus->cur_half));
+    gus->irq_wave = gus->irq_ramp = 0;
+    gus->irq_wave_ack = gus->irq_ramp_ack = 0;
+    gus->irq_voice = gus->irq_ack_voice = 0;
+    gus->irqnext                        = 0;
+    gus->data_lo                        = 0;
+    gus->voice_autoinc                  = 0;
+    gus->sb_2xc_toggle                  = 0;
+    /* the general purpose registers are nowhere until their addresses
+       are written again */
+    if (gus->cur_gp1)
+        io_removehandler(gus->cur_gp1, 0x0001, gus_gp_read, NULL, NULL, gus_gp_write, NULL, NULL, gus);
+    if (gus->cur_gp2)
+        io_removehandler(gus->cur_gp2, 0x0001, gus_gp_read, NULL, NULL, gus_gp_write, NULL, NULL, gus);
+    gus->cur_gp1 = gus->cur_gp2 = 0;
+
     gus_update_int_status(gus);
 }
 
@@ -5244,7 +5254,6 @@ void *
 gus_init(UNUSED(const device_t *info))
 {
     int     c;
-    double  out     = 1.0;
     double  gain;
     double  attenuation;
     uint8_t gus_ram = device_get_config_int("gus_ram");
@@ -5266,11 +5275,6 @@ gus_init(UNUSED(const device_t *info))
         gus->ctrl[c]  = 1;
         gus->rctrl[c] = 1;
         gus->rfreq[c] = 63 * 512;
-    }
-
-    for (c = 4095; c >= 0; c--) {
-        vol16bit[c] = out;
-        out /= 1.002709201; /* 0.0235 dB Steps */
     }
 
     gus->voices     = 14;
@@ -5412,7 +5416,6 @@ void *
 gus_extreme_init(UNUSED(const device_t *info))
 {
     int     c;
-    double  out     = 1.0;
     gus_t  *gus     = calloc(1, sizeof(gus_t));
 
     gus->log = log_open("GUS");
@@ -5480,11 +5483,6 @@ gus_extreme_init(UNUSED(const device_t *info))
         gus->rfreq[c] = 63 * 512;
     }
 
-    for (c = 4095; c >= 0; c--) {
-        vol16bit[c] = out;
-        out /= 1.002709201; /* 0.0235 dB Steps */
-    }
-
     gus->voices     = 14;
     gus->gus_avoice = 0xcd;
 
@@ -5544,7 +5542,6 @@ gus_pnp_init(const device_t *info)
 {
     int     c;
     double  attenuation;
-    double  out     = 1.0;
     uint8_t gus_ram = device_get_config_int("gus_ram");
     gus_t  *gus     = calloc(1, sizeof(gus_t));
 
@@ -5615,11 +5612,6 @@ gus_pnp_init(const device_t *info)
         gus->ctrl[c]  = 1;
         gus->rctrl[c] = 1;
         gus->rfreq[c] = 63 * 512;
-    }
-
-    for (c = 4095; c >= 0; c--) {
-        vol16bit[c] = out;
-        out /= 1.002709201; /* 0.0235 dB Steps */
     }
 
     for (c = 0; c < 32; c++) {
