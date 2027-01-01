@@ -47,7 +47,7 @@ jobs:
 
       # CPU timing tests and the two Qt test targets live outside tests/all.
       - name: Build tests
-        run: cmake --build build --target tests/all src/cpu/tests/all debugger_commands_tests pc98_118_deviceconfig_tests -- -k 0
+        run: cmake --build build --target tests/all src/cpu/tests/all debugger_commands_tests pc98_118_deviceconfig_tests deviceconfig_depends_tests -- -k 0
 
       - name: Package test binaries
         id: package
@@ -107,7 +107,7 @@ jobs:
         run: cmake --preset development -B build -DUSE_QT6=ON -DSTATIC_BUILD=OFF -DBUILD_TESTING=ON -DTIMING_TESTS=ON
 
       - name: Build tests
-        run: cmake --build build --target tests/all src/cpu/tests/all debugger_commands_tests pc98_118_deviceconfig_tests -- -k 0
+        run: cmake --build build --target tests/all src/cpu/tests/all debugger_commands_tests pc98_118_deviceconfig_tests deviceconfig_depends_tests -- -k 0
 
       - name: Run tests
         id: ctest

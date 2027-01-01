@@ -147,6 +147,25 @@
 #define TS3100_WRAP          0x00200000 /* The TS-3100 decodes A20:0, so its memory repeats every 2 MB. */
 #define TS3100_RAM_MASK      0x0007ffff /* Where in its 512k of DRAM the TS-3100 keeps a 1 MB address. */
 
+/*
+ * The TS-3100's ROM card: a socket for a 32-pin ROM on the PC/104 connector,
+ * to start the board with when its own flash can not. In place of the DMA
+ * signals, the connector has BUCS# (B15), which is the board's select for its
+ * flash, and the flash's CS# pin (B16). The board drives that pin through a
+ * resistor, so the card wins over it. BUCS# is active while UCS# is, and in
+ * the DOS-ROM area whatever UCS# does. The card answers it with the flash if
+ * A19 is low and with the ROM if it is high, as it is at the reset vector and
+ * in the DOS-ROM area, and looks at no address line above that. So every 1 MB
+ * of what BUCS# selects has the flash in its lower 512k and the ROM in its
+ * upper 512k, where a smaller ROM repeats.
+ *
+ * The board's write strobe for the flash is not on the connector, so the ROM
+ * can not be written.
+ */
+#define TS3100_CARD_ROM_MIN  0x00002000
+#define TS3100_CARD_ROM_MAX  0x00080000
+#define TS3100_CARD_REPEATS  (TS3X00_ADDR_SPACE / (2 * TS3100_CARD_ROM_MAX))
+
 typedef struct ts3x00_t {
     uint8_t jp1;
     uint8_t jp2;
@@ -177,6 +196,10 @@ typedef struct ts3x00_t {
     uint8_t       dos_rom; /* Reads at 0xE0000-0xEFFFF of every megabyte select the flash. */
     mem_mapping_t ram_mapping;
     mem_mapping_t dos_rom_mapping;
+
+    uint8_t      *card_rom; /* What the ROM card has in its 512k, NULL without the card. */
+    mem_mapping_t card_flash[TS3100_CARD_REPEATS];
+    rom_t         card_rom_window[TS3100_CARD_REPEATS];
 
     uint8_t sel[TS3X00_ADDR_SPACE >> TS3X00_SEL_SHIFT]; /* The chip selects claiming each granule. */
 } ts3x00_t;
@@ -354,8 +377,56 @@ ts3x00_cs5(void *priv, int set, int is_mem, uint32_t base, uint32_t size)
     }
 }
 
+/* Put the ROM card in if it is set up, with the image in its 512k as often as it fits. Without a usable one, it is left out. */
+static void
+ts3100_card_open(ts3x00_t *dev)
+{
+    /* The image that the last warning was about. The watchdog starts the board over, which is no reason to repeat it. */
+    static char warned[1100] = "";
+    char        image[1100];
+    const char *fn;
+    FILE       *fp;
+    long        size = 0;
+
+    if (!device_get_config_int("rom_card")) {
+        warned[0] = '\0';
+        return;
+    }
+
+    fn = device_get_config_string("rom_card_fn");
+    if (fn == NULL)
+        fn = "";
+    fp = (fn[0] != '\0') ? rom_fopen(fn, "rb") : NULL;
+
+    if (fp != NULL) {
+        if (fseek(fp, 0, SEEK_END) == 0)
+            size = ftell(fp);
+        rewind(fp);
+        if ((size >= TS3100_CARD_ROM_MIN) && (size <= TS3100_CARD_ROM_MAX) && !(size & (size - 1))) {
+            dev->card_rom = (uint8_t *) malloc(TS3100_CARD_ROM_MAX);
+            if (fread(dev->card_rom, 1, size, fp) != (size_t) size) {
+                free(dev->card_rom);
+                dev->card_rom = NULL;
+            }
+        }
+        fclose(fp);
+    }
+
+    if (dev->card_rom == NULL) {
+        snprintf(image, sizeof(image), "%li %s", size, fn);
+        if (strcmp(image, warned))
+            warning("TS-3100: The ROM card is left out, as it has no usable image. The size has to be 8, 16, 32, 64, 128, 256 or 512 KB.\n");
+        strcpy(warned, image);
+        return;
+    }
+
+    warned[0] = '\0';
+    for (long i = size; i < TS3100_CARD_ROM_MAX; i += size)
+        memcpy(&dev->card_rom[i], dev->card_rom, size);
+}
+
 static void *
-ts3x00_dev_init(UNUSED(const device_t *info))
+ts3x00_dev_init(const device_t *info)
 {
     ts3x00_t *dev = (ts3x00_t *) calloc(1, sizeof(ts3x00_t));
 
@@ -364,6 +435,9 @@ ts3x00_dev_init(UNUSED(const device_t *info))
     dev->jp3 = device_get_config_int("jp3");
     dev->jp4 = device_get_config_int("jp4");
     dev->jp5 = device_get_config_int("jp5");
+
+    if (info->local == TS3100_PRODUCT)
+        ts3100_card_open(dev);
 
     return dev;
 }
@@ -377,41 +451,47 @@ ts3x00_dev_close(void *priv)
         sst_flash_destroy(dev->flash);
 
     ts3x00_board = NULL;
+    free(dev->card_rom);
     free(dev);
 }
 
+// clang-format off
+#define TS3X00_JUMPER_CONFIG                            \
+    {                                                   \
+        .name        = "jp1",                           \
+        .description = "JP1: Manufacturing mode",       \
+        .type        = CONFIG_BINARY,                   \
+        .default_int = 0                                \
+    },                                                  \
+    {                                                   \
+        .name        = "jp2",                           \
+        .description = "JP2: Redirect console to COM2", \
+        .type        = CONFIG_BINARY,                   \
+        .default_int = 1                                \
+    },                                                  \
+    {                                                   \
+        .name        = "jp3",                           \
+        .description = "JP3: Enable flash write",       \
+        .type        = CONFIG_BINARY,                   \
+        .default_int = 1                                \
+    },                                                  \
+    {                                                   \
+        .name        = "jp4",                           \
+        .description = "JP4: Reduced clock rate",       \
+        .type        = CONFIG_BINARY,                   \
+        .default_int = 0                                \
+    },                                                  \
+    {                                                   \
+        .name        = "jp5",                           \
+        .description = "JP5: User jumper",              \
+        .type        = CONFIG_BINARY,                   \
+        .default_int = 0                                \
+    }
+// clang-format on
+
 static const device_config_t ts3x00_config[] = {
     // clang-format off
-    {
-        .name        = "jp1",
-        .description = "JP1: Manufacturing mode",
-        .type        = CONFIG_BINARY,
-        .default_int = 0
-    },
-    {
-        .name        = "jp2",
-        .description = "JP2: Redirect console to COM2",
-        .type        = CONFIG_BINARY,
-        .default_int = 1
-    },
-    {
-        .name        = "jp3",
-        .description = "JP3: Enable flash write",
-        .type        = CONFIG_BINARY,
-        .default_int = 1
-    },
-    {
-        .name        = "jp4",
-        .description = "JP4: Reduced clock rate",
-        .type        = CONFIG_BINARY,
-        .default_int = 0
-    },
-    {
-        .name        = "jp5",
-        .description = "JP5: User jumper",
-        .type        = CONFIG_BINARY,
-        .default_int = 0
-    },
+    TS3X00_JUMPER_CONFIG,
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -428,6 +508,41 @@ const device_t ts3x00_device = {
     .speed_changed = NULL,
     .force_redraw  = NULL,
     .config        = ts3x00_config
+};
+
+static const device_config_t ts3100_config[] = {
+    // clang-format off
+    TS3X00_JUMPER_CONFIG,
+    { .name = "", .description = "PC/104 ROM card", .type = CONFIG_GROUP },
+    {
+        .name        = "rom_card",
+        .description = "Enabled",
+        .type        = CONFIG_BINARY,
+        .default_int = 0
+    },
+    {
+        .name           = "rom_card_fn",
+        .description    = "ROM image (8 KB to 512 KB)",
+        .type           = CONFIG_FNAME,
+        .default_string = "",
+        .file_filter    = "ROM files (*.bin *.rom)|*.bin,*.rom"
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t ts3100_device = {
+    .name          = "Technologic Systems TS-3x00",
+    .internal_name = "ts3x00",
+    .flags         = 0,
+    .local         = TS3100_PRODUCT,
+    .init          = ts3x00_dev_init,
+    .close         = ts3x00_dev_close,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = ts3100_config
 };
 
 /*
@@ -669,6 +784,26 @@ ts3x00_flash_remap(void *priv, mem_mapping_t *mapping, uint32_t base, uint32_t s
     sst_flash_remap((sst_t *) priv, mapping, base, size);
 }
 
+/* With the ROM card, what BUCS# selects at any address. As for the flash alone, the memory states only show it there. */
+static void
+ts3100_card_map(ts3x00_t *j)
+{
+    for (uint32_t i = 0; i < TS3100_CARD_REPEATS; i++) {
+        uint32_t base   = i * 2 * TS3100_CARD_ROM_MAX;
+        rom_t   *window = &j->card_rom_window[i];
+
+        sst_flash_map(j->flash, &j->card_flash[i], base, TS3100_CARD_ROM_MAX);
+
+        window->rom  = j->card_rom;
+        window->sz   = TS3100_CARD_ROM_MAX;
+        window->mask = TS3100_CARD_ROM_MAX - 1;
+        mem_mapping_add(&window->mapping, base + TS3100_CARD_ROM_MAX, TS3100_CARD_ROM_MAX,
+                        rom_read, rom_readw, rom_readl,
+                        NULL, NULL, NULL,
+                        j->card_rom, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM | MEM_MAPPING_ROMCS, window);
+    }
+}
+
 static uint8_t
 ts3x00_shadow_read(uint32_t addr, void *priv)
 {
@@ -749,7 +884,8 @@ ts3x00_wrap_readl(uint32_t addr, UNUSED(void *priv))
     return *(uint32_t *) &ram[offset];
 }
 
-/* Writes to the shadow area only get here while UCS# selects it, and go to the flash too. */
+/* Writes to the shadow area only get here while UCS# selects it, and go to the flash too. With the ROM card they
+   go to its ROM, as A19 is high there, which ignores them. */
 static void
 ts3x00_wrap_write(uint32_t addr, uint8_t val, void *priv)
 {
@@ -758,7 +894,8 @@ ts3x00_wrap_write(uint32_t addr, uint8_t val, void *priv)
 
     if (offset >= j->low_top) {
         ram[offset] = val;
-        sst_flash_write(j->flash, addr, val);
+        if (j->card_rom == NULL)
+            sst_flash_write(j->flash, addr, val);
         return;
     }
 
@@ -956,7 +1093,9 @@ ts3x00_board_init(ts3x00_t *j, const ts3x00_model_t *ts, i386ex_t *ex)
     }
 
     /* The board asserts the flash's chip select there itself; the flash decodes its own address lines. */
-    if (j->dos_rom)
+    if (j->card_rom != NULL)
+        ts3100_card_map(j);
+    else if (j->dos_rom)
         sst_flash_map(j->flash, &j->dos_rom_mapping, 0x00000000, TS3X00_ADDR_SPACE);
 
     ts3x00_update_mem(j, 0x00000000, TS3X00_ADDR_SPACE);
@@ -968,7 +1107,9 @@ ts3x00_board_init(ts3x00_t *j, const ts3x00_model_t *ts, i386ex_t *ex)
     nvr_at_handler(0, 0x0070, j->nvr);
 
     flash_target.priv = j->flash;
-    i386ex_csu_attach_mem(i386ex_get_csu(ex), I386EX_CSU_UCS, &flash_target);
+    /* With the ROM card, what is on BUCS# is mapped at every address already. */
+    if (j->card_rom == NULL)
+        i386ex_csu_attach_mem(i386ex_get_csu(ex), I386EX_CSU_UCS, &flash_target);
     i386ex_csu_attach(i386ex_get_csu(ex), I386EX_CSU_UCS, ts3x00_ucs, j);
     if (j->wrap)
         i386ex_csu_attach(i386ex_get_csu(ex), 4, ts3x00_cs4, j);
@@ -1017,7 +1158,7 @@ ts3x00_init(const machine_t *model, const ts3x00_model_t *ts)
     /* The 386EX's UARTs are the only serial ports on the board. */
     serial_set_next_inst(SERIAL_MAX - 1);
 
-    j = device_add(&ts3x00_device);
+    j = device_add(machine_get_device(machine));
     ts3x00_board_init(j, ts, ex);
 
     /* The keyboard controller is on a TS-9500, which the BIOS has to find to

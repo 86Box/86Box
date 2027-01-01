@@ -6607,6 +6607,12 @@ msgstr "JP4: Lagere kloksnelheid"
 msgid "JP5: User jumper"
 msgstr "JP5: Gebruikersjumper"
 
+msgid "PC/104 ROM card"
+msgstr ""
+
+msgid "ROM image (8 KB to 512 KB)"
+msgstr ""
+
 msgid "Initialize EISA configuration store"
 msgstr "EISA-configuratieopslag initialiseren"
 

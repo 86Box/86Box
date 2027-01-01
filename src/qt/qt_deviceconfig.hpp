@@ -17,6 +17,7 @@ namespace Ui {
 class DeviceConfig;
 }
 
+class DeviceConfigDepends;
 class QTabWidget;
 class Settings;
 class QCheckBox;
@@ -38,6 +39,7 @@ private:
     int                machine_cfg_changed;
     QTabWidget        *configTabs = nullptr;
     QWidget           *advancedPage = nullptr;
+    DeviceConfigDepends *depends;
     QList<QPair<QCheckBox *, bool>> advancedDefaults;
 
     bool               ProcessConfig(void *dc, const void *c, bool is_dep);

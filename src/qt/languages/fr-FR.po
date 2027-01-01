@@ -6374,6 +6374,12 @@ msgstr "JP4 : fréquence d'horloge réduite"
 msgid "JP5: User jumper"
 msgstr "JP5 : cavalier utilisateur"
 
+msgid "PC/104 ROM card"
+msgstr ""
+
+msgid "ROM image (8 KB to 512 KB)"
+msgstr ""
+
 msgid "Initialize EISA configuration store"
 msgstr "Initialiser le stockage de configuration EISA"
 

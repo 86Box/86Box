@@ -22,6 +22,7 @@ static int           next_com;
 static serial_t      uarts[SERIAL_MAX];
 static mca_serial_t *card;
 
+ser_port_t     com_ports[SERIAL_PORTS];
 const device_t ns16550_device;
 
 void
@@ -34,7 +35,11 @@ void *
 device_add_inst(UNUSED(const device_t *dev), int inst)
 {
     CHECK(inst == (next_com + 1));
-    uarts[next_com].base_address = 0x03e8; /* as serial_ns8250.c does */
+    uarts[next_com].inst = next_com;
+    if (next_com == 2)
+        serial_setup(&uarts[next_com], COM3_ADDR, COM3_IRQ);
+    else
+        serial_setup(&uarts[next_com], COM4_ADDR, COM4_IRQ);
     return &uarts[next_com];
 }
 
@@ -45,8 +50,17 @@ serial_remove(serial_t *dev)
 }
 
 void
+serial_irq(serial_t *dev, uint8_t irq)
+{
+    dev->irq = irq;
+}
+
+void
 serial_setup(serial_t *dev, uint16_t addr, uint8_t irq)
 {
+    if (!com_ports[dev->inst].enabled)
+        return;
+
     dev->base_address = addr;
     dev->irq          = irq;
 }
@@ -117,13 +131,17 @@ int
 main(void)
 {
     static const uint16_t addresses[8] = { 0x3f8, 0x2f8, 0x3220, 0x3228, 0x4220, 0x4228, 0x5220, 0x5228 };
-    void                 *dev          = mca_serial_init(&ibm_mca_serial_device);
+    void                 *dev;
+
+    com_ports[2].enabled = com_ports[3].enabled = 1;
+    dev = mca_serial_init(&ibm_mca_serial_device);
 
     CHECK(dev == card);
 
     /* Both ports are off the bus until they are set up. */
     CHECK(card_id() == 0xeeff);
     CHECK((uarts[2].base_address == 0) && (uarts[3].base_address == 0));
+    CHECK((uarts[2].irq == 0xff) && (uarts[3].irq == 0xff));
     CHECK(!mca_serial_feedback(card));
 
     /* As in the Mopar Diagnostic System: SERIAL 3 and SERIAL 4. */
@@ -158,13 +176,32 @@ main(void)
     /* Connector 2 off, the card off, and channel reset. */
     mca_serial_pos_write(0x102, 0x35, card);
     CHECK((uarts[2].base_address == 0x3220) && (uarts[3].base_address == 0));
+    CHECK((uarts[2].irq == 3) && (uarts[3].irq == 0xff));
     mca_serial_pos_write(0x102, 0xb4, card);
     CHECK((uarts[2].base_address == 0) && (uarts[3].base_address == 0));
+    CHECK((uarts[2].irq == 0xff) && (uarts[3].irq == 0xff));
     mca_serial_pos_write(0x102, 0xb5, card);
+    CHECK((uarts[2].irq == 3) && (uarts[3].irq == 3));
     mca_serial_reset(card);
     CHECK((uarts[2].base_address == 0) && (uarts[3].base_address == 0));
+    CHECK((uarts[2].irq == 0xff) && (uarts[3].irq == 0xff));
     for (int i = 0; i < 8; i++)
         CHECK(watched[i] == 0);
+
+    /* POS cannot make a COM port disabled in Settings respond on the bus. */
+    com_ports[2].enabled = 0;
+    mca_serial_pos_write(0x102, 0xb5, card);
+    CHECK(!watched[2] && watched[3] && mca_serial_feedback(card));
+    mca_serial_pos_write(0x102, 0x35, card);
+    CHECK(!watched[2] && !watched[3] && !mca_serial_feedback(card));
+    com_ports[3].enabled = 0;
+    mca_serial_pos_write(0x102, 0xb5, card);
+    CHECK(!watched[2] && !watched[3] && !mca_serial_feedback(card));
+    CHECK(card_id() == 0xeeff && mca_serial_pos_read(0x102, card) == 0xb5);
+    com_ports[2].enabled = 1;
+    mca_serial_pos_write(0x102, 0xb5, card);
+    CHECK(watched[2] && !watched[3] && mca_serial_feedback(card));
+    mca_serial_reset(card);
     mca_serial_close(dev);
 
     printf("PASS\n");

@@ -6595,6 +6595,12 @@ msgstr "JP4: alennettu kellotaajuus"
 msgid "JP5: User jumper"
 msgstr "JP5: käyttäjän jumpperi"
 
+msgid "PC/104 ROM card"
+msgstr ""
+
+msgid "ROM image (8 KB to 512 KB)"
+msgstr ""
+
 msgid "Initialize EISA configuration store"
 msgstr "Alusta EISA-asetusmuisti"
 
