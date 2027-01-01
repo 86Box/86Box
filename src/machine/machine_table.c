@@ -12997,6 +12997,55 @@ const machine_t machines[] = {
         .net_device               = NULL,
         .aliases                  = { "" }
     },
+    /* A real board reads F3h from P1: bit 2 is 0 to use the onboard video, and
+       bit 6 is 1 for a color display. */
+    {
+        .name              = "[CS4031] AST Advantage! 60xxd",
+        .internal_name     = "advantage60xxd",
+        .type              = MACHINE_TYPE_SOCKET3,
+        .chipset           = MACHINE_CHIPSET_CT_CS4031,
+        .init              = machine_at_advantage60xxd_init,
+        .p1_handler        = machine_generic_p1_handler,
+        .gpio_handler      = NULL,
+        .available_flag    = MACHINE_AVAILABLE,
+        .gpio_acpi_handler = NULL,
+        .cpu               = {
+            .package     = CPU_PKG_SOCKET3,
+            .block       = CPU_BLOCK_NONE,
+            .min_bus     = 25000000,
+            .max_bus     = 33333333,
+            .min_voltage = 5000,
+            .max_voltage = 5000,
+            .min_multi   = 0,
+            .max_multi   = 0
+        },
+        .bus_flags = MACHINE_PS2_VLB,
+        .flags     = MACHINE_IDE | MACHINE_VIDEO | MACHINE_APM | MACHINE_UART_DUAL,
+        .ram       = {
+            .min  = 4096,
+            .max  = 32768,
+            .step = 4096
+        },
+        .nvrmask                  = 127,
+        .jumpered_ecp_dma         = 0,
+        .default_jumpered_ecp_dma = -1,
+        .kbc_device               = &kbc_at_device,
+        .kbc_params               = KBC_VEN_PHOENIX | 0x00012900, /* Guess. */
+        .nvr_device               = &nvr_at_device,
+        .nvr_params               = NVR_AT,
+        .sio_device               = NULL,
+        .sio_params               = 0x00000000,
+        .kbc_p1                   = 0x000040f0,
+        .gpio                     = 0xffffffff,
+        .gpio_acpi                = 0xffffffff,
+        .device                   = NULL,
+        .kbd_device               = NULL,
+        .fdc_device               = NULL,
+        .vid_device               = &gd5428_onboard_vlb_device,
+        .snd_device               = NULL,
+        .net_device               = NULL,
+        .aliases                  = { "AST Advantage! Adventure 6050d", "AST Advantage! Adventure 6066d", "" }
+    },
     /* Uses the AMIKey 'F' keyboard controller firmware. */
     {
         .name              = "[Symphony SL82C460] Y.M.S. VEGA VS486F-3VL",

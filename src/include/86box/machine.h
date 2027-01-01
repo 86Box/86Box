@@ -966,6 +966,9 @@ extern int             machine_at_prolineamt_init(const machine_t *);
 extern int             machine_at_sensation2_init(const machine_t *);
 
 /* m_at_socket3.c */
+/* CS4031 */
+extern int             machine_at_advantage60xxd_init(const machine_t *);
+
 /* ACC 2168 */
 extern int             machine_at_pb430_init(const machine_t *);
 
