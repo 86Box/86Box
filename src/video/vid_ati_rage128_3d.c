@@ -54,6 +54,14 @@
 void
 rage128_3d_reset(rage128_t *dev)
 {
+    uint8_t fog_table[sizeof(dev->t3d.fog_table)];
+
+    /* A PCI reset leaves the fog table as it was last written: measured on
+       a Rage 128 GL and modeled for the other chips. The table sits in
+       t3d, so it is carried over the memset below, together with the byte
+       behind it that repeats the entry the last one is blended with. */
+    memcpy(fog_table, dev->t3d.fog_table, sizeof(fog_table));
+
     /* The memset leaves PM4_VC_FPU_SETUP at 0, the reset value the CCE 3D
        supplement gives every one of its fields (CCE 3D supplement,
        PM4_VC_FPU_SETUP): both face functions at 0 (cull), solid shading.
@@ -62,6 +70,7 @@ rage128_3d_reset(rage128_t *dev)
        programs the register before its first draw (Mesa r128
        r128_state.c r128DDInitState). */
     memset(&dev->t3d, 0, sizeof(dev->t3d));
+    memcpy(dev->t3d.fog_table, fog_table, sizeof(fog_table));
     memset(dev->tex_pal16, 0, sizeof(dev->tex_pal16));
     memset(dev->tex_pal_view, 0, sizeof(dev->tex_pal_view));
     dev->vc_bundle.pending = 0;

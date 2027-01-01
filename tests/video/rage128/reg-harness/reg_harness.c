@@ -41489,7 +41489,8 @@ vectors_tfog_rule(rage128_t *dev, int gl)
     wr(dev, RAGE128_FOG_COLOR_C, 0);
     wr(dev, RAGE128_MISC_3D_STATE_CNTL, 1u << 14);
 
-    /* A reset leaves every entry alike, the last one's partner included. */
+    /* The device starts with every entry alike, the last one's partner
+       included. */
     wr(dev, RAGE128_TEX_CNTL_C, 0x80);
     tfr_draw(dev, 0.0, 0.0);
     z0 = px[5];
@@ -41628,6 +41629,90 @@ run_tfog_rule(int verbose)
         rage128_t *dev = rage128_init(gl ? &ati_xpert128_pci_device : &ati_rage128_pro_device);
 
         vectors_tfog_rule(dev, gl);
+        close_dev(dev);
+    }
+    harness_log_quiet = quiet;
+}
+
+/* Fog table contents over the resets. The device starts with every entry
+   at 0xff, unfogged (modeled: the chip's power-on contents are not
+   defined). A PCI reset and a SOFT_RESET_GUI pulse both keep the table as
+   it was last written, which was measured on a Rage 128 GL and is modeled
+   for the Pro. White is drawn through black table fog, so a pixel shows
+   the factor itself. */
+static void
+tfs_check(rage128_t *dev, const uint8_t *t, int gl, const char *when)
+{
+    const char     *chip  = gl ? "GL" : "Pro";
+    const uint32_t *px;
+    uint32_t        wrong = 0;
+    uint64_t        gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+    uint64_t        jr0, jr1, jt, js, jm0, jm1;
+    char            row[128];
+
+    x64l_context(dev);
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+    px = (const uint32_t *) &dev->svga.vram[X64L_A];
+    wr(dev, RAGE128_FOG_COLOR_C, 0);
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 1u << 14);
+    wr(dev, RAGE128_TEX_CNTL_C, 0x80);
+    for (int e = 0; e < 256; e++) {
+        tfr_draw(dev, e / 256.0, e / 256.0);
+        if (px[5] != tfr_want(t, gl, e * 16)) {
+            if (!wrong)
+                printf("tfog-reset %s, %s: entry %d: got %08x want %08x\n", chip, when, e,
+                       px[5], tfr_want(t, gl, e * 16));
+            wrong++;
+        }
+    }
+    snprintf(row, sizeof(row), "tfog-reset %s, %s: wrong entries of 256", chip, when);
+    check32(row, wrong, 0);
+    snprintf(row, sizeof(row), "tfog-reset %s, %s: last entry, wrong pixels", chip, when);
+    check32(row, tfr_last_entry(dev, px, t, gl), 0);
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (rage128_jit_verify_mode(dev)) {
+        snprintf(row, sizeof(row), "tfog-reset %s, %s: compiled rows, none mismatched", chip, when);
+        check_true(row, jr1 > jr0 && jm1 == jm0);
+    }
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        snprintf(row, sizeof(row), "tfog-reset %s, %s: GPU segments, none mismatched", chip, when);
+        check_true(row, gs1 > gs0 && gb1 == gb0);
+    }
+}
+
+static void
+run_tfog_reset(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    for (int gl = 0; gl < 2; gl++) {
+        rage128_t *dev = rage128_init(gl ? &ati_xpert128_pci_device : &ati_rage128_pro_device);
+        uint8_t    t[256];
+
+        memset(t, 0xff, sizeof(t));
+        tfs_check(dev, t, gl, "at the start");
+        rage128_reset(dev);
+        tfs_check(dev, t, gl, "PCI reset, no upload yet");
+        for (int e = 0; e < 256; e++)
+            t[e] = (uint8_t) e;
+        t[254] = 200;
+        t[255] = 40;
+        tfr_load(dev, t, 0, 256);
+        tfs_check(dev, t, gl, "uploaded");
+        wr(dev, RAGE128_GEN_RESET_CNTL, RAGE128_GEN_SOFT_RESET_GUI);
+        wr(dev, RAGE128_GEN_RESET_CNTL, 0);
+        tfs_check(dev, t, gl, "soft reset");
+        rage128_reset(dev);
+        tfs_check(dev, t, gl, "PCI reset");
+        /* The index starts at 0 again: one write replaces entry 0. */
+        rage128_reset(dev);
+        t[0] = 77;
+        wr(dev, RAGE128_FOG_TABLE_DATA, t[0]);
+        tfs_check(dev, t, gl, "one write after a PCI reset");
         close_dev(dev);
     }
     harness_log_quiet = quiet;
@@ -44499,7 +44584,7 @@ static const char *const shard_units[] = {
     "stipple-fast", "lanegap-expectedfail", "gpu-carry", "gpu-r2d", "tex-keep",
     "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks", "subpic-x0", "subpic-hli",
     "maxx-secondary", "tex-keep-wrap", "tex-cache-wrap",
-    "tfog-rule"
+    "tfog-rule", "tfog-reset"
 };
 static char *selected_units;
 
@@ -45272,6 +45357,8 @@ main(int argc, char **argv)
         run_tex_cache_wrap();
     if (unit_selected("tfog-rule"))
         run_tfog_rule(argc > 1 && !strcmp(argv[1], "-v"));
+    if (unit_selected("tfog-reset"))
+        run_tfog_reset(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("lfb-marks"))
         run_lfb_marks();
     if (unit_selected("subpic-x0"))
