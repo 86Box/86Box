@@ -94,6 +94,11 @@ extern void *courier_internal_open(const device_t *info, char_port_t *port, int 
 extern void *courier_card_open(const device_t *info, char_port_t *port, const char *nvr_name);
 extern void  courier_close(void *priv);
 
+/* The settings that a telephone line has. */
+extern int courier_line_connected(const char *line);
+extern int courier_line_outside(const char *line);
+extern int courier_line_sip(const char *line);
+
 /* The Megahertz PC Cards, pccard_megahertz.c. */
 extern const device_t xj5560_device;
 extern const device_t xj1560_device;
@@ -201,7 +206,8 @@ enum {
 
 /* This is the last of them. */
 #define COURIER_CONFIG_CALLS                                                                   \
-    { .name = "", .description = "Other 86Box machines", .type = CONFIG_GROUP },               \
+    { .name = "", .description = "Other 86Box machines", .type = CONFIG_GROUP,                 \
+      .depends_on = "line", .applies = courier_line_connected },                                  \
     { .name = "others", .description = "Calls to and from", .type = CONFIG_SELECTION, .default_int = 0, \
       .selection = { { .description = "None", .value = 0 },                                    \
                      { .description = "Machines on this computer", .value = 1 },               \
@@ -209,7 +215,8 @@ enum {
                      { .description = "" } } },                                                \
     { .name = "other_hosts", .description = "Addresses of other computers", .type = CONFIG_STRING, \
       .default_string = "" },                                                                  \
-    { .name = "", .description = "Internet and Telnet", .type = CONFIG_GROUP },                \
+    { .name = "", .description = "Internet and Telnet", .type = CONFIG_GROUP,                  \
+      .depends_on = "line", .applies = courier_line_outside },                                    \
     { .name = "internet_number", .description = "Internet telephone number", .type = CONFIG_STRING, \
       .default_string = "5551234" },                                                           \
     { .name = "connection_type", .description = "Connection type", .type = CONFIG_SELECTION,   \
@@ -231,7 +238,8 @@ enum {
     { .name = "listen_port", .description = "Answer calls on TCP port", .type = CONFIG_SPINNER, \
       .default_int = 0, .spinner = { .min = 0, .max = 32767, .step = 1 } },                    \
     COURIER_CHECK("telnet_mode", "Telnet protocol"),                                           \
-    { .name = "", .description = "SIP", .type = CONFIG_GROUP },                                \
+    { .name = "", .description = "SIP", .type = CONFIG_GROUP,                                  \
+      .depends_on = "line", .applies = courier_line_sip },                                        \
     { .name = "sip_server", .description = "Server", .type = CONFIG_STRING, .default_string = "" }, \
     { .name = "sip_user", .description = "User name", .type = CONFIG_STRING, .default_string = "" }, \
     { .name = "sip_password", .description = "Password", .type = CONFIG_STRING, .default_string = "" }, \
