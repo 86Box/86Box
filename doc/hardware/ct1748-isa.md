@@ -9,7 +9,7 @@ The [initial reference fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp
 contains 256 diagnostic programs. The subsequent
 [multiplier/control fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-multiplier-reference.json)
 adds 430. The [interrupt fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-interrupt-reference.json)
-adds 223. The [output-interrupt fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-output-interrupt-reference.json)
+adds 223 programs used in the counts below. The [output-interrupt fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-output-interrupt-reference.json)
 adds six. The [output-multiplier fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-output-multiplier-reference.json)
 adds forty. Eight source-mask programs, sixteen pending-read programs and sixteen
 return-order programs, followed by sixteen pending-command programs, bring the
@@ -21,18 +21,18 @@ The BSC product fixture adds 176 programs, and the foreground multiplier
 replacement fixture adds 144. Sixty-four short-separation condition-code
 programs and forty-eight nonzero-seed condition-code programs bring the
 combined reference to 1535 programs. Eight FIFO control and status programs
-bring the combined reference to 1543 programs and their physical output bytes.
-Capture and
-native-source hashes identify each group. The second group preserves an
-unsuccessful immediate restoration; a separate follow-up restored and compared
-all 2048 bytes successfully. Subsequent groups record their successful
+bring the combined reference to 1543 programs. Two earlier interrupt programs
+bring the total to 1545 programs and their physical output bytes.
+Capture and native-source hashes identify each group. The flags-and-input group
+in the initial reference fixture preserves an unsuccessful immediate restoration;
+a separate follow-up restored and compared all 2048 bytes successfully. Subsequent groups record their successful
 restoration attempt count, including a second attempt for the multiplier
 holdout group. ALSA, EMU8000 and the saved mixer state were restored after
 the later probes.
 
 A separate [peripheral timing fixture](../../tests/sound/sb_dsp_lle/fixtures/ct3990-csp-peripheral-timing.json)
 contains 20 host-timed counter observations. They are not additional passes
-of the untimed evaluator and do not increase its 1543-program comparison count.
+of the untimed evaluator and do not increase its 1545-program comparison count.
 
 ## Instruction sources and limits
 
@@ -434,6 +434,11 @@ An initial apparent difference therefore did not establish its function.
 That instruction remains unsupported; it is not implemented as a NOP.
 
 ## Mailbox interrupt control and input retention
+
+Two earlier CT3990 programs did not explicitly enable mailbox interrupts. In
+each capture, four host reads and four distinct command exchanges returned AAh.
+The native source contains the transmitted packets and the full program RAM
+was restored. The capture did not record byte-for-byte upload memory readback.
 
 Word 68830000h enables the measured mailbox interrupt path. With only
 source bit 6 enabled, four distinct host commands each reach vector 4 and

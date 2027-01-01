@@ -11,6 +11,175 @@
   "scope": "Untimed mailbox IRQ control, scalar multiplier input gating, register/flag observations. Not full context, precision, cycle, peripheral IRQ, DMA or audio validation.",
   "groups": [
     {
+      "name": "irq_without_explicit_enable_20261219",
+      "date": "2026-12-19",
+      "capture_sha256": "b88138070c58e0aa6aadbd4c025d545d4cd1606191b0c9ec86fbcd8ec794cb41",
+      "native_source_sha256": "1a77f442d968ffd928dff533d388c0b861741e559c10daaf5bceef883fd6cb7e",
+      "host_source_sha256": "943961519eb305eeca48d2611e742a4b798c640ef2c83bf187df1910c51a1e4b",
+      "wrapper_sha256": "59d1adfddfa5e330bfe075c02fb12fa7c87ac3f65691e3af85a9fe619b22b327",
+      "programs_sha256": "f766cbca53349559a2372eb99058357c7e47624aa84fc80e057e4e4751a582a8",
+      "result_sha256": "94b0c7a6f2305f5f42eb4162a8d79c5d170d369cdf326b29312bead3e4d119ad",
+      "program_window_readback": false,
+      "inactive_interrupt_source_bits": 0,
+      "selection_note": "Two programs without an explicit interrupt-enable operation; the native source records the packets and the capture records host traffic, but no uploaded program memory readback.",
+      "cleanup": {
+        "inline_restored": true,
+        "restore_attempts": 1,
+        "final_reset": 0
+      },
+      "cases": [
+        {
+          "name": "disabled_vector",
+          "words": [
+            "88000200",
+            "88000300",
+            "880003c0",
+            "88000480",
+            "88000540",
+            "88000600",
+            "880006c0",
+            "88000780",
+            "c5636808",
+            "742baaaa",
+            "62808088",
+            "880002c0",
+            "742b1111",
+            "62808088",
+            "a8080000",
+            "742b2222",
+            "62808088",
+            "a8080000",
+            "742b3333",
+            "62808088",
+            "a8080000",
+            "742b4444",
+            "62808088",
+            "a8080000",
+            "742b5555",
+            "62808088",
+            "a8080000",
+            "742b6666",
+            "62808088",
+            "a8080000",
+            "742b7777",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 7331,
+          "program_id": 32512,
+          "observed": {
+            "name": "disabled_vector",
+            "ready": 0,
+            "upload_status": 0,
+            "reads": [
+              170,
+              170,
+              170,
+              170
+            ],
+            "commands": [
+              {
+                "data": 18,
+                "command": 128,
+                "reply": 170
+              },
+              {
+                "data": 19,
+                "command": 129,
+                "reply": 170
+              },
+              {
+                "data": 20,
+                "command": 35,
+                "reply": 170
+              },
+              {
+                "data": 21,
+                "command": 208,
+                "reply": 170
+              }
+            ]
+          }
+        },
+        {
+          "name": "disabled_ack",
+          "words": [
+            "88000200",
+            "88000300",
+            "880003c0",
+            "88000480",
+            "88000540",
+            "880006c0",
+            "88000780",
+            "88000840",
+            "c5636808",
+            "742baaaa",
+            "62808088",
+            "880002c0",
+            "742b1111",
+            "62808088",
+            "a8080000",
+            "742b2222",
+            "62808088",
+            "a8080000",
+            "742b3333",
+            "62808088",
+            "a8080000",
+            "25000000",
+            "742bffff",
+            "62808088",
+            "74350000",
+            "62808088",
+            "a8080000",
+            "742b5555",
+            "62808088",
+            "a8080000",
+            "742b6666",
+            "62808088",
+            "a8080000",
+            "742b7777",
+            "62808088",
+            "a8080000"
+          ],
+          "encoded_checksum": 8061,
+          "program_id": 32513,
+          "observed": {
+            "name": "disabled_ack",
+            "ready": 0,
+            "upload_status": 0,
+            "reads": [
+              170,
+              170,
+              170,
+              170
+            ],
+            "commands": [
+              {
+                "data": 18,
+                "command": 128,
+                "reply": 170
+              },
+              {
+                "data": 19,
+                "command": 129,
+                "reply": 170
+              },
+              {
+                "data": 20,
+                "command": 35,
+                "reply": 170
+              },
+              {
+                "data": 21,
+                "command": 208,
+                "reply": 170
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "irq-enable",
       "capture_sha256": "46719b617e25fd7db0c11131163ad7145a37171481c71801fcb30ec0fcf97c49",
       "native_source_sha256": "585b2cbb964c2c9195fdca53f5911cb4f3e196ef8f7c49ddbcfcc003d0cfca34",
