@@ -60,9 +60,13 @@ rivatimer_init(void)
 {
 }
 
+/* The codec's IRQ line. */
+static int test_irq_line;
+
 void
-picint_common(UNUSED(uint16_t num), UNUSED(int level), UNUSED(int set), UNUSED(uint8_t *irq_state))
+picint_common(UNUSED(uint16_t num), UNUSED(int level), int set, UNUSED(uint8_t *irq_state))
 {
+    test_irq_line = set;
 }
 
 /* DMA: the byte the playback channel gives, the words the record channel got. */
@@ -606,6 +610,160 @@ interwave_recording(void)
     put_back();
 }
 
+/* How many samples are played (or recorded) before the interrupt bit of the
+   status register comes: 0 if it has not come after 400. */
+static int
+samples_to_irq(const int rec)
+{
+    for (int n = 1; n <= 400; n++) {
+        if (rec)
+            ad1848_input_poll(&codec);
+        else
+            ad1848_poll(&codec);
+        if (ad1848_read(2, &codec) & 0x01)
+            return n;
+    }
+
+    return 0;
+}
+
+/* Playback or recording of 8-bit mono samples with the counters loaded (I14/I15
+   and I30/I31), in the mode and with I17 as given: the samples to the first
+   interrupt and from there to the next. */
+static void
+count_run(const int mode, const int i17, const int i16, const int i9, const int play_count, const int rec_count, int *first, int *next)
+{
+    set_mode(3);
+    wr(17, (i17 < 0) ? 0x02 : i17, 0);
+    wr(16, (i16 < 0) ? 0x81 : i16, 0);
+    set_mode(mode);
+    wr(10, 0x00, 0);
+    wr(8, 0x00, 1);
+    wr(9, i9 & 0xfc, 1);
+    if (mode > 1)
+        wr(28, 0x00, 1);
+    ad1848_write(0, 0x00, &codec);
+    wr(15, play_count, 0);
+    wr(14, 0, 0);
+    if (mode > 1) {
+        wr(31, rec_count, 0);
+        wr(30, 0, 0);
+    }
+    ad1848_write(2, 0x00, &codec);
+    wr(9, i9, 0);
+    test_dma_byte = 0x80;
+    *first        = samples_to_irq(i9 & 0x02);
+    ad1848_write(2, 0x00, &codec);
+    *next         = samples_to_irq(i9 & 0x02);
+    test_dma_byte = DMA_NODATA;
+    wr(9, i9 & 0xfc, 0);
+    ad1848_write(2, 0x00, &codec);
+}
+
+/* The sample counters and their interrupt, as timed on the card (where the
+   playback counter's first interrupt comes 16 samples early, for the FIFO that
+   DMA fills at the start: not here). */
+static void
+interwave_counters(void)
+{
+    int first;
+    int next;
+
+    put_back();
+
+    /* playback: a count of N is N + 1 samples, in every mode; in mode 3 only
+       with I17 bit 6, and not with I16 bit 4 */
+    count_run(2, -1, -1, 0x05, 99, 0, &first, &next);
+    CHECK((first == 100) && (next == 100));
+    count_run(1, -1, -1, 0x05, 99, 0, &first, &next);
+    CHECK((first == 100) && (next == 100));
+    count_run(3, 0x02, -1, 0x05, 99, 0, &first, &next);
+    CHECK((first == 0) && (next == 0));
+    count_run(3, 0x82, -1, 0x05, 99, 0, &first, &next);
+    CHECK((first == 0) && (next == 0));
+    count_run(3, 0x42, -1, 0x05, 99, 0, &first, &next);
+    CHECK((first == 100) && (next == 100));
+    count_run(3, 0xc2, -1, 0x05, 99, 0, &first, &next);
+    CHECK((first == 100) && (next == 100));
+    count_run(3, 0x42, 0x91, 0x05, 99, 0, &first, &next);
+    CHECK((first == 0) && (next == 0));
+    count_run(3, 0x42, 0xa1, 0x05, 99, 0, &first, &next);
+    CHECK((first == 100) && (next == 100));
+    /* I17 bit 6 set in mode 3 does not matter in mode 2, nor does I16 bit 4 */
+    count_run(2, 0xc2, 0x91, 0x05, 99, 0, &first, &next);
+    CHECK((first == 100) && (next == 100));
+
+    /* recording: I14/I15 in mode 1; I30/I31 in modes 2 and 3 with one DMA
+       channel (I9 bit 2) or two; in mode 3 only with I17 bit 7 */
+    count_run(1, -1, -1, 0x06, 49, 149, &first, &next);
+    CHECK((first == 50) && (next == 50));
+    count_run(2, -1, -1, 0x06, 49, 149, &first, &next);
+    CHECK((first == 150) && (next == 150));
+    count_run(2, -1, -1, 0x02, 49, 149, &first, &next);
+    CHECK((first == 150) && (next == 150));
+    count_run(3, 0x02, -1, 0x06, 49, 149, &first, &next);
+    CHECK((first == 0) && (next == 0));
+    count_run(3, 0x42, -1, 0x02, 49, 149, &first, &next);
+    CHECK((first == 0) && (next == 0));
+    count_run(3, 0x82, -1, 0x06, 49, 149, &first, &next);
+    CHECK((first == 150) && (next == 150));
+    count_run(3, 0x82, -1, 0x02, 49, 149, &first, &next);
+    CHECK((first == 150) && (next == 150));
+
+    /* The interrupt: the status bit, I24 bit 4 and the IRQ line with I10 bit
+       1. Reads clear nothing; I24 written with bit 4 clear, or a write to the
+       status register, clears all three; I10 bit 1 cleared takes the line
+       down and leaves the rest. */
+    for (int how = 0; how < 6; how++) {
+        set_mode(2);
+        wr(10, 0x02, 0);
+        wr(8, 0x00, 1);
+        wr(9, 0x04, 1);
+        ad1848_write(0, 0x00, &codec);
+        wr(15, 3, 0);
+        wr(14, 0, 0);
+        ad1848_write(2, 0x00, &codec);
+        test_irq_line = 0;
+        wr(9, 0x05, 0);
+        test_dma_byte = 0x80;
+        for (int n = 0; n < 4; n++)
+            ad1848_poll(&codec);
+        test_dma_byte = DMA_NODATA;
+        CHECK((ad1848_read(2, &codec) & 0x01) && (rd(24, 0) == 0x10) && test_irq_line);
+        switch (how) {
+            case 0: /* a status read and an I24 read were just made */
+                CHECK((ad1848_read(2, &codec) & 0x01) && (rd(24, 0) == 0x10) && test_irq_line);
+                break;
+            case 1:
+                wr(24, 0xef, 0);
+                CHECK(!(ad1848_read(2, &codec) & 0x01) && (rd(24, 0) == 0x00) && !test_irq_line);
+                break;
+            case 2: /* bit 5 is the record counter's */
+                wr(24, 0xdf, 0);
+                CHECK((ad1848_read(2, &codec) & 0x01) && (rd(24, 0) == 0x10) && test_irq_line);
+                break;
+            case 3:
+                ad1848_write(2, 0x00, &codec);
+                CHECK(!(ad1848_read(2, &codec) & 0x01) && (rd(24, 0) == 0x00) && !test_irq_line);
+                break;
+            case 4:
+                wr(10, 0x00, 0);
+                CHECK((ad1848_read(2, &codec) & 0x01) && (rd(24, 0) == 0x10) && !test_irq_line);
+                wr(10, 0x02, 0);
+                CHECK(test_irq_line);
+                break;
+            default: /* playback disabled */
+                wr(9, 0x04, 0);
+                CHECK((ad1848_read(2, &codec) & 0x01) && (rd(24, 0) == 0x10) && test_irq_line);
+                break;
+        }
+        wr(9, 0x04, 0);
+        wr(10, 0x00, 0);
+        ad1848_write(2, 0x00, &codec);
+    }
+    put_back();
+}
+
 int
 main(void)
 {
@@ -620,6 +778,7 @@ main(void)
     interwave_filter();
     interwave_formats();
     interwave_recording();
+    interwave_counters();
 
     printf("%u checks, %u failures\n", checks, failures);
 

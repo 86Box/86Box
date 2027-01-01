@@ -611,6 +611,10 @@ ad1848_write(uint16_t addr, uint8_t val, void *priv)
             }
             switch (ad1848->index) {
                 case 10:
+                    /* The InterWave's interrupt enable gates the line:
+                       cleared, the line falls and the status stays. */
+                    if (ad1848->type == AD1848_TYPE_INTERWAVE)
+                        ad1848_irq(ad1848, (ad1848->status & 0x01) && (val & 0x02));
                     if (ad1848->type < AD1848_TYPE_CS4232)
                         break;
                     fallthrough;
@@ -690,8 +694,9 @@ ad1848_write(uint16_t addr, uint8_t val, void *priv)
 
                 case 14:
                     ad1848->count = ad1848->regs[15] | (val << 8);
-                    /* Record and playback counters are shared in MODE1 */
-                    if ((!((ad1848->regs[12] & 0x40) && (ad1848->type >= AD1848_TYPE_CS4231)) && !((ad1848->type == AD1848_TYPE_OPTI930) && (ad1848->opti930_mode2))) || (ad1848->regs[9] & 0x04))
+                    /* Record and playback counters are shared in MODE1 (on
+                       the InterWave there alone, also with one DMA channel) */
+                    if ((!((ad1848->regs[12] & 0x40) && (ad1848->type >= AD1848_TYPE_CS4231)) && !((ad1848->type == AD1848_TYPE_OPTI930) && (ad1848->opti930_mode2))) || ((ad1848->regs[9] & 0x04) && (ad1848->type != AD1848_TYPE_INTERWAVE)))
                         ad1848->rec_count = ad1848->count;
                     break;
 
@@ -1149,6 +1154,22 @@ ad1848_record_own(ad1848_t *ad1848)
     }
 }
 
+/* A sample counter has run out: its interrupt. In its mode 3 the InterWave
+   gives it only with the counter's enable in I17 (bit 6 for playback, bit 7
+   for recording), as a real UltraSound PnP shows. */
+static void
+ad1848_count_irq(ad1848_t *ad1848, const int rec)
+{
+    if ((ad1848->type == AD1848_TYPE_INTERWAVE) && ad1848->iw_mode3 && !(ad1848->regs[17] & (rec ? 0x80 : 0x40)))
+        return;
+
+    if (!(ad1848->status & 0x01)) {
+        ad1848->status |= 0x01;
+        ad1848->regs[24] |= rec ? 0x20 : 0x10;
+    }
+    ad1848_irq(ad1848, !!(ad1848->regs[10] & 2));
+}
+
 static void
 ad1848_input_poll(void *priv)
 {
@@ -1325,26 +1346,25 @@ ad1848_input_poll(void *priv)
                 break;
         }
 
+        /* The InterWave's record counter, on a real UltraSound PnP: a count
+           of N interrupts with sample N + 1, as the playback counter does,
+           and in modes 2 and 3 it is I30/I31 also with one DMA channel. */
+        const int iw = (ad1848->type == AD1848_TYPE_INTERWAVE);
+
+        if (iw && !(ad1848->adpcm_pos & 7) && !(ad1848->iw_mode3 && (ad1848->regs[16] & 0x20)))
+            ad1848->rec_count--;
+
         if (ad1848->rec_count < 0) {
-            if (fullduplex)
+            if (fullduplex || (iw && mode2_en))
                 ad1848->rec_count = ad1848->regs[31] | (ad1848->regs[30] << 8);
             else
                 ad1848->rec_count = ad1848->regs[15] | (ad1848->regs[14] << 8);
             ad1848->adpcm_pos = 0;
-            if (!(ad1848->status & 0x01)) {
-                ad1848->status |= 0x01;
-                ad1848->regs[24] |= 0x20;
-            }
-            if (ad1848->regs[10] & 2)
-                ad1848_irq(ad1848, 1);
-            else
-                ad1848_irq(ad1848, 0);
+            ad1848_count_irq(ad1848, 1);
         }
 
-        if (!(ad1848->adpcm_pos & 7)) { /* ADPCM counts down every 4 bytes */
-            if (ad1848->type != AD1848_TYPE_INTERWAVE || !ad1848->iw_mode3 || (ad1848->iw_mode3 && !(ad1848->regs[16] & 0x20)))
-                ad1848->rec_count--;
-        }
+        if (!iw && !(ad1848->adpcm_pos & 7)) /* ADPCM counts down every 4 bytes */
+            ad1848->rec_count--;
     }
 }
 
@@ -1493,14 +1513,7 @@ ad1848_pio_poll(void *priv)
             /* a count of N interrupts after N + 1 samples */
             if (--ad1848->count < 0) {
                 ad1848->count = ad1848->regs[15] | (ad1848->regs[14] << 8);
-                if (!(ad1848->status & 0x01)) {
-                    ad1848->status |= 0x01;
-                    ad1848->regs[24] |= 0x10;
-                }
-                if (ad1848->regs[10] & 2)
-                    ad1848_irq(ad1848, 1);
-                else
-                    ad1848_irq(ad1848, 0);
+                ad1848_count_irq(ad1848, 0);
             }
         }
     } else {
@@ -1611,14 +1624,7 @@ ad1848_poll(void *priv)
         if (ad1848->count < 0) {
             ad1848->count     = ad1848->regs[15] | (ad1848->regs[14] << 8);
             ad1848->adpcm_pos = 0;
-            if (!(ad1848->status & 0x01)) {
-                ad1848->status |= 0x01;
-                ad1848->regs[24] |= 0x10;
-            }
-            if (ad1848->regs[10] & 2)
-                ad1848_irq(ad1848, 1);
-            else
-                ad1848_irq(ad1848, 0);
+            ad1848_count_irq(ad1848, 0);
         }
     } else {
         ad1848->out_l = ad1848->out_r = 0;
