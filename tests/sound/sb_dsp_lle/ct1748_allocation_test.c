@@ -116,6 +116,111 @@ test_free(void *pointer)
 #undef realloc
 #undef free
 
+static void
+check_constructor_failures(void)
+{
+    const uint32_t words[] = {0x88000000u};
+    /* Encoded bytes for the same taken-in-place branch. */
+    const uint8_t encoded[] = {0x00, 0x00, 0x00, 0x44};
+    unsigned variant, failure;
+    void *cpu;
+
+    for (variant = 0; variant < 2; variant++) {
+        for (failure = 0; failure <= 2; failure++) {
+            assert(test_live_count == 0);
+            test_attempts = 0;
+            test_fail_at = failure;
+            test_armed = 1;
+            if (variant == 0)
+                cpu = ct1748_exec_create(words, 1, 0, 0, 0);
+            else
+                cpu = ct1748_exec_create_encoded(encoded, sizeof(encoded), 0, 0, 0);
+            test_armed = 0;
+            if (failure == 0) {
+                assert(cpu != NULL && test_attempts == 2 && test_live_count == 2);
+                assert(memcmp(test_allocation_kinds, "cm", 2) == 0);
+                assert(ct1748_exec_run(cpu, 1) == 0);
+                ct1748_exec_destroy(cpu);
+            } else {
+                assert(cpu == NULL && test_attempts == failure);
+                assert(memcmp(test_allocation_kinds, "cm", failure) == 0);
+            }
+            assert(test_live_count == 0);
+        }
+    }
+    printf("PASS constructor allocation failures=4 outstanding=0\n");
+}
+
+static void
+check_host_event_failures(int read_event)
+{
+    uint32_t words[1023];
+    char baseline[64];
+    unsigned i, total = 0, failure;
+
+    for (i = 0; i < sizeof(words) / sizeof(words[0]); i++)
+        words[i] = 0x04000000u;
+    /* Keep the foreground initialization separate from vectors 4 and 5. */
+    words[0] = 0x88000200u;
+    words[4] = 0x88000400u;
+    words[5] = 0x88000400u;
+    words[8] = read_event ? 0x688e80ffu : 0x688e40ffu;
+    words[9] = 0x68830000u;
+    words[10] = 0x742b0007u;
+    words[11] = 0x62808088u;
+    words[12] = 0x88000300u;
+    /* A long synthetic handler forces the normal state-tracking growth paths. */
+    words[1020] = 0x742b0009u;
+    words[1021] = 0x62808088u;
+    words[1022] = 0xa8080000u;
+
+    for (failure = 0; failure == 0 || failure <= total; failure++) {
+        uint8_t value = 0xcc;
+        uint8_t output;
+        unsigned pc;
+        char error[192];
+        int status;
+        void *cpu = ct1748_exec_create(words, 1023, 0, 0, 0);
+
+        assert(cpu != NULL && test_live_count == 2);
+        assert(ct1748_exec_run(cpu, 16) == 0);
+        assert(ct1748_exec_pc(cpu) == 12);
+        assert(ct1748_exec_peek_output(cpu, &output) == 0 && output == 7);
+        test_attempts = 0;
+        test_fail_at = failure;
+        test_armed = 1;
+        if (read_event)
+            status = ct1748_exec_host_read(cpu, &value, 2048);
+        else
+            status = ct1748_exec_host_exchange(cpu, 0x12, 0x34, 2048);
+        if (failure == 0) {
+            assert(status == 0 && test_attempts > 4 && test_live_count == 2);
+            total = test_attempts;
+            memcpy(baseline, test_allocation_kinds, total);
+            if (read_event)
+                assert(value == 7);
+            assert(ct1748_exec_pc(cpu) == 12);
+            assert(ct1748_exec_peek_output(cpu, &output) == 0 && output == 9);
+        } else {
+            assert(status != 0 && test_attempts == failure && test_live_count == 2);
+            assert(memcmp(baseline, test_allocation_kinds, failure) == 0);
+            assert(value == 0xcc);
+            assert(strstr(ct1748_exec_error(cpu), "out of memory tracking execution state") != NULL);
+            pc = ct1748_exec_pc(cpu);
+            snprintf(error, sizeof(error), "%s", ct1748_exec_error(cpu));
+            assert(ct1748_exec_host_read(cpu, &value, UINT_MAX) != 0);
+            assert(ct1748_exec_host_exchange(cpu, 0, 0, UINT_MAX) != 0);
+            assert(test_attempts == failure && ct1748_exec_pc(cpu) == pc);
+            assert(value == 0xcc && strcmp(error, ct1748_exec_error(cpu)) == 0);
+        }
+        test_armed = 0;
+        ct1748_exec_destroy(cpu);
+        assert(test_live_count == 0);
+    }
+    printf("PASS host %s allocation failures=%u outstanding=0\n",
+           read_event ? "read" : "exchange", total);
+}
+
 int
 main(void)
 {
@@ -161,5 +266,8 @@ main(void)
         printf("PASS allocation failure %u/%u kind=%c pc=%u live=0\n", i, total, baseline[i - 1], pc);
     }
     printf("PASS deterministic allocation failures=%u outstanding=0\n", total);
+    check_constructor_failures();
+    check_host_event_failures(0);
+    check_host_event_failures(1);
     return 0;
 }
