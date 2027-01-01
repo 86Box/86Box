@@ -1194,7 +1194,9 @@ opRDMSR(UNUSED(uint32_t fetchdat))
             return 1;
 #endif
         CLOCK_CYCLES(9);
-        return 0;
+        /* A nonzero return takes the #GP of a refused access here, not at the
+           end of the recompiled block */
+        return cpu_state.abrt;
     }
     cpu_state.pc = cpu_state.oldpc;
     x86illegal();
@@ -1207,7 +1209,7 @@ opWRMSR(UNUSED(uint32_t fetchdat))
     if (cpu_has_feature(CPU_FEATURE_MSR)) {
         cpu_WRMSR();
         CLOCK_CYCLES(9);
-        return 0;
+        return cpu_state.abrt;
     }
     cpu_state.pc = cpu_state.oldpc;
     x86illegal();
@@ -1221,6 +1223,7 @@ opRSM(UNUSED(uint32_t fetchdat))
         leave_smm();
         if (smi_latched)
             enter_smm(smm_in_hlt);
+        x86_init_after_rsm();
         CPU_BLOCK_END();
         return 0;
     }

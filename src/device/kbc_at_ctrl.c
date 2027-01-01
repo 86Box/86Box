@@ -868,14 +868,17 @@ write_p2(atkbc_t *dev, uint8_t val)
     if ((fast_reset || !cpu_cpurst_on_sr) && ((old ^ val) & 0x01)) { /*Reset*/
         if (!(val & 0x01)) {  /* Pin 0 selected. */
             /* Pin 0 selected. */
+            int src = SOFT_RESET_KBC;
+
             kbc_at_log("write_p2(): Pulse reset!\n");
-            softresetx86_from(SOFT_RESET_KBC); /* Pulse reset! */
-            cpu_set_edx();
-            flushmmucache();
             if ((kbc_ven == KBC_VEN_ALI) ||
                 (machines[machine].init == machine_at_spc7700plw_init) ||
                 (machines[machine].init == machine_at_pl4600c_init))
-                smbase = 0x00030000;
+                src |= SOFT_RESET_SMBASE;
+
+            softresetx86_from(src); /* Pulse reset! */
+            cpu_set_edx();
+            flushmmucache();
 
             /* Yes, this is a hack, but until someone gets ahold of the real PCD-2L
                and can find out what they actually did to make it boot from FFFFF0
