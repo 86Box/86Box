@@ -82,6 +82,12 @@ int64_t firsttime = 1;
 #define PIT_CUSTOM_CLOCK 64  /* The PIT uses custom clock inputs provided by another provider. */
 #define PIT_SECONDARY    128 /* The PIT is secondary (ports 0048-004B). */
 
+enum {
+    PIT_FAST_NONE       = 0,
+    PIT_FAST_XT_REFRESH = 1,
+    PIT_FAST_MODE0_LOAD = 2
+};
+
 #ifdef ENABLE_PIT_LOG
 int pit_do_log = ENABLE_PIT_LOG;
 
@@ -1001,6 +1007,9 @@ ctr_advance_falling_silent(ctr_t *ctr, uint64_t f, int *refresh_toggles)
                     return;
                 }
             }
+        } else if ((state == 3) && (mode == 0)) {
+            ctr->count = (ctr->count - (int32_t) (f & 0xffffULL)) & 0xffff;
+            return;
         } else if ((state == 3) && ((mode == 3) || (mode == 7))) {
             if (!ctr->gate || (ctr->count < 0))
                 return;
@@ -1051,13 +1060,12 @@ ctr_next_base_edges_transient(const pit_t *dev, const ctr_t *ctr, int rising_onl
 }
 
 static __inline uint64_t
-ctr_next_base_edges(const pit_t *dev, const ctr_t *ctr)
+ctr_next_edges_raw(const pit_t *dev, const ctr_t *ctr, int rising_only)
 {
-    if (!ctr->using_timer || (ctr->out_func == NULL) || (ctr->out_func == pit_refresh_timer_at))
+    if (!ctr->using_timer)
         return 0;
 
-    const int rising_only = (ctr->out_func == pit_refresh_timer_xt);
-    const int base_clk    = (int) ((ctr->sync_edge ^ dev->clock_base) & 1ULL);
+    const int base_clk = (int) ((ctr->sync_edge ^ dev->clock_base) & 1ULL);
 
     /* Fast path: Mode 0 binary load pending (16 kHz PC speaker PWM). */
     if (ctr->latch && !ctr->bcd && (ctr->clock_div <= 1) && (ctr->m == 0) &&
@@ -1115,10 +1123,38 @@ ctr_next_base_edges(const pit_t *dev, const ctr_t *ctr)
 }
 
 static __inline void
-ctr_update_next_out_edge(const pit_t *dev, ctr_t *ctr)
+ctr_update_next_out_edge(pit_t *dev, int idx)
 {
-    const uint64_t e   = ctr_next_base_edges(dev, ctr);
-    ctr->next_out_edge = (e > 0) ? (ctr->sync_edge + e) : UINT64_MAX;
+    ctr_t *ctr     = &dev->counters[idx];
+    ctr->fast_mode = PIT_FAST_NONE;
+
+    if ((idx == 1) && (ctr->out_func == pit_refresh_timer_at)) {
+        dev->next_out_edge[1]  = UINT64_MAX;
+        const uint64_t re      = ctr_next_edges_raw(dev, ctr, 1);
+        dev->refresh_next_edge = (re > 0) ? (ctr->sync_edge + re) : UINT64_MAX;
+        return;
+    }
+
+    if (!ctr->using_timer || (ctr->out_func == NULL) || (ctr->out_func == pit_refresh_timer_at)) {
+        dev->next_out_edge[idx] = UINT64_MAX;
+        return;
+    }
+
+    const int      rising_only = (ctr->out_func == pit_refresh_timer_xt);
+    const uint64_t e           = ctr_next_edges_raw(dev, ctr, rising_only);
+    dev->next_out_edge[idx]    = (e > 0) ? (ctr->sync_edge + e) : UINT64_MAX;
+
+    if ((e > 0) && !ctr->bcd && (ctr->clock_div <= 1) && ctr->gate && !(ctr->wm & 0x80)) {
+        const int base_clk = (int) ((ctr->sync_edge ^ dev->clock_base) & 1ULL);
+        if (ctr->clock == base_clk) {
+            if (rising_only && (ctr->m == 2) && (ctr->state == 2) && !ctr->latch && (ctr->l != 1)) {
+                const int l = ctr->l ? (int) ctr->l : 0x10000;
+                if (ctr->count == l)
+                    ctr->fast_mode = PIT_FAST_XT_REFRESH;
+            } else if (!rising_only && ctr->latch && (ctr->m == 0) && (ctr->state == 0))
+                ctr->fast_mode = PIT_FAST_MODE0_LOAD;
+        }
+    }
 }
 
 void
@@ -1149,7 +1185,7 @@ ctr_set_state_1(ctr_t *ctr)
         ctr->state = 1 + ((mode == 1) << 2);
 }
 
-static void
+static __inline void
 ctr_load(ctr_t *ctr)
 {
     if (ctr->l == 1) {
@@ -1269,7 +1305,13 @@ pit_ctr_set_out_func(void *data, int counter_id, void (*func)(int new_out, int o
     pit_catch_up_time(pit);
     ctr_sync(pit, counter_id);
     ctr->out_func = func;
-    ctr_update_next_out_edge(pit, ctr);
+    if (func == pit_refresh_timer_at)
+        pit->refresh_at_mask |= (uint8_t) (1u << counter_id);
+    else
+        pit->refresh_at_mask &= (uint8_t) ~(1u << counter_id);
+    if (counter_id == 1)
+        pit->refresh_next_edge = 0;
+    ctr_update_next_out_edge(pit, counter_id);
     pit_reschedule(pit);
 }
 
@@ -1315,7 +1357,7 @@ pit_ctr_set_gate(void *data, int counter_id, int gate)
     }
 
     ctr->gate = gate;
-    ctr_update_next_out_edge(pit, ctr);
+    ctr_update_next_out_edge(pit, counter_id);
     pit_reschedule(pit);
 }
 
@@ -1365,7 +1407,7 @@ pit_ctr_set_using_timer(void *data, int counter_id, int using_timer)
     pit_catch_up_time(pit);
     ctr_sync(pit, counter_id);
     ctr->using_timer = using_timer;
-    ctr_update_next_out_edge(pit, ctr);
+    ctr_update_next_out_edge(pit, counter_id);
     pit_reschedule(pit);
 }
 
@@ -1429,6 +1471,7 @@ ctr_sync_to(pit_t *dev, ctr_t *ctr, uint64_t target_edge)
     uint64_t  e;
 
     ctr->sync_edge = target_edge;
+    ctr->fast_mode = PIT_FAST_NONE;
 
     if (ctr->clock_div <= 1)
         e = (ctr->clock != old_dev_clock) ? (n - 1) : n;
@@ -1464,7 +1507,7 @@ ctr_sync_to(pit_t *dev, ctr_t *ctr, uint64_t target_edge)
             ctr_advance_falling_silent(ctr, f, &refresh_toggles);
     }
 
-    if ((ctr->out_func == pit_refresh_timer_at) && refresh_at_enable && (refresh_toggles & 1))
+    if ((refresh_toggles & 1) && (ctr->out_func == pit_refresh_timer_at) && refresh_at_enable)
         ppi.pb ^= 0x10;
 }
 
@@ -1484,11 +1527,11 @@ pit_compute_next_edges(const pit_t *dev)
     if (pit_test_every_edge)
         return 1;
 #endif
-    uint64_t m = dev->counters[0].next_out_edge;
-    if (dev->counters[1].next_out_edge < m)
-        m = dev->counters[1].next_out_edge;
-    if (dev->counters[2].next_out_edge < m)
-        m = dev->counters[2].next_out_edge;
+    uint64_t m = dev->next_out_edge[0];
+    if (dev->next_out_edge[1] < m)
+        m = dev->next_out_edge[1];
+    if (dev->next_out_edge[2] < m)
+        m = dev->next_out_edge[2];
 
     if (m == UINT64_MAX)
         return 0;
@@ -1496,40 +1539,77 @@ pit_compute_next_edges(const pit_t *dev)
 }
 
 static __inline void
+pit_sync_tsc_shift(pit_t *dev)
+{
+    if (dev->callback_timer.ts_integer != dev->cached_sched_int) {
+        const uint64_t delta  = dev->callback_timer.ts_integer - dev->cached_sched_int;
+        dev->next_edge_int   += delta;
+        dev->cached_sched_int = dev->callback_timer.ts_integer;
+    }
+}
+
+static __inline void
 pit_catch_up_time(pit_t *dev)
 {
-    if (dev->in_callback_step || (dev->scheduled_edges == 0) || dev->half_const_pending ||
-        !timer_is_enabled(&dev->callback_timer))
+    const uint64_t k = dev->scheduled_edges;
+    if ((k <= 1) || dev->half_const_pending)
         return;
 
     const uint64_t half = dev->half_const;
     if (half == 0)
         return;
 
-    const uint64_t  k       = dev->scheduled_edges;
-    const uint128_t t_sched = ((uint128_t) dev->callback_timer.ts_integer << 32) | dev->callback_timer.ts_frac;
-    const uint128_t t_last  = t_sched - (uint128_t) k * half;
-    const uint64_t  span    = k * half;
-    uint64_t        n;
+    pit_sync_tsc_shift(dev);
 
-    if (timer_cb_active) {
-        const int128_t diff = (((int128_t) (timer_cb_ts - t_last)) << 32) >> 32;
-        if (diff <= (int128_t) half)
+    uint64_t n;
+    if (!timer_cb_active) {
+        const int64_t d_int = (int64_t) (tsc - dev->next_edge_int);
+        if (d_int < 0)
             return;
-        const uint128_t udiff = (uint128_t) (diff - 1);
-        n                     = (udiff >= span) ? (k - 1) : pit_div_half(dev, (uint64_t) udiff);
+
+        if ((uint64_t) d_int < 0x100000000ULL) {
+            const uint64_t d_rem = ((uint64_t) d_int << 32) | (0xffffffffU - dev->next_edge_frac);
+            if (d_rem < half)
+                n = 1;
+            else if (d_rem < (half << 1))
+                n = 2;
+            else {
+                const uint64_t max_rem = (k - 1) * half;
+                n                      = (d_rem >= max_rem) ? (k - 1) : (1 + pit_div_half(dev, d_rem));
+            }
+        } else {
+            const uint128_t t_next = ((uint128_t) dev->next_edge_int << 32) | dev->next_edge_frac;
+            const uint128_t cutoff = ((uint128_t) tsc << 32) | 0xffffffffULL;
+            const int128_t  diff   = (((int128_t) (cutoff - t_next)) << 32) >> 32;
+            if (diff < 0)
+                return;
+            const uint128_t udiff   = (uint128_t) diff;
+            const uint64_t  max_rem = (k - 1) * half;
+            n                       = (udiff >= max_rem) ? (k - 1) : (1 + pit_div_half(dev, (uint64_t) udiff));
+        }
     } else {
-        const uint128_t cutoff = ((uint128_t) tsc << 32) | 0xffffffffULL;
-        const int128_t  diff   = (((int128_t) (cutoff - t_last)) << 32) >> 32;
-        if (diff < (int128_t) half)
+        const uint128_t t_next = ((uint128_t) dev->next_edge_int << 32) | dev->next_edge_frac;
+        const int128_t  diff   = (((int128_t) (timer_cb_ts - t_next)) << 32) >> 32;
+        if (diff <= 0)
             return;
-        const uint128_t udiff = (uint128_t) diff;
-        n                     = (udiff >= span) ? (k - 1) : pit_div_half(dev, (uint64_t) udiff);
+        const uint128_t udiff   = (uint128_t) (diff - 1);
+        const uint64_t  max_rem = (k - 1) * half;
+        if (udiff < half)
+            n = 1;
+        else if (udiff >= max_rem)
+            n = k - 1;
+        else
+            n = 1 + pit_div_half(dev, (uint64_t) udiff);
     }
 
     if (n >= k)
         n = k - 1;
     if (n > 0) {
+        const uint64_t adv   = (n == 1) ? half : ((n == 2) ? (half << 1) : (n * half));
+        const uint64_t sum_f = (uint64_t) dev->next_edge_frac + (uint32_t) adv;
+
+        dev->next_edge_int  += (adv >> 32) + (sum_f >> 32);
+        dev->next_edge_frac  = (uint32_t) sum_f;
         dev->total_edges    += n;
         dev->clock           = (int) ((dev->total_edges ^ dev->clock_base) & 1ULL);
         dev->scheduled_edges = k - n;
@@ -1556,8 +1636,12 @@ pit_schedule_from_timer(pit_t *dev)
     if ((k == 0) || (k > max_k))
         k = max_k;
 
-    dev->scheduled_edges = k;
+    const uint64_t sum_f  = (uint64_t) dev->callback_timer.ts_frac + (uint32_t) half;
+    dev->next_edge_int    = dev->callback_timer.ts_integer + (half >> 32) + (sum_f >> 32);
+    dev->next_edge_frac   = (uint32_t) sum_f;
+    dev->scheduled_edges  = k;
     timer_advance_u64(&dev->callback_timer, k * half);
+    dev->cached_sched_int = dev->callback_timer.ts_integer;
 }
 
 static void
@@ -1581,14 +1665,17 @@ pit_reschedule(pit_t *dev)
     if (k_new == k_old)
         return;
 
-    const uint128_t t_sched = ((uint128_t) dev->callback_timer.ts_integer << 32) | dev->callback_timer.ts_frac;
-    const uint128_t t_last  = t_sched - (uint128_t) k_old * half;
-    const uint128_t t_new   = t_last + (uint128_t) k_new * half;
+    pit_sync_tsc_shift(dev);
+
+    const uint64_t rem   = (k_new - 1) * half;
+    const uint64_t sum_f = (uint64_t) dev->next_edge_frac + (uint32_t) rem;
+    const uint64_t n_int = dev->next_edge_int + (rem >> 32) + (sum_f >> 32);
 
     dev->scheduled_edges = k_new;
     timer_disable(&dev->callback_timer);
-    dev->callback_timer.ts_integer = (uint64_t) (t_new >> 32);
-    dev->callback_timer.ts_frac    = (uint32_t) t_new;
+    dev->callback_timer.ts_integer = n_int;
+    dev->callback_timer.ts_frac    = (uint32_t) sum_f;
+    dev->cached_sched_int          = n_int;
     timer_enable(&dev->callback_timer);
 }
 
@@ -1607,32 +1694,90 @@ pit_timer_over(void *priv)
         dev->total_edges           = target_edge;
         dev->clock                 = (int) ((target_edge ^ dev->clock_base) & 1ULL);
 
+        if (
+#ifdef PIT_TEST_FORCE_EVERY_EDGE
+            !pit_test_every_edge &&
+#endif
+            (dev->next_out_edge[1] == target_edge) &&
+            (dev->next_out_edge[0] > target_edge) &&
+            (dev->next_out_edge[2] > target_edge) &&
+            (dev->counters[1].fast_mode == PIT_FAST_XT_REFRESH)) {
+            ctr_t         *ctr  = &dev->counters[1];
+            const int      l    = ctr->l ? (int) ctr->l : 0x10000;
+            const uint64_t step = (uint64_t) l << 1;
+            const uint64_t next = target_edge + step;
+
+            dev->callback_idx     = 1;
+            ctr->sync_edge        = target_edge;
+            ctr->clock            = 0;
+            ctr->count            = l;
+            ctr->null_count       = 0;
+            ctr->newcount         = l & 1;
+            ctr->incomplete       = 0;
+            ctr->out              = 1;
+            dev->next_out_edge[1] = next;
+            pit_refresh_timer_xt(1, 0, dev);
+            dev->in_callback_step = 0;
+
+            if ((next <= dev->next_out_edge[0]) && (next <= dev->next_out_edge[2]) &&
+                (step <= dev->max_batch_edges) && !dev->half_const_pending) {
+                const uint64_t half   = dev->half_const;
+                const uint64_t sum_f  = (uint64_t) dev->callback_timer.ts_frac + (uint32_t) half;
+                dev->next_edge_int    = dev->callback_timer.ts_integer + (half >> 32) + (sum_f >> 32);
+                dev->next_edge_frac   = (uint32_t) sum_f;
+                dev->scheduled_edges  = step;
+                timer_advance_u64(&dev->callback_timer, step * half);
+                dev->cached_sched_int = dev->callback_timer.ts_integer;
+                return;
+            }
+            pit_schedule_from_timer(dev);
+            return;
+        }
+
         for (uint8_t i = 0; i < NUM_COUNTERS; i++) {
             ctr_t *ctr = &dev->counters[i];
 
 #ifdef PIT_TEST_FORCE_EVERY_EDGE
-            if (!pit_test_every_edge && (ctr->next_out_edge != target_edge))
+            if (!pit_test_every_edge && (dev->next_out_edge[i] != target_edge))
                 continue;
 #else
-            if (ctr->next_out_edge != target_edge)
+            if (dev->next_out_edge[i] != target_edge)
                 continue;
 #endif
             dev->callback_idx = i;
 
-            /* Fast path: steady-state binary Mode 2 rising-only (XT refresh, l >= 2). */
-            if (!ctr->bcd && (ctr->clock_div <= 1) && (ctr->m == 2) && (ctr->state == 2) &&
-                ctr->gate && !ctr->latch && (ctr->out_func == pit_refresh_timer_xt)) {
-                const uint64_t n        = target_edge - ctr->sync_edge;
-                const int      l        = ctr->l ? (int) ctr->l : 0x10000;
-                const int      base_clk = (int) ((ctr->sync_edge ^ dev->clock_base) & 1ULL);
-                if ((l >= 2) && (ctr->count == l) && (ctr->clock == base_clk) &&
-                    (n == (((uint64_t) l << 1) - (uint64_t) ctr->clock))) {
-                    ctr->sync_edge = target_edge;
-                    ctr->clock     = 0;
-                    ctr_load_count(ctr);
-                    ctr->out = 1;
+#ifdef PIT_TEST_FORCE_EVERY_EDGE
+            if (!pit_test_every_edge)
+#endif
+            {
+                if (ctr->fast_mode == PIT_FAST_XT_REFRESH) {
+                    const int l           = ctr->l ? (int) ctr->l : 0x10000;
+                    ctr->sync_edge        = target_edge;
+                    ctr->clock            = 0;
+                    ctr->count            = l;
+                    ctr->null_count       = 0;
+                    ctr->newcount         = l & 1;
+                    ctr->incomplete       = 0;
+                    ctr->out              = 1;
+                    dev->next_out_edge[i] = target_edge + ((uint64_t) l << 1);
                     pit_refresh_timer_xt(1, 0, dev);
-                    ctr->next_out_edge = target_edge + ((uint64_t) l << 1);
+                    continue;
+                }
+
+                if (ctr->fast_mode == PIT_FAST_MODE0_LOAD) {
+                    const int l           = ctr->l ? (int) ctr->l : 0x10000;
+                    ctr->sync_edge        = target_edge;
+                    ctr->clock            = 0;
+                    ctr->latch            = 0;
+                    ctr->s1_det           = 0;
+                    ctr->incomplete       = 0;
+                    ctr->null_count       = 0;
+                    ctr->newcount         = l & 1;
+                    ctr->count            = 0;
+                    ctr->state            = 3;
+                    ctr->fast_mode        = PIT_FAST_NONE;
+                    dev->next_out_edge[i] = UINT64_MAX;
+                    ctr_set_out(ctr, 1, dev);
                     continue;
                 }
             }
@@ -1649,7 +1794,7 @@ pit_timer_over(void *priv)
                     pit_ctr_set_clock_common(ctr, !ctr->clock, dev);
                 }
             }
-            ctr_update_next_out_edge(dev, ctr);
+            ctr_update_next_out_edge(dev, i);
         }
     }
 
@@ -1736,8 +1881,11 @@ pit_write(uint16_t addr, uint8_t val, void *priv)
                        at "103" (system timer interrupt). */
                     if (!ctr->out && (t == 0) && (dev == pit_devs[0].data))
                         picintc(1);
-                    ctr->state         = 0;
-                    ctr->next_out_edge = UINT64_MAX;
+                    ctr->state             = 0;
+                    ctr->fast_mode         = PIT_FAST_NONE;
+                    dev->next_out_edge[t]  = UINT64_MAX;
+                    if (t == 1)
+                        dev->refresh_next_edge = 0;
                     if (ctr->latched) {
                         if ((dev->flags & (PIT_8254 | PIT_EXT_IO))) {
                             pit_log("PIT %i: Reload while counter is latched\n", t);
@@ -1773,7 +1921,7 @@ pit_write(uint16_t addr, uint8_t val, void *priv)
                     if (ctr->m == 0)
                         ctr_set_out(ctr, 0, dev);
                     ctr_load(ctr);
-                    ctr_update_next_out_edge(dev, ctr);
+                    ctr_update_next_out_edge(dev, t);
                     need_reschedule = 1;
                     break;
                 case 2:
@@ -1786,7 +1934,7 @@ pit_write(uint16_t addr, uint8_t val, void *priv)
                     if (ctr->m == 0)
                         ctr_set_out(ctr, 0, dev);
                     ctr_load(ctr);
-                    ctr_update_next_out_edge(dev, ctr);
+                    ctr_update_next_out_edge(dev, t);
                     need_reschedule = 1;
                     break;
                 case 3:
@@ -1798,8 +1946,9 @@ pit_write(uint16_t addr, uint8_t val, void *priv)
                         if ((dev->flags & (PIT_8254 | PIT_EXT_IO))) {
                             pit_log("PIT %i (0x83): Written high byte %02X, latch now %04X\n", t, val, ctr->l);
                         }
+                        ctr->wm &= ~0x80;
                         ctr_load(ctr);
-                        ctr_update_next_out_edge(dev, ctr);
+                        ctr_update_next_out_edge(dev, t);
                         need_reschedule = 1;
                     } else {
                         ctr->l = (ctr->l & 0xff00) | val;
@@ -1809,19 +1958,20 @@ pit_write(uint16_t addr, uint8_t val, void *priv)
                             pit_log("PIT %i (3): Written low byte %02X, latch now %04X\n", t, val, ctr->l);
                         }
                         if (ctr->m == 0) {
-                            ctr->state = 0;
+                            ctr->state            = 0;
+                            ctr->fast_mode        = PIT_FAST_NONE;
+                            dev->next_out_edge[t] = UINT64_MAX;
+                            if (t == 1)
+                                dev->refresh_next_edge = 0;
                             ctr_set_out(ctr, 0, dev);
-                            ctr->next_out_edge = UINT64_MAX;
-                        }
+                        } else if ((t == 1) && (ctr->out_func == pit_refresh_timer_at))
+                            dev->refresh_next_edge = 0;
                         if (ctr->out_func == pit_refresh_timer_xt) {
-                            ctr_update_next_out_edge(dev, ctr);
+                            ctr_update_next_out_edge(dev, t);
                             need_reschedule = 1;
                         }
-                    }
-                    if (ctr->wm & 0x80)
-                        ctr->wm &= ~0x80;
-                    else
                         ctr->wm |= 0x80;
+                    }
                     break;
 
                 default:
@@ -1903,23 +2053,15 @@ pit_read(uint16_t addr, void *priv)
                 break;
             }
 
-            if (!ctr->latched) {
-                pit_catch_up_time(dev);
-                ctr_sync(dev, t);
-            }
-
-            count = (ctr->state == 1) ? ctr->l : ctr->count;
-
             if (ctr->latched) {
                 ret = (ctr->rl) >> ((ctr->rm & 0x80) ? 8 : 0);
-
-                if (ctr->rm & 0x80)
-                    ctr->rm &= ~0x80;
-                else
-                    ctr->rm |= 0x80;
-
+                ctr->rm ^= 0x80;
                 ctr->latched--;
-            } else
+            } else {
+                pit_catch_up_time(dev);
+                ctr_sync(dev, t);
+                count = (ctr->state == 1) ? ctr->l : ctr->count;
+
                 switch (ctr->rm) {
                     case 0:
                     case 0x80:
@@ -1943,15 +2085,13 @@ pit_read(uint16_t addr, void *priv)
                         else
                             ret = count >> ((ctr->rm & 0x80) ? 8 : 0);
 
-                        if (ctr->rm & 0x80)
-                            ctr->rm &= ~0x80;
-                        else
-                            ctr->rm |= 0x80;
+                        ctr->rm ^= 0x80;
                         break;
 
                     default:
                         break;
                 }
+            }
             break;
 
         default:
@@ -2042,9 +2182,9 @@ ctr_reset(ctr_t *ctr)
 
     ctr->latch = 0;
 
-    ctr->s1_det        = 0;
-    ctr->l_det         = 0;
-    ctr->next_out_edge = UINT64_MAX;
+    ctr->s1_det    = 0;
+    ctr->l_det     = 0;
+    ctr->fast_mode = PIT_FAST_NONE;
 }
 
 void
@@ -2054,12 +2194,14 @@ pit_device_reset(pit_t *dev)
     for (uint8_t i = 0; i < NUM_COUNTERS; i++)
         ctr_sync(dev, i);
 
-    dev->clock      = 0;
-    dev->clock_base = (uint8_t) (dev->total_edges & 1ULL);
+    dev->clock             = 0;
+    dev->clock_base        = (uint8_t) (dev->total_edges & 1ULL);
+    dev->refresh_next_edge = 0;
 
     for (uint8_t i = 0; i < NUM_COUNTERS; i++) {
         ctr_reset(&dev->counters[i]);
         dev->counters[i].sync_edge = dev->total_edges;
+        dev->next_out_edge[i]      = UINT64_MAX;
     }
 
     pit_reschedule(dev);
@@ -2072,8 +2214,10 @@ pit_reset(pit_t *dev)
 
     dev->clock = 0;
 
-    for (uint8_t i = 0; i < NUM_COUNTERS; i++)
+    for (uint8_t i = 0; i < NUM_COUNTERS; i++) {
         ctr_reset(&dev->counters[i]);
+        dev->next_out_edge[i] = UINT64_MAX;
+    }
 
     /* Disable speaker gate. */
     dev->counters[2].gate = 0;
@@ -2093,14 +2237,12 @@ pit_set_pit_const(void *data, uint64_t pit_const)
     pit_catch_up_time(pit);
     if (!pit->in_callback_step && timer_is_enabled(&pit->callback_timer)) {
         if (!pit->half_const_pending && (pit->scheduled_edges > 1)) {
-            const uint64_t  old_half = pit->pit_const >> 1ULL;
-            const uint128_t t_sched  = ((uint128_t) pit->callback_timer.ts_integer << 32) | pit->callback_timer.ts_frac;
-            const uint128_t t_edge1  = t_sched - (uint128_t) (pit->scheduled_edges - 1) * old_half;
-
+            pit_sync_tsc_shift(pit);
             pit->scheduled_edges = 1;
             timer_disable(&pit->callback_timer);
-            pit->callback_timer.ts_integer = (uint64_t) (t_edge1 >> 32);
-            pit->callback_timer.ts_frac    = (uint32_t) t_edge1;
+            pit->callback_timer.ts_integer = pit->next_edge_int;
+            pit->callback_timer.ts_frac    = pit->next_edge_frac;
+            pit->cached_sched_int          = pit->next_edge_int;
             timer_enable(&pit->callback_timer);
         }
         pit->half_const_pending = 1;
@@ -2118,6 +2260,9 @@ pit_restart_timer(pit_t *dev)
     dev->half_const_pending = 0;
     dev->scheduled_edges    = 1;
     timer_set_delay_u64(&dev->callback_timer, dev->half_const);
+    dev->next_edge_int      = dev->callback_timer.ts_integer;
+    dev->next_edge_frac     = dev->callback_timer.ts_frac;
+    dev->cached_sched_int   = dev->callback_timer.ts_integer;
     pit_reschedule(dev);
 }
 
@@ -2161,6 +2306,9 @@ pit_init(const device_t *info)
         timer_add(&dev->callback_timer, pit_timer_over, (void *) dev, 0);
         dev->scheduled_edges = 1;
         timer_set_delay_u64(&dev->callback_timer, dev->half_const);
+        dev->next_edge_int    = dev->callback_timer.ts_integer;
+        dev->next_edge_frac   = dev->callback_timer.ts_frac;
+        dev->cached_sched_int = dev->callback_timer.ts_integer;
         pit_reschedule(dev);
     }
 
@@ -2521,38 +2669,52 @@ pit_ctr_set_clock_div(void *data, int counter_id, int div)
     ctr_sync(pit, counter_id);
     ctr->clock_div   = (div > 1) ? div : 1;
     ctr->clock_phase = 0;
-    ctr_update_next_out_edge(pit, ctr);
+    ctr_update_next_out_edge(pit, counter_id);
     pit_reschedule(pit);
+}
+
+static __inline void
+pit_refresh_sync_force(pit_t *dev)
+{
+    const uint8_t mask = dev->refresh_at_mask;
+#ifdef USE_DYNAREC
+    if (cpu_use_dynarec)
+        update_tsc();
+#endif
+    pit_catch_up_time(dev);
+    if (mask & 1)
+        ctr_sync(dev, 0);
+    if (mask & 2)
+        ctr_sync(dev, 1);
+    if (mask & 4)
+        ctr_sync(dev, 2);
+    dev->refresh_next_edge = 0;
 }
 
 void
 pit_refresh_sync(void)
 {
     if ((pit_devs[0].data != NULL) && (pit_devs[0].read == pit_classic_intf.read)) {
-        pit_t *dev = (pit_t *) pit_devs[0].data;
-        if (dev->counters[1].out_func == pit_refresh_timer_at) {
+        pit_t        *dev  = (pit_t *) pit_devs[0].data;
+        const uint8_t mask = dev->refresh_at_mask;
+        if (!mask)
+            return;
+
+        if ((mask == 2) && !dev->in_callback_step) {
 #ifdef USE_DYNAREC
             if (cpu_use_dynarec)
                 update_tsc();
 #endif
             pit_catch_up_time(dev);
-            ctr_sync(dev, 1);
-            if (dev->counters[0].out_func == pit_refresh_timer_at)
-                ctr_sync(dev, 0);
-            if (dev->counters[2].out_func == pit_refresh_timer_at)
-                ctr_sync(dev, 2);
-        } else if ((dev->counters[0].out_func == pit_refresh_timer_at) ||
-                   (dev->counters[2].out_func == pit_refresh_timer_at)) {
-#ifdef USE_DYNAREC
-            if (cpu_use_dynarec)
-                update_tsc();
-#endif
-            pit_catch_up_time(dev);
-            if (dev->counters[0].out_func == pit_refresh_timer_at)
-                ctr_sync(dev, 0);
-            if (dev->counters[2].out_func == pit_refresh_timer_at)
-                ctr_sync(dev, 2);
+            if (dev->total_edges < dev->refresh_next_edge)
+                return;
+            ctr_sync_to(dev, &dev->counters[1], dev->total_edges);
+            const uint64_t re      = ctr_next_edges_raw(dev, &dev->counters[1], 1);
+            dev->refresh_next_edge = (re > 0) ? (dev->total_edges + re) : UINT64_MAX;
+            return;
         }
+
+        pit_refresh_sync_force(dev);
     }
 }
 
@@ -2560,7 +2722,11 @@ void
 pit_set_refresh_at_enable(int enable)
 {
     if (refresh_at_enable != enable) {
-        pit_refresh_sync();
+        if ((pit_devs[0].data != NULL) && (pit_devs[0].read == pit_classic_intf.read)) {
+            pit_t *dev = (pit_t *) pit_devs[0].data;
+            if (dev->refresh_at_mask)
+                pit_refresh_sync_force(dev);
+        }
         refresh_at_enable = enable;
     }
 }
