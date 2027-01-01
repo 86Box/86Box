@@ -17,6 +17,17 @@ if(BUILD_TESTING)
     )
     add_test(NAME x87_8087_status_tests COMMAND x87_8087_status_tests)
 
+    add_executable(msr_fault_tests msr_fault_test.c)
+    target_include_directories(msr_fault_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    # Only two of the ops it includes are run. At -O0 GCC keeps the others,
+    # which do not link here
+    target_compile_options(msr_fault_tests PRIVATE -O1 -Wno-unused-function)
+    add_test(NAME msr_fault_tests COMMAND msr_fault_tests)
+
     add_executable(codegen_reuse_tests codegen_reuse_test.cpp)
     set(cpu_test_targets codegen_reuse_tests)
     foreach(target ${cpu_test_targets})

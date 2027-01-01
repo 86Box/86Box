@@ -665,7 +665,9 @@ exec386_dynarec_int_common(const int dbg)
         else if (cpu_flush_pending == 2) {
             cpu_flush_pending = 0;
             flushmmucache_pc();
-            CPU_BLOCK_END();
+            /* Not right behind an STI, where the loop would take an interrupt. */
+            if (!cpu_end_block_after_ins)
+                CPU_BLOCK_END();
         }
 
         if (dbg && !cpu_state.abrt) {
@@ -676,7 +678,8 @@ exec386_dynarec_int_common(const int dbg)
             rf_flag_no_clear = 0;
         }
 
-        if (((cs + cpu_state.pc) >> 12) != pccache)
+        /* The end of a page: not right behind an STI either. */
+        if ((((cs + cpu_state.pc) >> 12) != pccache) && !cpu_end_block_after_ins)
             CPU_BLOCK_END();
 
         if (cpu_end_block_after_ins) {
@@ -1072,7 +1075,7 @@ exec386_dynarec_dyn(const int dbg)
                    will prevent any block from spanning more than
                    2 pages. In practice this limit will never be
                    hit, as host block size is only 2kB*/
-            if (((cs + cpu_state.pc) - start_pc) >= max_block_size)
+            if (codegen_block_full(block->ins, (cs + cpu_state.pc) - start_pc, max_block_size, cpu_end_block_after_ins == 2))
                 CPU_BLOCK_END();
 
             if (cpu_init)
@@ -1209,7 +1212,7 @@ exec386_dynarec_dyn(const int dbg)
                    will prevent any block from spanning more than
                    2 pages. In practice this limit will never be
                    hit, as host block size is only 2kB */
-            if (((cs + cpu_state.pc) - start_pc) >= max_block_size)
+            if (codegen_block_full(0, (cs + cpu_state.pc) - start_pc, max_block_size, cpu_end_block_after_ins == 2))
                 CPU_BLOCK_END();
 
             if (cpu_init)
