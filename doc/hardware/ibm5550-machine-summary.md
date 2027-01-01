@@ -134,6 +134,32 @@ xxxx xx1x xxxx xxxx Disk inserted or int pending (IPL seg019:006C)
 
 The Force Ready bit is used to detect the drive is present. When a diskette is not inserted, the Ready signal from the drive is inactive so the FDC fails to send any command to the drive. This bit activates the Ready input so the FDC can execute the Recalibrate command whether a diskette is present or not. The method is also used in the NEC PC98.
 
+## Display
+
+For latching video memory and generating video signals, the IBM 5550 uses the HD46505 (also known as the MC6845)—the same component used in the PC-XT. Unlike the XT, the display adapter is factory-installed within the system unit, and no replacement option was available. The adapter lacks a character ROM; instead, the IBM DOS copies character glyphs from a font file on the DOS system disk into the video memory. The video memory can hold up to 1536 glyphs, but the full font file has about 7000 glyphs. If the glyph is not present in the video memory, disk access occurrs everytime the character code is handled by the DOS API. Later models addressed this flaw by adding the font ROM card.
+
+There were several models with varying display capabilities, differing in terms of monochrome/color support and font size (thus the screen resolution). The video memory map is incompatible with the MDA or CGA adapters. The PS/55 display adapter is compatible with the IBM 5550, and some information regarding memory maps and screen formats can be found in the PS/55 model 5550-S/T/V Technical Reference. Yet, most of the registers remain undocumented.
+
+## Keyboard
+
+Although the 5550 employs a keyboard protocol nearly identical to that of the PC-XT, the keyboard layout and scan codes for the 5556 keyboard are entirely different. These scan codes are identical to the scan code set 0x8A used by the PS/55 5576 keyboard, and they are documented in the DOS K3.3 manual and the Technical Reference for the Model 5550/5570-S/T.
+
+The 5556 keyboard must return the valid three byte of ID during the reset sequence. The DOS K3.44 recognizes following keyboards: 
+
+* A5-xx-1x: Type 1, 2 keyboard (standard layout)
+* A6-xx-1x: AIUEO RPQ (request price quotation) keyboard
+* B1-xx-1x, B2-xx-1x: Type 3, 4 keyboard (1972 JIS layout)
+* B5-xx-1x: ? (standard layout)
+* AA: XT keyboard? (The IPL accepts it, but the Japanese DOS doesn't)
+
+## Mouse
+
+The IBM 5550 DOS K3.44 comes with a mouse driver for the M1 and P1 keyboards that have a built-in mouse adapter. The mouse adapter for the expansion slot was also available, but it may require the bundled driver. (not confirmed)
+
+## BIOS
+
+While a few functions—such as disk access—may rely on the IPL ROM, the majority of BIOS functions are implemented within `IBMBIO.COM` (part of the IBM DOS). The API is compatible with the XT, with the exception of differences related to hardware such as display modes and keyboards.
+
 ## Identification
 
 The Machine ID is stored at F000:FFFBh (FFFFBh).
@@ -220,28 +246,14 @@ if FFFC:Ch == 01 then 5.25 HC drive
 3F0: C7 E9 FF FF 80 80 FF FF 0D 00 01 03 03 60 30 80
 ~~~
 
-## Keyboard
-
-The IBM 5550 uses the same keyboard protocol with PC-XT's. However, it requires 5556 keyboards that have a different scancode set, and the keyboard must return the valid three byte of ID during the reset sequence.
-
-The DOS K3.44 recognizes following keyboards: 
-
-* A5-xx-1x: Type 1, 2 keyboard (standard layout)
-* A6-xx-1x: AIUEO RPQ (request price quotation) keyboard
-* B1-xx-1x, B2-xx-1x: Type 3, 4 keyboard (1972 JIS layout)
-* B5-xx-1x: ? (standard layout)
-* AA: XT keyboard? (The IPL accepts it, but the Japanese DOS doesn't)
-
-## Mouse
-
-The IBM 5550 DOS K3.44 comes with a mouse driver for the M1 and P1 keyboards that have a built-in mouse adapter. The mouse adapter for the expansion slot was also available, but it may require the bundled driver. (not confirmed)
-
 ## Sources
 
 Unfortunately, little information is available for the series.
 
 * 5551-G06, Ardent Tool of Capitalism
   https://ardent-tool.com/IBM_5550/5551g06-e.html
+* KDOS - Japanese DOS, Ardent Tool of Capitalism
+  https://ardent-tool.com/IBM_5550/KDOS.html
 
 It seems IBM Japan published official reference books in 1986, but are still not available in online.
 
