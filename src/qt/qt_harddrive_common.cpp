@@ -27,6 +27,7 @@ extern "C" {
 #include <86box/86box.h>
 #include <86box/timer.h>
 #include <86box/hdd.h>
+#include <86box/pc98_sasi.h>
 #include <86box/device.h>
 #include <86box/scsi.h>
 #include <86box/pcmcia.h>
@@ -48,6 +49,7 @@ extern "C" {
 }
 
 #include "qt_settings.hpp"
+#include "qt_harddiskdialog.hpp"
 
 #include <QAbstractItemModel>
 #include <QAbstractItemView>
@@ -56,6 +58,39 @@ extern "C" {
 #include <QTimer>
 #include <QStandardItemModel>
 #include <QIcon>
+#include <QMessageBox>
+
+/* Only replace the selection once the user has approved the copy and its
+   header has been read. An unchanged path keeps the original geometry. */
+bool
+Harddrives::prepareSasiImage(QWidget *parent, QString &path, hdd_image_info_t &info)
+{
+    const int selectedMachine = Settings::settings ? Settings::settings->currentMachine() : machine;
+    if (!IS_ARCH(selectedMachine, MACHINE_PC98))
+        return true;
+
+    char output[MAX_IMAGE_PATH_LEN];
+    char error[256];
+    const int prep = pc98_sasi_prepare_attachment(path.toUtf8().constData(), output, sizeof(output),
+                                                  error, sizeof(error));
+    if (prep == 0)
+        return true;
+    if (prep == PC98_SASI_IMPORT_CANCELLED)
+        return false;
+    if (prep < 0) {
+        QMessageBox::critical(parent, HarddiskDialog::tr("Unsupported disk image"), QString::fromUtf8(error));
+        return false;
+    }
+
+    hdd_image_info_t copy = {};
+    if (hdd_image_probe(output, &copy) != HDD_IMAGE_OK || copy.sector_size != 256 || copy.spt != 33) {
+        QMessageBox::critical(parent, HarddiskDialog::tr("Unable to read file"), HarddiskDialog::tr("Failed to read the disk image."));
+        return false;
+    }
+    path = QString::fromUtf8(output);
+    info = copy;
+    return true;
+}
 
 void
 Harddrives::populateBuses(QAbstractItemModel *model)

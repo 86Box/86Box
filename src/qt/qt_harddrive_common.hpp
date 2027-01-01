@@ -12,11 +12,14 @@ class QString;
 class QIcon;
 class QAbstractItemModel;
 class QComboBox;
+class QWidget;
+struct hdd_image_info_t;
 class SettingsBusTracking;
 class SettingsCompleter;
 struct ide_conflict_t;
 
 namespace Harddrives {
+bool                        prepareSasiImage(QWidget *parent, QString &path, hdd_image_info_t &info);
 void                        populateBuses(QAbstractItemModel *model);
 void                        populateCDROMBuses(QAbstractItemModel *model);
 void                        populateRemovableBuses(QAbstractItemModel *model);

@@ -1046,6 +1046,12 @@ msgstr "仅在 PC-98 系列机型上提供扇区大小为 256 字节的镜像选
 msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
 msgstr "PC-9801-27 内置硬盘使用 256 字节的扇区"
 
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nConvert this image to a %u MB SASI disk with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr "PC-9801-27 无法直接使用以下镜像的磁盘布局。\n%s\n\n是否将其转换为 %u MB 的 SASI 硬盘镜像 (每扇区 256 字节)？\n%s\n\n86Box 会将副本路径保存到虚拟机配置中，以后每次启动都直接加载副本。所有写入只影响副本，原镜像保持不变。选择“否”将跳过此硬盘。"
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nUse the existing %u MB SASI copy with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr "PC-9801-27 无法直接使用以下镜像的磁盘布局。\n%s\n\n是否使用已有的 %u MB SASI 硬盘镜像副本 (每扇区 256 字节)？\n%s\n\n86Box 会将副本路径保存到虚拟机配置中，以后每次启动都直接加载副本。所有写入只影响副本，原镜像保持不变。选择“否”将跳过此硬盘。"
+
 msgid "Image creation on this interface uses 512-byte sectors"
 msgstr "在此界面创建的镜像文件将使用 512 字节的扇区"
 

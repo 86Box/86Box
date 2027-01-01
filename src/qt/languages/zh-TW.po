@@ -1045,6 +1045,12 @@ msgstr "256 位元組磁區映像檔僅在 PC-98 機型上提供"
 msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
 msgstr "PC-9801-27 對 SASI 硬碟使用 256 位元組磁區"
 
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nConvert this image to a %u MB SASI disk with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr "PC-9801-27 無法直接使用下列映像檔的磁碟配置。\n%s\n\n是否要將此映像檔轉換為 %u MB 的 SASI 硬碟映像檔 (每個磁區 256 位元組)？\n%s\n\n86Box 會將副本路徑儲存至虛擬機器的設定檔，之後每次啟動時都會直接載入副本。所有寫入只會影響副本，原始映像檔會保持不變。選擇「否」將不會掛載此硬碟。"
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nUse the existing %u MB SASI copy with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr "PC-9801-27 無法直接使用下列映像檔的磁碟配置。\n%s\n\n是否要使用現有的 %u MB SASI 硬碟映像檔副本 (每個磁區 256 位元組)？\n%s\n\n86Box 會將副本路徑儲存至虛擬機器的設定檔，之後每次啟動時都會直接載入副本。所有寫入只會影響副本，原始映像檔會保持不變。選擇「否」將不會掛載此硬碟。"
+
 msgid "Image creation on this interface uses 512-byte sectors"
 msgstr "在此介面上建立映像檔會使用 512 位元組磁區"
 
