@@ -81,6 +81,33 @@ def check_stable(api, words, limit):
         cpu.close()
 
 
+def check_tracking_growth(api):
+    for length in (31, 32, 63, 64, 127, 128, 255, 256, 1023):
+        words = [0x04000000] * (length - 1) + [0x88000000]
+        check_case(api, f"{length}-state loop exhausts its exact budget",
+                   words, length, "instruction limit exceeded")
+        check_stable(api, words, length + 1)
+    saved_limit = None
+    if sys.platform == "linux":
+        import os
+        import resource
+
+        saved_limit = resource.getrlimit(resource.RLIMIT_AS)
+        virtual_bytes = int(Path("/proc/self/statm").read_text().split()[0]) * os.sysconf("SC_PAGE_SIZE")
+        soft_limit = virtual_bytes + 64 * 1024 * 1024
+        if saved_limit[0] != resource.RLIM_INFINITY:
+            soft_limit = min(soft_limit, saved_limit[0])
+        resource.setrlimit(resource.RLIMIT_AS, (soft_limit, saved_limit[1]))
+    maximum_budget = ctypes.c_uint(-1).value
+    try:
+        check_stable(api, [0x88000000], maximum_budget)
+        check_stable(api, [0x04000000, 0x88000000], maximum_budget)
+    finally:
+        if saved_limit is not None:
+            resource.setrlimit(resource.RLIMIT_AS, saved_limit)
+    print("PASS state tracking growth and maximum-budget short loops")
+
+
 def check_vector_outside_code(api):
     words = [0x688e40ff, 0x68830000, 0x88000080]
     py = reference.subset.ObservedSubset(reference.packet(words))
@@ -112,8 +139,9 @@ def main():
             check_case(api, label, words, limit, reason)
         check_stable(api, [0x88000000], 1)
         check_stable(api, [0x04000000, 0x88000000], 3)
+        check_tracking_growth(api)
         check_vector_outside_code(api)
-    print(f"PASS: {len(programs()) + 1} refusal cases and 2 stable loops")
+    print(f"PASS: {len(programs()) + 10} refusal cases and 13 stable loops")
 
 
 if __name__ == "__main__":

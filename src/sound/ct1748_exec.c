@@ -980,17 +980,6 @@ exec_run_internal(ct1748_exec_t *cpu, unsigned limit)
         return 1;
     }
     capacity = 64u;
-    if ((uint64_t)limit * 2u > SIZE_MAX) {
-        exec_set_error(cpu, cpu->pc, "instruction limit exceeds addressable memory");
-        return 1;
-    }
-    while (capacity < (size_t)limit * 2u) {
-        if (capacity > SIZE_MAX / 2u) {
-            exec_set_error(cpu, cpu->pc, "instruction limit exceeds addressable memory");
-            return 1;
-        }
-        capacity <<= 1;
-    }
     table = (seen_slot_t *)calloc(capacity, sizeof(*table));
     if (table == NULL) {
         exec_set_error(cpu, cpu->pc, "out of memory tracking execution state");
@@ -1034,6 +1023,39 @@ exec_run_internal(ct1748_exec_t *cpu, unsigned limit)
                 status = 1;
             }
             break;
+        }
+        if (used == capacity / 2u) {
+            size_t new_capacity, old_slot;
+            seen_slot_t *grown_table;
+
+            if (capacity > SIZE_MAX / 2u || capacity * 2u > SIZE_MAX / sizeof(*table)) {
+                exec_set_error(cpu, cpu->pc, "instruction limit exceeds addressable memory");
+                status = 1;
+                break;
+            }
+            new_capacity = capacity * 2u;
+            grown_table = (seen_slot_t *)calloc(new_capacity, sizeof(*grown_table));
+            if (grown_table == NULL) {
+                exec_set_error(cpu, cpu->pc, "out of memory tracking execution state");
+                status = 1;
+                break;
+            }
+            for (old_slot = 0; old_slot < capacity; old_slot++) {
+                size_t new_slot;
+                if (table[old_slot].index_plus_one == 0u)
+                    continue;
+                new_slot = (size_t)table[old_slot].hash & (new_capacity - 1u);
+                while (grown_table[new_slot].index_plus_one != 0u)
+                    new_slot = (new_slot + 1u) & (new_capacity - 1u);
+                grown_table[new_slot] = table[old_slot];
+            }
+            free(table);
+            table = grown_table;
+            capacity = new_capacity;
+            mask = capacity - 1u;
+            slot = (size_t)hash & mask;
+            while (table[slot].index_plus_one != 0u)
+                slot = (slot + 1u) & mask;
         }
         if (used == state_capacity) {
             size_t new_capacity = state_capacity > (size_t)limit / 2u ? (size_t)limit : state_capacity * 2u;
