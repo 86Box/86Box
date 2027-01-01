@@ -1645,6 +1645,9 @@ msgstr "我明瞭我正在做什麼"
 msgid "Driver compatibility"
 msgstr "驅動程式相容性"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "進階設定與預設值不同。"
 

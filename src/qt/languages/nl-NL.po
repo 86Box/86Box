@@ -1677,6 +1677,9 @@ msgstr "Ik weet wat ik doe"
 msgid "Driver compatibility"
 msgstr "Stuurprogrammacompatibiliteit"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "Geavanceerde instellingen wijken af van de standaardwaarden."
 

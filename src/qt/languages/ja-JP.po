@@ -1625,6 +1625,9 @@ msgstr "内容を理解しています"
 msgid "Driver compatibility"
 msgstr "ドライバーの互換性"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "詳細設定が既定値と異なっています。"
 

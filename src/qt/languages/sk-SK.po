@@ -1626,6 +1626,9 @@ msgstr "Viem, čo robím"
 msgid "Driver compatibility"
 msgstr "Kompatibilita ovládačov"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "Rozšírené nastavenia sa líšia od predvolených."
 

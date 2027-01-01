@@ -1644,6 +1644,9 @@ msgstr ""
 msgid "Driver compatibility"
 msgstr ""
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr ""
 

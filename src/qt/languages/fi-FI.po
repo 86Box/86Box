@@ -1674,6 +1674,9 @@ msgstr "Tiedän mitä olen tekemässä"
 msgid "Driver compatibility"
 msgstr "Ajuriyhteensopivuus"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "Lisäasetukset poikkeavat oletusarvoista."
 

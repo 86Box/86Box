@@ -1646,6 +1646,9 @@ msgstr "Eu sei o que estou fazendo"
 msgid "Driver compatibility"
 msgstr "Compatibilidade de driver"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "As configurações avançadas são diferentes dos seus padrões."
 

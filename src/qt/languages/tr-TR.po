@@ -1677,6 +1677,9 @@ msgstr "Ne yaptığımı biliyorum"
 msgid "Driver compatibility"
 msgstr "Sürücü uyumluluğu"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "Gelişmiş ayarlar varsayılan değerlerinden farklıdır."
 

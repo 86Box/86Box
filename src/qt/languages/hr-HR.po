@@ -1628,6 +1628,9 @@ msgstr "Znam što radim"
 msgid "Driver compatibility"
 msgstr "Kompatibilnost upravljačkih programa"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "Napredne postavke razlikuju se od zadanih."
 

@@ -7,6 +7,8 @@ namespace Ui {
 class FileField;
 }
 
+class QAction;
+
 class FileField : public QWidget {
     Q_OBJECT
 
@@ -27,6 +29,9 @@ public:
     void setDirectory(bool directory) { directory_ = directory; }
     bool directory() const { return directory_; }
 
+    /* Shows an icon in the field with this text, or none if it is empty. */
+    void setWarning(const QString &warning);
+
 signals:
     void fileSelected(const QString &fileName, bool precheck = false);
     void fileTextEntered(const QString &fileName, bool precheck = false);
@@ -41,6 +46,7 @@ private:
     QString        filter_;
     bool           createFile_ = false;
     bool           directory_  = false;
+    QAction       *warning_    = nullptr;
 };
 
 #endif // QT_FILEFIELD_HPP

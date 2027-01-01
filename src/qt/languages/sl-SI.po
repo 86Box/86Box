@@ -1629,6 +1629,9 @@ msgstr "Vem, kaj počnem"
 msgid "Driver compatibility"
 msgstr "Združljivost gonilnikov"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "Napredne nastavitve se razlikujejo od privzetih."
 

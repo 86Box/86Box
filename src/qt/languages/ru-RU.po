@@ -1655,6 +1655,9 @@ msgstr "Я знаю, что делаю"
 msgid "Driver compatibility"
 msgstr "Совместимость драйверов"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "Дополнительные параметры отличаются от значений по умолчанию."
 

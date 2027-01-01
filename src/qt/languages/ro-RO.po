@@ -1701,6 +1701,9 @@ msgstr "Confirm că știu ce fac"
 msgid "Driver compatibility"
 msgstr "Compatibilitate drivere"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "Setările avansate diferă față de valorile implicite."
 

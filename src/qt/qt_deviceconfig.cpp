@@ -693,13 +693,13 @@ DeviceConfig::ProcessConfig(void *dc, const void *c, const bool is_dep)
         }
 
         if (formLayout->rowCount() > firstRow)
-            depends->add(config, formLayout);
+            depends->add(config, formLayout, selected);
         else
             depends->addMissing(config);
     }
 
     depends->start();
-    if ((cbox_bios != nullptr) && (cfg_bios != nullptr) && (bios != -1) &&
+    if ((cbox_bios != nullptr) && (cfg_bios != nullptr) && ((bios != -1) || (cfg_bios->depends_on != nullptr)) &&
         (((cfg_memory != nullptr) && (cbox_memory != nullptr)) ||
          ((cfg_in530_bootlogo != nullptr) && (cbox_in530_bootlogo != nullptr))))
         connect(cbox_bios, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &DeviceConfig::on_comboIndexChanged);
@@ -879,7 +879,7 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
         dc.resize(limit(tabs ? preferredSize.expandedTo(dc.sizeHint()) : preferredSize));
         /* It only grows, as the user can change the size too. */
         dc.depends->changed = [&dc, scroll, tabs, limit, keepOnScreen] {
-            dc.on_comboIndexChanged(0); /* A ROM has no limits for the memory if it is left out. */
+            dc.on_comboIndexChanged(0); /* Another ROM has other limits for the memory, and none if it is left out. */
             /* Only the page that is shown has its right size. */
             const QSize page  = tabs ? tabs->currentWidget()->size() : scroll->size();
             const QSize whole = scroll->widget()->sizeHint() + dc.size() - page;
@@ -950,6 +950,7 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
     }
 
     if (dc.exec() == QDialog::Accepted) {
+        dc.depends->finish();
         if (config == NULL)
             return 0;
 
@@ -1200,10 +1201,10 @@ DeviceConfig::DeviceName(const _device_ *device, const char *internalName, const
 void
 DeviceConfig::on_comboIndexChanged(int)
 {
-    if ((cbox_bios == nullptr) || (cfg_bios == nullptr) || (cbox_bios->currentIndex() < 0))
+    if ((cbox_bios == nullptr) || (cfg_bios == nullptr) || ((cbox_bios->currentIndex() < 0) && (cfg_bios->depends_on == nullptr)))
         return;
 
-    const bool has_bios = !depends->isLeftOut(cfg_bios);
+    const bool has_bios = (cbox_bios->currentIndex() >= 0) && !depends->isLeftOut(cfg_bios);
     const int  bios_idx = cbox_bios->currentData().toInt();
 
     /* Others only hear of the lists when they are complete. */

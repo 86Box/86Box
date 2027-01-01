@@ -1683,6 +1683,9 @@ msgstr "Γνωρίζω τι κάνω"
 msgid "Driver compatibility"
 msgstr "Συμβατότητα προγράμματος οδήγησης"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "Οι ρυθμίσεις για προχωρημένους διαφέρουν από τις προεπιλεγμένες."
 

@@ -1643,6 +1643,9 @@ msgstr "我了解风险，仍要继续"
 msgid "Driver compatibility"
 msgstr "驱动程序兼容性"
 
+msgid "This file cannot be used here."
+msgstr ""
+
 msgid "Advanced settings differ from their defaults."
 msgstr "高级设置与默认值不同。"
 
