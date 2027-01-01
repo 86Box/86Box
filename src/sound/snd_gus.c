@@ -1778,6 +1778,17 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                            (a real UltraSound PnP reads E0h from 8Fh then) */
                         if (gus->type == GUS_INTERWAVE)
                             gus->irq_voice = 0;
+                        /* And 45h with the timers and the flags it
+                           enables: on a real UltraSound (board 3.7) 45h,
+                           2x6 and 2x8 read 00h from here on (they were
+                           22h, 10h and 09h, or 04h and C4h with a timer
+                           running), and a timer that ran raises nothing
+                           after the reset. The board's 2xE flag stays. */
+                        gus->tctrl = gus->sb_ctrl = 0;
+                        gus->ad_status            = 0;
+                        gus->ad_timer_ctrl        = 0;
+                        gus->t1on = gus->t2on = 0;
+                        gus->irqstatus &= ~0x0c;
                         gus_update_int_status(gus);
                     }
                     if (gus->type == GUS_INTERWAVE && !(reset_old & 0x01) && (val & 0x01)) {

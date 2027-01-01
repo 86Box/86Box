@@ -3412,6 +3412,38 @@ gf1_emulation(void)
     port_out(0x200, 0x08);
     CHECK(port_in(0x20f) == 0x02);
 
+    /* The GF1's reset bit (4Ch bit 0) takes 45h down, with the flags it
+       enables and the timers: the card reads 22h, 10h and 09h from 45h, 2x6
+       and 2x8 before and 00h from all three while the bit is clear and
+       after; a write to 2x6 then raises nothing, and a timer that ran with
+       its interrupt (04h, C4h) is quiet 3 ms after the reset. */
+    reg8(0x45, 0x22);
+    port_out(0x208, 0x01);
+    port_out(0x209, 0x44);
+    port_out(0x206, 0x00);
+    CHECK((global8(0x45) == 0x22) && (port_in(0x206) == 0x10) && (port_in(0x208) == 0x09));
+    reg8(0x4c, 0x00);
+    CHECK((global8(0x45) == 0x00) && (port_in(0x206) == 0x00) && (port_in(0x208) == 0x00));
+    reg8(0x4c, 0x01);
+    CHECK((global8(0x45) == 0x00) && (port_in(0x206) == 0x00) && (port_in(0x208) == 0x00));
+    port_out(0x206, 0x00);
+    CHECK((port_in(0x206) == 0x00) && (port_in(0x208) == 0x00) && !test_irq_lines);
+    port_in(0x209);
+    reg8(0x4c, 0x03);
+    reg8(0x46, 0xf0);
+    run_us(2000);
+    reg8(0x45, 0x04);
+    timer_start(0x80);
+    timer_start(0x01);
+    run_us(3000);
+    CHECK((port_in(0x206) == 0x04) && (port_in(0x208) == 0xc4));
+    reg8(0x4c, 0x00);
+    CHECK((port_in(0x206) == 0x00) && (port_in(0x208) == 0x00) && (global8(0x45) == 0x00));
+    reg8(0x4c, 0x01);
+    run_us(3000);
+    CHECK((port_in(0x206) == 0x00) && (port_in(0x208) == 0x00) && (global8(0x45) == 0x00));
+    reg8(0x4c, 0x03);
+
     /* 2xC with 2xF bit 5, as on the InterWave */
     port_out(0x20d, 0xc3);
     CHECK(port_in(0x20c) == 0xc3);
