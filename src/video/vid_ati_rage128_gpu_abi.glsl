@@ -92,8 +92,8 @@ struct seg_span_t {
    and draw indexes the triangle's seg_draw_t.
    The 64-bit fields are uvec2, low word first. e0dxi, e1dxi and e2dxi
    are the per-pixel x steps of the edge values and dZdx the per-pixel
-   step of the fixed-point depth (r128_zfx in vid_ati_rage128.h:
-   normalized depth times 2^39). e0o, e1o, e2o and zo are the values at
+   step of the fixed-point depth (R128_ZFX_BITS in vid_ati_rage128.h:
+   normalized depth times 2^59). e0o, e1o, e2o and zo are the values at
    pixel (0, 0) and e0dyi, e1dyi, e2dyi and dzy the per-row steps, so
    the edge value at pixel (x, y) is e0o + y * e0dyi + x * e0dxi, and
    the depth zo + y * dzy + x * dZdx, in wrapping 64-bit arithmetic:
@@ -223,7 +223,7 @@ struct seg_draw_t {
        MISC_3D_STATE_CNTL_REG.FOG_TABLE_EN, bit 14, selects the fog
        table (RRG: MISC_3D_STATE_CNTL_REG, p. 3-257 / PDF 275); f then
        comes from fog_table. The kernel takes the pixel's depth,
-       clamped to 0..1 and times 256 with four fraction bits
+       limited to its range and times 256 with four fraction bits
        (r128_zfx_fogpos in vid_ati_rage128.h), as a table index and a
        number of sixteenths, and blends the entry at that index with the
        next one to a whole 8-bit factor (r128_fog_level). The depth comes

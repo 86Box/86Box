@@ -59,8 +59,8 @@
  *   v8/v9     e0 lane offsets 2D: {0, dx0} / {2*dx0, 3*dx0}
  *   v10/v11   e1 lane offsets
  *   v12/v13   e2 lane offsets      (d8-d15 saved in the prologue)
- *   v17       (z_on) 2^38 splat 2D, the depth quantize's rounding half
- *   v18       (z_on) 1.0 in fixed-point depth (2^39) splat 2D
+ *   v17       (z_on) zero 4S, the lower limit of a depth
+ *   v18       (z_on) R128_ZFX_HI_MAX splat 4S, the upper limit
  *   v16, v19..v22  not written
  *   v23/v24   255.0f / 0.5f splats 4S (shared with the scalar loop)
  *   v29/v30   (dither) the row's dither adds 4S (r128_a64_soa_field):
@@ -192,6 +192,14 @@ static void
 r128_a64_uzp1_4s(r128_a64_emit_t *e, int vd, int vn, int vm)
 {
     r128_a64_e32(e, 0x4E801800 | (vm << 16) | (vn << 5) | vd);
+}
+
+/* The odd words of Vn and Vm: with two pairs of 64-bit lanes, the upper
+   halves of all four. */
+static void
+r128_a64_uzp2_4s(r128_a64_emit_t *e, int vd, int vn, int vm)
+{
+    r128_a64_e32(e, 0x4E805800 | (vm << 16) | (vn << 5) | vd);
 }
 
 static void
@@ -677,15 +685,13 @@ r128_a64_soa_tex_can(const rage128_draw_state_t *ds)
 #define R128_A64_SP_SOA_SRCB R128_A64_SP_SOA_V0
 #define R128_A64_SP_SOA_SRCA R128_A64_SP_SOA_V1
 
-/* Untextured table fog. The Z block consumes v7/v15, so the raw zline
-   double lanes are stored in the 8.8 lerp-weight slots, which
-   untextured blocks never use since they run no texel pipeline. The
-   fog stage derives zc again with its own clamp to [0,1], and passes the
-   table indices through TFA and TFB once it has reloaded the zline
-   pair. These blocks also use the SRC channel slots, so they always
-   take the 480-byte frame. */
+/* Untextured table fog. The Z block goes on to use the register, so the
+   limited depth lanes (4S) are stored in an 8.8 lerp-weight slot, which
+   untextured blocks never use since they run no texel pipeline. The fog
+   stage reloads them and then passes the table indices through the same
+   slot. These blocks also use the SRC channel slots, so they always take
+   the 480-byte frame. */
 #define R128_A64_SP_SOA_TFA R128_A64_SP_SOA_WU
-#define R128_A64_SP_SOA_TFB R128_A64_SP_SOA_WV
 
 /* Alpha test present and live (r128_jit_soa_atest_on). */
 static int
@@ -935,12 +941,10 @@ r128_a64_emit_soa_prologue(r128_a64_emit_t *e, const rage128_draw_state_t *ds,
     }
 
     if (ds->z_en) {
-        /* 2D splats of the fixed-point depth constants: 2^38 (the
-           quantize's rounding half) and 1.0 = 2^39 */
-        r128_a64_mov_x_imm64(e, 16, 1ull << (R128_ZFX_BITS - 1));
-        r128_a64_dup_2d_x(e, 17, 16);
-        r128_a64_mov_x_imm64(e, 16, 1ull << R128_ZFX_BITS);
-        r128_a64_dup_2d_x(e, 18, 16);
+        /* the limits of a depth's upper half */
+        r128_a64_movi_4s_zero(e, 17);
+        r128_a64_movn_w_hi(e, 16, ~R128_ZFX_HI_MAX >> 16);
+        r128_a64_dup_4s_w(e, 18, 16);
     }
 
     if (dith_on) {
@@ -2475,37 +2479,22 @@ r128_a64_soa_fogf(r128_a64_emit_t *e)
 }
 
 /* Table-fog factor on 4 lanes (untextured, z_en only), in the
-   interpreter's integer steps. Per lane, pos = zc >> 27 with 0x1000
-   lowered to 0xfff (r128_zfx_fogpos) holds the entry i in [11:4] and
-   the sixteenths fr in [3:0]:
+   interpreter's integer steps. Per lane, pos, the upper 12 bits of the
+   limited depth (r128_zfx_fogpos), holds the entry i in [11:4] and the
+   sixteenths fr in [3:0]:
    f = ((T[i] * 16 + (T[i+1] - T[i]) * fr + 8) >> 4) / 255.0f
    (r128_fog_level), where T[256] is what the last entry is blended with.
    One halfword load per lane gets both entries, T[i] in the low byte.
-   URSHR adds the 8 as it shifts. zc is the raw fixed-point zline stored
-   at TFA/TFB by the Z block, clamped to [0, 1.0] in the same form as the
-   Z block's clamp (signed compare-mask AND for <= 0, BSL for > 1.0). The
-   lookup passes its index vector through TFA, which is free after the
-   reload. Out: f in v3. Scratch v15/v26/v31, x17/x25; v7 (zi) and v17
-   are not touched; v18 (1.0 2D splat) is read for the clamp. */
+   URSHR adds the 8 as it shifts. The Z block has limited the depth and
+   stored its upper half at TFA; the lookup passes its index vector
+   through that slot, which is free after the reload. Out: f in v3.
+   Scratch v15/v26/v31, x17/x25; v7 (zi) is not touched. */
 static void
 r128_a64_soa_tfogf(r128_a64_emit_t *e)
 {
-    r128_a64_ldr_q(e, 26, 31, R128_A64_SP_SOA_TFA);
-    r128_a64_ldr_q(e, 31, 31, R128_A64_SP_SOA_TFB);
-    r128_a64_cmgt0_s2d(e, 15, 26);
-    r128_a64_and_16b(e, 26, 26, 15); /* zc <= 0 -> 0          */
-    r128_a64_cmgt_s2d(e, 15, 26, 18);
-    r128_a64_bsl_16b(e, 15, 18, 26); /* zcA = zc > 1 ? 1     */
-    r128_a64_cmgt0_s2d(e, 26, 31);
-    r128_a64_and_16b(e, 31, 31, 26);
-    r128_a64_cmgt_s2d(e, 26, 31, 18);
-    r128_a64_bsl_16b(e, 26, 18, 31); /* zcB                  */
-    r128_a64_ushr_2d(e, 15, 15, R128_ZFX_BITS - 12);
-    r128_a64_ushr_2d(e, 26, 26, R128_ZFX_BITS - 12);
-    r128_a64_uzp1_4s(e, 3, 15, 26); /* 4S, 0..0x1000        */
-    r128_a64_ushr_4s(e, 15, 3, 12);
-    r128_a64_sub_4s(e, 3, 3, 15);  /* pos                  */
-    r128_a64_ushr_4s(e, 31, 3, 4); /* i                    */
+    r128_a64_ldr_q(e, 3, 31, R128_A64_SP_SOA_TFA);
+    r128_a64_ushr_4s(e, 3, 3, R128_ZFX_HI_SHIFT(12)); /* pos  */
+    r128_a64_ushr_4s(e, 31, 3, 4);                    /* i    */
     r128_a64_str_q(e, 31, 31, R128_A64_SP_SOA_TFA);
     r128_a64_movi_4s_imm8(e, 15, 15);
     r128_a64_and_16b(e, 3, 3, 15); /* fr                   */
@@ -3313,6 +3302,7 @@ r128_a64_soa_lp_z(r128_a64_soa_lp_t *l)
     r128_a64_emit_t            *e    = l->e;
     const rage128_draw_state_t *ds   = l->ds;
     int                         sten = l->sten, zquant = l->zquant;
+    int                         tfog = ds->fog_en && ds->fog_table_en;
 
     r128_a64_ins_elem_d(e, 7, 0, 0, 0);
     r128_a64_add_d(e, 26, 0, 2);
@@ -3323,40 +3313,17 @@ r128_a64_soa_lp_z(r128_a64_soa_lp_t *l)
     r128_a64_ins_elem_d(e, 15, 1, 26, 0);
     r128_a64_add_d(e, 0, 26, 2);
 
-    if (ds->fog_en && ds->fog_table_en) {
-        /* table fog: store the raw zline lanes before the quantize and
-           test consume v7/v15; the fog stage derives zc again with its
-           own clamp */
-        r128_a64_str_q(e, 7, 31, R128_A64_SP_SOA_TFA);
-        r128_a64_str_q(e, 15, 31, R128_A64_SP_SOA_TFB);
-    }
-
-    if (zquant) {
-        /* clamp (r128_zfx_clamp): <= 0 -> 0 with a signed compare-mask
-           AND, > 1.0 -> 1.0 with a BSL select */
-        r128_a64_cmgt0_s2d(e, 26, 7);
-        r128_a64_and_16b(e, 7, 7, 26);
-        r128_a64_cmgt0_s2d(e, 26, 15);
-        r128_a64_and_16b(e, 15, 15, 26);
-        r128_a64_cmgt_s2d(e, 26, 7, 18);
-        r128_a64_bsl_16b(e, 26, 18, 7); /* zcA */
-        r128_a64_cmgt_s2d(e, 31, 15, 18);
-        r128_a64_bsl_16b(e, 31, 18, 15); /* zcB */
-        /* zi = ((zc << n) - zc + 2^38) >> 39 (r128_zfx_quant; zmax is
-           2^n - 1, so the shift and subtract are zc * zmax) */
-        {
-            int zn = (ds->zmax == 0xffffu) ? 16 : 24;
-
-            r128_a64_shl_2d(e, 15, 26, zn);
-            r128_a64_sub_2d(e, 26, 15, 26);
-            r128_a64_add_2d(e, 26, 26, 17);
-            r128_a64_ushr_2d(e, 15, 26, R128_ZFX_BITS);
-            r128_a64_shl_2d(e, 7, 31, zn);
-            r128_a64_sub_2d(e, 31, 7, 31);
-            r128_a64_add_2d(e, 31, 31, 17);
-            r128_a64_ushr_2d(e, 7, 31, R128_ZFX_BITS);
-        }
-        r128_a64_uzp1_4s(e, 7, 15, 7); /* v7 = zi 4S */
+    if (zquant || tfog) {
+        /* The upper halves of the four depths, limited to the range of a
+           depth (R128_ZFX_HI_MAX). The vector loop's only place for that
+           limit; the scalar loop's is r128_a64_zfx_hi. */
+        r128_a64_uzp2_4s(e, 7, 7, 15);
+        r128_a64_smax_4s(e, 7, 7, 17);
+        r128_a64_smin_4s(e, 7, 7, 18);
+        if (tfog)
+            r128_a64_str_q(e, 7, 31, R128_A64_SP_SOA_TFA);
+        if (zquant) /* v7 = zi 4S (r128_zfx_quant) */
+            r128_a64_ushr_4s(e, 7, 7, R128_ZFX_HI_SHIFT((ds->zmax == 0xffffu) ? 16 : 24));
     }
 
     if (!sten && ds->zfn != 7) {

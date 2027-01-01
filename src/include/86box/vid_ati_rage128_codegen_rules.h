@@ -242,8 +242,8 @@ r128_jit_state_can(const rage128_draw_state_t *ds)
    the vector loop; the others keep the scalar loop. Textured states go
    through each backend's own textured gate instead. Table fog without
    the Z test keeps the scalar loop, since only the vector Z stage
-   saves the raw zline lanes that the vector fog stage clamps and
-   indexes. This also applies to stencil-only draws. */
+   saves the limited depth lanes that the vector fog stage indexes. This
+   also applies to stencil-only draws. */
 static inline int
 r128_jit_soa_can(const rage128_draw_state_t *ds)
 {
