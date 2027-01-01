@@ -1708,7 +1708,7 @@ eepro100_read4(eepro100_t *s, uint32_t addr)
         i8255x_log("addr=0x%02x val=0x%08x\n", addr, val);
         break;
     case SCBflash:
-        val = eepro100_read_eeprom(s);
+        val = (val & 0xffff) | ((uint32_t) eepro100_read_eeprom(s) << 16);
         i8255x_log("addr=0x%02x val=0x%08x\n", addr, val);
         break;
     case SCBCtrlMDI:

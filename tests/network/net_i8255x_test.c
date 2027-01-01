@@ -475,6 +475,17 @@ test_dump(void)
     stop();
 }
 
+static void
+test_flash_dword(void)
+{
+    start(&i82558b_onboard_device);
+    /* EEPROM control at 0Eh is the upper word of a dword at 0Ch. */
+    eepro100_write4(nic, SCBflash, (EEPROM_CS << 16) | 0x1234);
+    CHECK(eepro100_read2(nic, SCBeeprom) == (EEPROM_CS | EEPROM_DO));
+    CHECK(eepro100_read4(nic, SCBflash) == (((EEPROM_CS | EEPROM_DO) << 16) | 0x1234));
+    stop();
+}
+
 static uint16_t
 read_eeprom(uint8_t word)
 {
@@ -531,6 +542,7 @@ main(void)
     test_loopback();
     test_interrupt_masks();
     test_dump();
+    test_flash_dword();
     test_phy_identification(&i82557b_onboard_device, 0x01);
     test_phy_identification(&i82558b_onboard_device, 0x40);
 
