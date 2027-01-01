@@ -267,7 +267,7 @@ sound_in_start_input(void)
 
 /* What a GUS classic that only plays never calls. */
 // clang-format off
-void ad1848_filter_channel(void *priv, int channel, double *out_l, double *out_r) { abort(); }
+void ad1848_filter_channel(void *priv, int channel, double *out_l, double *out_r) { /* 0 dB */ }
 void ad1848_init(ad1848_t *ad1848, uint8_t type) { abort(); }
 void ad1848_line_gain(void *priv, double *l, double *r) { abort(); }
 uint8_t ad1848_read(uint16_t addr, void *priv) { abort(); }
@@ -2791,6 +2791,34 @@ interwave_effects(void)
     run_frames(200);
 }
 
+/* The InterWave's synthesizer goes into its codec where the AUX1 pins are,
+   when I17 bit 1 of the codec says so: with the bit clear a real UltraSound
+   PnP has nothing of it on its line output (86 dB down). */
+static void
+interwave_synth_switch(void)
+{
+    card_reset();
+    port_out(0x200, 0x08);
+    card_is_interwave();
+    reg8(0x19, 0x00);
+    /* through the codec's mixer this time, the output attenuation at 0 dB as
+       the InterWave's set-up fills it in */
+    gus->dac_direct              = 0;
+    iw_vols_5bits_master_gain[0] = 65536.0;
+    gus->ad1848.regs[25] = gus->ad1848.regs[27] = 0x00;
+
+    gus->ad1848.regs[17] = 0x02;
+    CHECK(level_of(0, 0x40, 0x400) > 1000);
+    gus->ad1848.regs[17] = 0x00;
+    CHECK(level_of(0, 0x40, 0x400) == 0);
+
+    gus->dac_direct      = 1;
+    gus->iw_bank_mask[0] = 0;
+    gus->type            = GUS_CLASSIC;
+    card_reset();
+    run_frames(200);
+}
+
 /* The InterWave's memory is four banks, which its DRAM configuration (52h
    bits 3-0) puts one after the other, each as long as the configuration
    names it; the address goes to the bank as it is. What a real UltraSound
@@ -3339,6 +3367,7 @@ main(void)
     interwave_ring();
     interwave_registers();
     interwave_effects();
+    interwave_synth_switch();
     interwave_memory();
     dac_holds();
     beyond_the_count();

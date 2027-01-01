@@ -4212,6 +4212,11 @@ gus_get_buffer(int32_t *buffer, uint16_t len, void *priv)
                5 dB above a real GUS's for the same voice. */
             temp_l = (double) gus->buffer[0][c >> 1] / 4.0;
             temp_r = (double) gus->buffer[1][c >> 1] / 4.0;
+            /* The synthesizer goes into the codec's mixer where the AUX1
+               pins are, when I17 bit 1 says so: with the bit clear a real
+               UltraSound PnP has nothing of it on its line output. */
+            if (!(gus->ad1848.regs[17] & 0x02))
+                temp_l = temp_r = 0.0;
             ad1848_filter_channel(&gus->ad1848, AD1848_AUX1, &temp_l, &temp_r);
             gus_iw_output(gus, GUS_TONE_GF1, &temp_l, &temp_r);
             /* Mixer Control bit 1 controls audio ouput for all sources on InterWave */
