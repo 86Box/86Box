@@ -98,9 +98,65 @@ test_copy(void)
     CHECK(!dst->line[0][0] && !dst->line[15][15] && dst->line[0][16] == 0x12345678);
 }
 
+static uint32_t
+word_remap(UNUSED(svga_t *svga), uint32_t addr)
+{
+    return addr << 1;
+}
+
+/* Expanded 8-dot text: the background column comes from each cell's own attribute. */
+static void
+test_text_cells(void)
+{
+    static uint32_t    pixels[600][801], lines[400][640];
+    static uint8_t     vram[0x10000];
+    static bitmap_t    src, dst;
+    static neomagic_t  dev;
+    svga_t            *s = &dev.svga;
+
+    for (int y = 0; y < 400; y++)
+        src.line[y] = lines[y];
+    for (int y = 0; y < 600; y++)
+        dst.line[y] = pixels[y];
+    s->priv              = &dev;
+    s->vram              = vram;
+    s->vram_display_mask = 0xffff;
+    s->remap_func        = word_remap;
+    s->rowoffset         = 40;
+    s->crtc[9]           = 15;
+    s->attrregs[0x10]    = 0x0c;
+    for (int c = 0; c < 16; c++) {
+        s->egapal[c]  = c;
+        s->pallook[c] = 0x100 + c;
+    }
+    /* Row 1: a letter on blue in column 2 and a full block on green in column 3. */
+    vram[(80 + 2) * 8]     = 'B';
+    vram[(80 + 2) * 8 + 1] = 0x17;
+    vram[(80 + 3) * 8]     = 0xdb;
+    vram[(80 + 3) * 8 + 1] = 0x27;
+    for (int x = 0; x < 16; x++)
+        lines[20][16 + x] = (x == 6 || x == 7) ? 0x101 : 0x107;
+    /* The same two cells in 40 columns. */
+    for (int x = 0; x < 32; x++)
+        lines[20][32 + x] = (x >= 12 && x < 16) ? 0x101 : 0x107;
+    dev.panel_scaling = 1;
+    dev.gr[0x20]      = 2;
+
+    s->seqregs[1] = 1;
+    neomagic_panel_copy(s, &src, &dst, 0, 0, 640, 400, 800, 600);
+    for (int x = 0; x < 10; x++)
+        CHECK(pixels[30][20 + x] == (x < 7 ? 0x107 : 0x101) && pixels[30][30 + x] == (x < 9 ? 0x107 : 0x102));
+    /* 40 columns: the same cells with every dot doubled, the background dot too. */
+    s->seqregs[1] = 9;
+    neomagic_panel_copy(s, &src, &dst, 0, 0, 640, 400, 800, 600);
+    for (int x = 0; x < 20; x++)
+        CHECK(pixels[30][40 + x] == (x < 14 ? 0x107 : 0x101) && pixels[30][60 + x] == (x < 18 ? 0x107 : 0x102));
+}
+
 int
 main(void)
 {
+    test_text_cells();
     for (int id = 0; id < 8; id++) {
         dstn_t *panel = neomagic_dstn_create(id);
         CHECK(!!panel == (id == 1 || id == 3 || id == 4 || id == 7));
