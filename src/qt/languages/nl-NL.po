@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-28 11:17+0000\n"
+"PO-Revision-Date: 2027-01-01 14:37+0000\n"
 "Last-Translator: sharkbyte16 <mjacobs74@protonmail.com>\n"
 "Language-Team: Dutch <https://weblate.86box.net/projects/86box/86box/nl/>\n"
 "Language: nl-NL\n"
@@ -261,7 +261,7 @@ msgid "%1 (%L2 fields/s)"
 msgstr "%1 (%L2 velden/s)"
 
 msgid "%1 (%L2 MHz)"
-msgstr ""
+msgstr "%1 (%L2 MHz)"
 
 msgid "Images"
 msgstr "Afbeeldingen"
@@ -498,7 +498,7 @@ msgid "Sound Gain"
 msgstr "Geluidsversterking"
 
 msgid "%1 dB"
-msgstr ""
+msgstr "%1 dB"
 
 msgid "New Image"
 msgstr "Nieuwe schijfkopie"
@@ -884,7 +884,7 @@ msgid "Floppy disk controller"
 msgstr "Diskettecontroller"
 
 msgid "U 8272 D C08 (4 and 8 MHz)"
-msgstr ""
+msgstr "U 8272 D C08 (4 en 8 MHz)"
 
 msgid "CD-ROM controller:"
 msgstr "Cd-rom-controller:"
@@ -944,7 +944,7 @@ msgid "Quaternary IDE controller"
 msgstr "Quaternaire IDE-controller"
 
 msgid "80-conductor cable"
-msgstr ""
+msgstr "80-conductor-kabel"
 
 msgid "Hard disk controllers"
 msgstr "Harde schijfcontrollers"
@@ -1013,7 +1013,7 @@ msgid "Onboard S3 86C928 (1 MB, An/U8W)"
 msgstr "Geïntegreerde S3 86C928 (1 MB, An/U8W)"
 
 msgid "Onboard Cirrus Logic GD5430 window accelerator"
-msgstr ""
+msgstr "Geïntegreerde Cirrus Logic GD5430 Window Accelerator"
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
 msgstr "WSN-V MPEG-kaart (MELCO MBO-D, S3 Scenic/MX2)"
@@ -1261,16 +1261,16 @@ msgid "Tape images"
 msgstr "Bandkopieën"
 
 msgid "Drive model"
-msgstr ""
+msgstr "Stationmodel"
 
 msgid "Cartridge image"
-msgstr ""
+msgstr "Cartridge-schijfkopie"
 
 msgid "Cartridge capacity"
-msgstr ""
+msgstr "Cartridge-capaciteit"
 
 msgid "Write protect"
-msgstr ""
+msgstr "Beveilig tegen schrijven"
 
 msgid "Image %1"
 msgstr "Schijfkopie %1"
@@ -1972,7 +1972,7 @@ msgid "CPU mode"
 msgstr "CPU-modus"
 
 msgid "V (V30-8 MHz equivalent)"
-msgstr ""
+msgstr "V (equivalent aan V30 op 8 MHz)"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 SASI-interface"
@@ -2038,7 +2038,7 @@ msgid "Sound BIOS at CC000H (SW2)"
 msgstr "Geluids-BIOS op CC000H (SW2)"
 
 msgid "CD audio cabled to line-in"
-msgstr ""
+msgstr "CD-audiokabel naar lijn in"
 
 msgid "Port base"
 msgstr "Poortbasisadres"
@@ -2047,34 +2047,34 @@ msgid "Interrupt level"
 msgstr "Interruptniveau"
 
 msgid "I/O address jumper value (2C2)"
-msgstr ""
+msgstr "I/O-adres-jumperwaarde (2C2)"
 
 msgid "Interrupt level (1L1)"
-msgstr ""
+msgstr "Interruptniveau (1L1)"
 
 msgid "16-foot stop"
-msgstr ""
+msgstr "16-voetstop"
 
 msgid "8-foot stop"
-msgstr ""
+msgstr "8-voetstop"
 
 msgid "4-foot stop"
-msgstr ""
+msgstr "4-voetstop"
 
 msgid "2-foot stop"
-msgstr ""
+msgstr "2-voetstop"
 
 msgid "Channels 1–2 left trim"
-msgstr ""
+msgstr "Linker trim voor kanalen 1–2"
 
 msgid "Channels 1–2 right trim"
-msgstr ""
+msgstr "Rechter trim voor kanalen 1–2"
 
 msgid "Use onboard mono speaker"
-msgstr ""
+msgstr "Geïntegreerde monoluidspreker gebruiken"
 
 msgid "Onboard speaker volume"
-msgstr ""
+msgstr "Volume van de geïntegreerde luidspreker"
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8 koppen)"
@@ -2125,28 +2125,31 @@ msgid "Car&tridge %1: %2"
 msgstr "Car&tridge %1: %2"
 
 msgid "Cartridge %1 (%2): %3"
-msgstr ""
+msgstr "Cartridge %1 (%2): %3"
 
 msgid "Car&tridge %1 (%2): %3"
-msgstr ""
+msgstr "Car&tridge %1 (%2): %3"
 
 msgid "Cartridge images"
 msgstr "Cartridge-schijfkopieën"
 
 msgid "Select cartridge image"
-msgstr ""
+msgstr "Cartridge-schijfkopie selecteren"
 
 msgid "Hard Disk ROM"
-msgstr ""
+msgstr "Hardeschijf-ROM"
 
 msgid "Video Titler ROM"
-msgstr ""
+msgstr "Ondertitelings-ROM"
 
 msgid "Unable to load cartridge"
-msgstr ""
+msgstr "Kan cartridge niet laden"
 
 msgid "The cartridge image could not be loaded. Check the file format, ROM checksum, or the matching ROM files are in the same folder."
 msgstr ""
+"De cartridge-schijkopie kon niet geladen worden. Controleer het "
+"bestandsformaat, de ROM-controlesom en dat de overeenkomende ROM-bestanden "
+"in de zelfde map staan."
 
 msgid "Resume execution"
 msgstr "Hervat uitvoering"
@@ -2988,10 +2991,10 @@ msgid "GiB"
 msgstr "GiB"
 
 msgid "%1 KiB"
-msgstr ""
+msgstr "%1 KiB"
 
 msgid "%1 MiB"
-msgstr ""
+msgstr "%1 MiB"
 
 msgid "Adapter 1"
 msgstr "Adapter 1"
@@ -3186,7 +3189,7 @@ msgid "BIOS Revision"
 msgstr "BIOS-Revisie"
 
 msgid "Tekram DC-390F BIOS 3.23 (incl. 0 sec delay option)"
-msgstr ""
+msgstr "Tekram DC-390F BIOS 3.23 (incl. optie voor 0 seonde vertraging)"
 
 msgid "BIOS Version"
 msgstr "BIOS-versie"
@@ -3249,7 +3252,7 @@ msgid "Map E8000-EFFFF as UMB"
 msgstr "Geheugenadres E8000-EFFFF toewijzen aan UMB"
 
 msgid "JS9 Jumper (JIM)"
-msgstr "JS9 Jumper (JIM)"
+msgstr "JS9-jumper (JIM)"
 
 msgid "MIDI Output Device"
 msgstr "MIDI-uitgangsapparaat"
@@ -3390,7 +3393,7 @@ msgid "Receive MIDI input"
 msgstr "MIDI-ingang ontvangen"
 
 msgid "Add loopback noise for diagnostics"
-msgstr ""
+msgstr "Voeg voor diagnose loopback-ruis toe"
 
 msgid "Low DMA"
 msgstr "Lage DMA"
@@ -3483,13 +3486,13 @@ msgid "Memory size"
 msgstr "Geheugengrootte"
 
 msgid "Delay memory size"
-msgstr ""
+msgstr "Grootte van het vertragingsgeheugen"
 
 msgid "64K x 4 (16K words)"
-msgstr ""
+msgstr "64 kB x 4 (16 kB woorden)"
 
 msgid "256K x 4 (64K words)"
-msgstr ""
+msgstr "256 kB x 4 (64 kB woorden)"
 
 msgid "EMU8000 Address"
 msgstr "EMU8000 Adres"
@@ -3510,10 +3513,10 @@ msgid "Display type"
 msgstr "Scherm type"
 
 msgid "Composite (TV)"
-msgstr ""
+msgstr "Composiet (TV)"
 
 msgid "RGB (Monitor)"
-msgstr ""
+msgstr "RGB (Monitor)"
 
 msgid "Composite type"
 msgstr "Composite type"
@@ -3534,22 +3537,22 @@ msgid "Monitor type"
 msgstr "Type monitor"
 
 msgid "Full Page Pivot (48 kHz)"
-msgstr ""
+msgstr "Volledige paginawisseling (48 kHz)"
 
 msgid "PrecisionColor Pivot (Multi-frequency)"
-msgstr ""
+msgstr "PrecisionColor-paginawisseling (meerdere frequenties)"
 
 msgid "Landscape-only (Multi-frequency)"
-msgstr ""
+msgstr "Alleen liggend (meerdere frequenties)"
 
 msgid "Pivot orientation"
-msgstr ""
+msgstr "Draaioriëntatie"
 
 msgid "Landscape"
-msgstr ""
+msgstr "Liggend"
 
 msgid "Portrait"
-msgstr ""
+msgstr "Staand"
 
 msgid "Character set"
 msgstr "Tekenset"
@@ -4727,7 +4730,7 @@ msgid "Gothic font"
 msgstr "Gothic-lettertype"
 
 msgid "Font files"
-msgstr ""
+msgstr "Lettertypebestanden"
 
 msgid "ESC/P (Japanese)"
 msgstr "ESC/P (Japans)"
@@ -4925,7 +4928,7 @@ msgid "Unlimited capacity"
 msgstr "Ongelimiteerde capaciteit"
 
 msgid "CD speed:"
-msgstr "Cdsnelheid:"
+msgstr "CD-snelheid:"
 
 msgid "DVD speed:"
 msgstr "Dvdsnelheid:"
@@ -6000,10 +6003,10 @@ msgid "Disable APIC"
 msgstr "APIC uitschakelen"
 
 msgid "Expose BIOS MP tables"
-msgstr ""
+msgstr "BIOS-MP-tabellen beschikbaar stellen"
 
 msgid "Enable uniprocessor APIC probe mode"
-msgstr ""
+msgstr "Uniprocessor-APIC-detectiemodus inschakelen"
 
 msgid "Base memory"
 msgstr "Basisgeheugen"
@@ -6015,31 +6018,31 @@ msgid "Clock 2"
 msgstr "Klok 2"
 
 msgid "Oscillator crystal"
-msgstr ""
+msgstr "Kristaloscillator"
 
 msgid "16 MHz (stock)"
-msgstr ""
+msgstr "16 MHz (standaard)"
 
 msgid "20 MHz (stock)"
-msgstr ""
+msgstr "20 MHz (standaard)"
 
 msgid "Custom/modified"
-msgstr ""
+msgstr "Aangepast/gewijzigd"
 
 msgid "Drive busy time after a command"
-msgstr ""
+msgstr "Bezettingsduur van het station na een opdracht"
 
 msgid "Instant (not faithful)"
-msgstr ""
+msgstr "Direct (niet hardwaregetrouw)"
 
 msgid "750 ms (measured)"
-msgstr ""
+msgstr "750 ms (gemeten)"
 
 msgid "Drive settle time after SRST"
-msgstr ""
+msgstr "Wachttijd van het station na SRST"
 
 msgid "2.5 s (measured)"
-msgstr ""
+msgstr "2,5 s (gemeten)"
 
 msgid "Chain address"
 msgstr "Koppelingsadres"
@@ -6057,10 +6060,10 @@ msgid "Unit 3"
 msgstr "Eenheid 3"
 
 msgid "Unit 7"
-msgstr ""
+msgstr "Eenheid 7"
 
 msgid "7Fh (PC Convertible default)"
-msgstr ""
+msgstr "7Fh (PC-Convertible standaard)"
 
 msgid "Power-off delay (ms)"
 msgstr "Uitschakelvertraging (ms)"
@@ -6120,7 +6123,7 @@ msgid "DMA 2 (Fixed IRQ 6)"
 msgstr "DMA 2 (vaste IRQ 6)"
 
 msgid "Enable Autoboot"
-msgstr ""
+msgstr "Autoboot inschakelen"
 
 msgid "1.2MB Spindle Speed"
 msgstr "Toerental van de 1,2MB-disketteaandrijving"
@@ -6569,10 +6572,10 @@ msgid "B (Font 24)"
 msgstr "B (lettertype 24)"
 
 msgid "Async adapter (COM1)"
-msgstr ""
+msgstr "Asynchrone adapter (COM1)"
 
 msgid "Async adapter (COM2)"
-msgstr ""
+msgstr "Asynchrone adapter (COM2)"
 
 msgid "EISA slot"
 msgstr "EISA-slot"
@@ -6629,16 +6632,16 @@ msgid "Enable SCSI BIOS"
 msgstr "SCSI-BIOS inschakelen"
 
 msgid "AHA-274xT (twin channel)"
-msgstr ""
+msgstr "AHA-274xT (tweekanaals)"
 
 msgid "AHA-2744W (Wide, differential)"
-msgstr ""
+msgstr "AHA-2744W (Wide, differentieel)"
 
 msgid "AHA-3950U2B (Channel B Narrow SE)"
-msgstr ""
+msgstr "AHA-3950U2B (kanaal B, Narrow SE)"
 
 msgid "AHA-3950U2D (Dual Wide LVD)"
-msgstr ""
+msgstr "AHA-3950U2D (dubbel Wide LVD)"
 
 msgid "Daughter card address"
 msgstr "Adres van dochterkaart"
@@ -6671,16 +6674,16 @@ msgid "Mix rear channels into the stereo output"
 msgstr "Achterkanalen mengen met de stereo-uitvoer"
 
 msgid "CD audio input level"
-msgstr ""
+msgstr "CD-audio-ingangsniveau"
 
 msgid "Game port"
 msgstr "Gamepoort"
 
 msgid "Port 1 Address"
-msgstr ""
+msgstr "Adres van poort 1"
 
 msgid "Port 2 Address"
-msgstr ""
+msgstr "Adres van poort 2"
 
 msgid "Write diagnostic log"
 msgstr "Diagnoselog schrijven"
@@ -6874,10 +6877,10 @@ msgid "Video input decoder"
 msgstr "Video-ingangsdecoder"
 
 msgid "Graphics card and timing"
-msgstr ""
+msgstr "Grafische kaart en timing"
 
 msgid "Enable RISC dynamic recompiler"
-msgstr ""
+msgstr "Schakel dynamische RISC-recompiler in"
 
 msgid "Model shared VRAM timing"
 msgstr "Gedeelde VRAM-timing modelleren"
@@ -6886,28 +6889,28 @@ msgid "Model native RISC cache timing"
 msgstr "Native RISC-cachetiming modelleren"
 
 msgid "Mathematical perspective correction"
-msgstr ""
+msgstr "Wiskundige perspectiefcorrectie"
 
 msgid "Allow unaligned DMA data addresses"
-msgstr ""
+msgstr "Niet-uitgelijnde DMA-gegevensadressen toestaan"
 
 msgid "Keep DMA enabled across card soft reset"
 msgstr "DMA ingeschakeld houden na een zachte reset van de kaart"
 
 msgid "Accept legacy zero DMA list terminator"
-msgstr ""
+msgstr "Oude nulterminator voor DMA-lijsten accepteren"
 
 msgid "Allow STEP Z clear in triangle mode"
-msgstr ""
+msgstr "STEP Z wissen in driehoeksmodus toestaan"
 
 msgid "Allow unaligned native control register access"
-msgstr ""
+msgstr "Niet-uitgelijnde toegang tot native controlregisters toestaan"
 
 msgid "Allow packed RGB palette reads"
 msgstr "Lezen van packed-RGB-paletten toestaan"
 
 msgid "Allow one depth step in read-only multiplicative passes"
-msgstr ""
+msgstr "Eén dieptestap toestaan in alleen-lezen vermenigvuldigingspasses"
 
 msgid "Enable VPX 3225D video pixel decoder"
 msgstr "VPX 3225D-videopixeldecoder inschakelen"
@@ -7295,22 +7298,52 @@ msgid "SCSI IRQ"
 msgstr "SCSI-IRQ"
 
 msgid "Drive type"
-msgstr ""
+msgstr "Stationstype"
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
 msgstr ""
+"SASI-schijf %u kon niet worden gekoppeld:\n"
+"%s\n"
+"\n"
+"De Mindset vereist een schijfkopie met sectoren van 512 bytes."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
 msgstr ""
+"SASI-schijf %u kon niet worden gekoppeld:\n"
+"%s\n"
+"\n"
+"De geselecteerde instelling voor het stationstype is ongeldig. De schijf is "
+"niet geïnstalleerd."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
 msgstr ""
+"SASI-schijf %u kon niet worden gekoppeld:\n"
+"%s\n"
+"\n"
+"Alle stations delen dezelfde jumpers en moeten daarom dezelfde "
+"cartridgegeometrie gebruiken. Deze schijf heeft de geometrie %u/%u/%u, maar "
+"%s heeft de geometrie %u/%u/%u. Er zijn geen stations geïnstalleerd."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
 msgstr ""
+"SASI-schijf %u kon niet worden gekoppeld:\n"
+"%s\n"
+"\n"
+"De geconfigureerde geometrie %u/%u/%u komt niet overeen met de instelling "
+"voor het stationstype (%u/%u/%u). De schijf is niet geïnstalleerd."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
 msgstr ""
+"SASI-schijf %u kon niet worden gekoppeld:\n"
+"%s\n"
+"\n"
+"De geconfigureerde geometrie %u/%u/%u komt niet overeen met een van de "
+"ondersteunde stationstypen. De schijf is niet geïnstalleerd."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
 msgstr ""
+"SASI-schijf %u kon niet worden gekoppeld:\n"
+"%s\n"
+"\n"
+"De geconfigureerde geometrie %u/%u/%u komt niet overeen met stationstype %u "
+"(%u/%u/%u). De schijf is niet geïnstalleerd."
