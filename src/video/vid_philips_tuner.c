@@ -116,6 +116,7 @@ philips_tuner_receives(const philips_tuner_t *tuner, const philips_tuner_station
 {
     switch (tuner->model) {
         case PHILIPS_TUNER_FI1216:
+        case PHILIPS_TUNER_FM1216:
             return station->system == TUNER_SYSTEM_BG || station->system == TUNER_SYSTEM_DK;
         case PHILIPS_TUNER_FM1236:
         case PHILIPS_TUNER_FI1236:
@@ -196,6 +197,14 @@ philips_tuner_band(const philips_tuner_t *tuner)
 /* FM radio IF. */
 #define TUNER_FM_IF_HZ 10700000
 
+/* FMxxxx tuners have the FM IF and demodulator, selected by port P2;
+   FIxxxx tuners are TV-only and P2 is a plain output. */
+static bool
+philips_tuner_model_has_fm(philips_tuner_model_t model)
+{
+    return model == PHILIPS_TUNER_FM1216 || model == PHILIPS_TUNER_FM1236;
+}
+
 /* FM mode: port P2 set. The generic tuner also stands for the multi-standard
    FI1216MF ("Philips SECAM" in the Bt8xx drivers' tuner tables), whose P0-P2
    pick the sound system and keep P2 set for TV too (BtWDM: A5h on SECAM-D).
@@ -207,7 +216,9 @@ philips_tuner_radio(const philips_tuner_t *tuner)
 {
     if (!tuner->radio_rx || !(tuner->ports & 0x04))
         return false;
-    return (tuner->model != PHILIPS_TUNER_AUTO) || !(tuner->control & 0x02);
+    if (tuner->model == PHILIPS_TUNER_AUTO)
+        return !(tuner->control & 0x02);
+    return philips_tuner_model_has_fm(tuner->model);
 }
 
 static int
@@ -461,7 +472,7 @@ philips_tuner_init(void *bus, uint8_t addr, philips_tuner_model_t model, video_i
     tuner->addr   = addr;
     tuner->model  = model;
     tuner->source = source;
-    if (model == PHILIPS_TUNER_FM1236 || fm_radio)
+    if (philips_tuner_model_has_fm(model) || (model == PHILIPS_TUNER_AUTO && fm_radio))
         tuner->radio_rx = fm_radio_receiver_create();
     philips_tuner_reset(tuner);
     i2c_sethandler(bus, addr, 1, philips_tuner_start, philips_tuner_read,

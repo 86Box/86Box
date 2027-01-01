@@ -2059,6 +2059,10 @@ static void *
 bt_init(const device_t *info)
 {
     bt848_t *dev = calloc(1, sizeof(bt848_t));
+    int      tuner_model = device_get_config_int("tuner");
+
+    if (tuner_model < PHILIPS_TUNER_AUTO || tuner_model > PHILIPS_TUNER_FM1216)
+        tuner_model = PHILIPS_TUNER_AUTO;
 
     dev->type       = info->local;
     dev->video.dev  = dev;
@@ -2104,7 +2108,8 @@ bt_init(const device_t *info)
         dev->eeprom_data[0xff] = 0xbd;
     }
     dev->eeprom = i2c_eeprom_init(bus, BT_EEPROM_ADDR, dev->eeprom_data, sizeof(dev->eeprom_data), 1);
-    dev->tuner  = philips_tuner_init(bus, BT_TUNER_ADDR, PHILIPS_TUNER_AUTO, dev->input.consumer, dev->fm_radio);
+    dev->tuner  = philips_tuner_init(bus, BT_TUNER_ADDR, (philips_tuner_model_t) tuner_model,
+                                     dev->input.consumer, dev->fm_radio);
 
     mem_mapping_add(&dev->mmio[0], 0, 0, bt_mmio0_readb, bt_mmio0_readw, bt_mmio0_readl,
                     bt_mmio0_writeb, bt_mmio0_writew, bt_mmio0_writel, NULL, MEM_MAPPING_EXTERNAL, dev);
@@ -2149,6 +2154,24 @@ bt_close(void *priv)
 static const device_config_t bt_config[] = {
     // clang-format off
     {
+        .name           = "tuner",
+        .description    = "Tuner",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = PHILIPS_TUNER_AUTO,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Automatic",                    .value = PHILIPS_TUNER_AUTO   },
+            { .description = "Philips FI1216 (TV only)",     .value = PHILIPS_TUNER_FI1216 },
+            { .description = "Philips FM1216 (TV + FM)",     .value = PHILIPS_TUNER_FM1216 },
+            { .description = "Philips FM1236 (TV + FM)",     .value = PHILIPS_TUNER_FM1236 },
+            { .description = "Philips FI1236 (TV only)",     .value = PHILIPS_TUNER_FI1236 },
+            { .description = ""                                                           }
+        },
+        .bios           = { { 0 } }
+    },
+    {
         .name           = "fm_radio",
         .description    = "FM radio",
         .type           = CONFIG_BINARY,
@@ -2178,6 +2201,24 @@ static const device_config_t bt878_config[] = {
             { .description = "AVerMedia AVerTV GO", .value = BT_BOARD_AVERTV  },
             { .description = "Pinnacle PCTV",       .value = BT_BOARD_PINNACLE },
             { .description = ""                                               }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "tuner",
+        .description    = "Tuner",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = PHILIPS_TUNER_AUTO,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Automatic",                    .value = PHILIPS_TUNER_AUTO   },
+            { .description = "Philips FI1216 (TV only)",     .value = PHILIPS_TUNER_FI1216 },
+            { .description = "Philips FM1216 (TV + FM)",     .value = PHILIPS_TUNER_FM1216 },
+            { .description = "Philips FM1236 (TV + FM)",     .value = PHILIPS_TUNER_FM1236 },
+            { .description = "Philips FI1236 (TV only)",     .value = PHILIPS_TUNER_FI1236 },
+            { .description = ""                                                           }
         },
         .bios           = { { 0 } }
     },
