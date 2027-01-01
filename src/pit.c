@@ -1069,7 +1069,7 @@ ctr_next_edges_raw(const pit_t *dev, const ctr_t *ctr, int rising_only)
 
     /* Fast path: Mode 0 binary load pending (16 kHz PC speaker PWM). */
     if (ctr->latch && !ctr->bcd && (ctr->clock_div <= 1) && (ctr->m == 0) &&
-        (ctr->state == 0) && ctr->gate && !(rising_only && ctr->out)) {
+        !ctr->s1_det && ctr->gate && !(rising_only && ctr->out)) {
         const uint64_t l = ctr->l ? (uint64_t) ctr->l : 0x10000ULL;
         const uint64_t e = ((l + 2ULL) << 1) - (uint64_t) ctr->clock;
         return e + (uint64_t) (ctr->clock != base_clk);
@@ -1151,7 +1151,7 @@ ctr_update_next_out_edge(pit_t *dev, int idx)
                 const int l = ctr->l ? (int) ctr->l : 0x10000;
                 if (ctr->count == l)
                     ctr->fast_mode = PIT_FAST_XT_REFRESH;
-            } else if (!rising_only && ctr->latch && (ctr->m == 0) && (ctr->state == 0))
+            } else if (!rising_only && ctr->latch && (ctr->m == 0) && !ctr->s1_det)
                 ctr->fast_mode = PIT_FAST_MODE0_LOAD;
         }
     }
