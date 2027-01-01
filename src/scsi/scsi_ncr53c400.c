@@ -64,6 +64,7 @@ typedef struct ncr53c400_t {
     mem_mapping_t mapping;
     ncr_t   ncr;
     uint8_t buffer[128];
+    uint8_t fill[128];
     uint8_t int_ram[0x40];
     uint8_t ext_ram[0x600];
 
@@ -86,6 +87,7 @@ typedef struct ncr53c400_t {
     uint8_t pos_regs[8];
 
     pc_timer_t timer;
+    pc_timer_t resel_timer;
 } ncr53c400_t;
 
 #ifdef ENABLE_NCR53C400_LOG
@@ -122,6 +124,29 @@ ncr53c400_irq_enable(void *priv, void *ext_priv, int state)
             ncr5380_irq(ncr, state);
     }
     return 1;
+}
+
+/* A target has disconnected: reselect after a delay that stands for its seek. */
+static void
+ncr53c400_disconnected(void *priv)
+{
+    ncr53c400_t *ncr400 = (ncr53c400_t *) priv;
+
+    if (!timer_is_enabled(&ncr400->resel_timer))
+        timer_on_auto(&ncr400->resel_timer, 1000.0);
+}
+
+static void
+ncr53c400_resel_callback(void *priv)
+{
+    ncr53c400_t *ncr400 = (ncr53c400_t *) priv;
+    ncr_t       *ncr    = &ncr400->ncr;
+    int          ret    = scsi_bus_reselect(&ncr->scsibus);
+
+    if (ret > 0)
+        ncr5380_sel_check(ncr);
+    if (ret >= 0)
+        timer_on_auto(&ncr400->resel_timer, 100.0);
 }
 
 static void
@@ -185,12 +210,13 @@ ncr53c400_write(uint32_t addr, uint8_t val, void *priv)
                 break;
 
             case 0x3900:
-                if (!(ncr400->status_ctrl & CTRL_DATA_DIR) && (ncr400->buffer_host_pos < MIN(128, dev->buffer_length))) {
+                if (!(ncr400->status_ctrl & CTRL_DATA_DIR) && (ncr400->buffer_host_pos < 128)) {
                     ncr400->buffer[ncr400->buffer_host_pos++] = val;
 
                     ncr53c400_log("Write host pos=%i, val=%02x.\n", ncr400->buffer_host_pos, val);
 
-                    if (ncr400->buffer_host_pos == MIN(128, dev->buffer_length)) {
+                    /* The chip cannot know the transfer is shorter: it sends only a full buffer. */
+                    if (ncr400->buffer_host_pos == 128) {
                         ncr400->status_ctrl |= STATUS_BUFFER_NOT_READY;
                         ncr400->busy = 1;
                         if (period >= min_period)
@@ -209,17 +235,36 @@ ncr53c400_write(uint32_t addr, uint8_t val, void *priv)
                     case 0x3980: /* Control */
                         old_reset = ncr400->reset;
                         ncr400->reset = val & 0x80;
-                        if ((old_reset ^ ncr400->reset) & 0x80) { /*Reset bit of the 53c400*/
-                            ncr5380_reset(ncr);
-                            ncr53c400_irq_enable(ncr, ncr400, 1);
-                            ncr->isr |= STATUS_INT;
+                        if (ncr400->reset && !old_reset) {
+                            /* Clears the chip's own registers. The SCSI bus is not reset, so a
+                               command in progress and disconnected targets survive. */
+                            timer_stop(&ncr400->timer);
+                            ncr->output_data = 0;
+                            ncr->mode        = 0;
+                            ncr->tcr         = 0;
+                            ncr->icr         = 0;
+                            ncr400->status_ctrl &= ~(0x78 | STATUS_BUFFER_NOT_READY);
+                            ncr400->buffer_host_pos    = 128;
+                            ncr400->block_count        = 0;
+                            ncr400->block_count_loaded = 0;
+                            ncr400->busy               = 0;
+                            scsi_bus->tx_mode          = PIO_TX_BUS;
+                            if (ncr400->type == ROM_T130B) {
+                                /* Trantor's Windows driver takes the card as present only if
+                                   the status then reads exactly 80h: no interrupt pending. */
+                                ncr53c400_irq_enable(ncr, ncr400, 0);
+                                ncr->isr &= ~STATUS_INT;
+                            } else {
+                                ncr53c400_irq_enable(ncr, ncr400, 1);
+                                ncr->isr |= STATUS_INT;
+                            }
                             ncr53c400_log("NCR53c400 reset.\n");
                             break;
                         }
 
                         ncr53c400_log("NCR 53c400 control=%02x, control before=%02x, mode=%02x.\n", val, ncr400->status_ctrl, ncr->mode);
                         if ((val & CTRL_DATA_DIR) && !(ncr400->status_ctrl & CTRL_DATA_DIR)) {
-                            ncr400->buffer_host_pos = MIN(128, dev->buffer_length);
+                            ncr400->buffer_host_pos = 0;
                             ncr400->status_ctrl |= STATUS_BUFFER_NOT_READY;
                         } else if (!(val & CTRL_DATA_DIR) && (ncr400->status_ctrl & CTRL_DATA_DIR)) {
                             ncr400->buffer_host_pos = 0;
@@ -229,10 +274,13 @@ ncr53c400_write(uint32_t addr, uint8_t val, void *priv)
                         ncr400->status_ctrl = (ncr400->status_ctrl & 0x87) | (val & 0x78);
 
                         ncr53c400_log("Actual control status bit=%02x, reset=%d, val=%02x.\n", ncr400->status_ctrl, ncr400->reset, val);
-                        if ((val & 0x10) && !(old_ctrl & 0x10))
-                            ncr53c400_irq_enable(ncr, ncr400, 1);
-                        else if (!(val & 0x10) && (old_ctrl & 0x10))
-                            ncr53c400_irq_enable(ncr, ncr400, 0);
+                        /* The line is the gate AND the 53C80 interrupt: opening the gate
+                           passes one already pending, and closing it leaves that pending. */
+                        if ((val & 0x10) && !(old_ctrl & 0x10)) {
+                            if (ncr->irq_state)
+                                ncr5380_irq(ncr, 1);
+                        } else if (!(val & 0x10) && (old_ctrl & 0x10))
+                            ncr5380_irq(ncr, 0);
                         break;
 
                     case 0x3981: /* block counter register */
@@ -241,14 +289,13 @@ ncr53c400_write(uint32_t addr, uint8_t val, void *priv)
                         ncr400->block_count_loaded = 1;
 
                         if (ncr400->status_ctrl & CTRL_DATA_DIR) {
-                            ncr400->buffer_host_pos = MIN(128, dev->buffer_length);
+                            ncr400->buffer_host_pos = 0;
                             ncr400->status_ctrl |= STATUS_BUFFER_NOT_READY;
                         } else {
                             ncr400->buffer_host_pos = 0;
                             ncr400->status_ctrl &= ~STATUS_BUFFER_NOT_READY;
                         }
                         if ((ncr->mode & MODE_DMA) && (dev->buffer_length > 0)) {
-                            memset(ncr400->buffer, 0, MIN(128, dev->buffer_length));
                             timer_stop(&ncr400->timer);
                             timer_on_auto(&ncr400->timer, 10.0);
                             ncr53c400_log("DMA timer on=%02x, callback=%lf, scsi buflen=%d, waitdata=%d, waitcomplete=%d, clearreq=%d, p=%lf enabled=%d.\n",
@@ -328,15 +375,20 @@ ncr53c400_read(uint32_t addr, void *priv)
                 break;
 
             case 0x3900:
-                if ((ncr400->buffer_host_pos >= MIN(128, dev->buffer_length)) || (!(ncr400->status_ctrl & CTRL_DATA_DIR))) {
+                if (!(ncr400->status_ctrl & CTRL_DATA_DIR)) {
                     ret = 0xff;
                     ncr53c400_log("No Read, buflen=%d.\n", dev->buffer_length);
                     timer_stop(&ncr400->timer);
+                } else if (ncr400->status_ctrl & STATUS_BUFFER_NOT_READY) {
+                    /* Not ready: the port hands out the last whole block again, from its start.
+                       A block the target left part-way never reaches the host. */
+                    ret = ncr400->buffer[ncr400->buffer_host_pos++ & 0x7f];
+                    ncr53c400_log("Read not ready, pos=%i, ret=%02x.\n", ncr400->buffer_host_pos, ret);
                 } else {
                     ret = ncr400->buffer[ncr400->buffer_host_pos++];
                     ncr53c400_log("Read host pos=%i, ret=%02x.\n", ncr400->buffer_host_pos, ret);
 
-                    if (ncr400->buffer_host_pos == MIN(128, dev->buffer_length)) {
+                    if (ncr400->buffer_host_pos == 128) {
                         ncr400->status_ctrl |= STATUS_BUFFER_NOT_READY;
 
                         if (!ncr400->block_count_loaded) {
@@ -364,7 +416,9 @@ ncr53c400_read(uint32_t addr, void *priv)
                     case 0x3980: /* status */
                         ret = ncr400->status_ctrl;
                         ncr53c400_log("NCR status ctrl read=%02x.\n", ncr400->status_ctrl & STATUS_BUFFER_NOT_READY);
-                        if (!ncr400->busy)
+                        /* The 53C80 is handed back only when the block transfer has stopped:
+                           drivers poll this to see a target end the data phase early. */
+                        if (!ncr400->busy && (scsi_bus->tx_mode == PIO_TX_BUS))
                             ret |= STATUS_5380_ACCESSIBLE;
 
                         ncr53c400_log("NCR 53c400 status=%02x.\n", ret);
@@ -445,8 +499,11 @@ t130b_out(uint16_t port, uint8_t val, void *priv)
             ncr53c400_write((port & 7) | 0x3980, val, ncr400);
             break;
 
+        /* The card answers on all four: a 32-bit access takes four bytes of the buffer. */
         case 0x04:
         case 0x05:
+        case 0x06:
+        case 0x07:
             ncr53c400_write(0x3900, val, ncr400);
             break;
 
@@ -481,8 +538,11 @@ t130b_in(uint16_t port, void *priv)
             ret = ncr53c400_read((port & 7) | 0x3980, ncr400);
             break;
 
+        /* The card answers on all four: a 32-bit access takes four bytes of the buffer. */
         case 0x04:
         case 0x05:
+        case 0x06:
+        case 0x07:
             ret = ncr53c400_read(0x3900, ncr400);
             break;
 
@@ -595,6 +655,13 @@ ncr53c400_callback(void *priv)
                     if (status & BUS_REQ)
                         break;
                 }
+                if ((status & SCSI_PHASE_MESSAGE_IN) != SCSI_PHASE_DATA_OUT) {
+                    ncr400->buffer_pos = 0;
+                    scsi_bus->tx_mode  = PIO_TX_BUS;
+                    ncr400->block_count_loaded = 0;
+                    ncr400->busy = 0;
+                    break;
+                }
                 /* Data ready. */
                 temp = ncr400->buffer[ncr400->buffer_pos];
 
@@ -607,7 +674,7 @@ ncr53c400_callback(void *priv)
                 ncr400->buffer_pos++;
                 ncr53c400_log("NCR 53c400 Buffer pos for writing = %d\n", ncr400->buffer_pos);
 
-                if (ncr400->buffer_pos == MIN(128, dev->buffer_length)) {
+                if (ncr400->buffer_pos == 128) {
                     ncr400->status_ctrl &= ~STATUS_BUFFER_NOT_READY;
                     ncr400->buffer_pos      = 0;
                     ncr400->buffer_host_pos = 0;
@@ -651,6 +718,15 @@ ncr53c400_callback(void *priv)
                     if (status & BUS_REQ)
                         break;
                 }
+                if ((status & SCSI_PHASE_MESSAGE_IN) != SCSI_PHASE_DATA_IN) {
+                    /* The target left DATA IN part-way through a block: that block stays not
+                       ready and its bytes are lost to the host. */
+                    ncr53c400_log("NCR 53c400 short block, %d bytes dropped\n", ncr400->buffer_pos);
+                    ncr400->buffer_pos = 0;
+                    scsi_bus->tx_mode  = PIO_TX_BUS;
+                    ncr400->block_count_loaded = 0;
+                    break;
+                }
                 /* Data ready. */
                 bus = scsi_bus_read(scsi_bus);
                 temp = BUS_GETDATA(bus);
@@ -660,10 +736,11 @@ ncr53c400_callback(void *priv)
                 scsi_bus_update(scsi_bus, bus | BUS_ACK);
                 scsi_bus_update(scsi_bus, bus & ~BUS_ACK);
 
-                ncr400->buffer[ncr400->buffer_pos++] = temp;
+                ncr400->fill[ncr400->buffer_pos++] = temp;
                 ncr53c400_log("NCR 53c400 Buffer pos for reading = %d\n", ncr400->buffer_pos);
 
-                if (ncr400->buffer_pos == MIN(128, dev->buffer_length)) {
+                if (ncr400->buffer_pos == 128) {
+                    memcpy(ncr400->buffer, ncr400->fill, 128);
                     ncr400->status_ctrl &= ~STATUS_BUFFER_NOT_READY;
                     ncr400->buffer_pos      = 0;
                     ncr400->buffer_host_pos = 0;
@@ -839,6 +916,7 @@ ncr53c400_init(const device_t *info)
             ncr400->base     = device_get_config_hex16("base");
             ncr400->irq_config = device_get_config_hex16("irq");
             ncr400->zero_wait  = device_get_config_int("zero_wait");
+            scsi_bus->disc_allowed = device_get_config_int("disconnect");
             /* JP3 open on real hardware = polling mode, no IRQ line driven. */
             ncr->irq = (ncr400->irq_config != 0xf0) ? ((ncr400->irq_config >> 5) & 7) : -1;
 
@@ -872,6 +950,8 @@ ncr53c400_init(const device_t *info)
     ncr400->status_ctrl             = 0x00;
     ncr400->buffer_host_pos         = 128;
     timer_add(&ncr400->timer, ncr53c400_callback, ncr400, 0);
+    scsi_bus->disconnected          = ncr53c400_disconnected;
+    timer_add(&ncr400->resel_timer, ncr53c400_resel_callback, ncr400, 0);
 
     scsi_bus_set_speed(ncr->bus, 5000000.0);
     scsi_bus->speed = 0.2;
@@ -1150,6 +1230,17 @@ static const device_config_t t130b_config[] = {
     {
         .name           = "zero_wait",
         .description    = "Zero wait state",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "disconnect",
+        .description    = "Targets disconnect before data",
         .type           = CONFIG_BINARY,
         .default_string = NULL,
         .default_int    = 0,

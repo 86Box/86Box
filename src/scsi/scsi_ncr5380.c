@@ -104,6 +104,10 @@ ncr5380_reset(ncr_t *ncr)
     scsi_bus->data_wait = 0;
     scsi_bus->data = 0;
     scsi_bus->command_issued = 0;
+    scsi_bus->resel_stage = 0;
+    for (int i = 0; i < 8; i++)
+        scsi_bus->nexus[i].active = 0;
+    ncr->sel_latched = 0;
 
     if (ncr->irq_ena)
         ncr->irq_ena(ncr, ncr->priv, 0);
@@ -199,6 +203,7 @@ ncr5380_write(uint16_t port, uint8_t val, ncr_t *ncr)
 
         case 4: /* Select Enable Register */
             ncr5380_log("Write: Select Enable register\n");
+            ncr->ser = val;
             break;
 
         case 5: /* start DMA Send */
@@ -224,6 +229,35 @@ ncr5380_write(uint16_t port, uint8_t val, ncr_t *ncr)
 
     bus_host = ncr5380_get_bus_host(ncr);
     scsi_bus_update(scsi_bus, bus_host);
+    ncr5380_sel_check(ncr);
+}
+
+/* The 5380 interrupts when SEL is true, BSY false and a bit of the select enable register is
+   on the data bus: a target reselecting us, or our own SEL with our own ID bit. */
+void
+ncr5380_sel_check(ncr_t *ncr)
+{
+    const scsi_bus_t *scsi_bus = &ncr->scsibus;
+    int               sel;
+    uint8_t           data;
+
+    if (ncr->icr & ICR_SEL) {
+        sel  = !(scsi_bus->bus_out & BUS_BSY);
+        data = (ncr->icr & ICR_DBP) ? ncr->output_data : 0;
+    } else {
+        sel  = (scsi_bus->bus_out & BUS_SEL) && !(scsi_bus->bus_out & BUS_BSY);
+        data = BUS_GETDATA(scsi_bus->bus_out);
+    }
+    sel = sel && !(ncr->icr & ICR_BSY) && (data & ncr->ser);
+
+    if (sel && !ncr->sel_latched) {
+        ncr->isr |= STATUS_INT;
+        if (ncr->irq_ena)
+            ncr->irq_ena(ncr, ncr->priv, 1);
+        else
+            ncr5380_irq(ncr, 1);
+    }
+    ncr->sel_latched = sel;
 }
 
 uint8_t
