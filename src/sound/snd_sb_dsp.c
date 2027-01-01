@@ -2845,11 +2845,11 @@ sb_dsp_irq_poll(void *priv)
     dsp->ess_irq_generic = true;
 }
 
-/* The timer counts microseconds; 8051 Timer 0 overflows after count + 1 cycles. */
+/* The timer counts 0.5 us units (one 8051 machine cycle at 24 MHz); Timer 0 overflows after count + 1 cycles. */
 static void
 sb_dsp_tmr_start(sb_dsp_t *dsp)
 {
-    timer_on_auto(&dsp->tmr_timer, ((double) dsp->tmr_count + 1.0));
+    timer_on_auto(&dsp->tmr_timer, (((double) dsp->tmr_count + 1.0) * 0.5));
 }
 
 static void
