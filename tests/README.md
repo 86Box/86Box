@@ -155,6 +155,7 @@ ctest --test-dir build/pc98-video --output-on-failure --no-tests=error
 | [x87](cpu/CMakeLists.txt) | `x87_f2xm1_tests`, `x87_underflow_tests`, `x87_8087_status_tests` |
 | [CPU timing](../src/cpu/tests/CMakeLists.txt) | `timing-regression`, `timing-pairs`, `throughput-control`, `k5-` |
 | [Intel 386EX DMA](chipset/CMakeLists.txt) | `Intel386EX.DMA` |
+| [TS-3x00 boards](machine/ts3x00/CMakeLists.txt) | `ts3100_rom_card`, `ts3x00_socket` |
 | [Memory mapping and threaded access](mem/CMakeLists.txt) | `remap_top_test`, `row_boundary_test`, `phys_read_thread_test`, `phys_write_thread_test`, `written_over_page_test` |
 | [ISA memory cards](device/CMakeLists.txt) | `isamem_sixpak286`, `isamem_iab`, `isamem_iab_glue`, `isamem_everex`, `isamem_ec1834` |
 

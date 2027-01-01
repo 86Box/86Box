@@ -19,6 +19,7 @@
  *
  *          Copyright 2026 Nathan Lewis.
  */
+#include <errno.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -31,6 +32,9 @@
 #include <86box/timer.h>
 #include <86box/io.h>
 #include <86box/device.h>
+#include <86box/diskonchip.h>
+#include <86box/diskonchip_image.h>
+#include <86box/diskonchip_socket.h>
 #include <86box/mem.h>
 #include <86box/flash.h>
 #include <86box/i386ex.h>
@@ -39,6 +43,7 @@
 #include <86box/fdc.h>
 #include <86box/fdc_ext.h>
 #include <86box/nvr.h>
+#include <86box/plat.h>
 #include <86box/port_92.h>
 #include <86box/serial.h>
 #include <86box/board_led.h>
@@ -64,7 +69,8 @@
  *   0xF      Written by the BIOS before it resets the board through the
  *            watchdog; what it does is not known
  *
- * None of the options are fitted. The rest of the block reads 0xFF.
+ * Of the options, only the SRAM can be fitted. The rest of the block reads
+ * 0xFF.
  *
  * The clock code tells the BIOS the processor clock, from which it picks
  * CLKPRS and RFSCIR out of a table: 0 = 20 MHz, 1 = 25 MHz, 2 = 33 MHz,
@@ -126,6 +132,8 @@
 #define TS3X00_CLOCK_33MHZ   0x02
 #define TS3X00_CLOCK_40MHZ   0x03
 
+#define TS3X00_OPTIONS1_SRAM 0x01
+
 #define TS3X00_JUMPERS_JP3   0x02
 #define TS3X00_JUMPERS_JP4   0x04
 
@@ -166,6 +174,21 @@
 #define TS3100_CARD_ROM_MAX  0x00080000
 #define TS3100_CARD_REPEATS  (TS3X00_ADDR_SPACE / (2 * TS3100_CARD_ROM_MAX))
 
+/*
+ * The onboard expansion socket has 32 pins, for a DiskOnChip or a battery-
+ * backed 32k SRAM. The board logic makes its select from CS4# (sheet 1 of the
+ * TS-3100's schematic, sheets 1, 3 and 4 of the TS-3200's). The equations are
+ * not known; here the socket is wherever CS4# selects memory. That is up to
+ * the BIOS: with bit 0 of the register at 0x75 clear, for no SRAM, it selects
+ * 8k at 0xD8000, and 32k from there if it is set. The TS-3300's manual has the
+ * same. The TS-3100's and the TS-3200's say 0xD0000, which no BIOS here uses.
+ *
+ * The socket has no reset line. JP3 is taken to protect the onboard flash
+ * only, as the manual has it.
+ */
+#define TS3X00_CHIP_SRAM     1 /* In the chip setting, where a DiskOnChip has the number of its model. */
+#define TS3X00_SRAM_SIZE     0x8000
+
 typedef struct ts3x00_t {
     uint8_t jp1;
     uint8_t jp2;
@@ -184,6 +207,11 @@ typedef struct ts3x00_t {
     nvr_t *nvr;
 
     sst_t *flash;
+    doc_t *doc; /* The DiskOnChip in the socket, if there is one. */
+
+    uint8_t *sram;            /* The SRAM in the socket, if there is one. */
+    uint8_t  sram_dirty;      /* It has changed since it was saved. */
+    char     sram_path[2048]; /* The file with its contents. */
 
     uint32_t      shadow_base;
     uint32_t      shadow_size;
@@ -308,6 +336,8 @@ ts3x00_read(uint16_t port, void *priv)
             ret = dev->product;
             break;
         case TS3X00_REG_OPTIONS1:
+            ret = (dev->sram != NULL) ? TS3X00_OPTIONS1_SRAM : 0x00;
+            break;
         case TS3X00_REG_OPTIONS2:
             ret = 0x00;
             break;
@@ -425,10 +455,147 @@ ts3100_card_open(ts3x00_t *dev)
         memcpy(&dev->card_rom[i], dev->card_rom, size);
 }
 
+static int
+ts3x00_sram_size_fits(FILE *fp)
+{
+    return (fseek(fp, 0, SEEK_END) == 0) && (ftell(fp) == TS3X00_SRAM_SIZE) && (fseek(fp, 0, SEEK_SET) == 0);
+}
+
+static int
+ts3x00_chip_is_sram(const char *chip)
+{
+    return atoi(chip) == TS3X00_CHIP_SRAM;
+}
+
+/* For the settings: if a file can have the contents of the SRAM, also if there is none
+   yet. The one without a name depends on the machine, which may not be this
+   one yet. */
+static int
+ts3x00_sram_fits(UNUSED(const char *chip), const char *image)
+{
+    char  path[2048];
+    FILE *fp;
+    int   ret;
+
+    if (image[0] == '\0')
+        return 1;
+    if (!doc_socket_path(path, sizeof(path), image) || !doc_socket_file_usable(path))
+        return 0;
+    fp = plat_fopen(path, "rb");
+    if (fp == NULL)
+        return 1;
+    ret = ts3x00_sram_size_fits(fp);
+    fclose(fp);
+
+    return ret;
+}
+
+/* Writes the file of the SRAM, and makes it if it is not there. Nothing is left of one that
+   could not be made: a part of it would not be an SRAM's the next time. Returns what is
+   wrong, or NULL. */
+static const char *
+ts3x00_sram_write_file(const ts3x00_t *dev)
+{
+    FILE  *fp      = plat_fopen(dev->sram_path, "r+b");
+    int    is_new  = 0;
+    int    error   = 0;
+
+    if ((fp == NULL) && (errno == ENOENT)) {
+        fp     = plat_fopen(dev->sram_path, "w+bx");
+        is_new = (fp != NULL);
+    }
+    if (fp == NULL)
+        return strerror(errno);
+    if (!is_new && !ts3x00_sram_size_fits(fp)) { /* another one since */
+        fclose(fp);
+        return "it does not have 32 KB";
+    }
+
+    errno = 0;
+    if (fwrite(dev->sram, 1, TS3X00_SRAM_SIZE, fp) != TS3X00_SRAM_SIZE)
+        error = (errno != 0) ? errno : EIO;
+    if ((fclose(fp) != 0) && (error == 0))
+        error = (errno != 0) ? errno : EIO;
+    if (error == 0)
+        return NULL;
+    if (is_new)
+        plat_remove((char *) dev->sram_path);
+
+    return strerror(error);
+}
+
+/* Puts the SRAM in the socket, with what its file has: the one from the settings, or else
+   one with the name of the machine in the nvr directory. A new one is blank. If the file
+   is not an SRAM's, it is left alone, and the socket is empty. */
+static void
+ts3x00_sram_open(ts3x00_t *dev)
+{
+    const char *image = device_get_config_string("sram_image");
+    const char *fault = NULL;
+    char        name[128];
+    FILE       *fp;
+
+    if (image[0] == '\0') {
+        snprintf(name, sizeof(name), "%s_sram.nvr", machine_get_nvr_name_ex(machine));
+        snprintf(dev->sram_path, sizeof(dev->sram_path), "%s", nvr_path(name));
+    } else if (!doc_socket_path(dev->sram_path, sizeof(dev->sram_path), image)) {
+        doc_socket_other_fault("TS-3x00", "sram_open", "the path of the SRAM's file %s is too long. The socket is left empty.", image);
+        return;
+    }
+
+    dev->sram = (uint8_t *) calloc(1, TS3X00_SRAM_SIZE);
+
+    fp = plat_fopen(dev->sram_path, "r+b");
+    if (fp != NULL) {
+        if (!ts3x00_sram_size_fits(fp))
+            fault = "it does not have 32 KB";
+        else if (fread(dev->sram, 1, TS3X00_SRAM_SIZE, fp) != TS3X00_SRAM_SIZE)
+            fault = "it cannot be read";
+        fclose(fp);
+    } else
+        fault = ts3x00_sram_write_file(dev);
+
+    if (fault != NULL) {
+        doc_socket_other_fault("TS-3x00", "sram_open", "%s cannot be used for the SRAM: %s. The socket is left empty.",
+                               dev->sram_path, fault);
+        free(dev->sram);
+        dev->sram = NULL;
+    } else
+        doc_socket_forget_faults("sram_open");
+}
+
+static void
+ts3x00_sram_save(ts3x00_t *dev)
+{
+    const char *fault;
+
+    if (!dev->sram_dirty)
+        return;
+
+    fault = ts3x00_sram_write_file(dev);
+    if (fault != NULL) {
+        doc_socket_other_fault("TS-3x00", "sram_save", "the SRAM cannot be saved to %s: %s.", dev->sram_path, fault);
+    } else {
+        dev->sram_dirty = 0;
+        doc_socket_forget_faults("sram_save");
+    }
+}
+
+/* The SRAM is saved with the CMOS, by a function that gets nothing to go with it. The
+   window saves that too when it is closed, but the machine still runs then. The SRAM is
+   saved after that, with the board. */
+static void
+ts3x00_nvr_save(void)
+{
+    if (is_cpu_thread && (ts3x00_board != NULL))
+        ts3x00_sram_save(ts3x00_board);
+}
+
 static void *
 ts3x00_dev_init(const device_t *info)
 {
     ts3x00_t *dev = (ts3x00_t *) calloc(1, sizeof(ts3x00_t));
+    int       chip;
 
     dev->jp1 = device_get_config_int("jp1");
     dev->jp2 = device_get_config_int("jp2");
@@ -436,6 +603,11 @@ ts3x00_dev_init(const device_t *info)
     dev->jp4 = device_get_config_int("jp4");
     dev->jp5 = device_get_config_int("jp5");
 
+    chip = device_get_config_int(DOC_SOCKET_CHIP_NAME);
+    if (chip == TS3X00_CHIP_SRAM)
+        ts3x00_sram_open(dev);
+    else
+        dev->doc = doc_socket_open(info, chip, "", "diskonchip_onboard");
     if (info->local == TS3100_PRODUCT)
         ts3100_card_open(dev);
 
@@ -449,6 +621,9 @@ ts3x00_dev_close(void *priv)
 
     if (dev->flash != NULL)
         sst_flash_destroy(dev->flash);
+    doc_close(dev->doc);
+    ts3x00_sram_save(dev);
+    free(dev->sram);
 
     ts3x00_board = NULL;
     free(dev->card_rom);
@@ -487,11 +662,39 @@ ts3x00_dev_close(void *priv)
         .type        = CONFIG_BINARY,                   \
         .default_int = 0                                \
     }
+
+/* The same for each board. */
+#define TS3X00_SOCKET_CONFIG                                                            \
+    { .name = "", .description = "Onboard Expansion Socket", .type = CONFIG_GROUP },    \
+    {                                                                                   \
+        .name        = DOC_SOCKET_CHIP_NAME,                                            \
+        .description = "Chip",                                                          \
+        .type        = CONFIG_SELECTION,                                                \
+        .default_int = 0,                                                               \
+        .selection   = {                                                                \
+            { .description = "None", .value = 0 },                                      \
+            { .description = "Battery-backed SRAM, 32 KB", .value = TS3X00_CHIP_SRAM }, \
+            DOC_SOCKET_MODELS                                                           \
+            { .description = "" }                                                       \
+        }                                                                               \
+    },                                                                                  \
+    {                                                                                   \
+        .name           = "sram_image",                                                 \
+        .description    = "Image file",                                                 \
+        .type           = CONFIG_FNAME,                                                 \
+        .default_string = "",                                                           \
+        .file_filter    = "SRAM images (*.nvr *.bin)|*.nvr,*.bin",                      \
+        .depends_on     = DOC_SOCKET_CHIP_NAME,                                         \
+        .applies        = ts3x00_chip_is_sram,                                          \
+        .fits           = ts3x00_sram_fits                                              \
+    },                                                                                  \
+    DOC_SOCKET_FILES("")
 // clang-format on
 
 static const device_config_t ts3x00_config[] = {
     // clang-format off
     TS3X00_JUMPER_CONFIG,
+    TS3X00_SOCKET_CONFIG,
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -513,6 +716,7 @@ const device_t ts3x00_device = {
 static const device_config_t ts3100_config[] = {
     // clang-format off
     TS3X00_JUMPER_CONFIG,
+    TS3X00_SOCKET_CONFIG,
     { .name = "", .description = "PC/104 ROM card", .type = CONFIG_GROUP },
     {
         .name        = "rom_card",
@@ -662,8 +866,9 @@ static const device_t ts9500_device = {
  * 0xE0000-0xEFFFF of any megabyte asserts the flash's chip select, as UCS#
  * does, and the flash only decodes its own address lines, A18:0 on the
  * 512k part, so it returns what it has at 0x60000-0x6FFFF, where the
- * DOS-ROM is. Anything on UCS# or CS4# wins over all of this, and as
- * nothing is emulated on CS4#, what it selects is the external bus.
+ * DOS-ROM is. Anything on UCS# or CS4# wins over all of this. What CS4#
+ * selects is the external bus, which has the chip in the onboard expansion
+ * socket there if one is fitted.
  *
  * Which of these an address is, and so its memory state, is worked out for
  * each 4k granule from what the board decodes there and which chip selects
@@ -762,7 +967,7 @@ ts3x00_ucs(void *priv, int set, int is_mem, uint32_t base, uint32_t size)
         ts3x00_select(j, TS3X00_SEL_UCS, set, base, size);
 }
 
-/* CS4#: nothing is emulated on it, but it takes what it selects away from the TS-3100's board logic. */
+/* CS4#: the CSU maps the chip in the socket. Even without one, what it selects is not the board logic's. */
 static void
 ts3x00_cs4(void *priv, int set, int is_mem, uint32_t base, uint32_t size)
 {
@@ -802,6 +1007,51 @@ ts3100_card_map(ts3x00_t *j)
                         NULL, NULL, NULL,
                         j->card_rom, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM | MEM_MAPPING_ROMCS, window);
     }
+}
+
+/* The DiskOnChip only has A12:0, so it repeats in a bigger block. Where UCS#
+   selects as well, the flash answers alone. */
+static void
+ts3x00_doc_map(void *priv, mem_mapping_t *mapping, uint32_t base, uint32_t size)
+{
+    doc_socket_map((doc_t *) priv, mapping, base, size, MEM_MAPPING_IS_ROM);
+}
+
+static uint8_t
+ts3x00_sram_read(uint32_t addr, void *priv)
+{
+    const ts3x00_t *j = (ts3x00_t *) priv;
+
+    return j->sram[addr & (TS3X00_SRAM_SIZE - 1)];
+}
+
+static void
+ts3x00_sram_write(uint32_t addr, uint8_t val, void *priv)
+{
+    ts3x00_t *j    = (ts3x00_t *) priv;
+    uint8_t  *byte = &j->sram[addr & (TS3X00_SRAM_SIZE - 1)];
+
+    if (*byte != val) {
+        *byte         = val;
+        j->sram_dirty = 1;
+        nvr_dosave    = 1;
+    }
+}
+
+/* The same for the SRAM, which has A14:0. */
+static void
+ts3x00_sram_map(void *priv, mem_mapping_t *mapping, uint32_t base, uint32_t size)
+{
+    mem_mapping_add(mapping, base, size,
+                    ts3x00_sram_read, NULL, NULL,
+                    ts3x00_sram_write, NULL, NULL,
+                    NULL, MEM_MAPPING_EXTERNAL | MEM_MAPPING_ROM, priv);
+}
+
+static void
+ts3x00_socket_remap(UNUSED(void *priv), mem_mapping_t *mapping, uint32_t base, uint32_t size)
+{
+    mem_mapping_set_addr(mapping, base, size);
 }
 
 static uint8_t
@@ -1035,6 +1285,8 @@ ts3x00_board_init(ts3x00_t *j, const ts3x00_model_t *ts, i386ex_t *ex)
 {
     sst_flash_cfg_t cfg          = { 0 };
     i386ex_cs_mem_t flash_target = { .map = ts3x00_flash_map, .remap = ts3x00_flash_remap };
+    i386ex_cs_mem_t doc_target   = { .map = ts3x00_doc_map, .remap = ts3x00_socket_remap };
+    i386ex_cs_mem_t sram_target  = { .map = ts3x00_sram_map, .remap = ts3x00_socket_remap, .priv = j };
     uint32_t        shadow_base  = ts->shadow_base;
 
     /* The flash replaces the BIOS ROM. */
@@ -1111,8 +1363,14 @@ ts3x00_board_init(ts3x00_t *j, const ts3x00_model_t *ts, i386ex_t *ex)
     if (j->card_rom == NULL)
         i386ex_csu_attach_mem(i386ex_get_csu(ex), I386EX_CSU_UCS, &flash_target);
     i386ex_csu_attach(i386ex_get_csu(ex), I386EX_CSU_UCS, ts3x00_ucs, j);
-    if (j->wrap)
-        i386ex_csu_attach(i386ex_get_csu(ex), 4, ts3x00_cs4, j);
+    if (j->doc != NULL) {
+        doc_target.priv = j->doc;
+        i386ex_csu_attach_mem(i386ex_get_csu(ex), 4, &doc_target);
+    } else if (j->sram != NULL) {
+        i386ex_csu_attach_mem(i386ex_get_csu(ex), 4, &sram_target);
+        nvr_set_ven_save(ts3x00_nvr_save);
+    }
+    i386ex_csu_attach(i386ex_get_csu(ex), 4, ts3x00_cs4, j);
     i386ex_csu_attach(i386ex_get_csu(ex), 5, ts3x00_cs5, j);
 
     ts3x00_board = j;

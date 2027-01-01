@@ -9,7 +9,8 @@
  *          Tests of the TS-3100's PC/104 ROM card.
  *
  *          The board logic and the 386EX's chip select unit are included
- *          directly, and run with the flash and the ROM handlers of 86Box.
+ *          directly, and run with the flash, the DiskOnChip and the ROM
+ *          handlers of 86Box.
  *          The memory mappings and the rest of the machine are stubs here.
  *
  * Authors: Nathan Lewis, <git@nrlewis.dev>
@@ -22,6 +23,8 @@
 #include <86box/plat.h>
 
 #define IMAGE      "ts3100_rom_card_test.bin"
+#define DOC_FILE   "diskonchip_onboard_md2200_d08.img"
+#define SRAM_FILE  "ts3100_rom_card_test.nvr"
 #define FLASH_SIZE 0x80000
 #define UCS_BASE   0x3400000 /* Where the BIOS has UCS#, 1 MB of it. */
 #define GRANULE    MEM_GRANULARITY_SIZE
@@ -63,6 +66,9 @@ mem_mapping_t   bios_high_mapping;
 CPU            *cpu_s = &test_cpu;
 rom_path_t      rom_paths;
 rom_path_t      asset_paths;
+char            usr_path[1024] = "./";
+uint64_t        tsc;
+uint64_t        TIMER_USEC = 1;
 
 const device_t board_led_device;
 const device_t hd44780_device;
@@ -70,6 +76,7 @@ const device_t i386ex_device;
 const device_t nvr_at_device;
 const device_t port_92_device;
 
+static int         chip; /* In the onboard expansion socket. */
 static int         card;
 static const char *card_fn;
 static int         warnings;
@@ -86,10 +93,14 @@ fatal(const char *fmt, ...)
     exit(2);
 }
 
-void warning(UNUSED(const char *fmt), ...) { warnings++; }
+void    warning(UNUSED(const char *fmt), ...) { warnings++; }
+void    pclog(UNUSED(const char *fmt), ...) { }
+uint8_t random_generate(void) { return 0; }
 
-int         device_get_config_int(const char *name) { return !strcmp(name, "rom_card") ? card : !strcmp(name, "jp3"); }
-const char *device_get_config_string(const char *name) { CHECK(!strcmp(name, "rom_card_fn")); return card_fn; }
+int         device_get_config_int(const char *name) { return !strcmp(name, "rom_card") ? card : (!strcmp(name, "chip") ? chip : !strcmp(name, "jp3")); }
+const char *device_get_config_string(const char *name) { return !strcmp(name, "rom_card_fn") ? card_fn : (!strcmp(name, "sram_image") ? SRAM_FILE : ""); }
+const char *device_get_config_bios(UNUSED(const char *name)) { return "none"; }
+const char *device_get_bios_file(UNUSED(const device_t *dev), UNUSED(const char *name), UNUSED(unsigned int num)) { return ""; }
 void       *device_add(UNUSED(const device_t *dev)) { return NULL; }
 void       *device_add_params(UNUSED(const device_t *dev), UNUSED(void *params)) { return NULL; }
 void       *device_get_priv(UNUSED(const device_t *dev)) { return NULL; }
@@ -105,21 +116,46 @@ int             machine_in530_boot_logo(void) { return 0; }
 int             machine_xt_xi8088_init(UNUSED(const machine_t *model)) { return 0; }
 
 /* The flash gets what it has from the machine's ROM, and what it saves is not looked at. */
+int          nvr_dosave;
+__thread int is_cpu_thread = 1;
+
 FILE *nvr_fopen(UNUSED(char *str), char *mode) { return (mode[0] == 'w') ? tmpfile() : NULL; }
 void  nvr_at_handler(UNUSED(int set), UNUSED(uint16_t base), UNUSED(nvr_t *nvr)) { }
 void  nvr_at_handler_ex(UNUSED(int set), UNUSED(uint16_t base), UNUSED(int flags), UNUSED(nvr_t *nvr)) { }
+char *nvr_path(char *str) { return str; }
+void  nvr_set_ven_save(UNUSED(void (*save)(void))) { }
 int   nvr_load_default(UNUSED(nvr_t *nvr), UNUSED(const char *fn)) { return 0; }
 
-FILE *plat_fopen(const char *path, const char *mode) { return fopen(path, mode); }
-int   plat_file_check(UNUSED(const char *path)) { return 1; }
+/* The DiskOnChip's boot ROM is always there. */
+FILE *
+plat_fopen(const char *path, const char *mode)
+{
+    static const uint8_t boot_rom[128] = { 0x55, 0xaa, 0x10 };
+    FILE                *fp;
+
+    if (strstr(path, &DOC_BOOT_ROM_FILE[5]) == NULL) /* without "roms/" */
+        return fopen(path, mode);
+    fp = tmpfile();
+    if (fp != NULL) {
+        fwrite(boot_rom, 1, sizeof(boot_rom), fp);
+        rewind(fp);
+    }
+
+    return fp;
+}
+
+int   plat_file_check(const char *path) { FILE *fp = fopen(path, "rb"); if (fp != NULL) fclose(fp); return fp != NULL; }
 int   plat_dir_check(UNUSED(char *path)) { return 0; }
 int   plat_getcwd(char *bufp, UNUSED(int max)) { bufp[0] = '\0'; return 0; }
 int   path_abs(UNUSED(char *path)) { return 1; }
+void  path_get_dirname(char *dest, UNUSED(const char *path)) { strcpy(dest, "."); }
+void  plat_remove(char *path) { remove(path); }
 void  path_normalize(UNUSED(char *path)) { }
 
 void serial_set_next_inst(UNUSED(int ni)) { }
 void board_led_set(UNUSED(int led), UNUSED(int on)) { }
 void timer_add(UNUSED(pc_timer_t *timer), UNUSED(void (*callback)(void *priv)), UNUSED(void *priv), UNUSED(int start)) { }
+void timer_enable(UNUSED(pc_timer_t *timer)) { }
 void timer_disable(UNUSED(pc_timer_t *timer)) { }
 void timer_on_auto(UNUSED(pc_timer_t *timer), UNUSED(double period)) { }
 
@@ -312,15 +348,21 @@ start_stop(void)
 }
 
 static void
-ucs(uint16_t adl, uint16_t adh, uint16_t mskl, uint16_t mskh)
+chip_select(int num, uint16_t adl, uint16_t adh, uint16_t mskl, uint16_t mskh)
 {
-    uint16_t port = CS0ADL + (I386EX_CSU_UCS * 8);
+    uint16_t port = CS0ADL + (num * 8);
 
     i386ex_csu_writew(port + 4, 0x0000, csu);
     i386ex_csu_writew(port + 0, adl, csu);
     i386ex_csu_writew(port + 2, adh, csu);
     i386ex_csu_writew(port + 6, mskh, csu);
     i386ex_csu_writew(port + 4, mskl, csu);
+}
+
+static void
+ucs(uint16_t adl, uint16_t adh, uint16_t mskl, uint16_t mskh)
+{
+    chip_select(I386EX_CSU_UCS, adl, adh, mskl, mskh);
 }
 
 /* 1 MB at UCS_BASE, as the BIOS has it once it runs from its shadow. */
@@ -479,6 +521,80 @@ test_writes(void)
     stop(board);
 }
 
+/* The onboard expansion socket is on CS4#, which the card does not see. */
+static void
+test_socket(void)
+{
+    card_fn = IMAGE;
+    make_image(0x20000);
+    remove(DOC_FILE);
+    chip = DOC_2000(8);
+    for (card = 0; card < 2; card++) {
+        ts3x00_t *board = start(&ts3100_device, &ts3100_model);
+
+        CHECK((board->doc != NULL) && ((board->card_rom != NULL) == card));
+        CHECK(rd(0xd8000) == (card ? CARD(0x18000) : FLASH(0x58000))); /* UCS# still has all of the memory. */
+        bios_ucs();
+        CHECK(rd(0xd8000) == -1);
+
+        /* 8k at 0xD8000, as the BIOS has it. */
+        chip_select(4, 0x8503, 0x000d, 0x1c01, 0x0000);
+        CHECK((rd(0xd8000) == 0x55) && (rd(0xd8001) == 0xaa) && (rd(0xd7fff) == -1) && (rd(0xda000) == -1));
+        CHECK(rd(0xd9000) == 0x00);
+        wr(0xd9002, 0x85);
+        wr(0xd9002, 0x85);
+        CHECK(rd(0xd9000) == 0x20);
+
+        /* All the rest is where it is without it. */
+        for (uint32_t i = 0; i < FLASH_SIZE; i += 0x1234) {
+            CHECK(rd(UCS_BASE + i) == FLASH(i));
+            CHECK(rd(UCS_BASE + FLASH_SIZE + i) == (card ? CARD(i & 0x1ffff) : FLASH(i)));
+        }
+        for (uint32_t i = 0x60000; i < 0x70000; i += 0x800)
+            CHECK(rd(FLASH_SIZE + i) == (card ? CARD(i & 0x1ffff) : FLASH(i)));
+
+        /* In the DOS-ROM area, and then where UCS# selects the flash, and the card's ROM. */
+        chip_select(4, 0x0503, 0x000e, 0x1c01, 0x0000);
+        CHECK((rd(0xe0000) == 0x55) && (rd(0xe2000) == (card ? CARD(0x2000) : FLASH(0x62000))) && (rd(0xd8000) == -1));
+        chip_select(4, 0x0503, 0x0340, 0x1c01, 0x0000);
+        CHECK((rd(UCS_BASE) == FLASH(0)) && (rd(0xe0000) == (card ? CARD(0) : FLASH(0x60000))));
+        chip_select(4, 0x0503, 0x0348, 0x1c01, 0x0000);
+        CHECK(rd(UCS_BASE + FLASH_SIZE) == (card ? CARD(0) : FLASH(0)));
+        stop(board);
+    }
+    chip = 0;
+    remove(DOC_FILE);
+}
+
+/* The same for the SRAM, which the BIOS has as 32k at 0xD8000. */
+static void
+test_socket_sram(void)
+{
+    card_fn = IMAGE;
+    make_image(0x20000);
+    remove(SRAM_FILE);
+    chip = TS3X00_CHIP_SRAM;
+    for (card = 0; card < 2; card++) {
+        ts3x00_t *board = start(&ts3100_device, &ts3100_model);
+
+        CHECK((board->sram != NULL) && ((board->card_rom != NULL) == card) && (ts3x00_read(0x75, board) == 0x01));
+        bios_ucs();
+        chip_select(4, 0x8503, 0x000d, 0x7c01, 0x0000);
+        for (uint32_t i = 0; i < TS3X00_SRAM_SIZE; i++) {
+            CHECK(rd(0xd8000 + i) == (card ? (uint8_t) (i * 7) : 0x00)); /* What is in it stays when the card is put in. */
+            wr(0xd8000 + i, i * 7);
+        }
+        for (uint32_t i = 0; i < FLASH_SIZE; i += 0x1234) {
+            CHECK(rd(UCS_BASE + i) == FLASH(i));
+            CHECK(rd(UCS_BASE + FLASH_SIZE + i) == (card ? CARD(i & 0x1ffff) : FLASH(i)));
+        }
+        CHECK((rd(0xdffff) == (uint8_t) (0x7fff * 7)) && (rd(0xe0000) == (card ? CARD(0) : FLASH(0x60000))));
+        stop(board);
+    }
+    chip = 0;
+    remove(SRAM_FILE);
+}
+
 /* Without a usable image, the board is as without the card. It tells so once for each, and not at every start. */
 static void
 test_unusable(void)
@@ -525,12 +641,18 @@ test_unusable(void)
     CHECK(warnings == 5);
 }
 
-/* The card is off unless it is asked for, and only the TS-3100 can have it. */
+/* The card is off unless it is asked for, and only the TS-3100 can have it. Its settings come after those
+   that all of the boards have. */
 static void
 test_boards(void)
 {
     const device_config_t *cfg = ts3100_config;
     ts3x00_t              *board;
+    int                    num = 0;
+
+    for (; ts3x00_config[num].type != CONFIG_END; num++)
+        CHECK((ts3x00_config[num].type == cfg[num].type) && !strcmp(ts3x00_config[num].name, cfg[num].name));
+    CHECK((cfg[num].type == CONFIG_GROUP) && !strcmp(cfg[num + 1].name, "rom_card"));
 
     while ((cfg->type != CONFIG_END) && strcmp(cfg->name, "rom_card"))
         cfg++;
@@ -560,6 +682,8 @@ main(void)
     test_sizes();
     test_select();
     test_writes();
+    test_socket();
+    test_socket_sram();
     test_unusable();
     test_boards();
 
