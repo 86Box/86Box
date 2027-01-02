@@ -60,6 +60,7 @@
 #include <86box/pci.h>
 #include <86box/timer.h>
 #include <86box/device.h>
+#include <86box/device_list.h>
 #include <86box/pit.h>
 #include <86box/random.h>
 #include <86box/nvr.h>
@@ -164,6 +165,7 @@ rom_path_t asset_paths      = { "", NULL }; /* (O) full paths to assets */
 char       log_path[1024]   = { '\0' };     /* (O) full path of logfile */
 char       vm_name[1024]    = { '\0' };     /* (O) display name of the VM */
 int      do_nothing                             = 0;
+static char device_list_path[1024]             = { '\0' }; /* (O) write the device list and exit */
 int      dump_missing                           = 0;
 int      clear_cmos                             = 0;
 #ifdef USE_INSTRUMENT
@@ -884,6 +886,7 @@ pc_show_usage(void)
 #endif
             "-Z or --lastvmpath\t\t- the last param. is VM path rather than config\n"
             "\n"
+            "--list-devices path\t\t- write the machines and cards to 'path' as JSON and exit\n"
             "--window_x pos_x\t\t- Set window position in the horizontal direction\n"
             "--window_y pos_y\t\t- Set window position in the vertical direction\n"
             "--window_w width\t\t- Set window width\n"
@@ -1152,6 +1155,14 @@ usage:
             confirm_exit_cmdl = 0;
         } else if (!strcasecmp(argv[c], "--missing") || !strcasecmp(argv[c], "-M")) {
             dump_missing = 1;
+        } else if (!strcasecmp(argv[c], "--list-devices")) {
+            if ((c + 1) == argc)
+                goto usage;
+
+            char *list = argv[++c];
+            if (!path_join(device_list_path, sizeof(device_list_path), path_abs(list) ? "" : cwd, list))
+                goto usage;
+            start_vmm = 0;
         } else if (!strcasecmp(argv[c], "--donothing") || !strcasecmp(argv[c], "-Y")) {
             do_nothing = 1;
         } else if (!strcasecmp(argv[c], "--nohook") || !strcasecmp(argv[c], "-W")) {
@@ -1548,6 +1559,11 @@ pc_init_roms(void)
     int     c;
     int     m;
     char    tempc[512];
+
+    if (device_list_path[0]) {
+        dump_missing = 1; /* machines are only asked for their ROMs */
+        exit(device_list_write(device_list_path) ? 0 : 1);
+    }
 
     if (dump_missing) {
         c = 0;

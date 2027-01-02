@@ -60,6 +60,7 @@ add_executable(86Box
     usb_legacy.c
     usb_msd.c
     device.c
+    device_list.c
     upi42.c
     nvr.c
     nvr_at.c
