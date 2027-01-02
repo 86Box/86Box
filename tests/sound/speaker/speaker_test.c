@@ -19,6 +19,19 @@ const int *sound_source_get_pos_ptr(void *src) { (void) src; return &pos; }
 double sound_source_get_phase(void *src) { (void) src; return 0; }
 int sound_source_get_rate(void *src) { (void) src; return rate; }
 void sound_source_remove(void *src) { (void) src; }
+
+/* For the Mindset beeper, which these tests do not use. */
+uint64_t tsc;
+uint64_t TIMER_USEC = 1ULL << 32;
+void timer_add(pc_timer_t *timer, void (*callback)(void *priv), void *priv, int start_timer)
+{
+    timer->callback = callback;
+    timer->priv     = priv;
+    timer->flags    = start_timer ? TIMER_ENABLED : 0;
+}
+void timer_enable(pc_timer_t *timer) { timer->flags |= TIMER_ENABLED; }
+void timer_disable(pc_timer_t *timer) { timer->flags &= ~TIMER_ENABLED; }
+
 static void mixer(int channel, double *sample, void *priv)
 {
     (void) channel;
