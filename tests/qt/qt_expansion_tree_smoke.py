@@ -128,7 +128,8 @@ md_01_scsi_location = 1:04
     "schematic": ("ap5s", "", []),
     "pcjr": ("ibmpcjr", "\n[Storage controllers]\ncassette_enabled = 1\n", ["Cassette recorder", "Cartridge slot 2 | Empty"]),
     "onboard": ("optiplexgxl", "\n[Video]\ngfxcard = internal\n[Sound]\nmidi_device = system_midi\n", ["MIDI out", "Onboard video", "Onboard sound", "Onboard network"]),
-    "weitek": ("martin_scsi", "", ["Weitek socket", "Coprocessor | Empty"]),
+    # The processor is given, as not every one has a Weitek socket.
+    "weitek": ("martin_scsi", "cpu_family = i486sx\ncpu_speed = 25000000\n", ["Weitek socket", "Coprocessor | Empty"]),
     "5161": ("ibmxt", f"""
 [Expansion ibmxt]
 {slot("isa_8-8")} = ibm_5161|ibm_5161
