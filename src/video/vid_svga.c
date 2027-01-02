@@ -1875,7 +1875,14 @@ svga_poll(void *priv)
             if (svga->interlace)
                 svga->displine++;
         }
-        if ((svga->cgastat & 8) && ((svga->displine & 15) == (svga->crtc[0x11] & 15)) && svga->vslines) {
+        /* On the IBM VGA the flag follows the line counter: it is set at the end of the display
+           time of the line CRTC 10 selects, and cleared at the same point of the first line after
+           it with the low bits CRTC 11 has. vc is one more than that line (PS/2 Model 30 286). */
+        if (svga->ibm_vga && (svga->vc == svga->vsyncstart))
+            svga->cgastat |= 8;
+        const int retrace_end = svga->ibm_vga ? ((svga->vc != svga->vsyncstart) && !(((svga->vc ? svga->vc : svga->vtotal) - 1 - svga->crtc[0x11]) & 15)) :
+                                                (((svga->displine & 15) == (svga->crtc[0x11] & 15)) && svga->vslines);
+        if ((svga->cgastat & 8) && retrace_end) {
             svga->cgastat &= ~8;
             /* Latch the panning in the same event that ends retrace, so that anything the guest
                writes after seeing the retrace bit clear applies to the next frame. ATI keeps its
@@ -2048,7 +2055,8 @@ svga_poll(void *priv)
         }
         if (svga->vc == svga->vsyncstart) {
             svga->dispon = 0;
-            svga->cgastat |= 8;
+            if (!svga->ibm_vga)
+                svga->cgastat |= 8;
             x = svga->hdisp;
 
             if (svga->interlace && !svga->oddeven)
