@@ -509,6 +509,38 @@ test_chain4(void)
     set_mode(&mode_12);
 }
 
+/* The Millennium's chain-4: address, GC 6, SEQ 4, and the offset in the planes. */
+static void
+test_chain4_64k(void)
+{
+    static const struct {
+        uint32_t addr;
+        uint8_t  gdc6;
+        uint8_t  seq4;
+        uint16_t offset;
+    } cases[] = {
+        { 0xa0005, 0x05, 0x0e, 0x0004 }, { 0xa4001, 0x05, 0x0e, 0x4000 }, { 0xac006, 0x05, 0x0e, 0xc004 }, { 0xa4001, 0x05, 0x0c, 0x0000 },
+        { 0xac006, 0x05, 0x0c, 0x0004 }, { 0xac005, 0x01, 0x0e, 0xc004 }, { 0xb0002, 0x01, 0x0e, 0x0000 }, { 0xbc007, 0x03, 0x0e, 0xc004 }
+    };
+    int bad = 0;
+
+    if (!(svga->vga_rules & VGA_RULE_CHAIN4_64K))
+        return;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        set_mode(&mode_13);
+        out_indexed(0x3ce, 6, cases[i].gdc6);
+        out_indexed(0x3c4, 4, cases[i].seq4);
+        write_byte(cases[i].addr, 0xa5);
+        bad += read_byte(cases[i].addr) != 0xa5;
+        set_planar();
+        out_indexed(0x3ce, 4, cases[i].addr & 3);
+        bad += read_byte(0xa0000 + cases[i].offset) != 0xa5;
+        write_byte(0xa0000 + cases[i].offset, 0x00);
+    }
+    check(!bad, "chain-4 offsets");
+    set_mode(&mode_12);
+}
+
 int
 main(void)
 {
@@ -546,6 +578,7 @@ main(void)
         test_palette_access();
         test_window();
         test_chain4();
+        test_chain4_64k();
     }
 
     printf("%s\n", failed ? "FAILED" : "All card checks passed.");

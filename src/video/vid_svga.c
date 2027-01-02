@@ -2404,12 +2404,21 @@ svga_planar_address(const svga_t *svga, uint32_t addr, int odd_even, int linear)
 
 /* The same for chain-4, where A1 and A0 select the plane. The VGA has A15
    and A14 in their place, and A16 goes nowhere (PS/2 Model 30 286, Rage IIC,
-   Rage 128 Pro). A bank is taken to add whole planes of 64 KiB. */
+   Rage 128 Pro). A bank is taken to add whole planes of 64 KiB.
+   On the Millennium A1 and A0 are 0 in the offset, A16 goes nowhere in the
+   128 KiB aperture, nor do A15 and A14 without extended memory. */
 static inline __attribute__((always_inline)) uint32_t
 svga_chain4_address(const svga_t *svga, uint32_t addr, int linear)
 {
     if (!linear && (svga->vga_rules & VGA_RULE_CHAIN4))
         return ((addr & 0xfffc) << 2) | ((addr & 0xc000) >> 12) | ((addr & ((svga->gdcreg[6] & 0x0c) ? ~0xffffu : ~0x1ffffu)) << 2);
+
+    if (!linear && (svga->vga_rules & VGA_RULE_CHAIN4_64K)) {
+        if (!(svga->gdcreg[6] & 0x0c))
+            addr &= ~0x10000u;
+        if (!(svga->seqregs[4] & 2))
+            addr &= ~0xc000u;
+    }
 
     return ((addr & 0xfffc) << 2) | ((addr & 0x30000) >> 14) | (addr & ~0x3ffff);
 }
@@ -2938,6 +2947,8 @@ svga_window_set(const mem_mapping_t *map)
         } else {
             /* The window is not laid out evenly then. */
             if ((bank & 0xffff) || svga->fast || (svga->vga_rules & VGA_RULE_CHAIN4))
+                return;
+            if ((svga->vga_rules & VGA_RULE_CHAIN4_64K) && !(svga->seqregs[4] & 2))
                 return;
             base   = (bank & ~0x3ffff) | ((bank & 0x30000) >> 14);
             spread = ~3;

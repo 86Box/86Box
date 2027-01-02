@@ -48,13 +48,14 @@
 #    define VGA_RULE_PALETTE_LOCK 0x0200 /* No access to the palette while it is displayed, or writes of 3C1h. */
 #    define VGA_RULE_LOCKED_0     0x0400 /* It reads 00h then, not 3Fh. */
 #    define VGA_RULE_WINDOW_SEQ4  0x0800 /* GC 6 bit 1 needs extended memory (SEQ 4 bit 1). */
+#    define VGA_RULE_CHAIN4_64K   0x1000 /* Chain-4 drops A16 of the 128K window, and A15-A14 without extended memory. */
 #    define VGA_RULES_IBM         0x0bff
 
 /* What the SVGA cards that were measured have in common, and each of them: a Matrox
    Millennium (MGA-2064W), an ATI Rage IIC AGP and an ATI Rage 128 Pro. */
 #    define VGA_RULES_SVGA        (VGA_RULE_WIDTH | VGA_RULE_UNDERLINE | VGA_RULE_CURSOR_RANGE | VGA_RULE_PALETTE8 | VGA_RULE_PALETTE_LOCK | \
                                    VGA_RULE_WINDOW)
-#    define VGA_RULES_MILLENNIUM  (VGA_RULES_SVGA)
+#    define VGA_RULES_MILLENNIUM  (VGA_RULES_SVGA | VGA_RULE_CHAIN4_64K)
 #    define VGA_RULES_RAGE2C      (VGA_RULES_SVGA | VGA_RULE_LOCKED_0 | VGA_RULE_CHAIN4)
 #    define VGA_RULES_RAGE128     (VGA_RULES_SVGA | VGA_RULE_LOCKED_0 | VGA_RULE_CHAIN4)
 
