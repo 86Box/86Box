@@ -236,7 +236,9 @@ extern "C" {
 #define FW_INT_VENDOR_SPECIFIC      (1u << 30)
 #define FW_INT_MASTER_ENABLE        (1u << 31)
 
-#define FW_INT_WRITABLE_MASK        0x6FFE03FFu
+#define FW_INT_WRITABLE_MASK        0x6FFF83FFu
+#define FW_INT_EVENT_WRITABLE_MASK  0x6FFF833Fu /* excludes read-only isochTx/isochRx (bits 6..7) */
+#define FW_INT_MASK_WRITABLE_MASK   0xEFFF83FFu /* includes isochTx/isochRx + masterIntEnable (bit 31) */
 
 /* ContextControl register bits (OHCI 1.1 Figure 3-1). */
 #define FW_CTX_RUN                  (1u << 15)

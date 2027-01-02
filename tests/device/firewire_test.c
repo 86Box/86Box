@@ -33,6 +33,8 @@ static uint8_t test_ram[TEST_RAM_SIZE];
 /* Stub globals required by linked C files. */
 const device_t device_none = { .internal_name = "none" };
 int            other_scsi_present = 0;
+uint64_t       tsc = 0;
+uint64_t       TIMER_USEC = 1000;
 
 /* IRQ capture. */
 static uint8_t test_pci_slot = 6;
@@ -323,6 +325,38 @@ test_ohci_registers_and_irqs(void)
     assert((fw_ohci_readl(FW_REG_INT_EVENT_CLEAR, hc) & FW_INT_SOFT_INTERRUPT) == 0);
     fw_ohci_writel(FW_REG_INT_MASK_SET, FW_INT_SOFT_INTERRUPT | FW_INT_MASTER_ENABLE, hc);
     assert((fw_ohci_readl(FW_REG_INT_EVENT_CLEAR, hc) & FW_INT_SOFT_INTERRUPT) != 0);
+
+    /* selfIDComplete and selfIDComplete2 must be writable in IntMask and clearable in IntEvent. */
+    fw_ohci_writel(FW_REG_INT_MASK_SET, FW_INT_SELF_ID_COMPLETE | FW_INT_SELF_ID_COMPLETE2, hc);
+    CHECK((fw_ohci_readl(FW_REG_INT_MASK_SET, hc) & (FW_INT_SELF_ID_COMPLETE | FW_INT_SELF_ID_COMPLETE2)) ==
+          (FW_INT_SELF_ID_COMPLETE | FW_INT_SELF_ID_COMPLETE2));
+    fw_ohci_writel(FW_REG_INT_EVENT_SET, FW_INT_SELF_ID_COMPLETE | FW_INT_SELF_ID_COMPLETE2, hc);
+    CHECK((fw_ohci_readl(FW_REG_INT_EVENT_SET, hc) & (FW_INT_SELF_ID_COMPLETE | FW_INT_SELF_ID_COMPLETE2)) ==
+          (FW_INT_SELF_ID_COMPLETE | FW_INT_SELF_ID_COMPLETE2));
+    fw_ohci_writel(FW_REG_INT_EVENT_CLEAR, FW_INT_SELF_ID_COMPLETE | FW_INT_SELF_ID_COMPLETE2, hc);
+    CHECK((fw_ohci_readl(FW_REG_INT_EVENT_SET, hc) & (FW_INT_SELF_ID_COMPLETE | FW_INT_SELF_ID_COMPLETE2)) == 0);
+
+    /* isochTx/isochRx are read-only in IntEventSet but writable in IntMaskSet. */
+    fw_ohci_writel(FW_REG_INT_EVENT_SET, FW_INT_ISOCH_TX | FW_INT_ISOCH_RX, hc);
+    CHECK((fw_ohci_readl(FW_REG_INT_EVENT_SET, hc) & (FW_INT_ISOCH_TX | FW_INT_ISOCH_RX)) == 0);
+    fw_ohci_writel(FW_REG_INT_MASK_SET, FW_INT_ISOCH_TX | FW_INT_ISOCH_RX, hc);
+    CHECK((fw_ohci_readl(FW_REG_INT_MASK_SET, hc) & (FW_INT_ISOCH_TX | FW_INT_ISOCH_RX)) ==
+          (FW_INT_ISOCH_TX | FW_INT_ISOCH_RX));
+
+    /* HCControlClear can clear linkEnable and LPS. */
+    fw_ohci_writel(FW_REG_HC_CONTROL_SET, FW_HC_LINK_ENABLE | FW_HC_LPS, hc);
+    fw_ohci_writel(FW_REG_HC_CONTROL_CLEAR, FW_HC_LINK_ENABLE | FW_HC_LPS, hc);
+    CHECK((fw_ohci_readl(FW_REG_HC_CONTROL_SET, hc) & (FW_HC_LINK_ENABLE | FW_HC_LPS)) == 0);
+    fw_ohci_writel(FW_REG_HC_CONTROL_SET, FW_HC_LPS, hc);
+
+    /* IsochronousCycleTimer advances when cycleTimerEnable is set. */
+    fw_ohci_writel(FW_REG_CYCLE_TIMER, 0, hc);
+    fw_ohci_writel(FW_REG_LINK_CONTROL_SET, FW_LINK_CYCLE_TIMER_EN, hc);
+    uint32_t ct0 = fw_ohci_readl(FW_REG_CYCLE_TIMER, hc);
+    tsc += 200u * TIMER_USEC;
+    uint32_t ct1 = fw_ohci_readl(FW_REG_CYCLE_TIMER, hc);
+    CHECK(ct1 != ct0);
+    CHECK(((ct1 >> 12) & 0x1FFFu) >= 1u);
 
     /* Soft reset preserves GUID & ConfigROMhdr. */
     fw_ohci_writel(FW_REG_CONFIG_ROM_HDR, 0x0404ABCDu, hc);

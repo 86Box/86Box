@@ -153,6 +153,7 @@ struct fw_ohci_t {
     /* Timers. */
     pc_timer_t    bus_reset_timer;
     pc_timer_t    cycle_timer_cb;
+    uint64_t      cycle_timer_tsc;
     uint8_t       bus_reset_pending;
     uint8_t       cycle_timer_ticks;
 };
@@ -301,9 +302,12 @@ fw_raise_int(fw_ohci_t *hc, uint32_t bits)
     fw_update_irq(hc);
 }
 
+static void fw_sync_cycle_timer(fw_ohci_t *hc);
+
 static uint16_t
-fw_timestamp16(const fw_ohci_t *hc)
+fw_timestamp16(fw_ohci_t *hc)
 {
+    fw_sync_cycle_timer(hc);
     return (uint16_t) ((hc->cycle_timer >> 12) & 0xFFFFu);
 }
 
@@ -1346,6 +1350,57 @@ fw_handle_context_ctrl_write(fw_ohci_t *hc, int ctx_type, int is_clear, uint32_t
 }
 
 static void
+fw_sync_cycle_timer(fw_ohci_t *hc)
+{
+    if (!(hc->link_control & FW_LINK_CYCLE_TIMER_EN) || TIMER_USEC == 0)
+        return;
+
+    uint64_t now   = tsc;
+    uint64_t delta = now - hc->cycle_timer_tsc;
+    uint64_t ticks = (uint64_t) (((double) delta / (double) TIMER_USEC) * 24.576);
+    if (ticks == 0)
+        return;
+
+    hc->cycle_timer_tsc += (uint64_t) (((double) ticks / 24.576) * (double) TIMER_USEC);
+
+    uint32_t offset = hc->cycle_timer & 0x0FFFu;
+    uint32_t count  = (hc->cycle_timer >> 12) & 0x1FFFu;
+    uint32_t sec    = (hc->cycle_timer >> 25) & 0x7Fu;
+
+    uint64_t total_off = (uint64_t) offset + ticks;
+    uint64_t add_cyc   = total_off / 3072u;
+    offset             = (uint32_t) (total_off % 3072u);
+
+    uint32_t prev_sec = sec;
+    if (add_cyc > 0) {
+        uint64_t total_cyc = (uint64_t) count + add_cyc;
+        uint64_t add_sec   = total_cyc / 8000u;
+        count              = (uint32_t) (total_cyc % 8000u);
+        sec                = (uint32_t) (((uint64_t) sec + add_sec) & 0x7Fu);
+    }
+
+    hc->cycle_timer = (sec << 25) | (count << 12) | offset;
+    if ((prev_sec ^ sec) & 0x40u)
+        fw_raise_int(hc, FW_INT_CYCLE_64_SECONDS);
+}
+
+static void
+fw_update_cycle_timer(fw_ohci_t *hc)
+{
+    int need_synch = (hc->link_control & FW_LINK_CYCLE_TIMER_EN) &&
+                     (hc->int_mask & FW_INT_CYCLE_SYNCH);
+    int need_64s   = (hc->link_control & FW_LINK_CYCLE_TIMER_EN) &&
+                     (hc->int_mask & FW_INT_CYCLE_64_SECONDS);
+
+    if (need_synch)
+        timer_on_auto(&hc->cycle_timer_cb, 125.0);
+    else if (need_64s)
+        timer_on_auto(&hc->cycle_timer_cb, 1000000.0);
+    else
+        timer_disable(&hc->cycle_timer_cb);
+}
+
+static void
 fw_cycle_timer_cb(void *priv)
 {
     fw_ohci_t *hc = (fw_ohci_t *) priv;
@@ -1353,32 +1408,27 @@ fw_cycle_timer_cb(void *priv)
     if (!(hc->link_control & FW_LINK_CYCLE_TIMER_EN))
         return;
 
-    uint32_t sec   = (hc->cycle_timer >> 25) & 0x7Fu;
-    uint32_t count = (hc->cycle_timer >> 12) & 0x1FFFu;
+    uint32_t old_count = (hc->cycle_timer >> 12) & 0x1FFFu;
+    fw_sync_cycle_timer(hc);
 
-    count = (count + 1u) % 8000u;
-    if (count == 0) {
+    uint32_t count = (hc->cycle_timer >> 12) & 0x1FFFu;
+    if (TIMER_USEC == 0 || count == old_count) {
+        uint32_t sec      = (hc->cycle_timer >> 25) & 0x7Fu;
         uint32_t prev_sec = sec;
-        sec               = (sec + 1u) & 0x7Fu;
-        if ((prev_sec ^ sec) & 0x40u)
-            fw_raise_int(hc, FW_INT_CYCLE_64_SECONDS);
+
+        count = (count + 1u) % 8000u;
+        if (count == 0) {
+            sec = (sec + 1u) & 0x7Fu;
+            if ((prev_sec ^ sec) & 0x40u)
+                fw_raise_int(hc, FW_INT_CYCLE_64_SECONDS);
+        }
+        hc->cycle_timer = (sec << 25) | (count << 12) | (hc->cycle_timer & 0x0FFFu);
     }
 
-    hc->cycle_timer = (sec << 25) | (count << 12);
-    if (count & 1u)
+    if ((hc->int_mask & FW_INT_CYCLE_SYNCH) && (count & 1u))
         fw_raise_int(hc, FW_INT_CYCLE_SYNCH);
-}
 
-static void
-fw_update_cycle_timer(fw_ohci_t *hc)
-{
-    int need = (hc->link_control & FW_LINK_CYCLE_TIMER_EN) &&
-               (hc->int_mask & (FW_INT_CYCLE_SYNCH | FW_INT_CYCLE_64_SECONDS));
-
-    if (need)
-        timer_on_auto(&hc->cycle_timer_cb, 125.0);
-    else
-        timer_disable(&hc->cycle_timer_cb);
+    fw_update_cycle_timer(hc);
 }
 
 static int
@@ -1404,7 +1454,7 @@ fw_ohci_readl_raw(fw_ohci_t *hc, uint32_t off)
 
     /* OHCI 1.1 Chapter 4: SCLK domain registers require HCControl.LPS == 1. */
     if (!(hc->hc_control & FW_HC_LPS) && fw_is_sclk_register(off)) {
-        hc->int_event |= FW_INT_REG_ACCESS_FAIL;
+        fw_raise_int(hc, FW_INT_REG_ACCESS_FAIL);
         return 0;
     }
 
@@ -1489,6 +1539,7 @@ fw_ohci_readl_raw(fw_ohci_t *hc, uint32_t off)
         case FW_REG_PHY_CONTROL:
             return hc->phy_control;
         case FW_REG_CYCLE_TIMER:
+            fw_sync_cycle_timer(hc);
             return hc->cycle_timer;
         case FW_REG_ASYNC_REQ_FILT_HI_S:
         case FW_REG_ASYNC_REQ_FILT_HI_C:
@@ -1554,7 +1605,7 @@ fw_ohci_writel_raw(fw_ohci_t *hc, uint32_t off, uint32_t val)
     off &= 0x7FCu;
 
     if (!(hc->hc_control & FW_HC_LPS) && fw_is_sclk_register(off)) {
-        hc->int_event |= FW_INT_REG_ACCESS_FAIL;
+        fw_raise_int(hc, FW_INT_REG_ACCESS_FAIL);
         return;
     }
 
@@ -1627,10 +1678,16 @@ fw_ohci_writel_raw(fw_ohci_t *hc, uint32_t off, uint32_t val)
             break;
         }
         case FW_REG_HC_CONTROL_CLEAR: {
-            uint32_t clr = FW_HC_BIB_IMAGE_VALID | FW_HC_NO_BYTE_SWAP_DATA |
-                           FW_HC_ACK_TARDY_ENABLE | FW_HC_PROGRAM_PHY_ENABLE |
-                           FW_HC_APHY_ENHANCE_ENABLE | FW_HC_POSTED_WRITE_ENABLE;
+            uint32_t old_link = hc->hc_control & FW_HC_LINK_ENABLE;
+            uint32_t clr      = FW_HC_BIB_IMAGE_VALID | FW_HC_NO_BYTE_SWAP_DATA |
+                                FW_HC_ACK_TARDY_ENABLE | FW_HC_PROGRAM_PHY_ENABLE |
+                                FW_HC_APHY_ENHANCE_ENABLE | FW_HC_LPS |
+                                FW_HC_POSTED_WRITE_ENABLE | FW_HC_LINK_ENABLE;
             hc->hc_control &= ~(val & clr);
+            if (old_link && !(hc->hc_control & FW_HC_LINK_ENABLE)) {
+                hc->at_req.ctrl  &= ~FW_CTX_ACTIVE;
+                hc->at_resp.ctrl &= ~FW_CTX_ACTIVE;
+            }
             break;
         }
         case FW_REG_SELF_ID_BUFFER:
@@ -1649,24 +1706,22 @@ fw_ohci_writel_raw(fw_ohci_t *hc, uint32_t off, uint32_t val)
             hc->ir_multichan_lo &= ~val;
             break;
         case FW_REG_INT_EVENT_SET:
-            hc->int_event |= (val & FW_INT_WRITABLE_MASK);
+            hc->int_event |= (val & FW_INT_EVENT_WRITABLE_MASK);
             fw_update_irq(hc);
             break;
         case FW_REG_INT_EVENT_CLEAR:
             if ((val & FW_INT_BUS_RESET) && hc->bus_reset_pending)
                 val &= ~FW_INT_BUS_RESET; /* Cannot clear during Self-ID phase (s6.1.1). */
-            hc->int_event &= ~(val & FW_INT_WRITABLE_MASK);
+            hc->int_event &= ~(val & FW_INT_EVENT_WRITABLE_MASK);
             fw_update_irq(hc);
             break;
         case FW_REG_INT_MASK_SET:
-            hc->int_mask |= (val & (FW_INT_WRITABLE_MASK | FW_INT_MASTER_ENABLE |
-                                    FW_INT_ISOCH_TX | FW_INT_ISOCH_RX));
+            hc->int_mask |= (val & FW_INT_MASK_WRITABLE_MASK);
             fw_update_cycle_timer(hc);
             fw_update_irq(hc);
             break;
         case FW_REG_INT_MASK_CLEAR:
-            hc->int_mask &= ~(val & (FW_INT_WRITABLE_MASK | FW_INT_MASTER_ENABLE |
-                                     FW_INT_ISOCH_TX | FW_INT_ISOCH_RX));
+            hc->int_mask &= ~(val & FW_INT_MASK_WRITABLE_MASK);
             fw_update_cycle_timer(hc);
             fw_update_irq(hc);
             break;
@@ -1714,13 +1769,19 @@ fw_ohci_writel_raw(fw_ohci_t *hc, uint32_t off, uint32_t val)
         case FW_REG_FAIRNESS_CONTROL:
             hc->fairness_ctrl = val & 0xFFu;
             break;
-        case FW_REG_LINK_CONTROL_SET:
+        case FW_REG_LINK_CONTROL_SET: {
+            uint32_t old_en = hc->link_control & FW_LINK_CYCLE_TIMER_EN;
             hc->link_control |= (val & (FW_LINK_CYCLE_MASTER | FW_LINK_CYCLE_TIMER_EN |
                                         FW_LINK_RCV_PHY_PKT | FW_LINK_RCV_SELF_ID |
                                         FW_LINK_TAG1_SYNC_LOCK));
+            if (!old_en && (hc->link_control & FW_LINK_CYCLE_TIMER_EN))
+                hc->cycle_timer_tsc = tsc;
             fw_update_cycle_timer(hc);
             break;
+        }
         case FW_REG_LINK_CONTROL_CLEAR:
+            if (val & FW_LINK_CYCLE_TIMER_EN)
+                fw_sync_cycle_timer(hc);
             hc->link_control &= ~(val & (FW_LINK_CYCLE_MASTER | FW_LINK_CYCLE_TIMER_EN |
                                          FW_LINK_RCV_PHY_PKT | FW_LINK_RCV_SELF_ID));
             fw_update_cycle_timer(hc);
@@ -1756,7 +1817,8 @@ fw_ohci_writel_raw(fw_ohci_t *hc, uint32_t off, uint32_t val)
             break;
         }
         case FW_REG_CYCLE_TIMER:
-            hc->cycle_timer = val;
+            hc->cycle_timer     = val;
+            hc->cycle_timer_tsc = tsc;
             break;
         case FW_REG_ASYNC_REQ_FILT_HI_S:
             if (hc->int_event & FW_INT_BUS_RESET)
@@ -2048,6 +2110,7 @@ fw_ohci_soft_reset(fw_ohci_t *hc)
     hc->node_id             = (0x3FFu << FW_NODE_ID_BUS_SHIFT);
     hc->phy_control         = 0;
     hc->cycle_timer         = 0;
+    hc->cycle_timer_tsc     = tsc;
     hc->async_req_filt_hi   = 0;
     hc->async_req_filt_lo   = 0;
     hc->phys_req_filt_hi    = 0;
