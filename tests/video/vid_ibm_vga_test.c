@@ -101,10 +101,12 @@ rom_present(const char *fn)
     (void) fn;
     return 0;
 }
+static const char *machine_name = "ibmps2_m30_286";
+
 const char *
 machine_get_internal_name(void)
 {
-    return "ibmps2_m30_286";
+    return machine_name;
 }
 
 static int irq_requests;
@@ -1300,6 +1302,29 @@ test_panel_panning(void)
     check((panned[0] == 2) && (panned[1] == 2), "mode 13h is panned as far with the panel of the P70");
 }
 
+/* The card in an 8086 PS/2, as its BIOS switches it on. The bus is 8 bits wide there, and the
+   words written to 46E8h arrive as bytes. */
+static void
+test_card_enable(void)
+{
+    static const device_t info = { .name = "IBM VGA card" };
+    const svga_t         *card;
+
+    machine_name = "ibmps2_m30";
+    card         = &((vga_t *) vga_device.init(&info))->svga;
+    check(!card->mapping.enable, "the card starts switched off in a Model 30");
+    outp(0x46e8, 0x16);
+    outp(0x46e9, 0x02);
+    outp(0x0102, 0x01);
+    check(!card->mapping.enable, "the card is off during its setup");
+    outp(0x46e8, 0x0e);
+    outp(0x46e9, 0x02);
+    check(card->mapping.enable, "46E8h switches the card on");
+    check((inp(0x46e8) == 0x0e) && (inp(0x46e9) == 0x02), "46E8h reads back");
+    outp(0x46e8, 0x06);
+    check(!card->mapping.enable, "46E8h switches the card off");
+}
+
 int
 main(void)
 {
@@ -1342,6 +1367,7 @@ main(void)
     test_split();
     test_palette_13();
     test_panel_panning();
+    test_card_enable();
 
     printf("%s\n", failed ? "FAILED" : "All IBM VGA checks passed.");
     return failed != 0;

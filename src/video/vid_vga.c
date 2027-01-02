@@ -217,18 +217,22 @@ vga_out(uint16_t addr, uint8_t val, void *priv)
     svga_out(addr, val, svga);
 }
 
-void
-vga_outw(uint16_t addr, uint16_t val, void *priv)
+/* Port 46E8h, a word that the 8-bit bus of the 8086 PS/2 machines carries as two bytes. */
+static void
+vga_ctl_out(uint16_t addr, uint8_t val, void *priv)
 {
     vga_t *        vga = (vga_t *) priv;
     const uint16_t old = vga->ctl;
 
-    vga->ctl = val;
+    if (addr & 1)
+        vga->ctl = (old & 0x00ff) | (val << 8);
+    else
+        vga->ctl = (old & 0xff00) | val;
 
-    if ((old ^ val) & 0x0008) {
+    if ((old ^ vga->ctl) & 0x0008) {
         vga_disable(priv, addr);
 
-        if ((vga->port_102 & 0x01) && (val & 0x0008))
+        if ((vga->port_102 & 0x01) && (vga->ctl & 0x0008))
             vga_enable(priv, addr);
     }
 }
@@ -318,13 +322,12 @@ vga_in(uint16_t addr, void *priv)
     return temp;
 }
 
-uint16_t
-vga_inw(uint16_t addr, void *priv)
+static uint8_t
+vga_ctl_in(uint16_t addr, void *priv)
 {
-    vga_t *  vga = (vga_t *) priv;
-    uint16_t ret = vga->ctl;
+    const vga_t *vga = (const vga_t *) priv;
 
-    return ret;
+    return (addr & 1) ? (vga->ctl >> 8) : (vga->ctl & 0xff);
 }
 
 void
@@ -418,7 +421,7 @@ vga_standalone_init(const device_t *info)
     if ((strcmp(machine_get_internal_name(), "ibmps2_m25") == 0) ||
         (strcmp(machine_get_internal_name(), "ibmps2_m30") == 0)) {
         io_sethandler(0x0102, 0x0001, vga_in, NULL, NULL, vga_out, NULL, NULL, vga);
-        io_sethandler(0x46e8, 0x0001, NULL, vga_inw, NULL, NULL, vga_outw, NULL, vga);
+        io_sethandler(0x46e8, 0x0002, vga_ctl_in, NULL, NULL, vga_ctl_out, NULL, NULL, vga);
 
         vga_disable(vga, 0x0102);
     }

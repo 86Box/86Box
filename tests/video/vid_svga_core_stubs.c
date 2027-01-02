@@ -190,7 +190,7 @@ mem_mapping_set_handler(mem_mapping_t *map,
 }
 
 /* Byte handlers of the ports below 400h, for tests that use the ports. */
-#define IO_PORTS    0x0400
+#define IO_PORTS    0x4700
 #define IO_HANDLERS 4
 
 static struct {
