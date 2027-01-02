@@ -1865,6 +1865,21 @@ svga_skip_repeated_line(svga_t *svga)
     return svga->linecountff || (!text && (svga->scanline != 0));
 }
 
+/* Sets the address of the first line of the next frame or field. */
+static void
+svga_load_start(svga_t *svga, uint32_t start)
+{
+    if (svga->interlace && svga->oddeven)
+        svga->memaddr = svga->memaddr_backup = start + (svga->rowoffset << 1) + svga->hblank_sub;
+    else
+        svga->memaddr = svga->memaddr_backup = start + svga->hblank_sub;
+
+    if (!(svga->adv_flags & FLAG_NO_SHIFT3)) {
+        svga->memaddr        = (svga->memaddr << 2);
+        svga->memaddr_backup = (svga->memaddr_backup << 2);
+    }
+}
+
 void
 svga_poll(void *priv)
 {
@@ -2201,16 +2216,9 @@ svga_poll(void *priv)
 
             const uint32_t start = svga->ibm_vga ? svga->memaddr_retrace : svga->memaddr_latch;
 
-            if (svga->interlace && svga->oddeven)
-                svga->memaddr = svga->memaddr_backup = start + (svga->rowoffset << 1) + svga->hblank_sub;
-            else
-                svga->memaddr = svga->memaddr_backup = start + svga->hblank_sub;
+            svga_load_start(svga, start);
 
             svga->cursoraddr     = ((svga->crtc[0xe] << 8) | svga->crtc[0xf]) + ((svga->crtc[0xb] & 0x60) >> 5) + svga->ca_adj;
-            if (!(svga->adv_flags & FLAG_NO_SHIFT3)) {
-                svga->memaddr     = (svga->memaddr << 2);
-                svga->memaddr_backup = (svga->memaddr_backup << 2);
-            }
             svga->cursoraddr     = (svga->cursoraddr << 2);
 
             if (svga->vsync_callback)
@@ -2228,6 +2236,11 @@ svga_poll(void *priv)
             svga->scanline       = (svga->crtc[0x8] & 0x1f);
             svga->dispon   = 1;
             svga->displine = (svga->interlace && svga->oddeven) ? 1 : 0;
+
+            /* One written 30 lines after the retrace flag still counted for the frame that
+               began 34 lines after it (Millennium). */
+            if (svga_vga_rule(svga, VGA_RULE_START_TOP))
+                svga_load_start(svga, svga->memaddr_latch);
 
             if (svga->pan_latched)
                 svga->pan_latched = 0; /* Already latched at the end of vertical retrace. */

@@ -763,6 +763,38 @@ test_blink(void)
     }
 }
 
+/* A start address written in the vertical blank, and one in the picture. The lower
+   half of the memory has color 1, and the upper half color 4. */
+static void
+test_start_address(void)
+{
+    if (!(svga->vga_rules & VGA_RULE_START_TOP))
+        return;
+    for (int i = 0; i < 2; i++) {
+        uint32_t color[2];
+
+        set_mode(&mode_12);
+        out_indexed(0x3ce, 1, 0x0f);
+        for (uint32_t addr = 0; addr < 0x10000; addr++) {
+            if (!(addr & 0x7fff))
+                out_indexed(0x3ce, 0, addr ? 4 : 1);
+            write_byte(0xa0000 + addr, 0x00);
+        }
+        run_frame();
+        while (svga->vc != (i ? 2 : 520))
+            svga_poll(svga);
+        out_indexed(0x3d4, 0x0c, 0x80);
+        for (int k = 0; k < 2; k++) {
+            draw_frame();
+            color[k] = pixel(0, 100);
+        }
+        /* The first call only ran to the end of the vertical blank, or of the picture. */
+        check((color[1] == svga->pallook[4]) && (!i || (color[0] == svga->pallook[1])),
+              i ? "start address written in the picture" : "start address written in the vertical blank");
+    }
+    set_mode(&mode_12);
+}
+
 int
 main(void)
 {
@@ -806,6 +838,7 @@ main(void)
         test_status();
         test_dac();
         test_blink();
+        test_start_address();
     }
 
     printf("%s\n", failed ? "FAILED" : "All card checks passed.");

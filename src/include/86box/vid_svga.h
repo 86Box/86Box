@@ -52,6 +52,7 @@
 #    define VGA_RULE_RETRACE_BLANK 0x2000 /* The retrace flag is set for 16 lines from the vertical blank start. */
 #    define VGA_RULE_DAC_LATCH    0x4000 /* DAC reads come from a latch a read index fills; see svga_in(). */
 #    define VGA_RULE_BLINK        0x8000 /* The cursor blinks every 16 frames with any skew, characters every 32. */
+#    define VGA_RULE_START_TOP   0x10000 /* The start address is taken where the picture starts. */
 #    define VGA_RULES_IBM         0x0bff
 
 /* What the SVGA cards that were measured have in common, and each of them: a Matrox
@@ -59,7 +60,7 @@
 #    define VGA_RULES_SVGA        (VGA_RULE_WIDTH | VGA_RULE_UNDERLINE | VGA_RULE_CURSOR_RANGE | VGA_RULE_PALETTE8 | VGA_RULE_PALETTE_LOCK | \
                                    VGA_RULE_WINDOW | VGA_RULE_DISPLAY)
 #    define VGA_RULES_MILLENNIUM  (VGA_RULES_SVGA | VGA_RULE_CHAIN4_64K | VGA_RULE_RETRACE | \
-                                   VGA_RULE_BLINK)
+                                   VGA_RULE_BLINK | VGA_RULE_START_TOP)
 #    define VGA_RULES_RAGE2C      (VGA_RULES_SVGA | VGA_RULE_LOCKED_0 | VGA_RULE_CHAIN4 | VGA_RULE_RETRACE_BLANK | \
                                    VGA_RULE_DAC_LATCH)
 #    define VGA_RULES_RAGE128     (VGA_RULES_SVGA | VGA_RULE_LOCKED_0 | VGA_RULE_CHAIN4)
