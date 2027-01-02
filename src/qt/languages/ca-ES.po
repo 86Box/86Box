@@ -1308,6 +1308,9 @@ msgstr "La màquina \"%s\" no està disponible a causa de les ROMs faltants al d
 msgid "Video card \"%s\" is not available due to missing ROMs in the roms/video directory. Switching to an available video card."
 msgstr "La tarjeta de vídeo \"%s\" no està disponible a causa de les ROMs faltants al directori roms/video. Canviant a una tarjeta de video disponible."
 
+msgid "The disk image \"%s\", or an image it is based on, is in use by another program, such as another copy of 86Box. The disk will not be attached."
+msgstr "La imatge de disc \"%s\", o una imatge en què es basa, està en ús per un altre programa, com ara una altra còpia de 86Box. El disc no es connectarà."
+
 msgid "Device \"%s\" is not available due to missing ROMs. Ignoring the device."
 msgstr "El dispositiu \"%s\" no està disponible a causa de les ROMs faltants. Ignorant el dispositiu."
 

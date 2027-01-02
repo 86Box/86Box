@@ -1272,6 +1272,9 @@ msgstr "Das System \"%s\" ist aufgrund von fehlenden ROMs im Verzeichnis roms/ma
 msgid "Video card \"%s\" is not available due to missing ROMs in the roms/video directory. Switching to an available video card."
 msgstr "Die Videokarte \"%s\" ist aufgrund von fehlenden ROMs im Verzeichnis roms/video nicht verfügbar. Es wird auf eine verfügbare Videokarte gewechselt."
 
+msgid "The disk image \"%s\", or an image it is based on, is in use by another program, such as another copy of 86Box. The disk will not be attached."
+msgstr "Das Festplattenabbild \"%s\" oder ein Abbild, auf dem es basiert, wird von einem anderen Programm verwendet, zum Beispiel von einer weiteren Instanz von 86Box. Die Festplatte wird nicht angeschlossen."
+
 msgid "Device \"%s\" is not available due to missing ROMs. Ignoring the device."
 msgstr "Das Gerät \"%s\" ist aufgrund von fehlenden ROMs nicht verfügbar. Es wird ignoriert."
 

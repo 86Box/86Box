@@ -1309,6 +1309,9 @@ msgstr "Konetta \"%s\" ei voida käyttää, koska roms/machines-hakemistosta puu
 msgid "Video card \"%s\" is not available due to missing ROMs in the roms/video directory. Switching to an available video card."
 msgstr "Näytönohjainta \"%s\" ei voida käyttää, koska roms/video-hakemistosta puuttuu ROM-tiedostoja. Vaihdetaan käyttökelpoiseen näytönohjaimeen."
 
+msgid "The disk image \"%s\", or an image it is based on, is in use by another program, such as another copy of 86Box. The disk will not be attached."
+msgstr "Levykuva \"%s\" tai levykuva, johon se perustuu, on toisen ohjelman käytössä, esimerkiksi toisen 86Boxin. Levyä ei liitetä."
+
 msgid "Device \"%s\" is not available due to missing ROMs. Ignoring the device."
 msgstr "Laitetta \"%s\" ei voida käyttää puuttuvien ROM-tiedostojen vuoksi. Laite jätetään huomiotta."
 

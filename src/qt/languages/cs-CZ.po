@@ -1285,6 +1285,9 @@ msgstr ""
 "chybí obraz jeho paměti ROM. Konfigurace bude přepnuta na jiný dostupný "
 "adaptér."
 
+msgid "The disk image \"%s\", or an image it is based on, is in use by another program, such as another copy of 86Box. The disk will not be attached."
+msgstr "Obraz disku \"%s\" nebo obraz, na kterém je založen, používá jiný program, například další kopie 86Boxu. Disk nebude připojen."
+
 msgid "Device \"%s\" is not available due to missing ROMs. Ignoring the device."
 msgstr ""
 "Zařízení \"%s\" není k dispozici, protože chybí obraz jeho paměti ROM. "

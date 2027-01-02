@@ -1319,6 +1319,9 @@ msgstr ""
 "Відеокарта «%s» недоступна через відсутність файлу її ПЗП в каталозі roms/"
 "video. Переключення на доступну відеокарту."
 
+msgid "The disk image \"%s\", or an image it is based on, is in use by another program, such as another copy of 86Box. The disk will not be attached."
+msgstr "Образ диска «%s» або образ, на якому він заснований, використовується іншою програмою, наприклад іншою копією 86Box. Диск не буде під'єднано."
+
 msgid "Device \"%s\" is not available due to missing ROMs. Ignoring the device."
 msgstr ""
 "Пристрій «%s» недоступний через відсутність файлу його ПЗП. Ігнорування "

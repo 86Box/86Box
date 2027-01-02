@@ -52,7 +52,10 @@
 # endif
 # include <windows.h>
 # include <io.h>
+# include <share.h>
 #else
+# include <fcntl.h>
+# include <sys/file.h>
 # include <unistd.h>
 #endif
 #include "minivhd.h"
@@ -210,8 +213,24 @@ vhd_get_created_time(MVHDMeta *vhdm)
 }
 
 
-FILE*
-mvhd_fopen(const char* path, const char* mode, int* err)
+#ifndef _WIN32
+int
+mvhd_lock_file(FILE* f, int exclusive)
+{
+    const int fd = fileno(f);
+
+    if (flock(fd, (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB) != 0)
+        return errno != EWOULDBLOCK;
+
+    /* A program started from here must not keep the lock after we are gone. */
+    (void) fcntl(fd, F_SETFD, FD_CLOEXEC);
+    return 1;
+}
+#endif
+
+
+static FILE*
+open_file(const char* path, const char* mode, int lock, int* err)
 {
     FILE* f = NULL;
 #ifdef _WIN32
@@ -225,10 +244,12 @@ mvhd_fopen(const char* path, const char* mode, int* err)
     int mode_res = UTF8ToUTF16LE((unsigned char*)mode_str, &new_mode_len, (const unsigned char*)mode, (int*)&mode_len);
 
     if (path_res > 0 && mode_res > 0) {
-        f = _wfopen(new_path, mode_str);
+        f = _wfsopen(new_path, mode_str, lock ? _SH_DENYWR : _SH_DENYNO);
         if (f == NULL) {
+            const unsigned long os_error = _doserrno;
+
             mvhd_errno = errno;
-            *err = MVHD_ERR_FILE;
+            *err = (lock && os_error == ERROR_SHARING_VIOLATION) ? MVHD_ERR_IN_USE : MVHD_ERR_FILE;
         }
     } else {
         if (path_res == -1 || mode_res == -1) {
@@ -242,10 +263,28 @@ mvhd_fopen(const char* path, const char* mode, int* err)
     if (f == NULL) {
         mvhd_errno = errno;
         *err = MVHD_ERR_FILE;
+    } else if (lock && !mvhd_lock_file(f, strchr(mode, '+') != NULL)) {
+        fclose(f);
+        f = NULL;
+        *err = MVHD_ERR_IN_USE;
     }
 #endif
 
     return f;
+}
+
+
+FILE*
+mvhd_fopen(const char* path, const char* mode, int* err)
+{
+    return open_file(path, mode, 0, err);
+}
+
+
+FILE*
+mvhd_fopen_locked(const char* path, const char* mode, int* err)
+{
+    return open_file(path, mode, 1, err);
 }
 
 
@@ -347,6 +386,10 @@ mvhd_strerr(MVHDError err)
 
         case MVHD_ERR_NOT_VHD:
             s = "file is not a VHD image";
+            break;
+
+        case MVHD_ERR_IN_USE:
+            s = "file is in use by another program";
             break;
 
         case MVHD_ERR_TYPE:

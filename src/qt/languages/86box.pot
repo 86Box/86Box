@@ -1266,6 +1266,9 @@ msgstr ""
 msgid "Video card \"%s\" is not available due to missing ROMs in the roms/video directory. Switching to an available video card."
 msgstr ""
 
+msgid "The disk image \"%s\", or an image it is based on, is in use by another program, such as another copy of 86Box. The disk will not be attached."
+msgstr ""
+
 msgid "Device \"%s\" is not available due to missing ROMs. Ignoring the device."
 msgstr ""
 

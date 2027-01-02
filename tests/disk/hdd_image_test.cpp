@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdarg>
 #include <cstdint>
@@ -915,3 +916,166 @@ TEST_F(HddImage, Virtual98ProbeAndRawHddFallback)
     ASSERT_EQ(hdd_image_probe(raw_str.c_str(), &info), HDD_IMAGE_OK);
     EXPECT_EQ(info.type, HDD_IMAGE_RAW);
 }
+
+/* Two users of one image. The lock belongs to the open file, so a second opening
+   in this process stands for another program. */
+namespace {
+
+class HddImageLock : public HddImage {
+protected:
+    static FILE *open_elsewhere(const std::filesystem::path &path, const char *mode, int *in_use)
+    {
+        return hdd_file_open_locked(path.string().c_str(), mode, in_use);
+    }
+
+    static void expect_in_use(const std::filesystem::path &path, const char *mode)
+    {
+        int   in_use = 0;
+        FILE *file   = open_elsewhere(path, mode, &in_use);
+        EXPECT_EQ(file, nullptr);
+        EXPECT_EQ(in_use, 1);
+        if (file)
+            std::fclose(file);
+    }
+
+    static bool readable_together(const std::filesystem::path &path)
+    {
+        int   in_use = 0;
+        FILE *file   = open_elsewhere(path, "rb", &in_use);
+        if (file)
+            std::fclose(file);
+        return file != nullptr;
+    }
+
+    void use_image(const std::filesystem::path &path, int wp = 0)
+    {
+        const auto name = path.string();
+        hdd_image_close(0);
+        ASSERT_LT(name.size(), sizeof(hdd[0].fn));
+        std::memcpy(hdd[0].fn, name.c_str(), name.size() + 1);
+        hdd[0].wp = wp;
+    }
+
+    void create(const std::filesystem::path &path, int format, const char *parent = nullptr)
+    {
+        hdd_image_create_params_t params = {};
+        const auto                name   = path.string();
+        params.path          = name.c_str();
+        params.format        = format;
+        params.cylinders     = 64;
+        params.heads         = 16;
+        params.spt           = 63;
+        params.sector_size   = 512;
+        params.vhd_blocksize = HDD_VHD_BLOCK_LARGE;
+        params.vhd_parent    = parent;
+        ASSERT_EQ(hdd_image_create(&params), HDD_IMAGE_OK);
+    }
+
+    /* The disk is refused while somebody writes the image, keeps its path, and works once they are gone. */
+    void expect_refused_while_used(const std::filesystem::path &loaded, const std::filesystem::path &used)
+    {
+        int   in_use = 0;
+        FILE *other  = open_elsewhere(used, "rb+", &in_use);
+        ASSERT_NE(other, nullptr);
+        use_image(loaded);
+        EXPECT_EQ(hdd_image_load(0), 0);
+        EXPECT_FALSE(hdd_image_is_loaded(0));
+        EXPECT_EQ(loaded.string(), hdd[0].fn);
+        std::fclose(other);
+        EXPECT_EQ(hdd_image_load(0), 1);
+        EXPECT_TRUE(hdd_image_is_loaded(0));
+        hdd_image_close(0);
+    }
+};
+
+TEST_F(HddImageLock, LoadedImageIsLockedUntilItIsClosed)
+{
+    ASSERT_EQ(hdd_image_load(0), 1);
+    expect_in_use(image_path, "rb+");
+    expect_in_use(image_path, "rb");
+    /* Looking at it without a lock still works, as Settings does. */
+    EXPECT_EQ(read_image().size(), 4 * cylinder_bytes);
+    /* A hard reset loads it again. */
+    EXPECT_EQ(hdd_image_load(0), 1);
+    hdd_image_close(0);
+
+    int   in_use = 1;
+    FILE *file   = open_elsewhere(image_path, "rb+", &in_use);
+    ASSERT_NE(file, nullptr);
+    EXPECT_EQ(in_use, 0);
+    std::fclose(file);
+}
+
+TEST_F(HddImageLock, RawImageInUseIsRefusedAndKeepsItsPath)
+{
+    write_image(pattern(4 * cylinder_bytes));
+    expect_refused_while_used(image_path, image_path);
+    EXPECT_EQ(read_image(), pattern(4 * cylinder_bytes));
+}
+
+TEST_F(HddImageLock, WriteProtectedImageIsSharedWithReadersOnly)
+{
+    write_image(pattern(4 * cylinder_bytes));
+    use_image(image_path, 1);
+    ASSERT_EQ(hdd_image_load(0), 1);
+    expect_in_use(image_path, "rb+");
+    EXPECT_TRUE(readable_together(image_path));
+}
+
+TEST_F(HddImageLock, MissingFileIsNotInUse)
+{
+    int in_use = 1;
+    EXPECT_EQ(open_elsewhere(directory / "missing.img", "rb+", &in_use), nullptr);
+    EXPECT_EQ(in_use, 0);
+    EXPECT_EQ(errno, ENOENT);
+}
+
+TEST_F(HddImageLock, VhdInUseIsRefused)
+{
+    const auto path = directory / "disk.vhd";
+    create(path, IMG_FMT_VHD_DYNAMIC);
+    expect_refused_while_used(path, path);
+    use_image(path);
+    ASSERT_EQ(hdd_image_load(0), 1);
+    expect_in_use(path, "rb+");
+}
+
+TEST_F(HddImageLock, WriteProtectedVhdIsShared)
+{
+    const auto path = directory / "disk.vhd";
+    create(path, IMG_FMT_VHD_DYNAMIC);
+    use_image(path, 1);
+    ASSERT_EQ(hdd_image_load(0), 1);
+    EXPECT_TRUE(readable_together(path));
+}
+
+TEST_F(HddImageLock, VhdParentIsSharedButNotWritten)
+{
+    const auto base  = directory / "base.vhd";
+    const auto child = directory / "child.vhd";
+    create(base, IMG_FMT_VHD_DYNAMIC);
+    create(child, IMG_FMT_VHD_DIFF, base.string().c_str());
+    expect_refused_while_used(child, base);
+    use_image(child);
+    ASSERT_EQ(hdd_image_load(0), 1);
+    expect_in_use(base, "rb+");
+    EXPECT_TRUE(readable_together(base));
+}
+
+TEST_F(HddImageLock, Qcow2AndItsBackingFileAreLocked)
+{
+    const auto base  = directory / "base.qcow2";
+    const auto child = directory / "child.qcow2";
+    create(base, IMG_FMT_QCOW2);
+    create(child, IMG_FMT_QCOW2_DIFF, base.string().c_str());
+    expect_refused_while_used(base, base);
+    expect_refused_while_used(child, child);
+    expect_refused_while_used(child, base);
+    use_image(child);
+    ASSERT_EQ(hdd_image_load(0), 1);
+    expect_in_use(child, "rb+");
+    expect_in_use(base, "rb+");
+    EXPECT_TRUE(readable_together(base));
+}
+
+} // namespace

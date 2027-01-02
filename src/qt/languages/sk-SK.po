@@ -1272,6 +1272,9 @@ msgstr "Počítač \"%s\" ie je dostupný, pretože chýba obraz jeho pamäte RO
 msgid "Video card \"%s\" is not available due to missing ROMs in the roms/video directory. Switching to an available video card."
 msgstr "Video adaptér \"%s\" nie je dostupný, pretože chýba obraz jeho pamäte ROM v zložke \"roms/video\". Konfigurácia sa prepne na iný dostupný adaptér."
 
+msgid "The disk image \"%s\", or an image it is based on, is in use by another program, such as another copy of 86Box. The disk will not be attached."
+msgstr "Obraz disku \"%s\" alebo obraz, na ktorom je založený, používa iný program, napríklad ďalšia kópia 86Boxu. Disk nebude pripojený."
+
 msgid "Device \"%s\" is not available due to missing ROMs. Ignoring the device."
 msgstr "Zariadenie \"%s\" nie je dostupné, pretože chýba obraz jeho pamäte ROM. Zariadenie sa ignoruje."
 

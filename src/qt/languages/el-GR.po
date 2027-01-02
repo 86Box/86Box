@@ -1315,6 +1315,9 @@ msgstr "Το σύστημα \"%s\" δεν είναι διαθέσιμο λόγω
 msgid "Video card \"%s\" is not available due to missing ROMs in the roms/video directory. Switching to an available video card."
 msgstr "Η κάρτα γραφικών \"%s\" δεν είναι διαθέσιμη λόγω έλλειψης των ROMs στον κατάλογο roms/video. Αλλάξτε σε διαθέσιμη κάρτα γραφικών."
 
+msgid "The disk image \"%s\", or an image it is based on, is in use by another program, such as another copy of 86Box. The disk will not be attached."
+msgstr "Η εικόνα δίσκου \"%s\", ή μια εικόνα στην οποία βασίζεται, χρησιμοποιείται από άλλο πρόγραμμα, όπως ένα άλλο αντίγραφο του 86Box. Ο δίσκος δεν θα συνδεθεί."
+
 msgid "Device \"%s\" is not available due to missing ROMs. Ignoring the device."
 msgstr "Η συσκευή \"%s\" δεν είναι διαθέσιμη λόγω έλλειψης των ROMs. Παράκαμψη συσκευής."
 

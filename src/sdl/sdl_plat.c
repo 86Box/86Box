@@ -113,6 +113,8 @@ plat_get_string(int i)
             return "Machine \"%s\" is not available due to missing ROMs in the roms/machines directory. Switching to an available machine.";
         case STRING_HW_NOT_AVAILABLE_VIDEO:
             return "Video card \"%s\" is not available due to missing ROMs in the roms/video directory. Switching to an available video card.";
+        case STRING_HDD_IMAGE_IN_USE:
+            return "The disk image \"%s\", or an image it is based on, is in use by another program, such as another copy of 86Box. The disk will not be attached.";
         case STRING_HW_NOT_AVAILABLE_DEVICE:
             return "Device \"%s\" is not available due to missing ROMs. Ignoring the device.";
         case STRING_HW_NOT_AVAILABLE_TITLE:

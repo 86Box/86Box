@@ -495,9 +495,10 @@ mvhd_calculate_geometry(uint64_t size)
 }
 
 
-MVHDAPI MVHDMeta*
-mvhd_open(const char* path, int readonly, int* err)
+static MVHDMeta*
+open_image(const char* path, int readonly, int lock, int* err)
 {
+    FILE* (*const open_file)(const char*, const char*, int*) = lock ? mvhd_fopen_locked : mvhd_fopen;
     MVHDError open_err = { 0 };
 
     MVHDMeta *vhdm = calloc(sizeof *vhdm, 1);
@@ -514,11 +515,11 @@ mvhd_open(const char* path, int readonly, int* err)
     snprintf(vhdm->filename, sizeof vhdm->filename, "%s", path);
 
     if (readonly)
-        vhdm->f = mvhd_fopen((const char*)vhdm->filename, "rb", err);
+        vhdm->f = open_file((const char*)vhdm->filename, "rb", err);
     else
-        vhdm->f = mvhd_fopen((const char*)vhdm->filename, "rb+", err);
+        vhdm->f = open_file((const char*)vhdm->filename, "rb+", err);
     if (vhdm->f == NULL) {
-        /* note, mvhd_fopen sets err for us */
+        /* note, open_file sets err for us */
         goto cleanup_vhdm;
     }
     vhdm->readonly = readonly;
@@ -575,12 +576,13 @@ mvhd_open(const char* path, int readonly, int* err)
                Instead, we inform the caller of the potential problem. */
             *err = MVHD_ERR_TIMESTAMP;
         }
-        vhdm->parent = mvhd_open(par_path, true, err);
+        vhdm->parent = open_image(par_path, true, lock, err);
         if (vhdm->parent == NULL)
             goto cleanup_format_buff;
 
         if (memcmp(vhdm->sparse.par_uuid, vhdm->parent->footer.uuid, sizeof vhdm->sparse.par_uuid) != 0) {
             *err = MVHD_ERR_INVALID_PAR_UUID;
+            mvhd_close(vhdm->parent);
             goto cleanup_format_buff;
         }
     }
@@ -613,6 +615,20 @@ cleanup_vhdm:
 
 end:
     return vhdm;
+}
+
+
+MVHDAPI MVHDMeta*
+mvhd_open(const char* path, int readonly, int* err)
+{
+    return open_image(path, readonly, 0, err);
+}
+
+
+MVHDAPI MVHDMeta*
+mvhd_open_locked(const char* path, int readonly, int* err)
+{
+    return open_image(path, readonly, 1, err);
 }
 
 

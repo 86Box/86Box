@@ -1275,6 +1275,9 @@ msgstr "A máquina \"%s\" não está disponível devido à falta de ROMs na past
 msgid "Video card \"%s\" is not available due to missing ROMs in the roms/video directory. Switching to an available video card."
 msgstr "A placa vídeo \"%s\" não está disponível devido à falta de ROMs na pasta roms/video. A mudar para uma placa vídeo disponível."
 
+msgid "The disk image \"%s\", or an image it is based on, is in use by another program, such as another copy of 86Box. The disk will not be attached."
+msgstr "A imagem de disco \"%s\", ou uma imagem em que se baseia, está a ser utilizada por outro programa, como outra cópia do 86Box. O disco não será ligado."
+
 msgid "Device \"%s\" is not available due to missing ROMs. Ignoring the device."
 msgstr "O dispositivo \"%s\" não está disponível devido à falta de ROMs A ignorar o dispositivo."
 

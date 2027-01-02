@@ -1299,6 +1299,9 @@ msgstr "Maskinen \"%s\" är inte tillgänglig på grund av saknade ROM-avbildnin
 msgid "Video card \"%s\" is not available due to missing ROMs in the roms/video directory. Switching to an available video card."
 msgstr "Bildskärmskortet \"%s\" är inte tillgängligt på grund av saknade ROM-avbildningar i mappen roms/video. Byter till ett tillgängligt bildskärmskort."
 
+msgid "The disk image \"%s\", or an image it is based on, is in use by another program, such as another copy of 86Box. The disk will not be attached."
+msgstr "Diskavbildningen \"%s\", eller en avbildning som den bygger på, används av ett annat program, till exempel en annan kopia av 86Box. Disken kommer inte att anslutas."
+
 msgid "Device \"%s\" is not available due to missing ROMs. Ignoring the device."
 msgstr "Enheten \"%s\" är inte tillgänglig på grund av saknade ROM-avbildningar. Ignorerar enheten."
 

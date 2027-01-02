@@ -1283,6 +1283,9 @@ msgstr "由于 roms/machines 文件夹中缺少合适的 ROM，机型 \"%s\" 不
 msgid "Video card \"%s\" is not available due to missing ROMs in the roms/video directory. Switching to an available video card."
 msgstr "由于 roms/video 文件夹中缺少合适的 ROM，显卡 \"%s\" 不可用。将切换到其他可用显卡。"
 
+msgid "The disk image \"%s\", or an image it is based on, is in use by another program, such as another copy of 86Box. The disk will not be attached."
+msgstr "磁盘映像 \"%s\" 或其所基于的映像正被其他程序使用，例如另一个 86Box。该磁盘将不会被连接。"
+
 msgid "Device \"%s\" is not available due to missing ROMs. Ignoring the device."
 msgstr "由于缺少合适的 ROM，设备 \"%s\" 不可用。忽略设备。"
 

@@ -361,6 +361,7 @@ extern int      hdd_image_zero_ex(int id, uint32_t sector, uint32_t count);
    fread()/fwrite(). Return 0 if all len bytes were transferred, else -1. */
 extern int      hdd_file_pread(FILE *f, void *buf, size_t len, uint64_t off);
 extern int      hdd_file_pwrite(FILE *f, const void *buf, size_t len, uint64_t off);
+extern FILE    *hdd_file_open_locked(const char *path, const char *mode, int *in_use);
 extern uint32_t hdd_image_get_last_sector(int id);
 extern uint32_t hdd_image_get_pos(int id);
 extern uint8_t  hdd_image_get_type(int id);

@@ -36,6 +36,7 @@ enum {
     STRING_HW_NOT_AVAILABLE_MACHINE,  /* "Machine \"%s\" is not available..." */
     STRING_HW_NOT_AVAILABLE_VIDEO,    /* "Video card \"%s\" is not available..." */
     STRING_HW_NOT_AVAILABLE_DEVICE,   /* "Device \"%s\" is not available..." */
+    STRING_HDD_IMAGE_IN_USE,          /* "The disk image \"%s\"... is in use..." */
     STRING_GHOSTPCL_ERROR,            /* "Unable to initialize GhostPCL..." */
     STRING_ESCP_ERROR,                /* "Unable to find Dot-Matrix fonts..." */
     STRING_EDID_READ_ERROR,           /* "EDID file \"%s\" is invalid." */

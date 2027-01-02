@@ -26,6 +26,7 @@
 #include <string.h>
 #define HAVE_STDARG_H
 #include <86box/86box.h>
+#include <86box/hdd.h>
 #include <86box/plat.h>
 #include "minivhd/minivhd.h"
 #include "qcow2_internal.h"
@@ -104,6 +105,16 @@ qcow2_close_backing(qcow2_t *q)
     q->backing_missing = 0;
 }
 
+/* Open one of the files of an image, locked if the options ask for it. */
+static FILE *
+open_file(const qcow2_t *q, const char *path, int read_only, int *in_use)
+{
+    const char *mode = read_only ? "rb" : "rb+";
+
+    *in_use = 0;
+    return q->options.lock ? hdd_file_open_locked(path, mode, in_use) : plat_fopen(path, mode);
+}
+
 static int
 probe_format(const char *path, char *format, size_t size)
 {
@@ -128,6 +139,7 @@ qcow2_open_backing(qcow2_t *q, const char *name, const char *format, int depth)
     qcow2_open_options_t options;
     char                 probed[8];
     int                  error = QCOW2_OK;
+    int                  in_use;
     int64_t              size;
 
     q->backing_name = qcow2_strdup(name);
@@ -168,14 +180,14 @@ qcow2_open_backing(qcow2_t *q, const char *name, const char *format, int depth)
         q->backing        = open_internal(q->backing_path, &options, depth + 1, &error);
         if (!q->backing) {
             pclog("QCOW2: %s: cannot open backing file '%s': %s\n", q->path, q->backing_path, qcow2_strerror(error));
-            return (error == QCOW2_ERR_NO_MEMORY) ? error : QCOW2_ERR_BACKING;
+            return ((error == QCOW2_ERR_NO_MEMORY) || (error == QCOW2_ERR_IN_USE)) ? error : QCOW2_ERR_BACKING;
         }
         q->backing_type = BACKING_QCOW2;
     } else if (!strcmp(format, "raw")) {
-        q->backing_fp = plat_fopen(q->backing_path, "rb");
+        q->backing_fp = open_file(q, q->backing_path, 1, &in_use);
         if (!q->backing_fp) {
             pclog("QCOW2: %s: cannot open backing file '%s'\n", q->path, q->backing_path);
-            return QCOW2_ERR_BACKING;
+            return in_use ? QCOW2_ERR_IN_USE : QCOW2_ERR_BACKING;
         }
         size = qcow2_file_length(q->backing_fp);
         if (size < 0)
@@ -185,12 +197,13 @@ qcow2_open_backing(qcow2_t *q, const char *name, const char *format, int depth)
     } else if (!strcmp(format, "vpc")) {
         /* QEMU's name for VHD. The footer's current size is the disk size. */
         int       vhd_error = 0;
-        MVHDMeta *vhd       = mvhd_open(q->backing_path, true, &vhd_error);
+        MVHDMeta *vhd       = q->options.lock ? mvhd_open_locked(q->backing_path, true, &vhd_error)
+                                              : mvhd_open(q->backing_path, true, &vhd_error);
 
         if (!vhd) {
             pclog("QCOW2: %s: cannot open VHD backing file '%s': %s\n", q->path, q->backing_path,
                   mvhd_strerr((MVHDError) vhd_error));
-            return QCOW2_ERR_BACKING;
+            return (vhd_error == MVHD_ERR_IN_USE) ? QCOW2_ERR_IN_USE : QCOW2_ERR_BACKING;
         }
         q->backing_vhd  = vhd;
         q->backing_size = mvhd_get_current_size(vhd);
@@ -294,6 +307,7 @@ static int
 open_data_file(qcow2_t *q)
 {
     const char *file;
+    int         in_use;
 
     if (!q->data_name) {
         pclog("QCOW2: %s: the external data file is not named in the image\n", q->path);
@@ -316,10 +330,10 @@ open_data_file(qcow2_t *q)
         }
     }
 
-    q->data_fp = plat_fopen(q->data_path, q->read_only ? "rb" : "rb+");
+    q->data_fp = open_file(q, q->data_path, q->read_only, &in_use);
     if (!q->data_fp) {
         pclog("QCOW2: %s: cannot open data file '%s'\n", q->path, q->data_path);
-        return QCOW2_ERR_DATA_FILE;
+        return in_use ? QCOW2_ERR_IN_USE : QCOW2_ERR_DATA_FILE;
     }
     return QCOW2_OK;
 }
@@ -488,6 +502,7 @@ open_internal(const char *path, const qcow2_open_options_t *options, int depth, 
     uint64_t autoclear;
     int64_t  length;
     qcow2_t *q;
+    int      in_use;
     int      ret = QCOW2_OK;
 
     q = (qcow2_t *) calloc(1, sizeof(qcow2_t));
@@ -506,9 +521,9 @@ open_internal(const char *path, const qcow2_open_options_t *options, int depth, 
         goto fail;
     }
 
-    q->fp = plat_fopen(path, q->read_only ? "rb" : "rb+");
+    q->fp = open_file(q, path, q->read_only, &in_use);
     if (!q->fp) {
-        ret = QCOW2_ERR_OPEN;
+        ret = in_use ? QCOW2_ERR_IN_USE : QCOW2_ERR_OPEN;
         goto fail;
     }
 

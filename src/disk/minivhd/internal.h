@@ -205,6 +205,28 @@ time_t vhd_get_created_time(struct MVHDMeta *vhdm);
  */
 FILE* mvhd_fopen(const char* path, const char* mode, int* err);
 
+/**
+ * \brief Open a file as mvhd_fopen() does, and lock it until it is closed
+ *
+ * With a mode that can write, nobody else may have the file open for writing or locked. With
+ * a mode that only reads, others may read it too. On Windows the system enforces this for every
+ * program; elsewhere the lock is only seen by programs that look for it, as this one does.
+ *
+ * \param [out] err MVHD_ERR_IN_USE if somebody else uses the file, otherwise as for mvhd_fopen()
+ */
+FILE* mvhd_fopen_locked(const char* path, const char* mode, int* err);
+
+#ifndef _WIN32
+/**
+ * \brief Lock an open file until it is closed
+ *
+ * \param [in] exclusive whether to keep out those who only read, too
+ *
+ * \return 0 if somebody else holds the lock. A file system that has no locks is not an error.
+ */
+int mvhd_lock_file(FILE* f, int exclusive);
+#endif
+
 void mvhd_set_encoding_err(int encoding_retval, int* err);
 
 /**

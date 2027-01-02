@@ -2501,6 +2501,8 @@ qcow2_strerror(int error)
             return "The image is too large";
         case QCOW2_ERR_DATA_FILE:
             return "The external data file is missing or was not allowed";
+        case QCOW2_ERR_IN_USE:
+            return "The image is in use by another program";
         default:
             return "Unknown error";
     }

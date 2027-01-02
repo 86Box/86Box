@@ -1273,6 +1273,9 @@ msgstr "roms/machines ディレクトリにROMがないため、マシン「%s�
 msgid "Video card \"%s\" is not available due to missing ROMs in the roms/video directory. Switching to an available video card."
 msgstr "roms/video ディレクトリにROMがないため、ビデオ カード「%s」は使用できません。使用可能なビデオカードに切り替えます。"
 
+msgid "The disk image \"%s\", or an image it is based on, is in use by another program, such as another copy of 86Box. The disk will not be attached."
+msgstr "ディスク イメージ「%s」またはその親イメージは、別の 86Box などの他のプログラムで使用中です。このディスクは接続されません。"
+
 msgid "Device \"%s\" is not available due to missing ROMs. Ignoring the device."
 msgstr "ROMがないため、デバイス「%s」は使用できません。デバイスを無視します。"
 

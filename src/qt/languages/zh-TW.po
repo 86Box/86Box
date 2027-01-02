@@ -1287,6 +1287,9 @@ msgid "Video card \"%s\" is not available due to missing ROMs in the roms/video 
 msgstr "由於 roms/video 目錄中缺少合適的 ROM，顯示卡 \"%s\" "
 "不可用。將切換到其他可用顯示卡。"
 
+msgid "The disk image \"%s\", or an image it is based on, is in use by another program, such as another copy of 86Box. The disk will not be attached."
+msgstr "磁碟映像 \"%s\" 或其所基於的映像正被其他程式使用，例如另一個 86Box。該磁碟將不會被連接。"
+
 msgid "Device \"%s\" is not available due to missing ROMs. Ignoring the device."
 msgstr "由於缺少合適的 ROM，裝置 \"%s\" 不可用。忽略裝置。"
 

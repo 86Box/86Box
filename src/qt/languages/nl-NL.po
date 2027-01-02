@@ -1314,6 +1314,9 @@ msgstr "Machine \"%s\" is niet beschikbaar door ontbrekende ROMs in de map roms/
 msgid "Video card \"%s\" is not available due to missing ROMs in the roms/video directory. Switching to an available video card."
 msgstr "Videokaart \"%s\" is niet beschikbaar door ontbrekende ROMs in de map roms/video. Er wordt overgeschakeld naar een beschikbare videokaart."
 
+msgid "The disk image \"%s\", or an image it is based on, is in use by another program, such as another copy of 86Box. The disk will not be attached."
+msgstr "Schijfkopie \"%s\", of een schijfkopie waarop deze is gebaseerd, is in gebruik door een ander programma, zoals een ander exemplaar van 86Box. De schijf wordt niet aangesloten."
+
 msgid "Device \"%s\" is not available due to missing ROMs. Ignoring the device."
 msgstr "Het apparaat \"%s\" is niet beschikbaar door ontbrekende ROMs. Het apparaat wordt genegeerd."
 

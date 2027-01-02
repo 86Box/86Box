@@ -1294,6 +1294,9 @@ msgstr "Системная плата «%s» недоступна из-за от
 msgid "Video card \"%s\" is not available due to missing ROMs in the roms/video directory. Switching to an available video card."
 msgstr "Видеокарта «%s» недоступна из-за отсутствия файла её ПЗУ в каталоге roms/video. Переключение на доступную видеокарту."
 
+msgid "The disk image \"%s\", or an image it is based on, is in use by another program, such as another copy of 86Box. The disk will not be attached."
+msgstr "Образ диска «%s» или образ, на котором он основан, используется другой программой, например другой копией 86Box. Диск не будет подключён."
+
 msgid "Device \"%s\" is not available due to missing ROMs. Ignoring the device."
 msgstr "Устройство «%s» недоступно из-за отсутствия файла его ПЗУ. Устройство проигнорировано."
 

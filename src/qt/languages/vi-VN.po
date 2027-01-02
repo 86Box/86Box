@@ -1302,6 +1302,9 @@ msgstr "Mẫu máy \"%s\" không giả lập được do thiếu file ROM tươn
 msgid "Video card \"%s\" is not available due to missing ROMs in the roms/video directory. Switching to an available video card."
 msgstr "Card đồ họa \"%s\" không giả lập được do thiếu file ROM tương ứng trong thư mục roms/video. Hãy chọn card đồ họa khác."
 
+msgid "The disk image \"%s\", or an image it is based on, is in use by another program, such as another copy of 86Box. The disk will not be attached."
+msgstr "Ảnh đĩa \"%s\", hoặc ảnh đĩa mà nó dựa trên, đang được một chương trình khác sử dụng, chẳng hạn một bản 86Box khác. Đĩa sẽ không được kết nối."
+
 msgid "Device \"%s\" is not available due to missing ROMs. Ignoring the device."
 msgstr "Thiết bị \"%s\" không giả lập được do thiếu file ROM. Bỏ qua thiết bị."
 

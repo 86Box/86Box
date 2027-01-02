@@ -1319,6 +1319,9 @@ msgstr ""
 "Placa video \"%s\" nu este disponibilă din cauza lipsei fișierelor ROM din "
 "directorul roms/video. Se comută la o placă video disponibilă."
 
+msgid "The disk image \"%s\", or an image it is based on, is in use by another program, such as another copy of 86Box. The disk will not be attached."
+msgstr "Imaginea de disc \"%s\", sau o imagine pe care se bazează, este folosită de alt program, de exemplu de altă copie a 86Box. Discul nu va fi atașat."
+
 msgid "Device \"%s\" is not available due to missing ROMs. Ignoring the device."
 msgstr ""
 "Dispozitivul \"%s\" nu este disponibil din cauza lipsei fișierelor ROM. Se "

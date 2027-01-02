@@ -402,6 +402,7 @@ qcow2_result_to_hdd(int res)
             return HDD_IMAGE_ERR_INVALID_PARAM;
         case QCOW2_ERR_OPEN:
         case QCOW2_ERR_DATA_FILE:
+        case QCOW2_ERR_IN_USE:
             return HDD_IMAGE_ERR_OPEN;
         case QCOW2_ERR_BACKING:
             return HDD_IMAGE_ERR_BACKING;
@@ -874,7 +875,7 @@ hdd_image_probe(const char *path, hdd_image_info_t *info)
     if (image_is_vhd(path, 1)) {
         fclose(fp);
         int       vhd_error = 0;
-        MVHDMeta *vhd       = mvhd_open(path, false, &vhd_error);
+        MVHDMeta *vhd       = mvhd_open(path, true, &vhd_error);
         if (!vhd)
             return (vhd_error == MVHD_ERR_TIMESTAMP) ? HDD_IMAGE_ERR_VHD_TIMESTAMP : HDD_IMAGE_ERR_OPEN;
 
@@ -1395,12 +1396,34 @@ hdd_image_close_backend(int id)
     }
 }
 
+/* Another program has the image, or one of its parents. The disk is left out, but
+   its path stays in the configuration for the next time. */
 static int
-hdd_image_load_qcow2(int id, const char *fn)
+hdd_image_in_use(const char *fn)
 {
-    int                        qcow2_error = 0;
-    const qcow2_open_options_t options     = qcow2_options(id, hdd_images[id].read_only);
-    qcow2_t                   *q           = qcow2_open_ex(fn, &options, &qcow2_error);
+    pclog("hdd_image_load(): '%s' or one of its parents is in use by another program\n", fn);
+#ifndef IS_TEST
+    char message[MAX_IMAGE_PATH_LEN + 512];
+
+    snprintf(message, sizeof(message), plat_get_string(STRING_HDD_IMAGE_IN_USE), fn);
+    ui_msgbox(MBX_ERROR, message);
+#endif
+    return 0;
+}
+
+static int
+hdd_image_load_qcow2(int id, const char *fn, int *in_use)
+{
+    int                  qcow2_error = 0;
+    qcow2_open_options_t options     = qcow2_options(id, hdd_images[id].read_only);
+
+    options.lock = 1;
+
+    qcow2_t *q = qcow2_open_ex(fn, &options, &qcow2_error);
+
+    *in_use = !q && (qcow2_error == QCOW2_ERR_IN_USE);
+    if (*in_use)
+        return 0;
 
     if (!q) {
         pclog("hdd_image_load(): QCOW2: Cannot open '%s': %s\n", fn, qcow2_strerror(qcow2_error));
@@ -1488,6 +1511,7 @@ hdd_image_load_ex(int id, uint32_t flags)
     int      is_vhd[2] = { 0, 0 };
     int      is_qcow2[2] = { 0, 0 };
     int      vhd_error = 0;
+    int      in_use    = 0;
 
     if (id > 0) {
         for (int i = 0; i < id; i++) {
@@ -1569,12 +1593,14 @@ hdd_image_load_ex(int id, uint32_t flags)
         goto fail_image_path;
     }
 
-    hdd_images[id].file = plat_fopen(fn, hdd[id].wp ? "rb" : "rb+");
-    if (hdd_images[id].file == NULL && !hdd[id].wp && errno != ENOENT) {
-        hdd_images[id].file = plat_fopen(fn, "rb");
+    hdd_images[id].file = hdd_file_open_locked(fn, hdd[id].wp ? "rb" : "rb+", &in_use);
+    if (hdd_images[id].file == NULL && !in_use && !hdd[id].wp && errno != ENOENT) {
+        hdd_images[id].file = hdd_file_open_locked(fn, "rb", &in_use);
         if (hdd_images[id].file != NULL)
             hdd_images[id].read_only = 1;
     }
+    if (in_use)
+        return hdd_image_in_use(fn);
 
     if (hdd_images[id].file == NULL) {
         if (errno == ENOENT) {
@@ -1635,7 +1661,9 @@ hdd_image_load_ex(int id, uint32_t flags)
             }
 
             if (is_vhd[0]) {
-                hdd_images[id].vhd = mvhd_open(fn, false, &vhd_error);
+                hdd_images[id].vhd = mvhd_open_locked(fn, false, &vhd_error);
+                if (hdd_images[id].vhd == NULL && vhd_error == MVHD_ERR_IN_USE)
+                    return hdd_image_in_use(fn);
                 if (hdd_images[id].vhd == NULL)
                     fatal("hdd_image_load(): VHD: Could not open created VHD : %s\n", mvhd_strerr(vhd_error));
                 hdd[id].tracks             = hdd_images[id].vhd->footer.geom.cyl;
@@ -1655,7 +1683,9 @@ hdd_image_load_ex(int id, uint32_t flags)
             if (is_qcow2[0])
                 is_qcow2[1] = image_is_qcow2(fn, 1);
 
-            hdd_images[id].file = plat_fopen(fn, "rb+");
+            hdd_images[id].file = hdd_file_open_locked(fn, "rb+", &in_use);
+            if (in_use)
+                return hdd_image_in_use(fn);
             if (hdd_images[id].file == NULL) {
                 hdd_image_log("Unable to reopen created image\n");
                 goto fail_raw;
@@ -1733,14 +1763,19 @@ hdd_image_load_ex(int id, uint32_t flags)
     } else if (is_qcow2[1]) {
         fclose(hdd_images[id].file);
         hdd_images[id].file = NULL;
-        if (!hdd_image_load_qcow2(id, fn))
+        if (!hdd_image_load_qcow2(id, fn, &in_use)) {
+            if (in_use)
+                return hdd_image_in_use(fn);
             goto fail_image_path;
+        }
         return 1;
     } else if (is_vhd[1]) {
         fclose(hdd_images[id].file);
         hdd_images[id].file = NULL;
-        hdd_images[id].vhd  = mvhd_open(fn, (bool) 0, &vhd_error);
+        hdd_images[id].vhd  = mvhd_open_locked(fn, hdd_images[id].read_only, &vhd_error);
         if (hdd_images[id].vhd == NULL) {
+            if (vhd_error == MVHD_ERR_IN_USE)
+                return hdd_image_in_use(fn);
             if (vhd_error == MVHD_ERR_FILE)
                 fatal("hdd_image_load(): VHD: Error opening VHD file '%s': %s\n", fn, strerror(mvhd_errno));
             else

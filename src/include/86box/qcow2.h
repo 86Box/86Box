@@ -44,7 +44,8 @@ typedef enum qcow2_result_t {
     QCOW2_ERR_BACKING       = -10,
     QCOW2_ERR_EXISTS        = -11,
     QCOW2_ERR_TOO_LARGE     = -12,
-    QCOW2_ERR_DATA_FILE     = -14  /* The external data file is missing or was not allowed. */
+    QCOW2_ERR_DATA_FILE     = -14, /* The external data file is missing or was not allowed. */
+    QCOW2_ERR_IN_USE        = -15  /* Another program uses the image or a file it needs. */
 } qcow2_result_t;
 
 /* Why an image is read-only; a bit mask, 0 when the image is writable. */
@@ -61,6 +62,10 @@ typedef struct qcow2_open_options_t {
     /* Flush and sync between the steps of every allocating write, so that
        a host crash cannot reorder them. Slower. */
     int safe_writes;
+    /* Lock the image, its data file and its backing files until the image is
+       closed; fails with QCOW2_ERR_IN_USE. Files that are only read can be
+       shared with others that only read them. */
+    int lock;
     /* The image's external data file is outside the image's directory:
        return nonzero to allow opening it read-write. */
     int (*allow_data_file)(void *opaque, const char *image_path, const char *data_file_path);

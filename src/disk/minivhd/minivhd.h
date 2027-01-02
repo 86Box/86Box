@@ -63,7 +63,8 @@ typedef enum MVHDError {
     MVHD_ERR_INVALID_BLOCK_SIZE,
     MVHD_ERR_INVALID_PARAMS,
     MVHD_ERR_CONV_SIZE,
-    MVHD_ERR_TIMESTAMP
+    MVHD_ERR_TIMESTAMP,
+    MVHD_ERR_IN_USE
 } MVHDError;
 
 typedef enum MVHDType {
@@ -187,6 +188,17 @@ MVHDAPI MVHDType mvhd_get_type(MVHDMeta* vhdm);
  *         opening a differencing VHD.
  */
 MVHDAPI MVHDMeta* mvhd_open(const char* path, int readonly, int* err);
+
+/**
+ * \brief Open a VHD image as mvhd_open() does, and lock it until mvhd_close()
+ *
+ * An image opened for writing is locked for this user alone. One opened for reading only,
+ * such as the parent of a differencing VHD, can be shared with others that only read it.
+ *
+ * \param [out] err MVHD_ERR_IN_USE if the image or one of its parents is in use elsewhere,
+ * otherwise as for mvhd_open()
+ */
+MVHDAPI MVHDMeta* mvhd_open_locked(const char* path, int readonly, int* err);
 
 /**
  * \brief Update the parent modified timestamp in the VHD file

@@ -34,6 +34,7 @@ static char image[] = "86box-cf-XXXXXX";
 
 int device_get_instance(void) { return 1; }
 void pclog(UNUSED(const char *fmt), ...) { }
+FILE *plat_fopen(const char *path, const char *mode) { return fopen(path, mode); }
 FILE *plat_fopen64(const char *path, const char *mode) { return fopen(path, mode); }
 void pcmcia_insert(UNUSED(int socket), const pccard_t *inserted) { card = inserted; }
 void pcmcia_card_irq(UNUSED(int socket), int level) { irq = level; }

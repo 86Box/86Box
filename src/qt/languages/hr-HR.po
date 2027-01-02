@@ -1274,6 +1274,9 @@ msgstr "Sistem \"%s\" nije dostupan jer ne postoje potrebni ROM-ovi u mapu roms/
 msgid "Video card \"%s\" is not available due to missing ROMs in the roms/video directory. Switching to an available video card."
 msgstr "Video kartica \"%s\" nije dostupna jer ne postoje potrebni ROM-ovi u mapu roms/video. Prebacivanje na dostupnu video karticu."
 
+msgid "The disk image \"%s\", or an image it is based on, is in use by another program, such as another copy of 86Box. The disk will not be attached."
+msgstr "Sliku diska \"%s\", ili sliku na kojoj se temelji, koristi drugi program, primjerice druga kopija 86Boxa. Disk neće biti priključen."
+
 msgid "Device \"%s\" is not available due to missing ROMs. Ignoring the device."
 msgstr "Uređaj \"%s\" nije dostupan jer ne postoje potrebni ROM-ovi. Ignoriranje uređaja."
 

@@ -1280,6 +1280,9 @@ msgstr ""
 "비디오 카드 \"%s\"는 roms/video 디렉터리에 필요한 ROM 파일이 없어 사용할 수 "
 "없습니다. 사용 가능한 비디오 카드로 전환합니다."
 
+msgid "The disk image \"%s\", or an image it is based on, is in use by another program, such as another copy of 86Box. The disk will not be attached."
+msgstr "디스크 이미지 \"%s\" 또는 그 기반이 되는 이미지를 다른 86Box와 같은 다른 프로그램에서 사용 중입니다. 이 디스크는 연결되지 않습니다."
+
 msgid "Device \"%s\" is not available due to missing ROMs. Ignoring the device."
 msgstr "장치 \"%s\"는 필요한 ROM 파일이 없어 사용할 수 없습니다. 해당 장치는 "
 "무시됩니다."
