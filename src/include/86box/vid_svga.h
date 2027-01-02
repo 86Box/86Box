@@ -97,6 +97,7 @@ typedef struct svga_t {
     int dac_rd_r;
     int dac_rd_g;
     int dac_rd_b;
+    int dac_rd_pos; /* the IBM VGA counts the components read and written apart */
     int vtotal;
     int dispend;
     int vdisp;

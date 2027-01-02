@@ -134,6 +134,13 @@ out_attr(uint8_t index, uint8_t val)
 }
 
 static void
+check(int ok, const char *what)
+{
+    printf("%s %s\n", ok ? "ok  " : "FAIL", what);
+    failed += !ok;
+}
+
+static void
 check_near(double got, double want, double within, const char *mode, const char *what)
 {
     const int ok = fabs(got - want) <= within;
@@ -237,11 +244,97 @@ test_display_width(void)
     }
 }
 
+static void
+fill_dac(void)
+{
+    outp(0x3c8, 0x00);
+    for (int i = 0; i < 256; i++) {
+        outp(0x3c9, i);
+        outp(0x3c9, i + 21);
+        outp(0x3c9, (i >> 2) ^ 42);
+    }
+}
+
+/* Sequences of accesses to the DAC, in the order they were made on the PS/2,
+   and the bytes it gave. Rnn writes the read index, Wnn the write index and
+   Dnn the data port; rn reads n bytes of data, s reads the state and the
+   write index, and F fills the DAC again. */
+static void
+test_dac(void)
+{
+    static const struct {
+        const char *ops;
+        uint8_t     ibm[24];
+    } tests[] = {
+        { "R10 s r1 s r2 s r3 s",
+          { 0x03, 0x11, 0x10, 0x03, 0x11, 0x25, 0x2e, 0x03, 0x12, 0x11, 0x26, 0x2e, 0x03, 0x13 } },
+        { "R10 W40 s r9 s",
+          { 0x00, 0x40, 0x10, 0x25, 0x2e, 0x00, 0x15, 0x3a, 0x01, 0x16, 0x3a, 0x00, 0x43 } },
+        { "R10 r3 W40 s r9 s",
+          { 0x10, 0x25, 0x2e, 0x00, 0x40, 0x11, 0x26, 0x2e, 0x00, 0x15, 0x3a, 0x01, 0x16, 0x3a, 0x00, 0x43 } },
+        { "R10 r1 W40 r9 s",
+          { 0x10, 0x25, 0x2e, 0x00, 0x15, 0x3a, 0x01, 0x16, 0x3a, 0x02, 0x00, 0x43 } },
+        { "R10 W40 D2a r8 s",
+          { 0x10, 0x25, 0x2e, 0x00, 0x15, 0x3a, 0x01, 0x16, 0x00, 0x42 } },
+        { "F W40 D01 D02 R40 r6 s",
+          { 0x00, 0x15, 0x3a, 0x01, 0x16, 0x3a, 0x03, 0x43 } },
+        { "F W10 r9 s",
+          { 0x02, 0x17, 0x3a, 0x10, 0x25, 0x2e, 0x11, 0x26, 0x2e, 0x00, 0x13 } },
+        { "Rff r6 s",
+          { 0x3f, 0x14, 0x15, 0x00, 0x15, 0x2a, 0x03, 0x02 } },
+        { "R10 D01 D02 D03 s R0e r9 r6",
+          { 0x03, 0x12, 0x0e, 0x23, 0x29, 0x0f, 0x24, 0x29, 0x10, 0x25, 0x2e, 0x01, 0x02, 0x03, 0x12, 0x27, 0x2e } },
+        { "F R10 r3 D01 D02 D03 s R0e r9 r9",
+          { 0x10, 0x25, 0x2e, 0x03, 0x13, 0x0e, 0x23, 0x29, 0x0f, 0x24, 0x29, 0x10, 0x25, 0x2e, 0x11, 0x26, 0x2e, 0x01, 0x02, 0x03, 0x13, 0x28, 0x2e } }
+    };
+
+    fill_dac();
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        uint8_t got[24] = { 0 };
+        int     n       = 0;
+
+        for (const char *op = tests[i].ops; *op; op++) {
+            const int val = (int) strtol(op + 1, NULL, 16);
+
+            switch (*op) {
+                case 'R':
+                    outp(0x3c7, val);
+                    op += 2;
+                    break;
+                case 'W':
+                    outp(0x3c8, val);
+                    op += 2;
+                    break;
+                case 'D':
+                    outp(0x3c9, val);
+                    op += 2;
+                    break;
+                case 'r':
+                    for (int k = 0; k < val; k++)
+                        got[n++] = inp(0x3c9);
+                    op++;
+                    break;
+                case 's':
+                    got[n++] = inp(0x3c7);
+                    got[n++] = inp(0x3c8);
+                    break;
+                case 'F':
+                    fill_dac();
+                    break;
+                default:
+                    break;
+            }
+        }
+        check(!memcmp(got, tests[i].ibm, sizeof(got)), tests[i].ops);
+    }
+}
+
 int
 main(void)
 {
     static bitmap_t       bitmap;
     static const device_t info = { .name = "IBM VGA" };
+    static uint32_t       table_6to8[256];
 
     VGACONST1  = (uint64_t) ((cpuclock / 25175000.0) * (double) (1ULL << 32));
     VGACONST2  = (uint64_t) ((cpuclock / 28322000.0) * (double) (1ULL << 32));
@@ -252,6 +345,9 @@ main(void)
     bitmap.h = ROWS;
     for (int i = 0; i < ROWS; i++)
         bitmap.line[i] = bitmap.dat + ((i + 1) * ROW_PIXELS);
+    for (int i = 0; i < 256; i++)
+        table_6to8[i] = ((i & 0x3f) << 2) | ((i & 0x3f) >> 4);
+    video_6to8 = table_6to8;
     video_monitor_pending->target_buffer = &bitmap;
 
     vga  = ps1vga_init(&info);
@@ -259,6 +355,7 @@ main(void)
 
     test_retrace();
     test_display_width();
+    test_dac();
 
     printf("%s\n", failed ? "FAILED" : "All IBM VGA checks passed.");
     return failed != 0;

@@ -430,6 +430,7 @@ svga_out(uint16_t addr, uint8_t val, void *priv)
             /* Writing the read index fetches the colour for reading, and a write of the write index
                afterwards leaves it be: it is the first one read back (IBM PS/2 Model 80 VGA). */
             if (addr & 0x01) {
+                svga->dac_rd_pos     = 0;
                 svga->dac_rd_latched = 1;
                 svga->dac_rd_r       = svga->vgapal[val].r;
                 svga->dac_rd_g       = svga->vgapal[val].g;
@@ -674,6 +675,22 @@ svga_in(uint16_t addr, void *priv)
             ret = svga->dac_addr;
             break;
         case 0x3c9:
+            if (svga->ibm_vga) {
+                /* Reads are always from the colour fetched last, by a write of the read index or
+                   after the third component before. A write of the write index changes neither that
+                   nor the component that is next (PS/2 Model 30 286). */
+                const int rd[3] = { svga->dac_rd_r, svga->dac_rd_g, svga->dac_rd_b };
+
+                ret = rd[svga->dac_rd_pos] & 0x3f;
+                if (++svga->dac_rd_pos == 3) {
+                    svga->dac_rd_pos = 0;
+                    svga->dac_rd_r   = svga->vgapal[svga->dac_addr].r;
+                    svga->dac_rd_g   = svga->vgapal[svga->dac_addr].g;
+                    svga->dac_rd_b   = svga->vgapal[svga->dac_addr].b;
+                    svga->dac_addr   = (svga->dac_addr + 1) & 0xff;
+                }
+                break;
+            }
             index = (svga->dac_addr - 1) & 0xff;
             {
                 const int rd_r = svga->dac_rd_latched ? svga->dac_rd_r : svga->vgapal[index].r;
