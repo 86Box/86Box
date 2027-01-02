@@ -30,11 +30,11 @@
    and 0F BA groups, the x87 stack reads and pushes, and PACKUSWB's use of the
    MMX shifter.
 
-   The K5 reads this set, and the Pentium its two opcode maps and the 0F BA
-   group. The opcode_deps tables are the ones the other models were tuned
-   against; moving a model onto these moves its figures. A table the two sets would hold identically exists
-   once, as opcode_deps_*, and codegen_timing_common.h maps its opcode_xdeps_*
-   name onto it. */
+   The K5 reads this set, and the Pentium its two opcode maps, the 0F BA group
+   and the x87 tables. The opcode_deps tables are the ones the other models were
+   tuned against; moving a model onto these moves its figures. A table the two
+   sets would hold identically exists once, as opcode_deps_*, and
+   codegen_timing_common.h maps its opcode_xdeps_* name onto it. */
 
 /* A string operation reads and moves on its address registers */
 #define STR_SI    (SRCDEP_ESI | DSTDEP_ESI | SRCDEP_DF)
