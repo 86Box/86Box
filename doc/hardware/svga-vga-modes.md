@@ -19,7 +19,9 @@ them. The ATI cards do not, so what depends on the picture was photographed or
 is not known: see the last section.
 
 `vga_rules` in `vid_svga.h` has a bit for each behavior. Only the cards that
-were measured set them, and `svga_vga_rule()` turns them off in extended modes.
+were measured set them. `svga_vga_rule()` turns off those for the picture and
+the timing in extended modes. Those for registers, the DAC, the windows and even
+values of CRTC 1 have no such check. VESA modes looked the same with them.
 
 ## The same on all six and on the IBM VGA
 
