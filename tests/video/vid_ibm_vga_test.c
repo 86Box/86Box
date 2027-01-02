@@ -969,6 +969,46 @@ test_underline(void)
     }
 }
 
+/* The rows of the picture that are in the lines around a split, with lines
+   doubled by CRTC 9 bit 7 or by its maximum scan line. */
+static void
+test_split(void)
+{
+    /* CRTC 18h, the first line with row 0 again, and how many have it. */
+    static const int splits[2][8][3] = {
+        { { 100, 101, 2 }, { 101, 102, 2 }, { 102, 103, 2 }, { 103, 104, 2 }, { 104, 105, 2 }, { 105, 106, 2 }, { 0, 1, 1 }, { 1, 2, 2 } },
+        { { 100, 101, 2 }, { 101, 102, 2 }, { 102, 103, 2 }, { 103, 104, 2 }, { 104, 105, 2 }, { 105, 106, 2 }, { 0, 1, 2 }, { 1, 2, 2 } }
+    };
+
+    fill_dac();
+    for (int doubled = 0; doubled < 2; doubled++) {
+        int bad = 0;
+
+        set_mode(&mode_12);
+        out_indexed(0x3ce, 1, 0x0f);
+        for (int addr = 0; addr < (240 * 80); addr++) {
+            out_indexed(0x3ce, 0, ((addr / 80) % 15) + 1);
+            write_byte(0xa0000 + addr, 0x00);
+        }
+        out_indexed(0x3d4, 0x11, 0x0c);
+        out_indexed(0x3d4, 0x07, 0x2e);
+        for (int i = 0; i < 8; i++) {
+            const int *split = splits[doubled][i];
+
+            out_indexed(0x3d4, 0x09, doubled ? 0x01 : 0x80);
+            out_indexed(0x3d4, 0x18, split[0]);
+            run_frame();
+            draw_frame();
+            for (int y = 0; y < 140; y++) {
+                const int row = (y < split[1]) ? (y / 2) : ((y - split[1] + 2 - split[2]) / 2);
+
+                bad += pixel(0, y) != svga->pallook[(row % 15) + 1];
+            }
+        }
+        check(!bad, doubled ? "split, two scan lines in a row" : "split, doubled scan lines");
+    }
+}
+
 static uint8_t
 in_attr(uint8_t index)
 {
@@ -1221,6 +1261,7 @@ main(void)
     test_start_address();
     test_cursor();
     test_underline();
+    test_split();
 
     printf("%s\n", failed ? "FAILED" : "All IBM VGA checks passed.");
     return failed != 0;

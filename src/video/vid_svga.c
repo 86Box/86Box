@@ -2018,6 +2018,10 @@ svga_poll(void *priv)
                 svga->memaddr_backup = (svga->memaddr_backup << 2);
 
                 svga->scanline = 0;
+                /* The first line below the split is doubled as the others are, except for a split
+                   right after line 0 (PS/2 Model 30 286). */
+                if (svga->ibm_vga && (svga->split != 1))
+                    svga->linecountff = 0;
                 if (svga->attrregs[0x10] & 0x20) {
                     if (svga->adv_flags & FLAG_PANNING_ATI)
                         svga->panning_blank = 1;
