@@ -586,6 +586,10 @@ imfc_read(uint16_t port, void *priv)
         case 0x1:
         case 0x2:
         case 0x3:
+            /* The VAPI driver included with MusicPrinterPlus relies on PIU2
+               bit 1 always reading back as set. */
+            if (off == 0x2)
+                return i8255_read(&dev->piu_pc, 2) | 0x02;
             return i8255_read(&dev->piu_pc, (uint8_t) off);
         case 0x4:
         case 0x5:
