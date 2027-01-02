@@ -53,6 +53,7 @@ extern "C" {
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <QEvent>
+#include <QWindow>
 
 #include "qt_drive_list.hpp"
 #include "qt_drivetreeview.hpp"
@@ -84,6 +85,28 @@ propertiesTitle(int device)
         case DEV_MO:    return QCoreApplication::translate("DriveList", "Magneto-optical drive properties");
         case DEV_MD:    return QCoreApplication::translate("DriveList", "MD DATA drive properties");
         default:        return {};
+    }
+}
+
+// A QWidget's QWindow is not moved with it when the widget is adopted by a
+// different top-level window. A combo box popup that was opened before the
+// reparent therefore stays transient for the old window and can be covered by
+// the modal dialog. Qt does not update this for popups in all supported
+// versions (see QTBUG-127641), so redirect existing popup windows explicitly.
+static void
+reparentChildWindows(QWidget *widget, QWindow *parentWindow)
+{
+    if (parentWindow == nullptr)
+        return;
+
+    auto widgets = widget->findChildren<QWidget *>();
+    widgets.prepend(widget);
+    for (QWidget *child : widgets) {
+        QWindow *window = child->windowHandle();
+        if ((window != nullptr) && (window != parentWindow) && (child->windowFlags() & Qt::Window)) {
+            window->setTransientParent(parentWindow);
+            window->setParent(nullptr);
+        }
     }
 }
 
@@ -127,9 +150,14 @@ Harddrives::setupDriveView(DriveTreeView *view, QWidget *controls, QHBoxLayout *
         QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
         dialog.resize(qMax(dialog.sizeHint().width(), view->fontMetrics().horizontalAdvance(QLatin1Char('M')) * 38),
                       dialog.sizeHint().height());
+        // Create the dialog's window first so existing child popups can be
+        // made transient for it before entering the modal event loop.
+        dialog.winId();
+        reparentChildWindows(controls, dialog.windowHandle());
         const int result = dialog.exec();
         controls->hide();
         controls->setParent(page);
+        reparentChildWindows(controls, page->window()->windowHandle());
         if (result != QDialog::Accepted) {
             for (int i = 0; i < values.size(); ++i) {
                 const auto cell = anchor->index().siblingAtColumn(i);
