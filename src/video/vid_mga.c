@@ -5195,6 +5195,14 @@ blit_line_start(mystique_t *mystique, int closed, int autoline)
     }
 }
 
+/* The line of the pattern that a trapezoid's line takes: the low bits of its y. A linear YDST does
+   not have those, and the guest gives them in the register's top bits (sellin). */
+static __inline int
+mystique_pattern_row(const mystique_t *mystique)
+{
+    return (mystique->dwgreg.pitch & PITCH_YLIN) ? mystique->dwgreg.selline : mystique->dwgreg.ydst;
+}
+
 static void
 blit_trap(mystique_t *mystique)
 {
@@ -5217,7 +5225,7 @@ blit_trap(mystique_t *mystique)
                 uint8_t const *const trans = &trans_masks[trans_sel][(mystique->dwgreg.selline & 3) * 4];
                 int16_t              x_l   = mystique->dwgreg.fxleft & 0xffff;
                 int16_t              x_r   = mystique->dwgreg.fxright & 0xffff;
-                int                  yoff  = (mystique->dwgreg.yoff + mystique->dwgreg.ydst) & 7;
+                int                  yoff  = (mystique->dwgreg.yoff + mystique_pattern_row(mystique)) & 7;
                 /* A line whose left edge has reached or passed the right edge has no pixels. */
                 int len = x_r - x_l;
 
@@ -5288,7 +5296,7 @@ blit_trap(mystique_t *mystique)
                 uint8_t const *const trans = &trans_masks[trans_sel][(mystique->dwgreg.selline & 3) * 4];
                 int16_t              x_l   = mystique->dwgreg.fxleft & 0xffff;
                 int16_t              x_r   = mystique->dwgreg.fxright & 0xffff;
-                int                  yoff  = (mystique->dwgreg.yoff + mystique->dwgreg.ydst) & 7;
+                int                  yoff  = (mystique->dwgreg.yoff + mystique_pattern_row(mystique)) & 7;
                 /* A line whose left edge has reached or passed the right edge has no pixels. */
                 int len = x_r - x_l;
 
