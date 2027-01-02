@@ -25,7 +25,6 @@
 #include <86box/ini.h>
 #include <86box/config.h>
 
-extern int expansion_mode;
 #include "cpu.h"
 #include "x86.h"
 #include <86box/ui.h>
@@ -1552,13 +1551,16 @@ pci_add_bridge(uint8_t add_type, uint8_t (*read)(int func, int addr, int len, vo
 }
 
 /* A configured DEC 21150 occupies a real upstream position, including
-   when no cards have yet been installed on its secondary bus.  Keep the
-   original overflow policy for the classic settings layout. */
-static void
+   when no cards have yet been installed on its secondary bus.  Cards that
+   still do not fit get a bridge in the last slot, as they do in a machine
+   without configured positions; it has to be there before the positions
+   are reserved.  Returns whether the configuration places anything. */
+static int
 pci_place_expansion_cards(void)
 {
     char section[256], key[48];
     int  first_child = -1;
+    int  placed = 0;
     const int root_end = last_pci_card;
 
     snprintf(section, sizeof(section), "Expansion %s", machine_get_internal_name());
@@ -1577,6 +1579,24 @@ pci_place_expansion_cards(void)
                 first_child = root_end;
             break;
         }
+    }
+
+    for (int i = 0; !placed && (i < root_end); i++) {
+        snprintf(key, sizeof(key), "pci_slot_%u", (unsigned) pci_cards[i].slot_number);
+        const char *want = config_get_string(section, key, NULL);
+        placed           = (pci_cards[i].type == PCI_CARD_NORMAL) && want && *want;
+    }
+    placed |= (first_child >= 0);
+    if (!placed)
+        return 0;
+
+    while ((normal_pci_cards > last_normal_pci_card) && !(pci_flags & FLAG_NO_BRIDGES) &&
+           (last_pci_card + 9 <= PCI_CARDS_NUM) && (last_pci_bus < PCI_BUS_INVALID)) {
+        const int slots = last_normal_pci_card;
+
+        device_add_inst(&dec21150_device, last_pci_bus);
+        if (last_normal_pci_card <= slots)
+            break;
     }
 
     /* Reserve the configured positions before first-fit registration.
@@ -1602,6 +1622,8 @@ pci_place_expansion_cards(void)
             break;
         }
     }
+
+    return 1;
 }
 
 /* Register the cards that have been added into slots. */
@@ -1609,6 +1631,7 @@ void
 pci_register_cards(void)
 {
     uint8_t normal;
+    int     placed = 0;
 #ifdef ENABLE_PCI_LOG
     uint8_t type;
     uint8_t *slot;
@@ -1618,8 +1641,8 @@ pci_register_cards(void)
     next_normal_pci_card = 0;
 
     memset(reserved_slots, 0, sizeof(reserved_slots));
-    if (expansion_mode && last_pci_card)
-        pci_place_expansion_cards();
+    if (last_pci_card)
+        placed = pci_place_expansion_cards();
 
     if (next_pci_card > 0) {
         for (uint8_t i = 0; i < next_pci_card; i++) {
@@ -1635,7 +1658,7 @@ pci_register_cards(void)
 
             /* If this is a normal card and the next one is going to be beyond the last slot,
                add the bridge. */
-            if (!expansion_mode && normal && (next_normal_pci_card >= last_normal_pci_card) &&
+            if (!placed && normal && (next_normal_pci_card >= last_normal_pci_card) &&
                 (normal_pci_cards > last_normal_pci_card) && !(pci_flags & FLAG_NO_BRIDGES))
                 device_add_inst(&dec21150_device, last_pci_bus);
 
