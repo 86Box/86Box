@@ -574,6 +574,74 @@ text_partition(upd7220_t *g, unsigned part, unsigned sad, unsigned lines)
 }
 
 static void
+test_text_glyph_halves(void)
+{
+    /* JIS98 on a PC-9821 V200. Use ASCII values as synthetic scanline
+       bitmaps to identify the glyph and half, even for blank ROM cells. */
+    enum { A = 0x7a56, B = 0x7b57, K = 0x3b15, H = 0x4109, O = 0x210d, V = 0x2155, U = 0x2158 };
+    static const struct {
+        uint16_t words[5];
+        char     pixels[6];
+    } cases[] = {
+        { { A },                      "1"     },
+        { { B },                      "3"     },
+        { { A, B },                   "14"    },
+        { { A | 0x80, A, B, B },      "1234"  },
+        { { A, K, 'X', B },           "1LR4"  },
+        { { A, K, K | 0x80, 'X', B }, "1LRX3" },
+        { { H, B },                   "H3"    },
+        { { A, H, H, B },             "1hH3"  },
+        { { A, O, O, B },             "1)(4"  },
+        { { A, V, 'X', B },           "1ab4"  },
+        { { A, K, K, A, B },          "1LR23" },
+        { { U, B },                   " 4"    },
+        { { A, U, B },                "1 3"   },
+        { { A, A, A, B },             "1214"  }
+    };
+    pc98_86box_t *d = new_video_core();
+    bitmap_t     *b = attach_screen(d);
+    pc98_video_t *v = &d->core;
+    upd7220_t    *g = setup_text_display(d);
+    v->model        = PC98_MODEL_AP2;
+    v->font_rom     = calloc(1, PC98_FONT_ADDRESS_SIZE);
+    if (!v->font_rom)
+        abort();
+    v->owns_font                  = 1;
+    v->video_ff[3]                = 1;
+    v->font_rom[0x800 + 'X' * 16] = 'X';
+    memcpy(v->font_rom + pc98_text_kanji_code(A) * 32, "12", 2);
+    memcpy(v->font_rom + pc98_text_kanji_code(B) * 32, "34", 2);
+    memcpy(v->font_rom + pc98_text_kanji_code(K) * 32, "LR", 2);
+    memcpy(v->font_rom + pc98_text_kanji_code(H) * 32, "Hh", 2);
+    memcpy(v->font_rom + pc98_text_kanji_code(O) * 32, "()", 2);
+    memcpy(v->font_rom + pc98_text_kanji_code(V) * 32, "ab", 2);
+    memset(v->font_rom + pc98_text_kanji_code(U) * 32, 0xff, 2);
+
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        unsigned count = (unsigned) strlen(cases[i].pixels);
+        for (unsigned col = 0; col < count; col++) {
+            v->tvram[col]          = cases[i].words[col];
+            v->tvram[0x1000 + col] = cases[i].words[col] == U ? 0x45 : ((col & 1) ? 0xc1 : 0xa1);
+        }
+        pc98_render_text_scanline(d, g, 0, count, 1, 16, 16, 0, i, 0, 0);
+        for (unsigned col = 0; col < count; col++) {
+            if (cases[i].pixels[col] == ' ') {
+                for (unsigned x = 0; x < 8; x++)
+                    CHECK(b->line[i][col * 8 + x] == pc98_digital_rgb(2));
+                continue;
+            }
+            uint32_t color = pc98_digital_rgb((col & 1) ? 6 : 5);
+            for (unsigned x = 0; x < 8; x++) {
+                int set = cases[i].pixels[col] & (0x80 >> x);
+                CHECK(b->line[i][col * 8 + x] == (set ? color : 0));
+            }
+        }
+    }
+    detach_screen();
+    free_video_core(d);
+}
+
+static void
 test_text_partitions(void)
 {
     pc98_86box_t *d = new_video_core();
@@ -1706,6 +1774,7 @@ main(void)
     test_e_plane_window(&pc9821ap2_video_device);
     test_e_plane_window(&pc9801bx4_video_device);
     test_ide_bios_window();
+    test_text_glyph_halves();
     test_text_partitions();
     test_raster_page_switch();
     test_pic_special_fully_nested_mode();
