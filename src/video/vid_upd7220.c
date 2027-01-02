@@ -296,10 +296,17 @@ figs_defaults(upd7220_t *g)
 }
 
 static void
+load_line_pattern(upd7220_t *g)
+{
+    g->pattern = (uint16_t) (g->ra[8] | ((uint16_t) g->ra[9] << 8));
+}
+
+static void
 reset_figs(upd7220_t *g)
 {
     figs_defaults(g);
-    g->pattern = (uint16_t) (g->ra[8] | ((uint16_t) g->ra[9] << 8));
+    if (g->model == upd72020)
+        load_line_pattern(g);
 }
 
 /* A programmed zero selects the full range of a vertical counter. */
@@ -1059,6 +1066,10 @@ begin_command(upd7220_t *g, uint8_t cr)
         return;
     }
     if (cr == CMD_FIGD) {
+        /* The 7220/7220A control ROM selects RA8 at 59h, then loads
+         * PTNL at 4Ch and PTNH at 6Bh before starting the figure. */
+        if (g->model != upd72020)
+            load_line_pattern(g);
         switch (g->figs.type) {
             case 0:
             case 1:
@@ -1233,8 +1244,9 @@ accept_param(upd7220_t *g, uint8_t data)
     if ((cr & 0xf0) == CMD_PRAM) {
         g->ra[g->ra_addr] = data;
         g->ra_addr        = (g->ra_addr + 1) & 15;
+        if (g->model == upd72020)
+            load_line_pattern(g);
         /* PRAM accepts a stream. A new command terminates it. */
-        g->pattern = (uint16_t) (g->ra[8] | ((uint16_t) g->ra[9] << 8));
         return;
     }
     if (cr == CMD_PITCH) {

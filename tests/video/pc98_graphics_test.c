@@ -686,6 +686,8 @@ long_parameter_stream(void)
     CHECK(f.g.ra_addr == 4);
     for (unsigned i = 284; i < 300; i++)
         CHECK(f.g.ra[(8 + i) & 15] == (uint8_t) i);
+    CHECK(f.g.pattern == 0xffff);
+    cmd(&f.g, 0x6c, NULL, 0);
     CHECK(f.g.pattern == 0x2120);
     uint8_t p = 17;
     cmd(&f.g, 0x47, &p, 1);
