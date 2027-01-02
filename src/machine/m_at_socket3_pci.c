@@ -259,13 +259,70 @@ machine_at_ms4145_init(const machine_t *model)
     return ret;
 }
 
+static const device_config_t exp8449_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "exp8449",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "AMI BIOS 2.3",
+                .internal_name = "exp8449",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 1,
+                .size          = 131072,
+                .files         = { "roms/machines/exp8449/8449I23.ROM", "" }
+            },
+            {
+                .name          = "AMI BIOS 2.2",
+                .internal_name = "exp8449_22",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 131072,
+                .files         = { "roms/machines/exp8449/8449I22.ROM", "" }
+            },
+            { .files_no = 0 }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t exp8449_device = {
+    .name          = "Data Expert EXP8449",
+    .internal_name = "exp8449",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = exp8449_config
+};
+
 int
 machine_at_exp8449_init(const machine_t *model)
 {
-    int ret;
+    const device_t *dev = model->device;
 
-    ret = bios_load_linear("roms/machines/exp8449/8449I23.ROM",
-                           0x000e0000, 131072, 0);
+    if (!device_available(dev))
+        return 0;
+
+    device_context(dev);
+    const char *bios      = device_get_config_bios("bios");
+    int         ret       = bios_load_linear(device_get_bios_file(dev, bios, 0), 0x000e0000, 131072, 0);
+    int         has_flash = device_get_bios_local(dev, bios);
+    device_context_restore();
 
     if (bios_only || !ret)
         return ret;
@@ -283,8 +340,11 @@ machine_at_exp8449_init(const machine_t *model)
 
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
 
-    /* W29EE011 flash EEPROM, represented by W29C011A emulation - same JEDEC identification and memory geometry.*/
-    device_add(&winbond_flash_w29c011a_device);
+    /* The 2.2 EPROM variant uses the read-only BIOS mapping. */
+    if (has_flash) {
+        /* The W29C011A matches the W29EE011 JEDEC ID and memory geometry. */
+        device_add(&winbond_flash_w29c011a_device);
+    }
 
     return ret;
 }
