@@ -57,6 +57,7 @@
        each would become a block of its own. */                        \
     if ((cpu_state.TOP & 7) || !cpu_state.ismmx)                       \
         CPU_BLOCK_END();                                               \
+    x87_to_mmx(0);                                                     \
     x87_set_mmx()
 
 static int
@@ -82,7 +83,8 @@ opEMMS(UNUSED(uint32_t fetchdat))
         FPU_check_pending_exceptions();
     } else if (x87_legacy_pending())
         return 1;
+    x87_to_mmx(1);
     x87_emms();
-    CLOCK_CYCLES(100); /*Guess*/
+    CLOCK_CYCLES(timing_x87_to_mmx ? 1 : 100); /*100: Guess*/
     return 0;
 }

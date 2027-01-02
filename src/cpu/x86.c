@@ -369,7 +369,8 @@ reset_fpu_zero(void)
         }
     }
     x87_clear_pointers();
-    cpu_state.ismmx = 0;
+    cpu_state.ismmx      = 0;
+    cpu_state.mmx_to_x87 = 0;
 }
 
 /* RESET's FPU, where its book gives it. A 387 is reset with the CPU on

@@ -1566,6 +1566,7 @@ ropWAIT(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UNUSE
     if (fpu_softfloat)
         return 0;
 
+    codegen_mmx_to_x87(ir);
     /*As on the interpreter path, the cycles so far are charged before WAIT
       can fault*/
     codegen_accumulate_flush(ir);

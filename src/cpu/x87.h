@@ -102,6 +102,34 @@ x87_emms(void)
     cpu_state.ismmx = 0;
 }
 
+/* An MMX instruction, EMMS among them, on a processor that takes time to
+   change between x87 and MMX (timing_x87_to_mmx). The first one behind x87
+   pays, and so does the next x87 one: 58 clocks measured on a Pentium MMX,
+   1 less if EMMS came last, 2 if that EMMS made the change itself. For more
+   MMX instructions behind such an EMMS there is no measurement */
+static __inline void
+x87_to_mmx(int emms)
+{
+    if (!timing_x87_to_mmx)
+        return;
+    if (cpu_state.mmx_to_x87)
+        cpu_state.mmx_to_x87 = 58 - emms;
+    else {
+        cycles -= timing_x87_to_mmx;
+        cpu_state.mmx_to_x87 = 58 - (emms * 2);
+    }
+}
+
+/* An x87 instruction, WAIT among them */
+static __inline void
+x87_from_mmx(void)
+{
+    if (cpu_state.mmx_to_x87) {
+        cycles -= cpu_state.mmx_to_x87;
+        cpu_state.mmx_to_x87 = 0;
+    }
+}
+
 uint16_t x87_gettag(void);
 void     x87_settag(uint16_t new_tag);
 

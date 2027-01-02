@@ -102,6 +102,14 @@ add_executable(mov_cr_clocks_test mov_cr_clocks_test.c)
 add_test(NAME mov-cr-clocks COMMAND mov_cr_clocks_test)
 
 # --------------------------------------------------------------------------
+# The Pentium MMX's EMMS and its change between x87 and MMX instructions,
+# held to clocks measured on the chip. Pass or fail.
+# --------------------------------------------------------------------------
+add_executable(pentium_mmx_test pentium_mmx_test.c ${TIMING_COMMON_SOURCE}
+               ${CMAKE_CURRENT_SOURCE_DIR}/../codegen_timing_pentium.c)
+add_test(NAME pentium-mmx COMMAND pentium_mmx_test)
+
+# --------------------------------------------------------------------------
 # AMD-K5 scheduler instruments. Each compiles its own copy of the model
 # because it needs the trace or the coverage counters built in, and the
 # emulator's cgt object must not carry either.

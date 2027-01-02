@@ -657,6 +657,8 @@ codegen_fpu_sf(codeblock_t *block, ir_data_t *ir, int (*handler)(uint32_t fetchd
     if (!fpu_softfloat || !hasfpu || (fpu_type < FPU_287XL) || (!move && !op) || !sf_versions_left(0))
         return 0;
 
+    if (!sf_guard_known)
+        codegen_mmx_to_x87(ir);
     codegen_reg_in_place = 1;
     sf_guard(ir);
     if (move && (move != 0x7e0)) {
