@@ -588,6 +588,55 @@ test_register_bits(void)
     check(!bad, "register indexes");
 }
 
+/* The vertical retrace flag of 3DAh, in lines from the end of the display: when it
+   was set and for how long. 3DAh bit 0 is clear in the lines displayed, and only in
+   those. The Rage 128 Pro has its own code for the retrace flag. */
+static void
+test_status(void)
+{
+    static const struct {
+        const bios_mode_t *mode;
+        double             start[2]; /* Millennium, Rage IIC */
+        double             length[2];
+    } tests[] = { { &mode_03, { 13.04, 7.00 }, { 2.02, 16.00 } }, { &mode_12, { 11.02, 8.02 }, { 2.01, 16.00 } },
+                  { &mode_13, { 13.04, 7.04 }, { 2.01, 16.00 } } };
+
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        const int n    = (card == MILLENNIUM) ? 0 : 1;
+        double    now  = 0.0;
+        double    end  = 0.0;
+        double    rise = 0.0;
+        double    fall = 0.0;
+        int       bad  = 0;
+        uint8_t   old;
+
+        set_mode(tests[i].mode);
+        run_frame();
+        run_frame();
+        const double line = (double) svga->dispontime + (double) svga->dispofftime;
+
+        old = svga->cgastat;
+        do {
+            if (!svga->linepos)
+                bad += !(svga->cgastat & 1) != (svga->vc < svga->dispend);
+            svga_poll(svga);
+            if (!(old & 1) && (svga->cgastat & 1))
+                end = now;
+            if (!(old & 8) && (svga->cgastat & 8))
+                rise = now;
+            if ((old & 8) && !(svga->cgastat & 8))
+                fall = now;
+            old = svga->cgastat;
+            now += svga->linepos ? (double) svga->dispofftime : (double) svga->dispontime;
+        } while (svga->linepos || svga->vc);
+        check(!bad, "display flag in step with the picture");
+        if (card == RAGE128)
+            continue;
+        check(fabs(((rise - end) / line) - tests[i].start[n]) < 0.1, "start of the retrace flag");
+        check(fabs(((fall - rise) / line) - tests[i].length[n]) < 0.1, "length of the retrace flag");
+    }
+}
+
 int
 main(void)
 {
@@ -627,6 +676,7 @@ main(void)
         test_chain4();
         test_chain4_64k();
         test_register_bits();
+        test_status();
     }
 
     printf("%s\n", failed ? "FAILED" : "All card checks passed.");

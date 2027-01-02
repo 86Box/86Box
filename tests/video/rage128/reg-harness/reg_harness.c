@@ -13947,8 +13947,10 @@ vstatus_lines(rage128_t *dev, uint32_t *first)
     return n;
 }
 
-/* VGA_VSTATUS (3DA bit 3) runs from the start of vertical sync to
-   vcount = vtotal, or to the end of vertical blank with CRTC_GEN_CNTL
+/* VGA_VSTATUS (3DA bit 3) ran from vertical blank start to vcount = vtotal
+   in the VGA modes of a real Rage 128 Pro, 42 lines in this mode. In
+   extended modes it runs from the start of vertical sync, as the guide has
+   it, and to the end of vertical blank with CRTC_GEN_CNTL
    bit 17 set (RRG: CRTC_GEN_CNTL, p. 3-62 / PDF 80). The numbers are the
    standard 80x25 text mode: CRT06 BF, CRT07 1F, CRT10 9C, CRT12 8F,
    CRT15 96, CRT16 B9, in the form the svga core derives from them. */
@@ -13962,41 +13964,43 @@ vectors_vga_vstatus(rage128_t *dev)
     int       dispon   = svga->dispon;
     uint32_t  vga      = gen_save & ~(RAGE128_CRTC_EXT_DISP_EN | (1u << 17));
     uint32_t  first;
-    int       tim[5]   = { svga->vtotal, svga->dispend, svga->vsyncstart,
-                           svga->vblankend, svga->vc };
+    int       tim[6]   = { svga->vtotal, svga->dispend, svga->vsyncstart,
+                           svga->vblankend, svga->vc, svga->vblankstart };
 
     svga->miscout |= 1;
     svga->fcr = 0;
     wr(dev, RAGE128_CRTC_GEN_CNTL, vga);
-    svga->vtotal     = 449;
-    svga->dispend    = 400;
-    svga->vsyncstart = 413;
-    svga->vblankend  = 441;
-    check32("vstatus: 37 of 449 lines in 80x25 text", vstatus_lines(dev, &first), 37);
-    check32("vstatus: it starts on the CRT10 line", first, 412);
+    svga->vtotal      = 449;
+    svga->dispend     = 400;
+    svga->vsyncstart  = 413;
+    svga->vblankstart = 407;
+    svga->vblankend   = 441;
+    check32("vstatus: 42 of 449 lines in 80x25 text", vstatus_lines(dev, &first), 42);
+    check32("vstatus: it starts with vertical blank", first, 407);
 
     wr(dev, RAGE128_CRTC_GEN_CNTL, vga | (1u << 17));
-    svga->vtotal     = 449;
-    svga->dispend    = 400;
-    svga->vsyncstart = 413;
-    svga->vblankend  = 441;
+    svga->vtotal      = 449;
+    svga->dispend     = 400;
+    svga->vsyncstart  = 413;
+    svga->vblankstart = 407;
+    svga->vblankend   = 441;
     check32("vstatus: with bit 17 it ends with vertical blank",
-            vstatus_lines(dev, &first), 30);
-    check32("vstatus: and still starts with vertical sync", first, 412);
+            vstatus_lines(dev, &first), 35);
+    check32("vstatus: and still starts with it", first, 407);
     svga->vblankend = 412;
-    check32("vstatus: a blank ending on the sync line gives one line",
-            vstatus_lines(dev, &first), 1);
+    check32("vstatus: a blank ending on the sync line",
+            vstatus_lines(dev, &first), 6);
     svga->vblankend = 460;
     check32("vstatus: a blank past the total ends at the total",
-            vstatus_lines(dev, &first), 37);
+            vstatus_lines(dev, &first), 42);
     svga->vblankend = 410;
-    check32("vstatus: a blank that ended before sync leaves the total as the end",
-            vstatus_lines(dev, &first), 37);
+    check32("vstatus: a blank ending before sync",
+            vstatus_lines(dev, &first), 4);
 
     /* GENFC_WT bit 3 ORs display enable into the status. */
     svga->fcr = 0x08;
     check32("vstatus: VSYNC_SEL adds the displayed lines",
-            vstatus_lines(dev, &first), 437);
+            vstatus_lines(dev, &first), 404);
     svga->fcr = 0;
 
     /* Extended mode: 1024x768 at 60 Hz, sync start line 771, total 806.
@@ -14015,11 +14019,12 @@ vectors_vga_vstatus(rage128_t *dev)
     svga->miscout = misc;
     svga->fcr     = fcr;
     wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
-    svga->vtotal     = tim[0];
-    svga->dispend    = tim[1];
-    svga->vsyncstart = tim[2];
-    svga->vblankend  = tim[3];
-    svga->vc         = tim[4];
+    svga->vtotal      = tim[0];
+    svga->dispend     = tim[1];
+    svga->vsyncstart  = tim[2];
+    svga->vblankend   = tim[3];
+    svga->vblankstart = tim[5];
+    svga->vc          = tim[4];
     svga->dispon     = dispon;
 }
 

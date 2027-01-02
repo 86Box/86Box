@@ -380,8 +380,11 @@ rage128_input_status0(rage128_t *dev)
 }
 
 /* VGA_VSTATUS, bit 3 of Input Status 1 (RRG: GENS1, p. 3-17 / PDF 35).
-   It is set from the start of vertical sync until the vertical count
-   reaches the total, or until the end of vertical blank when
+   In the VGA modes of a Rage 128 Pro it was set from the end of the
+   display time of the line before the vertical blank (CRT15) until that of
+   the last line before the picture, in six BIOS modes. Otherwise it is set
+   from the start of vertical sync until the vertical count reaches the
+   total, or until the end of vertical blank when
    CRTC_GEN_CNTL bit 17 is set (RRG: CRTC_GEN_CNTL, p. 3-62 / PDF 80; the
    guide lists these meanings under CRTC_CUR_MODE [19:17]). The sync end
    in CRT11 [3:0] plays no part, so the core's own copy of the bit, which
@@ -404,7 +407,18 @@ rage128_vga_vstatus(const rage128_t *dev)
 {
     const svga_t *svga = &dev->svga;
     const int     ext  = !!(dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN);
+    const int     blnk = dev->is_agp && !ext && (svga->vblankstart < svga->vtotal);
     const int     strt = ext ? svga->vsyncstart : (svga->vsyncstart - 1);
+
+    if (blnk) {
+        /* linepos is set once the display time of the line is over. */
+        const int line = svga->vc + svga->linepos;
+
+        if ((dev->crtc_gen_cntl & RAGE128_CRTC_VSTATUS_VBLANK) && (svga->vblankend >= svga->vblankstart)
+            && (svga->vc > svga->vblankend))
+            return 0;
+        return (line >= svga->vblankstart) && (line < svga->vtotal);
+    }
 
     if (svga->vc < strt)
         return 0;
