@@ -1034,6 +1034,41 @@ partial_timing(upd7220_model_t model)
     CHECK(g.al == 0x2e0 && g.vbp == 17);
 }
 
+/* The 7220/7220A control ROM loads PTN at FIGD entry (59h, 4Ch, 6Bh).
+ * The first byte of a word WDAT only replaces PTNL. */
+static void
+figd_pattern(upd7220_model_t model)
+{
+    const uint8_t pat[] = { 0x12, 0x34 };
+
+    upd7220_init(&g, model, NULL, rd, wr);
+    cursor(0x100, 0);
+    mask(0xffff);
+    ram[0x100] = 0;
+    writes     = 0;
+    cmd(0x78, pat, 2);
+    param(0x20, 0x99);
+    cmd(0x6c, NULL, 0);
+    CHECK(writes == 1 && ram[0x100] == 0x3412);
+
+    /* Neither RESET nor a PRAM write should undo a partial WDAT. */
+    param(0x20, 0x55);
+    CHECK(g.pattern == 0x3455);
+    cmd(0x00, NULL, 0);
+    CHECK(g.pattern == 0x3455);
+    param(0x70, 0xff);
+    CHECK(g.pattern == 0x3455);
+    param(0x79, 0x56);
+    CHECK(g.pattern == 0x3455);
+
+    /* Area FIGD takes the same path, using the updated RA9. */
+    cursor(0x100, 0);
+    mask(0xffff);
+    figs(0x12, 0, 1);
+    cmd(0x6c, NULL, 0);
+    CHECK(ram[0x100] == 0x5612);
+}
+
 static void
 pio_word_aliases(upd7220_model_t model)
 {
@@ -1041,7 +1076,7 @@ pio_word_aliases(upd7220_model_t model)
     const uint8_t pat[]  = { 0x12, 0x34 };
 
     upd7220_init(&g, model, NULL, rd, wr);
-    cmd(0x78, pat, 2);
+    cmd(0x20, pat, 2); /* Seed the high byte of PTN. */
     cursor(0x100, 0);
     mask(0xffff);
     figs(2, 1, 8);
@@ -1057,7 +1092,7 @@ pio_word_aliases(upd7220_model_t model)
     CHECK(ram[0x100] == 0); /* MOD = complement survives alias decoding. */
     rdat_count(0xa8, 19);
 
-    /* Sample the latch while DRAW is active, before the PRAM reload. */
+    /* The positioned byte stays in PTN after DRAW goes low. */
     for (unsigned high = 0; high <= 1; high++) {
         cursor(0x100, 0);
         mask(0xffff);
@@ -1071,7 +1106,7 @@ pio_word_aliases(upd7220_model_t model)
         upd7220_advance(&g, 128);
         /* The other byte counts as zeros (data sheet, WDAT). */
         CHECK(ram[0x100] == (high ? 0x3c00 : 0x003c));
-        CHECK(g.pattern == 0x3412);
+        CHECK(g.pattern == ram[0x100]);
     }
 }
 
@@ -1368,6 +1403,8 @@ main(void)
     partial_registers(upd7220a);
     partial_timing(upd7220);
     partial_timing(upd7220a);
+    figd_pattern(upd7220);
+    figd_pattern(upd7220a);
     pio_word_aliases(upd7220);
     pio_word_aliases(upd7220a);
     wdat_steps(upd7220);
