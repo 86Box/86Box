@@ -7406,3 +7406,9 @@ msgstr ""
 "\n"
 "Η διαμορφωμένη γεωμετρία %u/%u/%u δεν αντιστοιχεί στον τύπο μονάδας %u (%u/"
 "%u/%u). Ο δίσκος δεν εγκαταστάθηκε."
+
+msgid "Tuner"
+msgstr ""
+
+msgid "Targets disconnect before data"
+msgstr ""

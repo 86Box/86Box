@@ -7347,3 +7347,9 @@ msgstr ""
 "\n"
 "De geconfigureerde geometrie %u/%u/%u komt niet overeen met stationstype %u "
 "(%u/%u/%u). De schijf is niet geïnstalleerd."
+
+msgid "Tuner"
+msgstr ""
+
+msgid "Targets disconnect before data"
+msgstr ""

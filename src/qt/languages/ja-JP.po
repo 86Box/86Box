@@ -7065,3 +7065,9 @@ msgstr ""
 "\n"
 "設定されたジオメトリ %u/%u/%u はドライブタイプ %u (%u/%u/%u) と一致しません。"
 "このディスクはインストールされませんでした。"
+
+msgid "Tuner"
+msgstr ""
+
+msgid "Targets disconnect before data"
+msgstr ""

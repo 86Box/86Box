@@ -7192,3 +7192,9 @@ msgstr ""
 "%s\n"
 "\n"
 "配置的几何参数 %u/%u/%u 与硬盘类型 %u (%u/%u/%u) 不匹配。未安装硬盘。"
+
+msgid "Tuner"
+msgstr ""
+
+msgid "Targets disconnect before data"
+msgstr ""

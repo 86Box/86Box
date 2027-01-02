@@ -7121,3 +7121,9 @@ msgstr ""
 "\n"
 "Die konfigurierte Geometrie %u/%u/%u passt nicht zum Laufwerkstyp %u (%u/%u/"
 "%u). Die Festplatte wurde nicht installiert."
+
+msgid "Tuner"
+msgstr ""
+
+msgid "Targets disconnect before data"
+msgstr ""

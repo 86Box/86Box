@@ -7350,3 +7350,9 @@ msgstr ""
 "\n"
 "Налаштована геометрія %u/%u/%u не збігається з типом диска %u (%u/%u/%u). "
 "Диск не було встановлено."
+
+msgid "Tuner"
+msgstr ""
+
+msgid "Targets disconnect before data"
+msgstr ""
