@@ -50,6 +50,7 @@
 #    define VGA_RULE_WINDOW_SEQ4  0x0800 /* GC 6 bit 1 needs extended memory (SEQ 4 bit 1). */
 #    define VGA_RULE_CHAIN4_64K   0x1000 /* Chain-4 drops A16 of the 128K window, and A15-A14 without extended memory. */
 #    define VGA_RULE_RETRACE_BLANK 0x2000 /* The retrace flag is set for 16 lines from the vertical blank start. */
+#    define VGA_RULE_DAC_LATCH    0x4000 /* DAC reads come from a latch a read index fills; see svga_in(). */
 #    define VGA_RULES_IBM         0x0bff
 
 /* What the SVGA cards that were measured have in common, and each of them: a Matrox
@@ -57,7 +58,8 @@
 #    define VGA_RULES_SVGA        (VGA_RULE_WIDTH | VGA_RULE_UNDERLINE | VGA_RULE_CURSOR_RANGE | VGA_RULE_PALETTE8 | VGA_RULE_PALETTE_LOCK | \
                                    VGA_RULE_WINDOW | VGA_RULE_DISPLAY)
 #    define VGA_RULES_MILLENNIUM  (VGA_RULES_SVGA | VGA_RULE_CHAIN4_64K | VGA_RULE_RETRACE)
-#    define VGA_RULES_RAGE2C      (VGA_RULES_SVGA | VGA_RULE_LOCKED_0 | VGA_RULE_CHAIN4 | VGA_RULE_RETRACE_BLANK)
+#    define VGA_RULES_RAGE2C      (VGA_RULES_SVGA | VGA_RULE_LOCKED_0 | VGA_RULE_CHAIN4 | VGA_RULE_RETRACE_BLANK | \
+                                   VGA_RULE_DAC_LATCH)
 #    define VGA_RULES_RAGE128     (VGA_RULES_SVGA | VGA_RULE_LOCKED_0 | VGA_RULE_CHAIN4)
 
 #    define SVGA_SCREEN_OFF(svga) ((svga)->scrblank && !((svga)->adv_flags & FLAG_NO_SCRBLANK))
@@ -123,7 +125,7 @@ typedef struct svga_t {
     int dac_rd_r;
     int dac_rd_g;
     int dac_rd_b;
-    int dac_rd_pos; /* the IBM VGA counts the components read and written apart */
+    int dac_rd_pos; /* components read, if the DAC counts them apart from those written */
     int vtotal;
     int dispend;
     int vdisp;

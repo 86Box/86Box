@@ -457,6 +457,9 @@ svga_out(uint16_t addr, uint8_t val, void *priv)
             }
             break;
         case 0x3c9:
+            /* No writes after a write of the read index (Rage IIC). */
+            if ((svga->vga_rules & VGA_RULE_DAC_LATCH) && svga->dac_status)
+                break;
             if (svga->adv_flags & FLAG_RAMDAC_SHIFT)
                 val <<= 2;
             svga->dac_rd_latched = 0;
@@ -688,13 +691,18 @@ svga_in(uint16_t addr, void *priv)
             ret = svga->dac_addr;
             break;
         case 0x3c9:
-            if (svga->ibm_vga) {
+            if (svga->ibm_vga || (svga->vga_rules & VGA_RULE_DAC_LATCH)) {
                 /* Reads are always from the colour fetched last, by a write of the read index or
                    after the third component before. A write of the write index changes neither that
-                   nor the component that is next (PS/2 Model 30 286). */
+                   nor the component that is next (PS/2 Model 30 286). On the Rage IIC reads after it
+                   give the same component again and again. */
                 const int rd[3] = { svga->dac_rd_r, svga->dac_rd_g, svga->dac_rd_b };
 
-                ret = rd[svga->dac_rd_pos] & 0x3f;
+                ret = rd[svga->dac_rd_pos];
+                if (svga->ramdac_type != RAMDAC_8BIT)
+                    ret &= 0x3f;
+                if (!svga->ibm_vga && !svga->dac_status)
+                    break;
                 if (++svga->dac_rd_pos == 3) {
                     svga->dac_rd_pos = 0;
                     svga->dac_rd_r   = svga->vgapal[svga->dac_addr].r;
