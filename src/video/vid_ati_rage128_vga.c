@@ -42,105 +42,10 @@
 #include <86box/vid_ati_rage128.h>
 #include <86box/vid_ati_rage128_regs.h>
 
-/* ------------------------------------------------------------------ */
-/* VGA aperture at A0000. The chip pages the two 32 KB halves of the
-   window independently: MEM_VGA_WP_SEL and MEM_VGA_RP_SEL carry a write
-   page and a read page number for each half (RRG: MEM_VGA_WP_SEL,
-   p. 3-110 / PDF 128), in force whenever the extended display path is
-   on or CRTC_EXT_CNTL.VGA_MEM_PS_EN selects them for the VGA core
-   (RRG: CRTC_EXT_CNTL, p. 3-65 / PDF 83). rage128_update_banking turns
-   the page numbers into the bank_r / bank_w byte offsets used here, so
-   a handler only picks the half, adds its bank and takes the svga
-   core's linear path -- the split-bank shape of vid_ati_mach64.c. The
-   GPU barrier orders the access against the optional GPU backend's
-   pending work on those bytes; synctel is the optional access record.
-   A store marks every page host-newer for the GPU backend's VRAM
-   mirror: the core's linear path still applies the chain and plane
-   modes, so the byte it stores is not known here. */
-/* ------------------------------------------------------------------ */
-static uint8_t
-rage128_aper_read(uint32_t addr, void *priv)
-{
-    rage128_t *dev = (rage128_t *) priv;
-
-    addr = (addr & 0x7fff) + dev->bank_r[(addr >> 15) & 1];
-    if (dev->synctel)
-        rage128_synctel_cpu_read(dev, addr, 1);
-    if (dev->gpu)
-        rage128_gpu_cpu_access(dev, addr, 1, 0);
-    return svga_read_linear(addr, &dev->svga);
-}
-
-static uint16_t
-rage128_aper_readw(uint32_t addr, void *priv)
-{
-    rage128_t *dev = (rage128_t *) priv;
-
-    addr = (addr & 0x7fff) + dev->bank_r[(addr >> 15) & 1];
-    if (dev->synctel)
-        rage128_synctel_cpu_read(dev, addr, 2);
-    if (dev->gpu)
-        rage128_gpu_cpu_access(dev, addr, 2, 0);
-    return svga_readw_linear(addr, &dev->svga);
-}
-
-static uint32_t
-rage128_aper_readl(uint32_t addr, void *priv)
-{
-    rage128_t *dev = (rage128_t *) priv;
-
-    addr = (addr & 0x7fff) + dev->bank_r[(addr >> 15) & 1];
-    if (dev->synctel)
-        rage128_synctel_cpu_read(dev, addr, 4);
-    if (dev->gpu)
-        rage128_gpu_cpu_access(dev, addr, 4, 0);
-    return svga_readl_linear(addr, &dev->svga);
-}
-
-static void
-rage128_aper_write(uint32_t addr, uint8_t val, void *priv)
-{
-    rage128_t *dev = (rage128_t *) priv;
-
-    addr = (addr & 0x7fff) + dev->bank_w[(addr >> 15) & 1];
-    if (dev->synctel)
-        rage128_synctel_cpu_write(dev, addr, 1);
-    if (dev->gpu)
-        rage128_gpu_cpu_access(dev, addr, 1, 1);
-    svga_write_linear(addr, val, &dev->svga);
-    r128_vram_hnew_all(dev);
-}
-
-static void
-rage128_aper_writew(uint32_t addr, uint16_t val, void *priv)
-{
-    rage128_t *dev = (rage128_t *) priv;
-
-    addr = (addr & 0x7fff) + dev->bank_w[(addr >> 15) & 1];
-    if (dev->synctel)
-        rage128_synctel_cpu_write(dev, addr, 2);
-    if (dev->gpu)
-        rage128_gpu_cpu_access(dev, addr, 2, 1);
-    svga_writew_linear(addr, val, &dev->svga);
-    r128_vram_hnew_all(dev);
-}
-
-static void
-rage128_aper_writel(uint32_t addr, uint32_t val, void *priv)
-{
-    rage128_t *dev = (rage128_t *) priv;
-
-    addr = (addr & 0x7fff) + dev->bank_w[(addr >> 15) & 1];
-    if (dev->synctel)
-        rage128_synctel_cpu_write(dev, addr, 4);
-    if (dev->gpu)
-        rage128_gpu_cpu_access(dev, addr, 4, 1);
-    svga_writel_linear(addr, val, &dev->svga);
-    r128_vram_hnew_all(dev);
-}
-
-/* B0000 / B8000 windows. The svga core resolves these through its
-   plane and odd/even logic, so the final VRAM address is not known
+/* B0000 / B8000 windows, and on the Rage 128 Pro the A0000 one too while
+   it is not paged in a VGA mode (the rage128_aper handlers pass it on),
+   for the address rules of the VGA. The svga core resolves these through
+   its plane and odd/even logic, so the final VRAM address is not known
    here and the GPU barrier covers the whole of VRAM instead. With an
    idle engine and an empty texture cache that is two compares; a cached
    texture level that overlaps a text-window store is exactly the case
@@ -207,6 +112,127 @@ rage128_bwin_writel(uint32_t addr, uint32_t val, void *priv)
     if (dev->gpu)
         rage128_gpu_cpu_access(dev, 0, dev->vram_mask + 1u, 1);
     svga_writel(addr, val, &dev->svga);
+    r128_vram_hnew_all(dev);
+}
+
+/* ------------------------------------------------------------------ */
+/* VGA aperture at A0000. The chip pages the two 32 KB halves of the
+   window independently: MEM_VGA_WP_SEL and MEM_VGA_RP_SEL carry a write
+   page and a read page number for each half (RRG: MEM_VGA_WP_SEL,
+   p. 3-110 / PDF 128), in force whenever the extended display path is
+   on or CRTC_EXT_CNTL.VGA_MEM_PS_EN selects them for the VGA core
+   (RRG: CRTC_EXT_CNTL, p. 3-65 / PDF 83). rage128_update_banking turns
+   the page numbers into the bank_r / bank_w byte offsets used here, so
+   a handler only picks the half, adds its bank and takes the svga
+   core's linear path -- the split-bank shape of vid_ati_mach64.c. The
+   GPU barrier orders the access against the optional GPU backend's
+   pending work on those bytes; synctel is the optional access record.
+   A store marks every page host-newer for the GPU backend's VRAM
+   mirror: the core's linear path still applies the chain and plane
+   modes, so the byte it stores is not known here. */
+/* ------------------------------------------------------------------ */
+static uint8_t
+rage128_aper_read(uint32_t addr, void *priv)
+{
+    rage128_t *dev = (rage128_t *) priv;
+
+    if (dev->vga_window)
+        return rage128_bwin_read(addr, priv);
+
+    addr = (addr & 0x7fff) + dev->bank_r[(addr >> 15) & 1];
+    if (dev->synctel)
+        rage128_synctel_cpu_read(dev, addr, 1);
+    if (dev->gpu)
+        rage128_gpu_cpu_access(dev, addr, 1, 0);
+    return svga_read_linear(addr, &dev->svga);
+}
+
+static uint16_t
+rage128_aper_readw(uint32_t addr, void *priv)
+{
+    rage128_t *dev = (rage128_t *) priv;
+
+    if (dev->vga_window)
+        return rage128_bwin_readw(addr, priv);
+
+    addr = (addr & 0x7fff) + dev->bank_r[(addr >> 15) & 1];
+    if (dev->synctel)
+        rage128_synctel_cpu_read(dev, addr, 2);
+    if (dev->gpu)
+        rage128_gpu_cpu_access(dev, addr, 2, 0);
+    return svga_readw_linear(addr, &dev->svga);
+}
+
+static uint32_t
+rage128_aper_readl(uint32_t addr, void *priv)
+{
+    rage128_t *dev = (rage128_t *) priv;
+
+    if (dev->vga_window)
+        return rage128_bwin_readl(addr, priv);
+
+    addr = (addr & 0x7fff) + dev->bank_r[(addr >> 15) & 1];
+    if (dev->synctel)
+        rage128_synctel_cpu_read(dev, addr, 4);
+    if (dev->gpu)
+        rage128_gpu_cpu_access(dev, addr, 4, 0);
+    return svga_readl_linear(addr, &dev->svga);
+}
+
+static void
+rage128_aper_write(uint32_t addr, uint8_t val, void *priv)
+{
+    rage128_t *dev = (rage128_t *) priv;
+
+    if (dev->vga_window) {
+        rage128_bwin_write(addr, val, priv);
+        return;
+    }
+
+    addr = (addr & 0x7fff) + dev->bank_w[(addr >> 15) & 1];
+    if (dev->synctel)
+        rage128_synctel_cpu_write(dev, addr, 1);
+    if (dev->gpu)
+        rage128_gpu_cpu_access(dev, addr, 1, 1);
+    svga_write_linear(addr, val, &dev->svga);
+    r128_vram_hnew_all(dev);
+}
+
+static void
+rage128_aper_writew(uint32_t addr, uint16_t val, void *priv)
+{
+    rage128_t *dev = (rage128_t *) priv;
+
+    if (dev->vga_window) {
+        rage128_bwin_writew(addr, val, priv);
+        return;
+    }
+
+    addr = (addr & 0x7fff) + dev->bank_w[(addr >> 15) & 1];
+    if (dev->synctel)
+        rage128_synctel_cpu_write(dev, addr, 2);
+    if (dev->gpu)
+        rage128_gpu_cpu_access(dev, addr, 2, 1);
+    svga_writew_linear(addr, val, &dev->svga);
+    r128_vram_hnew_all(dev);
+}
+
+static void
+rage128_aper_writel(uint32_t addr, uint32_t val, void *priv)
+{
+    rage128_t *dev = (rage128_t *) priv;
+
+    if (dev->vga_window) {
+        rage128_bwin_writel(addr, val, priv);
+        return;
+    }
+
+    addr = (addr & 0x7fff) + dev->bank_w[(addr >> 15) & 1];
+    if (dev->synctel)
+        rage128_synctel_cpu_write(dev, addr, 4);
+    if (dev->gpu)
+        rage128_gpu_cpu_access(dev, addr, 4, 1);
+    svga_writel_linear(addr, val, &dev->svga);
     r128_vram_hnew_all(dev);
 }
 
@@ -286,6 +312,41 @@ rage128_dac_io_gated(const rage128_t *dev, uint16_t addr)
         && !(dev->dac_cntl & RAGE128_DAC_VGA_ADR_EN);
 }
 
+/* Ports 3C7 to 3C9 as a real Rage 128 Pro had them. There is one index,
+   which reads back as it was written, or as it moved on, in both modes.
+   Reads and writes count their components apart: 3C7 starts both again and
+   3C8 only the writes. Reading red takes the whole color of the entry, and
+   green and blue come from that even if 3C8 is written in between. */
+static void
+rage128_pro_dac_index(svga_t *svga, uint16_t addr, uint8_t val)
+{
+    svga->dac_addr   = val;
+    svga->dac_status = addr & 0x03;
+    svga->dac_pos    = 0;
+    if (svga->dac_status)
+        svga->dac_rd_pos = 0;
+}
+
+static uint8_t
+rage128_pro_dac_read(svga_t *svga)
+{
+    if (svga->dac_rd_pos == 0) {
+        svga->dac_rd_r = svga->vgapal[svga->dac_addr].r;
+        svga->dac_rd_g = svga->vgapal[svga->dac_addr].g;
+        svga->dac_rd_b = svga->vgapal[svga->dac_addr].b;
+    }
+    switch (svga->dac_rd_pos++) {
+        case 0:
+            return svga->dac_rd_r;
+        case 1:
+            return svga->dac_rd_g;
+        default:
+            svga->dac_rd_pos = 0;
+            svga->dac_addr   = (svga->dac_addr + 1) & 0xff;
+            return svga->dac_rd_b;
+    }
+}
+
 /* Port 3C9 read: red, green, blue of the entry 3C7 selected, then the
    next entry. The core's dac_addr runs one entry ahead in read mode, as
    its 3C7 write sets it. The palette RAM holds 8 bits per gun, and with
@@ -297,6 +358,11 @@ rage128_dac_data_read(rage128_t *dev)
     svga_t *svga = &dev->svga;
     uint8_t idx  = (uint8_t) (svga->dac_addr - 1);
     uint8_t ret;
+
+    if (dev->is_agp) {
+        ret = rage128_pro_dac_read(svga);
+        return (dev->dac_cntl & RAGE128_DAC_8BIT_EN) ? ret : (ret >> 2);
+    }
 
     switch (svga->dac_pos) {
         case 0:
@@ -354,8 +420,11 @@ rage128_input_status0(rage128_t *dev)
 }
 
 /* VGA_VSTATUS, bit 3 of Input Status 1 (RRG: GENS1, p. 3-17 / PDF 35).
-   It is set from the start of vertical sync until the vertical count
-   reaches the total, or until the end of vertical blank when
+   In the VGA modes of a Rage 128 Pro it was set from the end of the
+   display time of the line before the vertical blank (CRT15) until that of
+   the last line before the picture, in six BIOS modes. Otherwise it is set
+   from the start of vertical sync until the vertical count reaches the
+   total, or until the end of vertical blank when
    CRTC_GEN_CNTL bit 17 is set (RRG: CRTC_GEN_CNTL, p. 3-62 / PDF 80; the
    guide lists these meanings under CRTC_CUR_MODE [19:17]). The sync end
    in CRT11 [3:0] plays no part, so the core's own copy of the bit, which
@@ -378,7 +447,18 @@ rage128_vga_vstatus(const rage128_t *dev)
 {
     const svga_t *svga = &dev->svga;
     const int     ext  = !!(dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN);
+    const int     blnk = dev->is_agp && !ext && (svga->vblankstart < svga->vtotal);
     const int     strt = ext ? svga->vsyncstart : (svga->vsyncstart - 1);
+
+    if (blnk) {
+        /* linepos is set once the display time of the line is over. */
+        const int line = svga->vc + svga->linepos;
+
+        if ((dev->crtc_gen_cntl & RAGE128_CRTC_VSTATUS_VBLANK) && (svga->vblankend >= svga->vblankstart)
+            && (svga->vc > svga->vblankend))
+            return 0;
+        return (line >= svga->vblankstart) && (line < svga->vtotal);
+    }
 
     if (svga->vc < strt)
         return 0;
@@ -420,6 +500,8 @@ rage128_vga_in(uint16_t addr, void *priv)
                falls under the index limit in rage128_vga_out. */
             if (svga->crtcreg == 0x22)
                 return svga->latch.b[svga->gdcreg[4] & 3];
+            if (dev->is_agp && ((svga->crtcreg == 0x24) || (svga->crtcreg == 0x26)))
+                return 0x00; /* measured on a Rage 128 Pro */
             if (svga->crtcreg > 0x20)
                 return 0xff;
             return svga->crtc[svga->crtcreg];
@@ -450,6 +532,9 @@ rage128_vga_port_write(uint16_t addr, uint8_t val, void *priv)
     if (rage128_dac_io_gated(dev, addr))
         return;
 
+    if (dev->is_agp)
+        val &= svga_vga_bits(svga, addr); /* measured on a Rage 128 Pro */
+
     switch (addr) {
         case 0x3c0:
         case 0x3c1:
@@ -479,6 +564,13 @@ rage128_vga_port_write(uint16_t addr, uint8_t val, void *priv)
             dev->dac_mask_prog = val;
             rage128_dac_mask_apply(dev);
             return;
+        case 0x3c7:
+        case 0x3c8:
+            if (dev->is_agp)
+                rage128_pro_dac_index(svga, addr, val);
+            else
+                svga_out(addr, val, svga);
+            return;
         case 0x3c9:
             rage128_dac_data_write(dev, val);
             return;
@@ -505,6 +597,8 @@ rage128_vga_port_write(uint16_t addr, uint8_t val, void *priv)
                 val = (svga->crtc[7] & ~0x10) | (val & 0x10);
             old                       = svga->crtc[svga->crtcreg];
             svga->crtc[svga->crtcreg] = val;
+            if (svga->crtcreg == 0x11)
+                svga_vert_int_crtc_write(svga);
             /* A VGA vertical-display-end write (CRTC[0x12] with its two high
                bits in CRTC[7]) reads back through the extended register's
                CRTC_V_DISP field (RRG: CRTC_V_TOTAL_DISP, p. 3-67 / PDF 85).

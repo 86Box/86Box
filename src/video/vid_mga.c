@@ -776,6 +776,9 @@ mystique_out(uint16_t addr, uint8_t val, void *priv)
     if ((((addr & 0xFFF0) == 0x3D0 || (addr & 0xFFF0) == 0x3B0) && addr < 0x3de) && !(svga->miscout & 1))
         addr ^= 0x60;
 
+    if (mystique->type == MGA_2064W)
+        val &= svga_vga_bits(svga, addr);
+
     switch (addr) {
         case 0x3c8:
             mystique->xreg_idx = val;
@@ -938,7 +941,7 @@ mystique_in(uint16_t addr, void *priv)
             if (svga->attraddr >= 0x15)
                 temp = 0;
             else
-                temp = svga->attrregs[svga->attraddr];
+                temp = svga_in(addr, svga);
             break;
 
         case 0x3c2:
@@ -994,7 +997,10 @@ mystique_in(uint16_t addr, void *priv)
                         if (svga->colournocare & (1 << i))
                             temp &= ~(svga->latch.b[i] ^ ((svga->colourcompare & (1 << i)) ? 0xff : 0x00));
                     }
-                } else if (svga->chain2_read)
+                } else if ((mystique->type == MGA_2064W) && svga->chain4)
+                    /* And in chain-4 mode both bits are the address' (Millennium). */
+                    temp = svga->latch.b[addr & 3];
+                else if (svga->chain2_read)
                     temp = svga->latch.b[(svga->readplane & 2) | 1];
                 else
                     temp = svga->latch.b[svga->readplane];
@@ -1068,6 +1074,11 @@ mystique_vblank_start(svga_t *svga)
         svga->memaddr_latch      = ((mystique->crtcext_regs[0] & CRTCX_R0_STARTADD_MASK) << 16) | (svga->crtc[0xc] << 8) | svga->crtc[0xd];
         if (mystique_interleave(mystique))
             svga->memaddr_latch <<= 1;
+    } else if ((mystique->type == MGA_2064W) && (svga->crtc[0x11] & 0x10)) {
+        /* In a VGA mode the interrupt comes at the end of the picture, 436 lines after the
+           retrace flag in mode 3 and 514 in mode 12h (Millennium). */
+        mystique->status |= STATUS_VSYNCPEN;
+        mystique_update_irqs(mystique);
     }
 }
 
@@ -1075,6 +1086,10 @@ static void
 mystique_vsync_callback(svga_t *svga)
 {
     mystique_t *mystique = (mystique_t *) svga->priv;
+
+    /* See mystique_vblank_start(). */
+    if ((mystique->type == MGA_2064W) && !(mystique->crtcext_regs[3] & CRTCX_R3_MGAMODE))
+        return;
 
     if (svga->crtc[0x11] & 0x10) {
         mystique->status |= STATUS_VSYNCPEN;
@@ -1274,7 +1289,7 @@ mystique_recalctimings(svga_t *svga)
         if (mystique->type >= MGA_1064SG)
             svga->bpp = 8;
         else
-            svga->vblank_start  = NULL;
+            svga->vblank_start  = (mystique->type == MGA_2064W) ? mystique_vblank_start : NULL;
     }
 
     svga->fb_only       = svga->packed_chain4;
@@ -7398,6 +7413,8 @@ mystique_init(const device_t *info)
         mystique->svga.clock_gen         = mystique->svga.ramdac;
         mystique->svga.getclock          = tvp3026_getclock;
         mystique->svga.conv_16to32       = tvp3026_conv_16to32;
+        if (mystique->type == MGA_2064W)
+            mystique->svga.vga_rules = VGA_RULES_MILLENNIUM;
         if (mystique->type == MGA_2164W)
             mystique->svga.decode_mask = 0xffffff;
 

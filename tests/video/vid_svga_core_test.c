@@ -1277,6 +1277,7 @@ main(int argc, char **argv)
         svga_t *s = &card[CUR];
 
         s->ibm_vga           = 1;
+        s->vga_rules         = VGA_RULES_IBM;
         s->vram_max          = 1 << 18;
         s->vram_display_mask = s->vram_mask = s->vram_max - 1;
         s->decode_mask       = 0x7fffff;

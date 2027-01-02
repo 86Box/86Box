@@ -827,6 +827,8 @@ rage128_update_banking(rage128_t *dev)
     svga->fb_only = !!(dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN);
     rage128_update_fast_write(svga);
 
+    dev->vga_window = !paged && (svga->vga_rules & VGA_RULE_WINDOW);
+
     if (paged) {
         dev->bank_w[0] = (dev->mem_vga_wp_sel & 0x3ff) * unit;
         dev->bank_w[1] = ((dev->mem_vga_wp_sel >> 16) & 0x3ff) * unit;

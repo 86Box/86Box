@@ -124,13 +124,21 @@ svga_render_overscan_right(svga_t *svga)
     }
 }
 
-/* The underline of the IBM VGA is in the line CRTC 14h selects, for blue
+/* Whether characters and pixels that blink are shown: for 16 frames, or 32 on a
+   Millennium. */
+static __inline int
+svga_render_blink_on(const svga_t *svga)
+{
+    return svga->blink & (svga_vga_rule(svga, VGA_RULE_BLINK) ? 32 : 16);
+}
+
+/* The underline of the VGA is in the line CRTC 14h selects, for blue
    characters on black and also in color modes. It did not reach the ninth dot
    of blanks (PS/2 Model 30 286). */
 static inline bool
 svga_render_underline(const svga_t *svga, uint8_t attr)
 {
-    return svga->ibm_vga && ((attr & 0x77) == 0x01) && (svga->scanline == (svga->crtc[0x14] & 0x1f));
+    return svga_vga_rule(svga, VGA_RULE_UNDERLINE) && ((attr & 0x77) == 0x01) && (svga->scanline == (svga->crtc[0x14] & 0x1f));
 }
 
 void
@@ -194,7 +202,7 @@ svga_render_text_40(svga_t *svga)
 
                 if (attr & 0x80 && svga->attrregs[0x10] & 8) {
                     bg = svga->pallook[svga->egapal[((attr >> 4) & 7) & svga->plane_mask] & svga->dac_mask];
-                    if (svga->blink & 16)
+                    if (svga_render_blink_on(svga))
                         fg = bg;
                 }
             }
@@ -282,7 +290,7 @@ svga_render_text_80(svga_t *svga)
                 bg = attr >> 4;
                 if (attr & 0x80 && svga->attrregs[0x10] & 8) {
                     bg = (attr >> 4) & 7;
-                    if (svga->blink & 16)
+                    if (svga_render_blink_on(svga))
                         fg = bg;
                 }
             }
@@ -395,7 +403,7 @@ svga_render_text_80_ksc5601(svga_t *svga)
                 bg = svga->pallook[svga->egapal[(attr >> 4) & svga->plane_mask] & svga->dac_mask];
                 if (attr & 0x80 && svga->attrregs[0x10] & 8) {
                     bg = svga->pallook[svga->egapal[((attr >> 4) & 7) & svga->plane_mask] & svga->dac_mask];
-                    if (svga->blink & 16)
+                    if (svga_render_blink_on(svga))
                         fg = bg;
                 }
             }
@@ -450,7 +458,7 @@ svga_render_text_80_ksc5601(svga_t *svga)
                     bg = svga->pallook[svga->egapal[(attr >> 4) & svga->plane_mask] & svga->dac_mask];
                     if (attr & 0x80 && svga->attrregs[0x10] & 8) {
                         bg = svga->pallook[svga->egapal[((attr >> 4) & 7) & svga->plane_mask] & svga->dac_mask];
-                        if (svga->blink & 16)
+                        if (svga_render_blink_on(svga))
                             fg = bg;
                     }
                 }
@@ -840,7 +848,7 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
         (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
         return;
 
-    const bool blinked   = !!(svga->blink & 0x10);
+    const bool blinked   = !!svga_render_blink_on(svga);
     const bool attrblink = (!svga->disable_blink) && ((svga->attrregs[0x10] & 0x08) != 0);
 
     /*
@@ -921,13 +929,13 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
         }
     }
 
-    /* The IBM VGA looks up both halves of a 256-color pixel in the palette too. The BIOS has
+    /* The VGA looks up both halves of a 256-color pixel in the palette too. The BIOS has
        it give them back unchanged (PS/2 Model 30 286). */
     const uint32_t *map8     = svga->map8;
     uint8_t         dac_mask = svga->dac_mask;
     uint32_t        palette8[256];
 
-    if (combine8bits && svga->ibm_vga && !svga_render_palette_plain(svga)) {
+    if (combine8bits && svga_vga_rule(svga, VGA_RULE_PALETTE8) && !svga_render_palette_plain(svga)) {
         for (int c = 0; c < 256; c++)
             palette8[c] = map8[(((svga->attrregs[c >> 4] & 0x0f) << 4) | (svga->attrregs[c & 0x0f] & 0x0f)) & dac_mask];
         map8     = palette8;

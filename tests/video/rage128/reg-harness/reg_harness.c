@@ -13824,6 +13824,11 @@ vectors_overscan(rage128_t *dev)
 static void
 dac_port_index(rage128_t *dev, uint16_t port, uint8_t idx)
 {
+    if (dev->is_agp) {
+        rage128_vga_out(port, idx, dev);
+        return;
+    }
+    /* svga_out() is a stub. */
     dev->svga.dac_pos    = 0;
     dev->svga.dac_status = port & 0x03;
     dev->svga.dac_addr   = (idx + (port & 0x01)) & 0xff;
@@ -13947,8 +13952,10 @@ vstatus_lines(rage128_t *dev, uint32_t *first)
     return n;
 }
 
-/* VGA_VSTATUS (3DA bit 3) runs from the start of vertical sync to
-   vcount = vtotal, or to the end of vertical blank with CRTC_GEN_CNTL
+/* VGA_VSTATUS (3DA bit 3) ran from vertical blank start to vcount = vtotal
+   in the VGA modes of a real Rage 128 Pro, 42 lines in this mode. In
+   extended modes it runs from the start of vertical sync, as the guide has
+   it, and to the end of vertical blank with CRTC_GEN_CNTL
    bit 17 set (RRG: CRTC_GEN_CNTL, p. 3-62 / PDF 80). The numbers are the
    standard 80x25 text mode: CRT06 BF, CRT07 1F, CRT10 9C, CRT12 8F,
    CRT15 96, CRT16 B9, in the form the svga core derives from them. */
@@ -13962,41 +13969,43 @@ vectors_vga_vstatus(rage128_t *dev)
     int       dispon   = svga->dispon;
     uint32_t  vga      = gen_save & ~(RAGE128_CRTC_EXT_DISP_EN | (1u << 17));
     uint32_t  first;
-    int       tim[5]   = { svga->vtotal, svga->dispend, svga->vsyncstart,
-                           svga->vblankend, svga->vc };
+    int       tim[6]   = { svga->vtotal, svga->dispend, svga->vsyncstart,
+                           svga->vblankend, svga->vc, svga->vblankstart };
 
     svga->miscout |= 1;
     svga->fcr = 0;
     wr(dev, RAGE128_CRTC_GEN_CNTL, vga);
-    svga->vtotal     = 449;
-    svga->dispend    = 400;
-    svga->vsyncstart = 413;
-    svga->vblankend  = 441;
-    check32("vstatus: 37 of 449 lines in 80x25 text", vstatus_lines(dev, &first), 37);
-    check32("vstatus: it starts on the CRT10 line", first, 412);
+    svga->vtotal      = 449;
+    svga->dispend     = 400;
+    svga->vsyncstart  = 413;
+    svga->vblankstart = 407;
+    svga->vblankend   = 441;
+    check32("vstatus: 42 of 449 lines in 80x25 text", vstatus_lines(dev, &first), 42);
+    check32("vstatus: it starts with vertical blank", first, 407);
 
     wr(dev, RAGE128_CRTC_GEN_CNTL, vga | (1u << 17));
-    svga->vtotal     = 449;
-    svga->dispend    = 400;
-    svga->vsyncstart = 413;
-    svga->vblankend  = 441;
+    svga->vtotal      = 449;
+    svga->dispend     = 400;
+    svga->vsyncstart  = 413;
+    svga->vblankstart = 407;
+    svga->vblankend   = 441;
     check32("vstatus: with bit 17 it ends with vertical blank",
-            vstatus_lines(dev, &first), 30);
-    check32("vstatus: and still starts with vertical sync", first, 412);
+            vstatus_lines(dev, &first), 35);
+    check32("vstatus: and still starts with it", first, 407);
     svga->vblankend = 412;
-    check32("vstatus: a blank ending on the sync line gives one line",
-            vstatus_lines(dev, &first), 1);
+    check32("vstatus: a blank ending on the sync line",
+            vstatus_lines(dev, &first), 6);
     svga->vblankend = 460;
     check32("vstatus: a blank past the total ends at the total",
-            vstatus_lines(dev, &first), 37);
+            vstatus_lines(dev, &first), 42);
     svga->vblankend = 410;
-    check32("vstatus: a blank that ended before sync leaves the total as the end",
-            vstatus_lines(dev, &first), 37);
+    check32("vstatus: a blank ending before sync",
+            vstatus_lines(dev, &first), 4);
 
     /* GENFC_WT bit 3 ORs display enable into the status. */
     svga->fcr = 0x08;
     check32("vstatus: VSYNC_SEL adds the displayed lines",
-            vstatus_lines(dev, &first), 437);
+            vstatus_lines(dev, &first), 404);
     svga->fcr = 0;
 
     /* Extended mode: 1024x768 at 60 Hz, sync start line 771, total 806.
@@ -14015,12 +14024,118 @@ vectors_vga_vstatus(rage128_t *dev)
     svga->miscout = misc;
     svga->fcr     = fcr;
     wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
-    svga->vtotal     = tim[0];
-    svga->dispend    = tim[1];
-    svga->vsyncstart = tim[2];
-    svga->vblankend  = tim[3];
-    svga->vc         = tim[4];
-    svga->dispon     = dispon;
+    svga->vtotal      = tim[0];
+    svga->dispend     = tim[1];
+    svga->vsyncstart  = tim[2];
+    svga->vblankend   = tim[3];
+    svga->vblankstart = tim[5];
+    svga->vc          = tim[4];
+    svga->dispon      = dispon;
+}
+
+/* Sequences of accesses to the DAC, in the order they were made on a real
+   Rage 128 Pro, and the bytes it gave. Rnn writes the read index, Wnn the
+   write index and Dnn the data port; rn reads n bytes of data, s reads the
+   write index, and F fills the DAC with n, n + 21 and (n >> 2) ^ 42. */
+static void
+dac_fill(rage128_t *dev)
+{
+    rage128_vga_out(0x3c8, 0, dev);
+    for (int i = 0; i < 256; i++) {
+        rage128_vga_out(0x3c9, i & 0x3f, dev);
+        rage128_vga_out(0x3c9, (i + 21) & 0x3f, dev);
+        rage128_vga_out(0x3c9, ((i >> 2) ^ 42) & 0x3f, dev);
+    }
+}
+
+static void
+vectors_dac_sequences(rage128_t *dev)
+{
+    static const char *const tests[][2] = {
+        { "R10 s r1 s r2 s r3 s", "101010252e1111262e12" },
+        { "R10 W40 s r9 s", "4000153a01163a02173a43" },
+        { "R10 r3 W40 s r9 s", "10252e4000153a01163a02173a43" },
+        { "R10 r1 W40 r9 s", "10252e01163a02173a0343" },
+        { "R10 W40 D2a r8 s", "00153a01163a021742" },
+        { "F W40 D01 D02 R40 r6 s", "00153a01163a42" },
+        { "F W10 r9 s", "10252e11262e12272e13" },
+        { "Rff r6 s", "3f141500152a01" },
+        { "R10 D01 D02 D03 s R0e r9 r6", "110e23290f242901020311262e12272e" },
+        { "F R10 r3 D01 D02 D03 s R0e r9 r9", "10252e120e23290f242910252e01020312272e13282e" },
+        { "F W20 Dff Dff Dff R20 r3", "3f3f3f" }
+    };
+    uint32_t    dac_save = rd(dev, RAGE128_DAC_CNTL);
+    uint32_t    gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    svga_t      saved    = dev->svga;
+
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    wr(dev, RAGE128_DAC_CNTL, dac_save & ~RAGE128_DAC_8BIT_EN);
+    dac_fill(dev);
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        char got[64] = "";
+        int  n       = 0;
+
+        for (const char *op = tests[i][0]; *op; op++) {
+            const int val = (int) strtol(op + 1, NULL, 16);
+
+            if (*op == 'r') {
+                for (int k = 0; k < val; k++)
+                    n += snprintf(got + n, sizeof(got) - n, "%02x", rage128_vga_in(0x3c9, dev));
+                op++;
+            } else if (*op == 's')
+                n += snprintf(got + n, sizeof(got) - n, "%02x", (unsigned) dev->svga.dac_addr);
+            else if (*op == 'F')
+                dac_fill(dev);
+            else if (*op != ' ') {
+                rage128_vga_out((*op == 'R') ? 0x3c7 : ((*op == 'W') ? 0x3c8 : 0x3c9), val, dev);
+                op += 2;
+            }
+        }
+        if (strcmp(got, tests[i][1]))
+            printf("dac sequence %s: %s, expected %s\n", tests[i][0], got, tests[i][1]);
+        check_true("dac: sequence of a real card", !strcmp(got, tests[i][1]));
+    }
+
+    memcpy(dev->svga.vgapal, saved.vgapal, sizeof(saved.vgapal));
+    memcpy(dev->svga.pallook, saved.pallook, sizeof(saved.pallook));
+    dev->svga.dac_addr   = saved.dac_addr;
+    dev->svga.dac_status = saved.dac_status;
+    dev->svga.dac_pos    = 0;
+    wr(dev, RAGE128_DAC_CNTL, dac_save);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+}
+
+/* The vertical interrupt of the VGA, as a real Rage 128 Pro had it: CRT_INTR
+   (3C2 bit 7) shows it also while CRT11 bit 5 disables it, INTA does not,
+   and CRT11 bit 4 clears it. The core raises it at the end of the picture. */
+static void
+vectors_vga_vert_int(rage128_t *dev)
+{
+    svga_t  *svga     = &dev->svga;
+    uint32_t gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t int_save = rd(dev, RAGE128_GEN_INT_CNTL);
+    uint8_t  misc     = svga->miscout;
+    uint8_t  crt11    = svga->crtc[0x11];
+
+    svga->miscout |= 1;
+    wr(dev, RAGE128_GEN_INT_CNTL, 0);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    rage128_vga_out(0x3d4, 0x11, dev);
+    rage128_vga_out(0x3d5, 0x20, dev);
+    rage128_vga_out(0x3d5, 0x30, dev);
+    check32("vert int: clear", (rage128_vga_in(0x3c2, dev) & 0x80) | dev->irq_state, 0x00);
+    svga->vert_int = 1;
+    svga->vert_int_update(svga);
+    check32("vert int: disabled, in 3C2 only", (rage128_vga_in(0x3c2, dev) & 0x80) | dev->irq_state, 0x80);
+    rage128_vga_out(0x3d5, 0x10, dev);
+    check32("vert int: enabled, on INTA", (rage128_vga_in(0x3c2, dev) & 0x80) | dev->irq_state, 0x81);
+    rage128_vga_out(0x3d5, 0x00, dev);
+    check32("vert int: cleared", (rage128_vga_in(0x3c2, dev) & 0x80) | dev->irq_state, 0x00);
+
+    rage128_vga_out(0x3d5, crt11, dev);
+    svga->miscout = misc;
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    wr(dev, RAGE128_GEN_INT_CNTL, int_save);
 }
 
 /* When a VGA start address reaches the scan. CRTC_GEN_CNTL bit 18 clear:
@@ -17046,6 +17161,8 @@ run_agp_32mb(void)
     vectors_dac_vga_adr_en(dev);
     vectors_palette_width(dev);
     vectors_vga_vstatus(dev);
+    vectors_vga_vert_int(dev);
+    vectors_dac_sequences(dev);
     vectors_vga_start_load(dev);
     vectors_crt22_latch(dev);
     vectors_xcrt_cnt(dev);
