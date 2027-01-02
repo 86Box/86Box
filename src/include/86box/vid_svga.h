@@ -35,7 +35,7 @@
 #    define FLAG_NO_PANNING  32768 /* AR13 (horizontal pel panning) does not reach the display. */
 
 /* vga_rules: what the VGA modes of a card were measured to do. A card without a
-   bit keeps what this code did before. doc/hardware has the measurements. */
+   bit keeps what this code did before. See doc/hardware/svga-vga-modes.md. */
 #    define VGA_RULE_WIDTH        0x0001 /* CRTC 1 + 1 characters are displayed, also if it is even. */
 #    define VGA_RULE_UNDERLINE    0x0002 /* Blue on black is underlined in the line CRTC 14h selects. */
 #    define VGA_RULE_CURSOR_RANGE 0x0004 /* A cursor that starts below its end is not shown. */
