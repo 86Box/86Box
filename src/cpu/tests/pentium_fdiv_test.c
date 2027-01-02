@@ -368,6 +368,23 @@ run_fmul(int nr, uint8_t first, int saved)
     return codegen_block_cycles;
 }
 
+/* FDIV ; FXCH ST(from) ; FLD m32 ; FCOM ST(with). The FLD ends one clock before
+   the divide and moves the quotient to ST(from+1) */
+static int
+run_load(int from, int with)
+{
+    codegen_timing_x87_pc = 0x300;
+    codegen_block_cycles  = 0;
+    codegen_timing_pentium.load(NULL);
+    codegen_timing_pentium.block_start();
+    feed(0xd8, 0xf1);
+    feed(0xd9, 0xc8 + from);
+    feed(0xd9, 0x06);
+    feed(0xd8, 0xd0 + with);
+    codegen_timing_pentium.block_end();
+    return codegen_block_cycles;
+}
+
 static void
 feed_step(const step_t *step)
 {
@@ -549,6 +566,20 @@ main(void)
             if (fadd != 2 || fmul != 3) {
                 printf("FAIL %s ; FMUL m32%s = %i clocks, expected 3, and %i with FADD first, expected 2\n",
                        fmuls[i].text, saved ? ", state taken and put back" : "", fmul, fadd);
+                failures++;
+            }
+        }
+    }
+
+    /* Behind a load only the register with the quotient is waited for */
+    for (int from = 0; from < 7; from++) {
+        for (int with = 1; with < 8; with++) {
+            const int expected = (with == from + 1) ? 40 : 39;
+            const int got      = run_load(from, with);
+
+            cases++;
+            if (got != expected) {
+                printf("FAIL FDIV ; FXCH ST(%i) ; FLD m32 ; FCOM ST(%i) = %i clocks, expected %i\n", from, with, got, expected);
                 failures++;
             }
         }

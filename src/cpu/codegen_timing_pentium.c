@@ -1301,7 +1301,7 @@ codegen_instruction(uint64_t *timings, uint64_t *deps, uint8_t opcode, uint32_t 
     }
 
     if (deps[opcode] & FPU_PUSH) {
-        for (uint8_t c = 0; c < 7; c++)
+        for (int c = 6; c >= 0; c--)
             fpu_st_latency[c + 1] = fpu_st_latency[c];
         fpu_st_latency[0] = 0;
     }
