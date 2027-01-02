@@ -514,6 +514,7 @@ extern uint8_t svga_rotate[8][256];
 
 void    svga_out(uint16_t addr, uint8_t val, void *priv);
 uint8_t svga_in(uint16_t addr, void *priv);
+void    svga_3da_delay(const svga_t *svga);
 
 svga_t *svga_get_pri(void);
 int     svga_text_mode(uint32_t *base);

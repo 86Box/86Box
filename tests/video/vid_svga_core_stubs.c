@@ -56,6 +56,9 @@ int             enable_overscan;
 int             disable_doubling;
 int             suppress_overscan;
 double          isa_timing;
+double          bus_timing;
+double          pci_timing;
+int             is386;
 dbcs_font_t    *fontdatksc5601      = font;
 dbcs_font_t    *fontdatksc5601_user = font_user;
 int             vid_cga_contrast;
@@ -67,7 +70,10 @@ uint32_t       *video_8to32;
 uint32_t       *video_15to32            = table_15to32;
 uint32_t       *video_16to32            = table_16to32;
 uint32_t        video_timing_generation = 1;
-const machine_t machines[]              = { { .bus_flags = MACHINE_AT } };
+const machine_t machines[]              = {
+    { .bus_flags = MACHINE_AT },
+    { .bus_flags = MACHINE_MCA },
+};
 
 call_log_t *call_log;
 
@@ -262,6 +268,6 @@ io_removehandler(uint16_t base, uint16_t size,
         }
     }
 }
-int machine_has_bus(int m, uintptr_t bus_flags) { (void) m; (void) bus_flags; return 0; }
+int machine_has_bus(int m, uintptr_t bus_flags) { return (machines[m].bus_flags & bus_flags) != 0; }
 void bt481_render_24bpp_lowres(svga_t *svga) { (void) svga; abort(); }
 void bt481_render_24bpp_highres(svga_t *svga) { (void) svga; abort(); }

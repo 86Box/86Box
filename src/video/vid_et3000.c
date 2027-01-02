@@ -157,6 +157,7 @@ et3000_in(uint16_t addr, void *priv)
 
         case 0x3ba:
         case 0x3da:
+            svga_3da_delay(svga);
             svga->attrff = 0;
 
             if (svga->cgastat & 0x01)

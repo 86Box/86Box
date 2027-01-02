@@ -32,6 +32,7 @@
 #include <86box/86box.h>
 #include "cpu.h"
 #include <86box/device.h>
+#include <86box/machine.h>
 #include <86box/mem.h>
 #include <86box/timer.h>
 #include <86box/video.h>
@@ -1203,6 +1204,71 @@ run_ibm_shifter(svga_t *s)
     return 0;
 }
 
+static int
+run_3da_delay(svga_t *s)
+{
+    static const video_timings_t desc_isa = { .type = VIDEO_ISA };
+    static const video_timings_t desc_mca = { .type = VIDEO_MCA };
+    static const video_timings_t desc_bus = { .type = VIDEO_BUS };
+    static const video_timings_t desc_pci = { .type = VIDEO_PCI };
+    static const video_timings_t desc_agp = { .type = VIDEO_AGP };
+    const struct {
+        const char            *name;
+        int                    mach;
+        int                    cpu386;
+        const video_timings_t *desc;
+        int                    expected;
+    } cases[] = {
+        { "AT 286 ISA",    0, 0, &desc_isa, 0 },
+        { "AT 286 PCI",    0, 0, &desc_pci, 0 },
+        { "MCA 286 ISA",   1, 0, &desc_isa, 24 * 8 },
+        { "AT 386 NULL",   0, 1, NULL,      24 * 8 },
+        { "AT 386 ISA",    0, 1, &desc_isa, 24 * 8 },
+        { "AT 386 MCA",    0, 1, &desc_mca, 24 * 8 },
+        { "AT 386 BUS",    0, 1, &desc_bus, 6 * 20 },
+        { "AT 386 PCI",    0, 1, &desc_pci, 6 * 20 },
+        { "AT 386 AGP",    0, 1, &desc_agp, 6 * 20 },
+    };
+    const int              saved_machine    = machine;
+    const int              saved_is386      = is386;
+    const double           saved_isa_timing = isa_timing;
+    const double           saved_bus_timing = bus_timing;
+    const double           saved_pci_timing = pci_timing;
+    const int              saved_cycles     = cycles;
+    const video_timings_t *saved_desc       = s->timing.desc;
+    int                    failed           = 0;
+
+    isa_timing = 24.0;
+    bus_timing = 6.0;
+    pci_timing = 6.0;
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        machine       = cases[i].mach;
+        is386         = cases[i].cpu386;
+        s->timing.desc = cases[i].desc;
+        cycles        = 10000;
+        (void) svga_in(0x3da, s);
+        const int delta = 10000 - cycles;
+        if (delta != cases[i].expected) {
+            printf("FAIL 3DA delay %s: got %d cycles, expected %d\n",
+                   cases[i].name, delta, cases[i].expected);
+            failed++;
+        }
+    }
+
+    machine       = saved_machine;
+    is386         = saved_is386;
+    isa_timing    = saved_isa_timing;
+    bus_timing    = saved_bus_timing;
+    pci_timing    = saved_pci_timing;
+    cycles        = saved_cycles;
+    s->timing.desc = saved_desc;
+
+    if (!failed)
+        printf("ok   3DA delay, %zu configurations\n", sizeof(cases) / sizeof(cases[0]));
+    return failed;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1210,12 +1276,15 @@ main(int argc, char **argv)
     int do_memory = 1;
     int failed    = 0;
     int ibm_vga   = 0;
+    int delay_3da = 0;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--render"))
             do_memory = 0;
         else if (!strcmp(argv[i], "--ibm-vga"))
             ibm_vga = 1;
+        else if (!strcmp(argv[i], "--3da-delay"))
+            delay_3da = 1;
         else if (!strcmp(argv[i], "--memory"))
             do_render = 0;
         else if (!strcmp(argv[i], "--cases") && (i + 1 < argc))
@@ -1225,7 +1294,7 @@ main(int argc, char **argv)
         else if (!strcmp(argv[i], "--only") && (i + 1 < argc))
             only = argv[++i];
         else {
-            printf("Usage: %s [--render | --memory | --ibm-vga] [--cases n] [--seed n] [--only renderer]\n", argv[0]);
+            printf("Usage: %s [--render | --memory | --ibm-vga | --3da-delay] [--cases n] [--seed n] [--only renderer]\n", argv[0]);
             return 2;
         }
     }
@@ -1272,6 +1341,9 @@ main(int argc, char **argv)
         for (int i = 0; i < 512; i++)
             card[c].pallook[i] = RND32();
     }
+
+    if (delay_3da)
+        return run_3da_delay(&card[CUR]) != 0;
 
     if (ibm_vga) {
         svga_t *s = &card[CUR];

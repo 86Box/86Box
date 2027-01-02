@@ -1332,16 +1332,6 @@ s3_virge_in(uint16_t addr, void *priv)
             ret = s3_virge_serialport_ddc_read(virge, virge->serialport);
             break;
 
-        case 0x3da:
-            /* The STB BIOS gives up on waiting for vertical retrace after 65536 reads of this
-               port. That must take longer than one frame, or it skips the first half of its
-               monitor test and detects a monochrome one. 20 PCI clocks (0.6 us) is an estimate
-               from other PCI and AGP devices. */
-            if (virge->type == S3_STB_VELOCITY_3D)
-                cycles -= (int) (pci_timing * 20.0);
-            ret = svga_in(addr, svga);
-            break;
-
         default:
             ret = svga_in(addr, svga);
             break;
