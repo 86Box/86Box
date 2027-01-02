@@ -347,6 +347,37 @@ test_palette_13(void)
     set_mode(&mode_12);
 }
 
+static uint8_t
+in_attr(uint8_t index)
+{
+    inp(0x3da);
+    outp(0x3c0, index);
+    return inp(0x3c1);
+}
+
+/* 3C1h is not written, and the palette is out of reach while the display has it. */
+static void
+test_palette_access(void)
+{
+    set_mode(&mode_12);
+    inp(0x3da);
+    outp(0x3c0, 0x01);
+    outp(0x3c1, 0x3e);
+    check((in_attr(0x01) == 0x01), "3C1h is read only");
+    inp(0x3da);
+    outp(0x3c0, 0x21);
+    check(inp(0x3c1) == ((card == MILLENNIUM) ? 0x3f : 0x00), "palette read while it is displayed");
+    outp(0x3c0, 0x3e);
+    outp(0x3c0, 0x02);
+    outp(0x3c0, 0x15);
+    check((in_attr(0x01) == 0x01) && (in_attr(0x02) == 0x15), "palette write while it is displayed");
+    inp(0x3da);
+    outp(0x3c0, 0x33);
+    outp(0x3c0, 0x05);
+    check(in_attr(0x33) == 0x05, "the other registers while it is displayed");
+    out_attr(0x13, 0x00);
+}
+
 int
 main(void)
 {
@@ -381,6 +412,7 @@ main(void)
         test_underline();
         test_cursor_range();
         test_palette_13();
+        test_palette_access();
     }
 
     printf("%s\n", failed ? "FAILED" : "All card checks passed.");

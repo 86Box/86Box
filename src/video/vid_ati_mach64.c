@@ -235,6 +235,8 @@ mach64_out(uint16_t addr, uint8_t val, void *priv)
             break;
         case 0x3c0:
         case 0x3c1:
+            if ((addr == 0x3c1) && (svga->vga_rules & VGA_RULE_PALETTE_LOCK))
+                return;
             /* ATI's Windows 95 driver blanks through CRTC_DISPLAY_DIS before
                a mode switch, then enables the display through ATTRX bit 5.
                Clearing the palette address source does not set the bit: the

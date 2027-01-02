@@ -131,12 +131,7 @@ vga_out(uint16_t addr, uint8_t val, void *priv)
             }
             return;
         case 0x3c0:
-            /* The palette of the IBM VGA cannot be written while it belongs to the display. */
-            if (svga->ibm_vga && svga->attrff && svga->attr_palette_enable && (svga->attraddr < 0x10)) {
-                svga->attrff = 0;
-                return;
-            }
-            /* Registers 18h to 1Fh are 10h to 17h again. */
+            /* Registers 18h to 1Fh of the IBM VGA are 10h to 17h again. */
             if (svga->ibm_vga && svga->attrff) {
                 const uint8_t index = svga->attraddr;
 
@@ -146,11 +141,6 @@ vga_out(uint16_t addr, uint8_t val, void *priv)
                 svga->attraddr = index;
                 return;
             }
-            break;
-        case 0x3c1:
-            /* And 3C1h is only for reading (PS/2 Model 30 286). */
-            if (svga->ibm_vga)
-                return;
             break;
         case 0x3c2:
             if (svga->ibm_vga)
@@ -243,9 +233,7 @@ vga_ibm_read(const svga_t *svga, uint16_t addr, uint8_t temp)
 {
     switch (addr) {
         case 0x3c1:
-            if (svga->attr_palette_enable && (svga->attraddr < 0x10))
-                return 0x3f;
-            return svga->attrregs[(svga->attraddr >= 0x18) ? (svga->attraddr - 8) : svga->attraddr];
+            return (svga->attraddr >= 0x18) ? svga->attrregs[svga->attraddr - 8] : temp;
         case 0x3c2:
             /* The interrupt only shows while it is enabled. The feature connector's inputs are not
                driven. */

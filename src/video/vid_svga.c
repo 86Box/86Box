@@ -304,6 +304,16 @@ svga_out(uint16_t addr, uint8_t val, void *priv)
 
         case 0x3c0:
         case 0x3c1:
+            /* 3C1h is only for reading, and the palette cannot be written while it belongs to
+               the display (PS/2 Model 30 286, Millennium, Rage IIC, Rage 128 Pro). */
+            if (svga->vga_rules & VGA_RULE_PALETTE_LOCK) {
+                if (addr == 0x3c1)
+                    break;
+                if (svga->attrff && svga->attr_palette_enable && (svga->attraddr < 0x10)) {
+                    svga->attrff = 0;
+                    break;
+                }
+            }
             if (!svga->attrff) {
                 svga->attraddr = val & 0x1f;
                 if ((val & 0x20) != svga->attr_palette_enable) {
@@ -615,7 +625,10 @@ svga_in(uint16_t addr, void *priv)
             ret = svga->attraddr | svga->attr_palette_enable;
             break;
         case 0x3c1:
-            ret = svga->attrregs[svga->attraddr];
+            if ((svga->vga_rules & VGA_RULE_PALETTE_LOCK) && svga->attr_palette_enable && (svga->attraddr < 0x10))
+                ret = (svga->vga_rules & VGA_RULE_LOCKED_0) ? 0x00 : 0x3f;
+            else
+                ret = svga->attrregs[svga->attraddr];
             break;
         case 0x3c2:
             if (svga->cable_connected) {

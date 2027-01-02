@@ -45,14 +45,16 @@
 #    define VGA_RULE_SPLIT        0x0040 /* The first line below the split is doubled too. */
 #    define VGA_RULE_WINDOW       0x0080 /* A0 stays in the offset unless GC 6 bit 1 replaces it. */
 #    define VGA_RULE_CHAIN4       0x0100 /* Chain-4 has A15 and A14 in the place of A1 and A0. */
-#    define VGA_RULES_IBM         0x01ff
+#    define VGA_RULE_PALETTE_LOCK 0x0200 /* No access to the palette while it is displayed, or writes of 3C1h. */
+#    define VGA_RULE_LOCKED_0     0x0400 /* It reads 00h then, not 3Fh. */
+#    define VGA_RULES_IBM         0x03ff
 
 /* What the SVGA cards that were measured have in common, and each of them: a Matrox
    Millennium (MGA-2064W), an ATI Rage IIC AGP and an ATI Rage 128 Pro. */
-#    define VGA_RULES_SVGA        (VGA_RULE_WIDTH | VGA_RULE_UNDERLINE | VGA_RULE_CURSOR_RANGE | VGA_RULE_PALETTE8)
+#    define VGA_RULES_SVGA        (VGA_RULE_WIDTH | VGA_RULE_UNDERLINE | VGA_RULE_CURSOR_RANGE | VGA_RULE_PALETTE8 | VGA_RULE_PALETTE_LOCK)
 #    define VGA_RULES_MILLENNIUM  (VGA_RULES_SVGA)
-#    define VGA_RULES_RAGE2C      (VGA_RULES_SVGA)
-#    define VGA_RULES_RAGE128     (VGA_RULES_SVGA)
+#    define VGA_RULES_RAGE2C      (VGA_RULES_SVGA | VGA_RULE_LOCKED_0)
+#    define VGA_RULES_RAGE128     (VGA_RULES_SVGA | VGA_RULE_LOCKED_0)
 
 #    define SVGA_SCREEN_OFF(svga) ((svga)->scrblank && !((svga)->adv_flags & FLAG_NO_SCRBLANK))
 struct monitor_t;

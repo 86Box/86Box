@@ -938,7 +938,7 @@ mystique_in(uint16_t addr, void *priv)
             if (svga->attraddr >= 0x15)
                 temp = 0;
             else
-                temp = svga->attrregs[svga->attraddr];
+                temp = svga_in(addr, svga);
             break;
 
         case 0x3c2:
