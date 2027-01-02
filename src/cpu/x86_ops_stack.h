@@ -500,6 +500,17 @@ opPOPL_a32(uint32_t fetchdat)
     return cpu_state.abrt;
 }
 
+/* ENTER's accesses that are no push: whether n bytes from addr lie outside the
+   limits of SS, with #SS(0) raised if so */
+static __inline int
+enter_limit_fault(uint32_t addr, uint32_t n)
+{
+    if ((addr >= cpu_state.seg_ss.limit_low) && (((uint64_t) addr + n - 1) <= cpu_state.seg_ss.limit_high))
+        return 0;
+    x86ss(NULL, 0);
+    return 1;
+}
+
 static int
 opENTER_w(uint32_t fetchdat)
 {
@@ -533,7 +544,7 @@ opENTER_w(uint32_t fetchdat)
                 EBP -= 2;
             else
                 BP -= 2;
-            tempw = readmemw(ss, stack32 ? EBP : BP);
+            tempw = enter_limit_fault(stack32 ? EBP : BP, 2) ? 0 : readmemw(ss, stack32 ? EBP : BP);
             if (cpu_state.abrt) {
                 ESP = tempESP;
                 EBP = tempEBP;
@@ -563,6 +574,12 @@ opENTER_w(uint32_t fetchdat)
         writes++;
         instr_cycles += (is486) ? 3 : 5;
 #endif
+    }
+    /* #SS(0) as well when there is no room for the variables */
+    if (enter_limit_fault(stack32 ? (ESP - offset) : ((SP - offset) & 0xffff), 1)) {
+        ESP = tempESP;
+        EBP = tempEBP;
+        return 1;
     }
     /* The operand size picks BP or EBP for the frame (the current SDM's
        ENTER, and Bochs; the 1999 book had the stack size pick it) */
@@ -603,8 +620,9 @@ opENTER_l(uint32_t fetchdat)
     PUSH_L(EBP);
     if (cpu_state.abrt)
         return 1;
-    /* The stack size picks SP or ESP, BP or EBP; the operand size the pushes */
-    frame_ptr = stack32 ? ESP : SP;
+    /* The stack size picks SP or ESP, BP or EBP; the operand size the pushes.
+       The frame is all of ESP on a 16-bit stack too */
+    frame_ptr = ESP;
 
     if (count > 0) {
         while (--count) {
@@ -612,7 +630,7 @@ opENTER_l(uint32_t fetchdat)
                 EBP -= 4;
             else
                 BP -= 4;
-            templ = readmeml(ss, stack32 ? EBP : BP);
+            templ = enter_limit_fault(stack32 ? EBP : BP, 4) ? 0 : readmeml(ss, stack32 ? EBP : BP);
             if (cpu_state.abrt) {
                 ESP = tempESP;
                 EBP = tempEBP;
@@ -642,6 +660,12 @@ opENTER_l(uint32_t fetchdat)
         writes++;
         instr_cycles += (is486) ? 3 : 5;
 #endif
+    }
+    /* #SS(0) as well when there is no room for the variables */
+    if (enter_limit_fault(stack32 ? (ESP - offset) : ((SP - offset) & 0xffff), 1)) {
+        ESP = tempESP;
+        EBP = tempEBP;
+        return 1;
     }
     /* The operand size picks BP or EBP for the frame (the current SDM's
        ENTER, and Bochs; the 1999 book had the stack size pick it) */
@@ -761,6 +785,17 @@ POP_SEG_OPS(ES, &cpu_state.seg_es)
 POP_SEG_OPS(FS, &cpu_state.seg_fs)
 POP_SEG_OPS(GS, &cpu_state.seg_gs)
 
+/* A Pentium raises only SP when POP SS goes from a 32-bit to a 16-bit stack
+   (Pentium Developer's Manual, Volume 3, 1995, POP, Notes). The Pentium
+   OverDrive for 486 boards behaves like the Pentium (its data sheet, 7.1). For
+   other types no source was found, they are left as they were. */
+static __inline void
+pop_ss_keep_esp_high(uint32_t old_esp)
+{
+    if (!stack32 && (cpu_is_p5() || (cpu_s->cpu_type == CPU_P24T)))
+        ESP = (old_esp & 0xffff0000) | SP;
+}
+
 static int
 opPOP_SS_w(uint32_t fetchdat)
 {
@@ -774,6 +809,7 @@ opPOP_SS_w(uint32_t fetchdat)
         ESP = temp_esp;
         return 1;
     }
+    pop_ss_keep_esp_high(temp_esp);
     CLOCK_CYCLES(is486 ? 3 : 7);
     PREFETCH_RUN(is486 ? 3 : 7, 1, -1, 0, 0, 1, 0, 0);
 
@@ -806,6 +842,7 @@ opPOP_SS_l(uint32_t fetchdat)
         ESP = temp_esp;
         return 1;
     }
+    pop_ss_keep_esp_high(temp_esp);
     CLOCK_CYCLES(is486 ? 3 : 7);
     PREFETCH_RUN(is486 ? 3 : 7, 1, -1, 0, 0, 1, 0, 0);
 

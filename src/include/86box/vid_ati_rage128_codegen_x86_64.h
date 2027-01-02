@@ -589,14 +589,12 @@ r128_x64_sse_rip(r128_x64_emit_t *e, uint8_t pfx, uint8_t xo, int xd,
 #define r128_x64_paddd(e, d, s)        r128_x64_sse_rr(e, 0x66, 0xFE, d, s)
 #define r128_x64_movd_x_r(e, x, r)     r128_x64_sse_gpr(e, 0x6E, x, r, 0)
 #define r128_x64_movd_r_x(e, r, x)     r128_x64_sse_gpr(e, 0x7E, x, r, 0)
-/* 64-bit moves between an XMM register's low lane and a GPR, and the
-   two-lane 64-bit integer add, subtract and logical shifts, for the
-   fixed-point depth (r128_zfx), which the block keeps as raw integer
-   bits in an XMM register */
+/* The 64-bit move from a GPR to an XMM register's low lane and the
+   two-lane 64-bit integer add, for the fixed-point depth
+   (R128_ZFX_BITS), which the block keeps as raw integer bits in an XMM
+   register */
 #define r128_x64_movq_x_r(e, x, r)     r128_x64_sse_gpr(e, 0x6E, x, r, 1)
-#define r128_x64_movq_r_x(e, r, x)     r128_x64_sse_gpr(e, 0x7E, x, r, 1)
 #define r128_x64_paddq(e, d, s)        r128_x64_sse_rr(e, 0x66, 0xD4, d, s)
-#define r128_x64_psubq(e, d, s)        r128_x64_sse_rr(e, 0x66, 0xFB, d, s)
 
 static void
 r128_x64_sse_gpr(r128_x64_emit_t *e, uint8_t xo, int x, int r, int w)
@@ -606,21 +604,6 @@ r128_x64_sse_gpr(r128_x64_emit_t *e, uint8_t xo, int x, int r, int w)
     r128_x64_e8(e, 0x0F);
     r128_x64_e8(e, xo);
     r128_x64_modrm_reg(e, x, r);
-}
-
-/* The fixed-point depth in the low lane of xs (raw integer bits; xmm2
-   in the scalar loop) clamped to [0, 1.0] (r128_zfx_clamp) into the
-   64-bit GPR rd, using rt as scratch. */
-static void
-r128_x64_zfx_clamp(r128_x64_emit_t *e, int rd, int rt, int xs)
-{
-    r128_x64_movq_r_x(e, rd, xs);
-    r128_x64_alu_r_r(e, 0x31, 0, rt, rt); /* xor rt, rt */
-    r128_x64_alu_r_r(e, 0x85, 1, rd, rd); /* test rd, rd */
-    r128_x64_cmov(e, X64_CC_L, 1, rd, rt); /* z < 0 -> 0 */
-    r128_x64_mov_r64_imm64(e, rt, 1ull << R128_ZFX_BITS);
-    r128_x64_alu_r_r(e, 0x39, 1, rd, rt); /* cmp rd, rt */
-    r128_x64_cmov(e, X64_CC_G, 1, rd, rt); /* z > 1.0 -> 1.0 */
 }
 
 /* cvtsi2ss xd, r64: int64 to float, rounded to nearest, like ARM64
@@ -686,6 +669,22 @@ r128_x64_pextrd(r128_x64_emit_t *e, int rd, int xs, int lane)
     r128_x64_e8(e, 0x16);
     r128_x64_modrm_reg(e, xs, rd);
     r128_x64_e8(e, (uint8_t) lane);
+}
+
+/* The upper half of the fixed-point depth in the low lane of xmm2,
+   limited to the range of a depth (R128_ZFX_HI_MAX), into the 32-bit GPR
+   rd, using rt as scratch. The scalar loop's only place for that limit;
+   the vector loop's is r128_x64_soa_lp_z. */
+static void
+r128_x64_zfx_hi(r128_x64_emit_t *e, int rd, int rt)
+{
+    r128_x64_pextrd(e, rd, 2, 1);
+    r128_x64_alu_r_r(e, 0x31, 0, rt, rt);  /* xor rt, rt         */
+    r128_x64_alu_r_r(e, 0x85, 0, rd, rd);  /* test rd, rd        */
+    r128_x64_cmov(e, X64_CC_L, 0, rd, rt); /* below 0 -> 0       */
+    r128_x64_mov_r32_imm32(e, rt, R128_ZFX_HI_MAX);
+    r128_x64_alu_r_r(e, 0x39, 0, rd, rt);  /* cmp rd, rt         */
+    r128_x64_cmov(e, X64_CC_G, 0, rd, rt); /* 1.0 and up -> last */
 }
 
 static void
@@ -759,7 +758,8 @@ r128_x64_cvtsi2ss_r32(r128_x64_emit_t *e, int xd, int rs)
 #define R128_X64_CP_ONEF    (R128_X64_POOL_BASE + 32)  /* 4 x 1.0f    */
 #define R128_X64_CP_255I    (R128_X64_POOL_BASE + 48)  /* 4 x 255     */
 #define R128_X64_CP_ZERO    (R128_X64_POOL_BASE + 64)  /* 16 zero bytes */
-/* bytes 80..159 of the pool are unused (left zero) */
+#define R128_X64_CP_ZHIMAX  (R128_X64_POOL_BASE + 80)  /* 4 x R128_ZFX_HI_MAX */
+/* bytes 96..159 of the pool are unused (left zero) */
 #define R128_X64_CP_LANEIDX (R128_X64_POOL_BASE + 160) /* {0,1,2,3}   */
 #define R128_X64_CP_BIAS31  (R128_X64_POOL_BASE + 176) /* 4 x 1u<<31  */
 #define R128_X64_CP_LERPM   (R128_X64_POOL_BASE + 192) /* 4 x 0x00ff00ff */
@@ -797,6 +797,11 @@ r128_x64_pool_init(r128_x64_emit_t *e, const rage128_draw_state_t *ds)
         uint32_t u = 255;
 
         memcpy(e->base + R128_X64_CP_255I + i * 4, &u, 4);
+    }
+    for (int i = 0; i < 4; i++) {
+        uint32_t u = R128_ZFX_HI_MAX;
+
+        memcpy(e->base + R128_X64_CP_ZHIMAX + i * 4, &u, 4);
     }
     for (int i = 0; i < 4; i++) {
         uint32_t u = (uint32_t) i;
@@ -894,8 +899,8 @@ static const int r128_x64_cmp_fwd[8] = {
 #define R128_X64_SP_SOA_SRCG 80
 #define R128_X64_SP_SOA_SRCB 96
 #define R128_X64_SP_SOA_SRCA 112
-#define R128_X64_SP_SOA_TFA  128 /* raw zline lanes (table fog)        */
-#define R128_X64_SP_SOA_TFB  144
+#define R128_X64_SP_SOA_TFA  128 /* limited depth lanes (table fog)    */
+/* bytes 144..159 are not used */
 /* The row's dither adds stay live across groups in these slots. The first
    holds 15 - bay; the second is the same for 565 green and
    16 * (15 - bay) + 7 for 1555 green (see r128_x64_soa_field). */
@@ -1589,21 +1594,13 @@ r128_x64_gen_zsten(r128_x64_gen_t *g)
     int                         b_zvram, b_zres;
 
     if (z_on) {
-        /* zc = zline clamped to [0, 1.0] (r128_zfx_clamp) in rdx, then
-           zi = (zc * zmax + 2^38) >> 39 (r128_zfx_quant). zmax is
-           2^16 - 1 or 2^24 - 1, so zc * zmax is (zc << n) - zc. zi
-           ends in edx, where the depth test below reads it, and in the
-           stack slot the stencil block and the depth write read. */
-        int zn = (ds->zmax == 0xffffu) ? 16 : 24;
-
-        r128_x64_zfx_clamp(&g->e, X64_RDX, X64_RAX, 2);
-        r128_x64_mov_r_r(&g->e, 1, X64_RAX, X64_RDX);
-        r128_x64_shift_imm(&g->e, 4, 1, X64_RAX, zn);
-        r128_x64_alu_r_r(&g->e, 0x29, 1, X64_RAX, X64_RDX); /* sub rax, rdx */
-        r128_x64_mov_r64_imm64(&g->e, X64_RCX, 1ull << (R128_ZFX_BITS - 1));
-        r128_x64_alu_r_r(&g->e, 0x01, 1, X64_RAX, X64_RCX); /* add rax, rcx */
-        r128_x64_shift_imm(&g->e, 5, 1, X64_RAX, R128_ZFX_BITS);
-        r128_x64_mov_r_r(&g->e, 1, X64_RDX, X64_RAX);
+        /* zi is the upper 16 or 24 bits of the limited depth
+           (r128_zfx_quant). It ends in edx, where the depth test below
+           reads it, and in the stack slot the stencil block and the
+           depth write read. */
+        r128_x64_zfx_hi(&g->e, X64_RDX, X64_RAX);
+        r128_x64_shift_imm(&g->e, 5, 0, X64_RDX,
+                           R128_ZFX_HI_SHIFT((ds->zmax == 0xffffu) ? 16 : 24));
         r128_x64_st(&g->e, 0, X64_RDX, X64_RSP, R128_X64_SP_ZI);
     }
 
@@ -1942,22 +1939,19 @@ r128_x64_gen_fog(r128_x64_gen_t *g)
         r128_x64_patch32(&g->e, b1, r128_x64_here(&g->e));
     } else {
         /* Table fog, in the interpreter's integer steps. The position
-           pos = zc >> 27, with 0x1000 (zc = 1.0) lowered to 0xfff
+           pos, the upper 12 bits of the limited depth
            (r128_zfx_fogpos), holds the entry i in [11:4] and the
            sixteenths fr in [3:0]. The factor is
            (T[i] * 16 + (T[i+1] - T[i]) * fr + 8) >> 4, which equals
            r128_fog_level's sum; T[256] is what the last entry is blended
-           with. zc is recomputed from zline (xmm2) as in the Z block;
+           with. The depth is taken from zline (xmm2) as in the Z block;
            table fog keeps the fixed-point depth live even with the Z
            test off. The interpreter's factor clamp is not emitted here,
            since the factor lies in 0-255. r10 still holds the Z cell for
            the Z write-back, so the scratch registers are rax, rcx, rdx
            and r11. */
-        r128_x64_zfx_clamp(&g->e, X64_RCX, X64_RAX, 2);
-        r128_x64_shift_imm(&g->e, 5, 1, X64_RCX, R128_ZFX_BITS - 12);
-        r128_x64_mov_r_r(&g->e, 0, X64_RAX, X64_RCX);
-        r128_x64_shift_imm(&g->e, 5, 0, X64_RAX, 12);
-        r128_x64_alu_r_r(&g->e, 0x29, 0, X64_RCX, X64_RAX); /* pos     */
+        r128_x64_zfx_hi(&g->e, X64_RCX, X64_RAX);
+        r128_x64_shift_imm(&g->e, 5, 0, X64_RCX, R128_ZFX_HI_SHIFT(12)); /* pos */
         r128_x64_mov_r_r(&g->e, 0, X64_RAX, X64_RCX);
         r128_x64_alu_r_imm(&g->e, 4, 0, X64_RAX, 15);   /* fr      */
         r128_x64_shift_imm(&g->e, 5, 0, X64_RCX, 4);    /* i       */

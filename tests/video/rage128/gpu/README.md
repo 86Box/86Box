@@ -133,7 +133,7 @@ the working directory.
 
 The kernels and references honor these requirements:
 
-- Depth is the fixed-point plane `r128_zfx` (`vid_ati_rage128.h`): a
+- Depth is a fixed-point plane in units of 2^-59 (`vid_ati_rage128.h`): a
   64-bit integer, so `zline + i*dZdx` equals the per-pixel sum exactly and
   each kernel thread computes its own pixel's depth.
 - Fast math stays off, shader expressions preserve separate rounding, and

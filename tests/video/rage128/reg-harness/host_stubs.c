@@ -965,6 +965,32 @@ svga_set_ramdac_type(svga_t *svga, int type)
     harness_svga_call(&harness_svga_ramdac_calls);
 }
 
+/* As in the core. */
+void
+svga_vert_int_crtc_write(svga_t *svga)
+{
+    if (!svga->vert_int_update)
+        return;
+
+    if (!(svga->crtc[0x11] & 0x10))
+        svga->vert_int = 0;
+
+    svga->vert_int_update(svga);
+}
+
+int
+svga_vert_int_active(const svga_t *svga)
+{
+    return svga->vert_int && !(svga->crtc[0x11] & 0x20);
+}
+
+uint8_t
+svga_vga_bits(const svga_t *svga, uint16_t addr)
+{
+    (void) svga; (void) addr;
+    return 0xff;
+}
+
 /* Banked A0000 access: raw vram bytes only (no plane logic). */
 uint8_t
 svga_read(uint32_t addr, void *priv)

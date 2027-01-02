@@ -16,8 +16,6 @@
 #ifndef EMU_PIT_H
 #define EMU_PIT_H
 
-#include <86box/pit_exact.h>
-
 #define NUM_COUNTERS 3
 
 typedef struct ctr_t {
@@ -29,6 +27,7 @@ typedef struct ctr_t {
     uint8_t l_det;
     uint8_t bcd;
     uint8_t incomplete;
+    uint8_t fast_mode;
 
     uint16_t rl;
 
@@ -65,24 +64,40 @@ typedef struct ctr_t {
     int clock_div;
     int clock_phase;
 
+    uint64_t sync_edge;     /* dev->total_edges when this counter was last synced */
+
     void (*load_func)(uint8_t new_m, int new_count);
     void (*out_func)(int new_out, int old_out, void *priv);
 } ctr_t;
 
 typedef struct PIT {
-    int        flags;
-    int        clock;
     pc_timer_t callback_timer;
-    pitx_device_t exact; /* pin-clocked 8253/8254 state */
 
-    ctr_t counters[NUM_COUNTERS];
+    uint64_t total_edges;                 /* monotonic base half-clock edge counter */
+    uint64_t scheduled_edges;             /* base half-clock edges between last sync and callback_timer */
+    uint64_t half_const;                  /* pit_const >> 1 */
+    uint64_t next_edge_int;               /* integer part of t_last + half_const */
+    uint64_t cached_sched_int;            /* callback_timer.ts_integer when next_edge_int was synced */
+    uint64_t next_out_edge[NUM_COUNTERS]; /* next base edge with non-deferred out_func (UINT64_MAX = never) */
+    uint64_t refresh_next_edge;           /* next rising refresh edge for ctr 1 when refresh_at_mask == 2 (0 = unknown) */
+    uint64_t max_batch_edges;             /* precomputed max edges per timer batch */
+    uint64_t half_recip;                  /* precomputed reciprocal for exact division by half_const */
+    uint64_t pit_const;
 
-    uint8_t ctrl;
-
-    uint64_t   pit_const;
-    int        rising_edge_skipped; /* the timer is set to the next falling edge */
+    uint32_t next_edge_frac;              /* fractional part of t_last + half_const */
+    int      flags;
+    int      clock;
+    uint8_t  ctrl;
+    uint8_t  half_shift;                  /* floor(log2(half_const)) */
+    uint8_t  in_callback_step;            /* nonzero while pit_timer_over is delivering the due edge */
+    uint8_t  half_const_pending;          /* callback_timer is pinned at 1 edge under an older pit_const */
+    uint8_t  clock_base;                  /* XOR parity so base clock at edge E is (E ^ clock_base) & 1 */
+    uint8_t  callback_idx;                /* counter index currently being delivered in pit_timer_over */
+    uint8_t  refresh_at_mask;             /* bitmask of counters whose out_func == pit_refresh_timer_at */
 
     void *dev_priv;
+
+    ctr_t counters[NUM_COUNTERS];
 } pit_t;
 
 extern pit_t *ext_pit;
@@ -137,6 +152,10 @@ extern uint64_t VGACONST2;
 extern uint64_t RTCCONST;
 
 extern int refresh_at_enable;
+
+extern void pit_refresh_sync(void);
+extern void pit_set_refresh_at_enable(int enable);
+extern void pit_restart_timer(pit_t *dev);
 
 extern void pit_device_reset(pit_t *dev);
 

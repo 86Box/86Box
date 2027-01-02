@@ -1915,6 +1915,7 @@ codegen_block_end_recompile(codeblock_t *block)
     codegen_timing_block_end();
     codegen_exit_end_charge_apply(ir_data, codegen_block_cycles - drain_from);
     codegen_accumulate_timing(ir_data);
+    codegen_accumulate_again_apply(ir_data);
 
     if (block->flags & CODEBLOCK_IN_DIRTY_LIST)
         block_dirty_list_remove(block);

@@ -258,7 +258,7 @@ msgid "%1 (%L2 fields/s)"
 msgstr "%1 (%L2 campi/s)"
 
 msgid "%1 (%L2 MHz)"
-msgstr ""
+msgstr "%1 (%L2 MHz)"
 
 msgid "Images"
 msgstr "Immagini"
@@ -483,7 +483,7 @@ msgid "Sound Gain"
 msgstr "Guadagno suono"
 
 msgid "%1 dB"
-msgstr ""
+msgstr "%1 dB"
 
 msgid "New Image"
 msgstr "Nuova immagine"
@@ -864,7 +864,7 @@ msgid "Floppy disk controller"
 msgstr "Controller floppy disk"
 
 msgid "U 8272 D C08 (4 and 8 MHz)"
-msgstr ""
+msgstr "U 8272 D C08 (4 e 8 MHz)"
 
 msgid "CD-ROM controller:"
 msgstr "Controller CD-ROM:"
@@ -924,7 +924,7 @@ msgid "Quaternary IDE controller"
 msgstr "Controller IDE quaternario"
 
 msgid "80-conductor cable"
-msgstr ""
+msgstr "Cavo a 80 conduttori"
 
 msgid "Hard disk controllers"
 msgstr "Controller dischi rigidi"
@@ -993,7 +993,7 @@ msgid "Onboard S3 86C928 (1 MB, An/U8W)"
 msgstr "S3 86C928 integrato (1 MB, An/U8W)"
 
 msgid "Onboard Cirrus Logic GD5430 window accelerator"
-msgstr ""
+msgstr "Window Accelerator Cirrus Logic GD5430 integrato"
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
 msgstr "Scheda MPEG WSN-V (MELCO MBO-D, S3 Scenic/MX2)"
@@ -1045,6 +1045,12 @@ msgstr "Le immagini con settori da 256 byte sono disponibili solo sulle macchine
 
 msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
 msgstr "PC-9801-27 usa settori da 256 byte per i dischi rigidi SASI"
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nConvert this image to a %u MB SASI disk with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr "Il PC-9801-27 non può usare direttamente questa disposizione del disco.\n%s\n\nConvertire questa immagine in un disco SASI da %u MB con settori da 256 byte?\n%s\n\n86Box salverà il percorso della copia nella configurazione della VM e la userà per tutte le scritture e i futuri avvii. L'originale rimarrà invariato. Scegliere No per lasciare questo disco scollegato."
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nUse the existing %u MB SASI copy with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr "Il PC-9801-27 non può usare direttamente questa disposizione del disco.\n%s\n\nUsare la copia SASI esistente da %u MB con settori da 256 byte?\n%s\n\n86Box salverà il percorso della copia nella configurazione della VM e la userà per tutte le scritture e i futuri avvii. L'originale rimarrà invariato. Scegliere No per lasciare questo disco scollegato."
 
 msgid "Image creation on this interface uses 512-byte sectors"
 msgstr "La creazione di immagini su questa interfaccia usa settori da 512 byte"
@@ -1236,16 +1242,16 @@ msgid "Tape images"
 msgstr "Immagini nastro"
 
 msgid "Drive model"
-msgstr ""
+msgstr "Modello di unità"
 
 msgid "Cartridge image"
-msgstr ""
+msgstr "Immagine cartuccia"
 
 msgid "Cartridge capacity"
-msgstr ""
+msgstr "Capacità cartuccia"
 
 msgid "Write protect"
-msgstr ""
+msgstr "Protezione da scrittura"
 
 msgid "Image %1"
 msgstr "Immagine %1"
@@ -1952,10 +1958,10 @@ msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
 msgid "CPU mode"
-msgstr ""
+msgstr "Modalità CPU"
 
 msgid "V (V30-8 MHz equivalent)"
-msgstr ""
+msgstr "V (equivalente V30-8 MHz)"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Interfaccia SASI NEC PC-9801-27"
@@ -2027,7 +2033,7 @@ msgid "Sound BIOS at CC000H (SW2)"
 msgstr "BIOS audio a CC000H (SW2)"
 
 msgid "CD audio cabled to line-in"
-msgstr ""
+msgstr "Audio CD collegato con cavo al line-in"
 
 msgid "Port base"
 msgstr "Base porta"
@@ -2036,34 +2042,34 @@ msgid "Interrupt level"
 msgstr "Livello interrupt"
 
 msgid "I/O address jumper value (2C2)"
-msgstr ""
+msgstr "Valore jumper indirizzo I/O (2C2)"
 
 msgid "Interrupt level (1L1)"
-msgstr ""
+msgstr "Livello di interrupt (1L1)"
 
 msgid "16-foot stop"
-msgstr ""
+msgstr "Registro da 16 piedi"
 
 msgid "8-foot stop"
-msgstr ""
+msgstr "Registro da 8 piedi"
 
 msgid "4-foot stop"
-msgstr ""
+msgstr "Registro da 4 piedi"
 
 msgid "2-foot stop"
-msgstr ""
+msgstr "Registro da 2 piedi"
 
 msgid "Channels 1–2 left trim"
-msgstr ""
+msgstr "Trim sinistro canali 1–2"
 
 msgid "Channels 1–2 right trim"
-msgstr ""
+msgstr "Trim destro canali 1–2"
 
 msgid "Use onboard mono speaker"
-msgstr ""
+msgstr "Usa altoparlante mono integrato"
 
 msgid "Onboard speaker volume"
-msgstr ""
+msgstr "Volume altoparlante integrato"
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8 testine)"
@@ -2124,28 +2130,28 @@ msgid "Car&tridge %1: %2"
 msgstr "Car&tuccia %1: %2"
 
 msgid "Cartridge %1 (%2): %3"
-msgstr ""
+msgstr "Cartuccia %1 (%2): %3"
 
 msgid "Car&tridge %1 (%2): %3"
-msgstr ""
+msgstr "Car&tuccia %1 (%2): %3"
 
 msgid "Cartridge images"
 msgstr "Immagini cartuccia"
 
 msgid "Select cartridge image"
-msgstr ""
+msgstr "Seleziona immagine cartuccia"
 
 msgid "Hard Disk ROM"
-msgstr ""
+msgstr "ROM disco rigido"
 
 msgid "Video Titler ROM"
-msgstr ""
+msgstr "ROM Video Titler"
 
 msgid "Unable to load cartridge"
-msgstr ""
+msgstr "Impossibile caricare la cartuccia"
 
 msgid "The cartridge image could not be loaded. Check the file format, ROM checksum, or the matching ROM files are in the same folder."
-msgstr ""
+msgstr "Impossibile caricare l'immagine della cartuccia. Controllare il formato del file, il checksum della ROM o che i file ROM corrispondenti si trovino nella stessa cartella."
 
 msgid "Resume execution"
 msgstr "Riprendi l'esecuzione"
@@ -3300,10 +3306,10 @@ msgid "GiB"
 msgstr "GiB"
 
 msgid "%1 KiB"
-msgstr ""
+msgstr "%1 KiB"
 
 msgid "%1 MiB"
-msgstr ""
+msgstr "%1 MiB"
 
 msgid "Adapter 1"
 msgstr "Adattatore 1"
@@ -3462,7 +3468,7 @@ msgid "BIOS Revision"
 msgstr "Revisione BIOS"
 
 msgid "Tekram DC-390F BIOS 3.23 (incl. 0 sec delay option)"
-msgstr ""
+msgstr "Tekram DC-390F BIOS 3.23 (con opzione di ritardo 0 sec)"
 
 msgid "BIOS Version"
 msgstr "Versione BIOS"
@@ -3948,7 +3954,7 @@ msgid "Receive MIDI input"
 msgstr "Ricezione dell'ingresso MIDI"
 
 msgid "Add loopback noise for diagnostics"
-msgstr ""
+msgstr "Aggiungi rumore di loopback per diagnostica"
 
 msgid "Low DMA"
 msgstr "DMA basso"
@@ -4041,13 +4047,13 @@ msgid "Memory size"
 msgstr "Dimensione della memoria"
 
 msgid "Delay memory size"
-msgstr ""
+msgstr "Dimensione memoria di ritardo"
 
 msgid "64K x 4 (16K words)"
-msgstr ""
+msgstr "64K x 4 (16K parole)"
 
 msgid "256K x 4 (64K words)"
-msgstr ""
+msgstr "256K x 4 (64K parole)"
 
 msgid "EMU8000 Address"
 msgstr "Indirizzo EMU8000"
@@ -4068,10 +4074,10 @@ msgid "Display type"
 msgstr "Tipo di schermo"
 
 msgid "Composite (TV)"
-msgstr ""
+msgstr "Composito (TV)"
 
 msgid "RGB (Monitor)"
-msgstr ""
+msgstr "RGB (monitor)"
 
 msgid "Composite type"
 msgstr "Tipo di composito"
@@ -4092,22 +4098,22 @@ msgid "Monitor type"
 msgstr "Tipo di monitor"
 
 msgid "Full Page Pivot (48 kHz)"
-msgstr ""
+msgstr "Pivot a pagina intera (48 kHz)"
 
 msgid "PrecisionColor Pivot (Multi-frequency)"
-msgstr ""
+msgstr "PrecisionColor Pivot (multifrequenza)"
 
 msgid "Landscape-only (Multi-frequency)"
-msgstr ""
+msgstr "Solo orizzontale (multifrequenza)"
 
 msgid "Pivot orientation"
-msgstr ""
+msgstr "Orientamento pivot"
 
 msgid "Landscape"
-msgstr ""
+msgstr "Orizzontale"
 
 msgid "Portrait"
-msgstr ""
+msgstr "Verticale"
 
 msgid "Character set"
 msgstr "Set di caratteri"
@@ -5304,7 +5310,7 @@ msgid "Gothic font"
 msgstr "Font Gothic"
 
 msgid "Font files"
-msgstr ""
+msgstr "File dei font"
 
 msgid "ESC/P (Japanese)"
 msgstr "ESC/P (giapponese)"
@@ -6823,10 +6829,10 @@ msgid "Disable APIC"
 msgstr "Disabilita APIC"
 
 msgid "Expose BIOS MP tables"
-msgstr ""
+msgstr "Esponi tabelle MP del BIOS"
 
 msgid "Enable uniprocessor APIC probe mode"
-msgstr ""
+msgstr "Abilita modalità di sondaggio APIC uniprocessore"
 
 msgid "Base memory"
 msgstr "Memoria di base"
@@ -6838,31 +6844,31 @@ msgid "Clock 2"
 msgstr "Clock 2"
 
 msgid "Oscillator crystal"
-msgstr ""
+msgstr "Cristallo oscillatore"
 
 msgid "16 MHz (stock)"
-msgstr ""
+msgstr "16 MHz (di serie)"
 
 msgid "20 MHz (stock)"
-msgstr ""
+msgstr "20 MHz (di serie)"
 
 msgid "Custom/modified"
-msgstr ""
+msgstr "Personalizzato/modificato"
 
 msgid "Drive busy time after a command"
-msgstr ""
+msgstr "Tempo di occupazione dell'unità dopo un comando"
 
 msgid "Instant (not faithful)"
-msgstr ""
+msgstr "Istantaneo (non fedele)"
 
 msgid "750 ms (measured)"
-msgstr ""
+msgstr "750 ms (misurato)"
 
 msgid "Drive settle time after SRST"
-msgstr ""
+msgstr "Tempo di assestamento dell'unità dopo SRST"
 
 msgid "2.5 s (measured)"
-msgstr ""
+msgstr "2,5 s (misurato)"
 
 msgid "Chain address"
 msgstr "Indirizzo di concatenazione"
@@ -6880,10 +6886,10 @@ msgid "Unit 3"
 msgstr "Unità 3"
 
 msgid "Unit 7"
-msgstr ""
+msgstr "Unità 7"
 
 msgid "7Fh (PC Convertible default)"
-msgstr ""
+msgstr "7Fh (predefinito PC Convertible)"
 
 msgid "Power-off delay (ms)"
 msgstr "Ritardo di spegnimento (ms)"
@@ -6943,7 +6949,7 @@ msgid "DMA 2 (Fixed IRQ 6)"
 msgstr "DMA 2 (IRQ 6 fisso)"
 
 msgid "Enable Autoboot"
-msgstr ""
+msgstr "Abilita avvio automatico"
 
 msgid "1.2MB Spindle Speed"
 msgstr "Velocità rotazione 1.2MB"
@@ -7390,10 +7396,10 @@ msgid "B (Font 24)"
 msgstr "B (Font 24)"
 
 msgid "Async adapter (COM1)"
-msgstr ""
+msgstr "Adattatore asincrono (COM1)"
 
 msgid "Async adapter (COM2)"
-msgstr ""
+msgstr "Adattatore asincrono (COM2)"
 
 msgid "EISA slot"
 msgstr "Slot EISA"
@@ -7474,16 +7480,16 @@ msgid "Enable SCSI BIOS"
 msgstr "Abilita BIOS SCSI"
 
 msgid "AHA-274xT (twin channel)"
-msgstr ""
+msgstr "AHA-274xT (doppio canale)"
 
 msgid "AHA-2744W (Wide, differential)"
-msgstr ""
+msgstr "AHA-2744W (Wide, differenziale)"
 
 msgid "AHA-3950U2B (Channel B Narrow SE)"
-msgstr ""
+msgstr "AHA-3950U2B (canale B Narrow SE)"
 
 msgid "AHA-3950U2D (Dual Wide LVD)"
-msgstr ""
+msgstr "AHA-3950U2D (doppio Wide LVD)"
 
 msgid "Daughter card address"
 msgstr "Indirizzo scheda figlia"
@@ -7516,16 +7522,16 @@ msgid "Mix rear channels into the stereo output"
 msgstr "Mixa i canali posteriori nell'uscita stereo"
 
 msgid "CD audio input level"
-msgstr ""
+msgstr "Livello ingresso audio CD"
 
 msgid "Game port"
 msgstr "Porta giochi"
 
 msgid "Port 1 Address"
-msgstr ""
+msgstr "Indirizzo porta 1"
 
 msgid "Port 2 Address"
-msgstr ""
+msgstr "Indirizzo porta 2"
 
 msgid "DSP (system sounds and recording)"
 msgstr ""
@@ -7798,10 +7804,10 @@ msgid "Video input decoder"
 msgstr "Decoder ingresso video"
 
 msgid "Graphics card and timing"
-msgstr ""
+msgstr "Scheda grafica e temporizzazione"
 
 msgid "Enable RISC dynamic recompiler"
-msgstr ""
+msgstr "Abilita ricompilatore dinamico RISC"
 
 msgid "Model shared VRAM timing"
 msgstr "Modella la temporizzazione della VRAM condivisa"
@@ -7810,28 +7816,28 @@ msgid "Model native RISC cache timing"
 msgstr "Modella la temporizzazione della cache RISC nativa"
 
 msgid "Mathematical perspective correction"
-msgstr ""
+msgstr "Correzione prospettica matematica"
 
 msgid "Allow unaligned DMA data addresses"
-msgstr ""
+msgstr "Consenti indirizzi dati DMA non allineati"
 
 msgid "Keep DMA enabled across card soft reset"
 msgstr "Mantieni il DMA abilitato durante il soft reset della scheda"
 
 msgid "Accept legacy zero DMA list terminator"
-msgstr ""
+msgstr "Accetta terminatore di lista DMA zero legacy"
 
 msgid "Allow STEP Z clear in triangle mode"
-msgstr ""
+msgstr "Consenti cancellazione STEP Z in modalità triangolo"
 
 msgid "Allow unaligned native control register access"
-msgstr ""
+msgstr "Consenti accesso non allineato ai registri di controllo nativi"
 
 msgid "Allow packed RGB palette reads"
 msgstr "Consenti letture della palette RGB compattata"
 
 msgid "Allow one depth step in read-only multiplicative passes"
-msgstr ""
+msgstr "Consenti un passo di profondità nei passaggi moltiplicativi di sola lettura"
 
 msgid "Enable VPX 3225D video pixel decoder"
 msgstr "Abilita il decoder di pixel video VPX 3225D"
@@ -8218,22 +8224,28 @@ msgid "SCSI IRQ"
 msgstr "IRQ SCSI"
 
 msgid "Drive type"
-msgstr ""
+msgstr "Tipo di unità"
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
-msgstr ""
+msgstr "Impossibile collegare il disco SASI %u:\n%s\n\nIl Mindset richiede un'immagine con settori da 512 byte."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
-msgstr ""
+msgstr "Impossibile collegare il disco SASI %u:\n%s\n\nL'impostazione del tipo di unità selezionata non è valida. Il disco non è stato installato."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
-msgstr ""
+msgstr "Impossibile collegare il disco SASI %u:\n%s\n\nTutte le unità condividono gli stessi jumper, quindi devono corrispondere alla stessa geometria della cartuccia. Questo disco corrisponde a %u/%u/%u, ma %s corrisponde a %u/%u/%u. Nessuna unità è stata installata."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
-msgstr ""
+msgstr "Impossibile collegare il disco SASI %u:\n%s\n\nLa geometria configurata %u/%u/%u non corrisponde all'impostazione del tipo di unità (%u/%u/%u). Il disco non è stato installato."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
-msgstr ""
+msgstr "Impossibile collegare il disco SASI %u:\n%s\n\nLa geometria configurata %u/%u/%u non corrisponde ad alcun tipo di unità supportato. Il disco non è stato installato."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
-msgstr ""
+msgstr "Impossibile collegare il disco SASI %u:\n%s\n\nLa geometria configurata %u/%u/%u non corrisponde al tipo di unità %u (%u/%u/%u). Il disco non è stato installato."
+
+msgid "Tuner"
+msgstr "Sintonizzatore"
+
+msgid "Targets disconnect before data"
+msgstr "I target si disconnettono prima dei dati"

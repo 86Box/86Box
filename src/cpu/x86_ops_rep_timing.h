@@ -26,7 +26,9 @@
  *           CMPS is the odd one: it does not loop inside one execution but
  *           ends the block after every iteration and re-enters it, so on
  *           the recompiler the timing model already charges each iteration
- *           as a one-instruction block. RCMP is used by the recompiler's
+ *           as a one-instruction block. (Compiled, other than for the K5, it
+ *           does loop, and charges that block itself: codegen_ops_rep.c.)
+ *           RCMP is used by the recompiler's
  *           copy only, and there the K5 pays only the loop's entry, once
  *           per execution; the interpreter consults no timing model, so
  *           its copy keeps the constant, and that is the one place the two

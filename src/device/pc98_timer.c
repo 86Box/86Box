@@ -43,7 +43,7 @@ pc98_pit_clock(pc98_model_t model)
         return PC98_PIT_CLOCK_10M;
 
     if (model == PC98_MODEL_DA)
-        return pc98_da_board_mhz(machine_get_config_int("cpu_clock")) == 20 ? PC98_PIT_CLOCK_10M : PC98_PIT_CLOCK_8M;
+        return pc98_da_uses_low_clock(machine_get_config_int("cpu_clock")) ? PC98_PIT_CLOCK_8M : PC98_PIT_CLOCK_10M;
 
     uint32_t rspeed = (cpu_s && (cpu_s->cpu_type <= CPU_286)) ? cpu_s->rspeed : 0u;
 
@@ -142,7 +142,7 @@ pc98_pit_speed_changed(void *priv)
 
     pit_devs[0].set_pit_const(d->pit, pit_const);
     if (!d->fast)
-        timer_set_delay_u64(&((pit_t *) d->pit)->callback_timer, pit_const >> 1);
+        pit_restart_timer((pit_t *) d->pit);
 }
 
 static void

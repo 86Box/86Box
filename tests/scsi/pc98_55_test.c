@@ -895,13 +895,20 @@ test_nec_scsi1_presets_and_restrictions(void)
     const int ibm_scsi2 = hdd_preset_get_from_internal_name((char *) "DPES30540");
     CHECK(ibm_scsi2 > 0);
     CHECK(!hdd_preset_is_nec_scsi1(ibm_scsi2));
-    CHECK(hdd_preset_allowed_for_scsi_controller(0, scsi_pc9801_55_device.internal_name));
-    CHECK(hdd_preset_resolve_for_scsi_controller(0, scsi_pc9801_55_device.internal_name) == 0);
+    CHECK(!hdd_preset_allowed_for_scsi_controller(0, scsi_pc9801_55_device.internal_name));
+    CHECK(hdd_preset_resolve_for_scsi_controller(0, scsi_pc9801_55_device.internal_name) == def_nec);
     CHECK(!hdd_preset_allowed_for_scsi_controller(ibm_scsi2, scsi_pc9801_55_device.internal_name));
     CHECK(hdd_preset_resolve_for_scsi_controller(ibm_scsi2, scsi_pc9801_55_device.internal_name) == def_nec);
 
     CHECK(hdd_preset_allowed_for_scsi_controller(def_nec, scsi_pc9801da_37_device.internal_name));
     CHECK(hdd_preset_resolve_for_scsi_controller(ibm_scsi2, scsi_pc9801da_37_device.internal_name) == def_nec);
+    CHECK(hdd_preset_resolve_for_scsi_controller(0, "pc9801_92_scsi") == 0);
+    CHECK(hdd_preset_resolve_for_scsi_controller(def_nec, "pc9801_92_scsi") == def_nec);
+    CHECK(hdd_preset_resolve_for_scsi_controller(ibm_scsi2, "pc9801_92_scsi") == ibm_scsi2);
+    CHECK(hdd_scsi_controller_prefers_nec_scsi1("pc9801_92_scsi"));
+    CHECK(hdd_scsi_controller_prefers_nec_scsi1(scsi_pc9801_55_device.internal_name));
+    CHECK(!hdd_scsi_controller_prefers_nec_scsi1("aha154xa"));
+    CHECK(!hdd_scsi_controller_prefers_nec_scsi1(NULL));
     CHECK(hdd_preset_allowed_for_scsi_controller(0, NULL));
     CHECK(hdd_preset_allowed_for_scsi_controller(ibm_scsi2, "aha154xa"));
     CHECK(hdd_preset_resolve_for_scsi_controller(0, "aha154xa") == 0);
@@ -914,7 +921,7 @@ test_nec_scsi1_presets_and_restrictions(void)
     hdd[0].speed_preset = 0;
     strcpy(hdd[0].custom_vendor, "OTHER");
     hdd_preset_apply_for_scsi_controller(0, scsi_pc9801_55_device.internal_name);
-    CHECK(hdd[0].speed_preset == 0);
+    CHECK(hdd[0].speed_preset == (uint32_t) def_nec);
     CHECK(hdd[0].vendor != NULL && !strcmp(hdd[0].vendor, "NEC"));
 
     hdd_init();

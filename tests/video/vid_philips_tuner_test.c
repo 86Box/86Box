@@ -23,6 +23,7 @@
 #include <86box/vid_video_input.h>
 #include <86box/vid_philips_tuner.h>
 #include <86box/tv_station.h>
+#include <86box/fm_radio.h>
 
 /* ---- Stubs ---- */
 uint64_t TIMER_USEC = 1000;
@@ -119,6 +120,17 @@ tune_down(uint8_t addr, uint16_t divider, uint8_t control, uint8_t ports)
 {
     const uint8_t b[4] = { control, ports, divider >> 8, divider & 0xff };
     write_bytes(addr, b, 4);
+}
+
+/* Linux 2.2's tuner module writes the divider and control/ports as two
+   separate two-byte I2C messages. */
+static void
+tune_legacy(uint8_t addr, uint16_t divider, uint8_t control, uint8_t ports)
+{
+    const uint8_t d[2] = { divider >> 8, divider & 0xff };
+    const uint8_t c[2] = { control, ports };
+    write_bytes(addr, d, 2);
+    write_bytes(addr, c, 2);
 }
 
 /* N = 16 * (fRF + fIF) at 62.5 kHz steps, fIF = 45.75 MHz (datasheet pp. 2, 12). */
@@ -360,6 +372,107 @@ test_alps_tsbh1(void)
     video_input_apply();
 }
 
+static void
+set_fm_station(uint32_t khz)
+{
+    memset(fm_radio_stations, 0, sizeof(fm_radio_stations));
+    fm_radio_stations[0].freq_khz = khz;
+    fm_radio_stations[0].source   = FM_RADIO_SOURCE_TONE;
+    fm_radio_stations[0].stereo   = false;
+    snprintf(fm_radio_stations[0].path, sizeof(fm_radio_stations[0].path), "1000");
+    fm_radio_station_count = 1;
+    fm_radio_apply();
+}
+
+/* FM1236 and FM1216 have an FM receiver; P2 selects it with either 62.5 or
+   50 kHz steps. FI1236 and FI1216 have no FM hardware, so P2 does nothing. */
+static void
+test_explicit_fm_models(void)
+{
+    video_input_standard   = VIDEO_INPUT_NTSC_M;
+    video_input_rf_channel = 3;
+    video_input_apply();
+    set_fm_station(88500);
+    g_now = 1000;
+    advance(0);
+
+    video_input_consumer_t *c     = video_input_consumer_attach(NULL, NULL);
+    philips_tuner_t        *tuner = philips_tuner_init(g_bus, 0x61, PHILIPS_TUNER_FM1236, c, false);
+    assert(status(0x61) == 0x80);
+
+    /* Linux 2.2's 62.5 kHz FM programming: divider 1587 (99.1875 MHz LO). */
+    tune_legacy(0x61, 1587, CB_62K5, PB_LOW | 0x05);
+    advance(2000);
+    fm_radio_receiver_t *rx = philips_tuner_radio_receiver(tuner);
+    assert(rx != NULL);
+    assert(fm_radio_receiver_signal(rx) >= 3);
+    assert(fm_radio_receiver_offset(rx) > -50000 && fm_radio_receiver_offset(rx) < 50000);
+    assert((status(0x61) & 0x47) == 0x42);
+    assert(!philips_tuner_is_tuned(tuner));
+
+    /* Modern 50 kHz FM programming still selects the same receiver. */
+    tune_legacy(0x61, 1984, CB_50K, PB_LOW | 0x05);
+    advance(2000);
+    rx = philips_tuner_radio_receiver(tuner);
+    assert(rx != NULL && fm_radio_receiver_signal(rx) >= 3);
+
+    philips_tuner_close(tuner);
+
+    /* FM1216 is the PAL FM model: FM radio and B/G TV both work. */
+    video_input_standard   = VIDEO_INPUT_PAL_B;
+    video_input_rf_channel = 4; /* 62.25 MHz picture */
+    video_input_apply();
+    tuner = philips_tuner_init(g_bus, 0x61, PHILIPS_TUNER_FM1216, c, false);
+    assert(status(0x61) == 0x80);
+    tune_legacy(0x61, 1587, CB_62K5, PB_LOW | 0x05);
+    advance(2000);
+    rx = philips_tuner_radio_receiver(tuner);
+    assert(rx != NULL && fm_radio_receiver_signal(rx) >= 3);
+    assert(!philips_tuner_is_tuned(tuner));
+    tune(0x61, 1618, CB_62K5, PB_LOW); /* (62.25 + 38.9) / 0.0625 */
+    advance(2000);
+    assert(philips_tuner_radio_receiver(tuner) == NULL);
+    assert(philips_tuner_is_tuned(tuner));
+    philips_tuner_close(tuner);
+
+    /* TV-only models never expose an FM receiver, even if the board's FM
+       option is enabled and an FM station exists at the divider's frequency. */
+    tuner = philips_tuner_init(g_bus, 0x61, PHILIPS_TUNER_FI1236, c, true);
+    assert(status(0x61) == 0x80);
+    tune_legacy(0x61, 1587, CB_62K5, PB_LOW | 0x05);
+    advance(2000);
+    assert(philips_tuner_radio_receiver(tuner) == NULL);
+    philips_tuner_close(tuner);
+
+    tuner = philips_tuner_init(g_bus, 0x61, PHILIPS_TUNER_FI1216, c, true);
+    assert(status(0x61) == 0x80);
+    tune_legacy(0x61, 1587, CB_62K5, PB_LOW | 0x05);
+    advance(2000);
+    assert(philips_tuner_radio_receiver(tuner) == NULL);
+    philips_tuner_close(tuner);
+
+    /* Automatic keeps its existing distinction: 62.5 kHz P2 is TV, while
+       50 kHz P2 selects the receiver fitted by the board's FM option. */
+    tuner = philips_tuner_init(g_bus, 0x61, PHILIPS_TUNER_AUTO, c, true);
+    assert(status(0x61) == 0x80);
+    tune_legacy(0x61, 1587, CB_62K5, PB_LOW | 0x05);
+    advance(2000);
+    assert(philips_tuner_radio_receiver(tuner) == NULL);
+    tune_legacy(0x61, 1984, CB_50K, PB_LOW | 0x05);
+    advance(2000);
+    rx = philips_tuner_radio_receiver(tuner);
+    assert(rx != NULL && fm_radio_receiver_signal(rx) >= 3);
+    philips_tuner_close(tuner);
+
+    printf("Explicit tuner models: FM1236/FM1216 receive FM, FI models do not\n");
+    video_input_consumer_detach(c);
+    fm_radio_station_count = 0;
+    fm_radio_apply();
+    video_input_standard   = VIDEO_INPUT_NTSC_M;
+    video_input_rf_channel = 0;
+    video_input_apply();
+}
+
 int
 main(void)
 {
@@ -372,6 +485,7 @@ main(void)
     test_fi1236();
     test_fm1236_differs();
     test_alps_tsbh1();
+    test_explicit_fm_models();
     video_input_consumer_detach(c);
 
     i2c_removebus(g_bus);

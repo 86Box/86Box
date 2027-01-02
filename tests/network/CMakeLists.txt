@@ -1,4 +1,7 @@
-add_executable(net_i8255x_tests net_i8255x_test.c)
+add_executable(net_i8255x_tests
+    net_i8255x_test.c
+    ../../src/mem/nmc93cxx.c
+)
 
 target_include_directories(net_i8255x_tests PRIVATE
     ${PROJECT_SOURCE_DIR}/src/include

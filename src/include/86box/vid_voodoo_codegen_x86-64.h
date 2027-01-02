@@ -207,6 +207,33 @@ codegen_range_clamp_edge(uint8_t *code_block, int block_pos, int reg, int max, c
     return block_pos;
 }
 
+/*Emits EAX = the W for the fog without parameter clamping: 0 for -1, 255 for 256, else the low 8 bits. Only values
+  outside 0 to 255 come here.*/
+static inline int
+codegen_fog_w_wrap_edge(uint8_t *code_block, int block_pos, const voodoo_x86_edge_t *edge)
+{
+    if (!edge->jump_pos)
+        return block_pos;
+
+    *(uint32_t *) &code_block[edge->jump_pos] = (block_pos - edge->jump_pos) - 4;
+    addbyte(0x83); /*CMP EAX, -1*/
+    addbyte(0xf8);
+    addbyte(0xff);
+    addbyte(0x1c); /*SBB AL, -1 : adds 1 to -1, and 0 to all others*/
+    addbyte(0xff);
+    addbyte(0x3d); /*CMP EAX, 257*/
+    addlong(257);
+    addbyte(0x1c); /*SBB AL, 0 : takes 1 from 256*/
+    addbyte(0x00);
+    addbyte(0x0f); /*MOVZX EAX, AL*/
+    addbyte(0xb6);
+    addbyte(0xc0);
+    addbyte(0xe9); /*JMP return_pos*/
+    addlong(edge->return_pos - (block_pos + 4));
+
+    return block_pos;
+}
+
 /*Emits reg = the 16-bit floating point depth of state->w: 4 bits of exponent, 12 of mantissa, larger for a smaller W.
   A double has the same two fields, so 32 << 12 less its upper bits, without the bias of its exponent, is that depth.
   For W from 1 / 65536 to 1 the conversion is exact and the result fits 16 bits. Everything else gives a larger result,
@@ -2761,7 +2788,7 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
                     addlong(offsetof(voodoo_state_t, w) + 4);
                     block_pos = codegen_range_check(code_block, block_pos, 0, 0xff, &fog_edge);
 #if 0
-                    fog_a = CLAMP(w >> 32);
+                    fog_a = w >> 32; /*clamped or wrapped as in APPLY_FOG*/
 #endif
                     break;
             }
@@ -3379,7 +3406,10 @@ voodoo_generate(uint8_t *code_block, voodoo_t *voodoo, voodoo_params_t *params, 
     block_pos = codegen_w_depth_edge(code_block, block_pos, 3, &w_depth_edge[1]);
     block_pos = codegen_range_clamp_edge(code_block, block_pos, 14, 0xffff, &z_edge);
     block_pos = codegen_range_clamp_edge(code_block, block_pos, 14, 0xffff, &bias_edge);
-    block_pos = codegen_range_clamp_edge(code_block, block_pos, 0, 0xff, &fog_edge);
+    if (((params->fogMode & (FOG_Z | FOG_ALPHA)) == FOG_W) && !(params->fbzColorPath & FBZCP_PARAM_CLAMP))
+        block_pos = codegen_fog_w_wrap_edge(code_block, block_pos, &fog_edge);
+    else
+        block_pos = codegen_range_clamp_edge(code_block, block_pos, 0, 0xff, &fog_edge);
 }
 
 int voodoo_recomp = 0;

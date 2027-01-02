@@ -47,10 +47,21 @@ codegen_accumulate_record(int type, int pos, uint32_t a, uint32_t b, uint32_t c,
 static codegen_timing_state_t block_start_state;
 static codegen_timing_state_t block_end_state;
 
+#define AGAIN_MAX 8
+static struct {
+    int pos;
+    int first;
+    int last;
+    int shift;
+} again[AGAIN_MAX];
+static int                    again_nr;
+static codegen_timing_state_t again_state;
+
 void
 codegen_accumulate_begin(void)
 {
     cycle_event_count = 0;
+    again_nr          = 0;
     if (codegen_timing_save)
         codegen_timing_save(&block_start_state);
 }
@@ -176,6 +187,67 @@ codegen_accumulate_unroll(ir_data_t *ir, int first, int start, int branch)
     codegen_block_cycles = saved_cycles;
     codegen_accumulate_reset();
     return taken;
+}
+
+int
+codegen_accumulate_again_room(void)
+{
+    return again_nr < AGAIN_MAX;
+}
+
+void
+codegen_accumulate_again(ir_data_t *ir, int shift)
+{
+    int first = cycle_event_count - 1;
+
+    while (cycle_events[first].type != ACC_START)
+        first--;
+    again[again_nr].pos   = ir->wr_pos - 1;
+    again[again_nr].first = first;
+    again[again_nr].last  = cycle_event_count;
+    again[again_nr].shift = shift;
+    again_nr++;
+}
+
+/*After the block's last timing event: the models keep more within a block
+  than codegen_timing_save() takes. A run starts from the model's cleared
+  state, as a loop head compiled apart does (codegen_accumulate_unroll()), and
+  ends with the cycle the model holds, which leaving the block charges*/
+void
+codegen_accumulate_again_apply(ir_data_t *ir)
+{
+    const int saved_cycles = codegen_block_cycles;
+
+    if (!again_nr)
+        return;
+    if (codegen_timing_save)
+        codegen_timing_save(&again_state);
+    for (int c = 0; c < again_nr; c++) {
+        int charge;
+
+        if (codegen_timing_load)
+            codegen_timing_load(NULL);
+        codegen_block_cycles = 0;
+        codegen_timing_block_start();
+        for (int d = again[c].first; d < again[c].last; d++) {
+            const struct cycle_event_t *event = &cycle_events[d];
+
+            if (event->type == ACC_START)
+                codegen_timing_start();
+            else if (event->type == ACC_PREFIX)
+                codegen_timing_prefix(event->a, event->b);
+            else if (event->type == ACC_OPCODE)
+                codegen_timing_opcode(event->a, event->b, event->c, event->d);
+        }
+        charge = codegen_block_cycles;
+        if (codegen_timing_jump_cycles)
+            charge += codegen_timing_jump_cycles();
+        ir->uops[again[c].pos].imm_data += (uintptr_t) charge << again[c].shift;
+    }
+    if (codegen_timing_load)
+        codegen_timing_load(&again_state);
+    codegen_block_cycles = saved_cycles;
+    again_nr             = 0;
 }
 
 void

@@ -82,6 +82,8 @@ int timing_mr  = 3;
 int timing_mm  = 3;
 int timing_int = 4;
 int timing_bnt = 1;
+/* A Pentium MMX 233's */
+int timing_lock = 16;
 
 cpu_state_t cpu_state;
 uint32_t    pccache;
@@ -286,13 +288,15 @@ pentium_clocks(const insn_t *ins)
     timing->block_start();
     addr = BLOCK_BASE;
     for (int i = 0; i < 4; i++) {
-        int prefix = (all[i]->bytes[0] == 0x0f);
+        int prefix = 0;
 
         if (!all[i]->len)
             continue;
         timing->start();
-        if (prefix)
-            timing->prefix(0x0f, read32(addr + 1));
+        while (image[addr + prefix] == 0xf0 || image[addr + prefix] == 0x0f) {
+            timing->prefix(image[addr + prefix], read32(addr + prefix + 1));
+            prefix++;
+        }
         timing->opcode(image[addr + prefix], read32(addr + prefix + 1), OP_32, addr + prefix + 1);
         addr += all[i]->len;
     }
@@ -312,6 +316,47 @@ check_priced(const char *what, const priced_t *cases, int count)
     }
 
     printf("Pentium, %s: %i cases\n", what, count);
+}
+
+/* Two instructions pair or not by the registers each one uses, read with its own
+   address size: r/m 3 is EBX with 32 bits, BP and DI with 16. MUL is 9 clocks and
+   hides the one of the prefix 67h. */
+static void
+check_pentium_address_sizes(void)
+{
+    static const struct {
+        const char *text;
+        insn_t      ins[2];
+        int         op_32[2];
+        int         clocks;
+    } rows[] = {
+        { "MOV EBX,[SI] ; MOV ECX,[EBX]",  { { 2, { 0x8b, 0x1c } }, { 2, { 0x8b, 0x0b } } }, { 0x100, 0x300 }, 12 },
+        { "MOV EBP,[SI] ; MOV ECX,[EBX]",  { { 2, { 0x8b, 0x2c } }, { 2, { 0x8b, 0x0b } } }, { 0x100, 0x300 }, 10 },
+        { "MOV EBX,EDX ; MOV ECX,[BP+DI]", { { 2, { 0x8b, 0xda } }, { 2, { 0x8b, 0x0b } } }, { 0x300, 0x100 }, 10 }
+    };
+    const codegen_timing_t *timing = &codegen_timing_pentium;
+
+    harness_cpu.cpu_type = CPU_PENTIUM;
+    for (int i = 0; i < (int) (sizeof(rows) / sizeof(rows[0])); i++) {
+        codegen_block_cycles = 0;
+        timing->load(NULL);
+        timing->block_start();
+        timing->start();
+        timing->opcode(0xf7, 0xe1, OP_32, 0); /* MUL ECX */
+        for (int c = 0; c < 2; c++) {
+            timing->start();
+            if (rows[i].op_32[c] != OP_32)
+                timing->prefix(0x67, rows[i].ins[c].bytes[0]);
+            timing->opcode(rows[i].ins[c].bytes[0], rows[i].ins[c].bytes[1], rows[i].op_32[c], 0);
+        }
+        timing->block_end();
+
+        if (codegen_block_cycles != rows[i].clocks)
+            fail("FAIL pentium: MUL ECX ; %s = %i cycles, expected %i\n", rows[i].text,
+                 codegen_block_cycles, rows[i].clocks);
+    }
+
+    printf("Pentium, address size of each: %i cases\n", (int) (sizeof(rows) / sizeof(rows[0])));
 }
 
 /* Measured on a Pentium MMX, unless marked. Intel's manual has the same
@@ -351,6 +396,45 @@ check_pentium_clocks(void)
     };
 
     check_priced("clocks and pairs", cases, sizeof(cases) / sizeof(cases[0]));
+}
+
+/* XCHG with memory locks the bus by itself, with or without the prefix. A
+   Pentium MMX 233 takes 19 clocks for XCHG with other work behind it; LOCK has
+   the same price here, and does not pair in the U pipe, which is not measured.
+   LOCK and 0F are two prefixes to decode. Without a price for the lock, as on
+   the OverDrive, nothing changes. */
+static void
+check_pentium_locks(void)
+{
+    static const priced_t cases[] = {
+        { "XCHG [ESI],EBX",                 { { 2, { 0x87, 0x1e } } },                                     19 },
+        { "XCHG [ESI],BL",                  { { 2, { 0x86, 0x1e } } },                                     19 },
+        { "XCHG ECX,EBX",                   { { 2, { 0x87, 0xd9 } } },                                     3  },
+        { "LOCK XCHG [ESI],EBX",            { { 3, { 0xf0, 0x87, 0x1e } } },                               19 },
+        { "ADD [ESI],EBX",                  { { 2, { 0x01, 0x1e } } },                                     3  },
+        { "LOCK ADD [ESI],EBX",             { { 3, { 0xf0, 0x01, 0x1e } } },                               19 },
+        { "LOCK INC [ESI]",                 { { 3, { 0xf0, 0xff, 0x06 } } },                               19 },
+        { "XADD [ESI],EBX",                 { { 3, { 0x0f, 0xc1, 0x1e } } },                               4  },
+        { "LOCK XADD [ESI],EBX",            { { 4, { 0xf0, 0x0f, 0xc1, 0x1e } } },                         21 },
+        { "MOV EDX,ECX ; LOCK ADD [ESI],EBX", { { 2, { 0x8b, 0xd1 } }, { 3, { 0xf0, 0x01, 0x1e } } },      21 },
+        { "LOCK ADD [ESI],EBX ; MOV EDX,ECX", { { 3, { 0xf0, 0x01, 0x1e } }, { 2, { 0x8b, 0xd1 } } },      20 },
+        { "LOCK ADD [ESI],EBX ; ADD [EDI],EBX", { { 3, { 0xf0, 0x01, 0x1e } }, { 2, { 0x01, 0x1f } } },    22 },
+        { "XCHG [ESI],EBX ; ADD [EDI],EBX", { { 2, { 0x87, 0x1e } }, { 2, { 0x01, 0x1f } } },              22 },
+        { "MOV ESI,EDI ; LOCK ADD [ESI],EBX", { { 2, { 0x8b, 0xf7 } }, { 3, { 0xf0, 0x01, 0x1e } } },      22 }
+    };
+    static const priced_t unpriced[] = {
+        { "XCHG [ESI],EBX",                 { { 2, { 0x87, 0x1e } } },                                     3  },
+        { "LOCK ADD [ESI],EBX",             { { 3, { 0xf0, 0x01, 0x1e } } },                               3  },
+        { "MOV EDX,ECX ; LOCK ADD [ESI],EBX", { { 2, { 0x8b, 0xd1 } }, { 3, { 0xf0, 0x01, 0x1e } } },      3  },
+        { "LOCK ADD [ESI],EBX ; MOV EDX,ECX", { { 3, { 0xf0, 0x01, 0x1e } }, { 2, { 0x8b, 0xd1 } } },      3  },
+        { "LOCK ADD [ESI],EBX ; ADD [EDI],EBX", { { 3, { 0xf0, 0x01, 0x1e } }, { 2, { 0x01, 0x1f } } },    5  }
+    };
+    const int priced = timing_lock;
+
+    check_priced("locked accesses", cases, sizeof(cases) / sizeof(cases[0]));
+    timing_lock = 0;
+    check_priced("locked accesses without a price", unpriced, sizeof(unpriced) / sizeof(unpriced[0]));
+    timing_lock = priced;
 }
 
 /* The cycles of an instruction alone, of a register or [ESI], or behind MOV
@@ -914,10 +998,59 @@ check_wait_once(void)
     printf("one wait: %i cases\n", cases);
 }
 
+/* A load in the next block waits for its address as in the same one, whether the
+   write before the border was held back to pair or not. */
+static void
+check_wait_across_blocks(void)
+{
+    static const struct {
+        const char *text;
+        insn_t      ins[2];
+        int         clocks;
+    } rows[] = {
+        { "NEG EBX",               { { 2, { 0xf7, 0xdb } }, { 0 } },                 3 },
+        { "MOV EBX,ECX",           { { 2, { 0x8b, 0xd9 } }, { 0 } },                 3 },
+        { "MOV ESI,ECX",           { { 2, { 0x8b, 0xf1 } }, { 0 } },                 2 },
+        /* The write is a clock further away */
+        { "NEG EBX ; MOV ESI,ECX", { { 2, { 0xf7, 0xdb } }, { 2, { 0x8b, 0xf1 } } }, 3 }
+    };
+    const codegen_timing_t *timing = &codegen_timing_pentium;
+    const insn_t            load   = load_through(3);
+
+    harness_cpu.cpu_type = CPU_PENTIUM;
+    for (int i = 0; i < (int) (sizeof(rows) / sizeof(rows[0])); i++) {
+        const insn_t *ins  = rows[i].ins;
+        uint32_t      addr = BLOCK_BASE;
+
+        memcpy(&image[addr], ins[0].bytes, ins[0].len);
+        memcpy(&image[addr + ins[0].len], ins[1].bytes, ins[1].len);
+        memcpy(&image[addr + ins[0].len + ins[1].len], load.bytes, load.len);
+
+        codegen_block_cycles = 0;
+        timing->load(NULL);
+        timing->block_start();
+        addr = feed(timing, addr, &ins[0], OP_32);
+        if (ins[1].len)
+            addr = feed(timing, addr, &ins[1], OP_32);
+        timing->block_end();
+        timing->block_start();
+        (void) feed(timing, addr, &load, OP_32);
+        timing->block_end();
+
+        if (codegen_block_cycles != rows[i].clocks)
+            fail("FAIL pentium: %s, next block MOV EAX,[EBX] = %i cycles, expected %i\n",
+                 rows[i].text, codegen_block_cycles, rows[i].clocks);
+    }
+
+    printf("Pentium, a wait across blocks: %i cases\n", (int) (sizeof(rows) / sizeof(rows[0])));
+}
+
 int
 main(void)
 {
     check_pentium_clocks();
+    check_pentium_locks();
+    check_pentium_address_sizes();
     check_pentium_groups();
     check_pentium_writes();
     check_pentium_targets_0f();
@@ -929,6 +1062,7 @@ main(void)
     check_addr16();
     check_sib();
     check_wait_once();
+    check_wait_across_blocks();
 
     if (failures) {
         printf("%i failure(s)\n", failures);

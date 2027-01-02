@@ -753,9 +753,9 @@ ropPOPFD(UNUSED(codeblock_t *block), ir_data_t *ir, UNUSED(uint8_t opcode), UNUS
 }
 
 /*ENTER with nesting level 0, the form compilers emit. As the interpreter:
-  the operand size picks the push of BP or EBP and which of them the frame
-  goes to, the stack size whether SP or ESP is the frame and takes the frame
-  size off. Other levels go to the interpreter.*/
+  the operand size picks the push of BP or EBP and whether the frame goes
+  from SP to BP or from ESP to EBP, the stack size whether SP or ESP takes
+  the frame size off. Other levels go to the interpreter.*/
 static uint32_t
 enter_common(codeblock_t *block, ir_data_t *ir, uint32_t op_pc, int is32)
 {
@@ -770,13 +770,16 @@ enter_common(codeblock_t *block, ir_data_t *ir, uint32_t op_pc, int is32)
     sp_reg = LOAD_SP_WITH_OFFSET(ir, is32 ? -4 : -2);
     CHECK_STACK_LIMITS(block, ir, sp_reg, is32 ? 4 : 2, IREG_temp3);
     uop_MEM_STORE_REG(ir, IREG_SS_base, sp_reg, is32 ? IREG_EBP : IREG_BP);
+    if (size) {
+        /*Room for the variables, tested behind the push, which stays written*/
+        sp_reg = LOAD_SP_WITH_OFFSET(ir, -(size + (is32 ? 4 : 2)));
+        CHECK_SEG_LIMITS(block, ir, &cpu_state.seg_ss, sp_reg, 0);
+    }
     SUB_SP(ir, is32 ? 4 : 2);
-    if (!is32)
-        uop_MOV(ir, IREG_BP, IREG_SP);
-    else if (stack32)
+    if (is32)
         uop_MOV(ir, IREG_EBP, IREG_ESP);
     else
-        uop_MOVZX(ir, IREG_EBP, IREG_SP);
+        uop_MOV(ir, IREG_BP, IREG_SP);
     if (size)
         SUB_SP(ir, size);
 

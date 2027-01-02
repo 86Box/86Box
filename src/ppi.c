@@ -134,8 +134,12 @@ port_c_upper_mode(const i8255_t *dev)
 static void
 set_intr(i8255_t *dev, int port, int state)
 {
+    const int changed = !!dev->intr[port] != !!state;
+
     dev->intr[port] = state;
     i8255_output_pc(dev);
+    if (changed && dev->intr_cb)
+        dev->intr_cb(port, !!state, dev->priv);
 }
 
 static void
@@ -144,9 +148,9 @@ check_interrupt(i8255_t *dev, int port)
     switch (group_mode(dev, port)) {
         case MODE_1:
             if (port_mode(dev, port) == MODE_INPUT)
-                set_intr(dev, port, dev->inte[port] && dev->ibf[port]);
+                set_intr(dev, port, dev->inte[port] && dev->ibf[port] && !dev->pin_low[port]);
             else
-                set_intr(dev, port, dev->inte[port] && dev->obf[port]);
+                set_intr(dev, port, dev->inte[port] && dev->obf[port] && !dev->pin_low[port]);
             break;
 
         case MODE_2:
@@ -322,9 +326,11 @@ write_mode1(i8255_t *dev, int port, uint8_t data)
         dev->output[port] = data;
         i8255_out_cb(dev, port, data);
 
-        /* Writing the output latch drops OBF and clears INTR. */
-        set_obf(dev, port, 0);
+        /* Writing the output latch drops OBF and clears INTR. INTR goes
+           first: an acknowledge may come back synchronously from the
+           out callback. */
         set_intr(dev, port, 0);
+        set_obf(dev, port, 0);
     }
 }
 
@@ -334,8 +340,8 @@ write_mode2(i8255_t *dev, uint8_t data)
     dev->output[PORT_A] = data;
     i8255_out_cb(dev, PORT_A, data);
 
-    set_obf(dev, PORT_A, 0);
     set_intr(dev, PORT_A, 0);
+    set_obf(dev, PORT_A, 0);
 }
 
 /* Drives port C: output-latch bits, handshake signals, and the floating
@@ -417,6 +423,8 @@ set_mode(i8255_t *dev, uint8_t data)
     /* Group A */
     if (!(dev->flags & I8255_DONT_CLEAR_OUTPUT_LATCHES))
         dev->output[PORT_A] = 0;
+    dev->pin_low[PORT_A] = 0;
+    dev->pin_low[PORT_B] = 0;
     dev->input[PORT_A] = 0;
     dev->ibf[PORT_A]   = 0;
     dev->obf[PORT_A]   = 1;
@@ -446,6 +454,15 @@ set_mode(i8255_t *dev, uint8_t data)
     if (!(dev->flags & I8255_DONT_CLEAR_OUTPUT_LATCHES))
         dev->output[PORT_C] = 0;
     dev->input[PORT_C] = 0;
+
+    /* A mode set also drops both INTR outputs. */
+    for (int port = PORT_A; port <= PORT_B; port++) {
+        if (dev->intr[port]) {
+            dev->intr[port] = 0;
+            if (dev->intr_cb)
+                dev->intr_cb(port, 0, dev->priv);
+        }
+    }
 
     i8255_output_pc(dev);
 }
@@ -673,8 +690,14 @@ i8255_ackb_r(i8255_t *dev)
 void
 i8255_pc2_w(i8255_t *dev, int state)
 {
+    int was_low;
+
     if (group_mode(dev, GROUP_B) != MODE_1)
         return;
+
+    /* INTR is only raised once /STB or /ACK is back high. */
+    was_low              = dev->pin_low[PORT_B];
+    dev->pin_low[PORT_B] = !state;
 
     if (port_mode(dev, PORT_B) == MODE_OUTPUT) {
         /* Port B acknowledge. */
@@ -685,6 +708,9 @@ i8255_pc2_w(i8255_t *dev, int state)
         dev->input[PORT_B] = i8255_in_cb(dev, PORT_B);
         set_ibf(dev, PORT_B, 1);
     }
+
+    if (state && was_low)
+        check_interrupt(dev, PORT_B);
 }
 
 /* PC4: port A strobe in mode 1 input or mode 2. */
@@ -693,10 +719,18 @@ i8255_pc4_w(i8255_t *dev, int state)
 {
     if ((group_mode(dev, GROUP_A) == MODE_2) ||
         ((group_mode(dev, GROUP_A) == MODE_1) && (port_mode(dev, PORT_A) == MODE_INPUT))) {
+        const int was_low = dev->pin_low[PORT_A];
+
+        if (group_mode(dev, GROUP_A) == MODE_1)
+            dev->pin_low[PORT_A] = !state;
+
         if (!state) {
             dev->input[PORT_A] = i8255_in_cb(dev, PORT_A);
             set_ibf(dev, PORT_A, 1);
         }
+
+        if (state && was_low && (group_mode(dev, GROUP_A) == MODE_1))
+            check_interrupt(dev, PORT_A);
     }
 }
 
@@ -706,8 +740,16 @@ i8255_pc6_w(i8255_t *dev, int state)
 {
     if ((group_mode(dev, GROUP_A) == MODE_2) ||
         ((group_mode(dev, GROUP_A) == MODE_1) && (port_mode(dev, PORT_A) == MODE_OUTPUT))) {
+        const int was_low = dev->pin_low[PORT_A];
+
+        if (group_mode(dev, GROUP_A) == MODE_1)
+            dev->pin_low[PORT_A] = !state;
+
         if (!dev->obf[PORT_A] && !state)
             set_obf(dev, PORT_A, 1);
+
+        if (state && was_low && (group_mode(dev, GROUP_A) == MODE_1))
+            check_interrupt(dev, PORT_A);
     }
 }
 
@@ -739,6 +781,12 @@ void
 i8255_set_tri(i8255_t *dev, int port, uint8_t (*func)(void *priv))
 {
     dev->tri[port] = func;
+}
+
+void
+i8255_set_intr(i8255_t *dev, void (*func)(int port, int state, void *priv))
+{
+    dev->intr_cb = func;
 }
 
 void

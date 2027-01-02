@@ -1133,8 +1133,9 @@ run_ibm_aperture(svga_t *s)
         }
     }
     /* Derived consistency checks. A read from the upper page must load
-       that page's latches. With map 1 selected, A0 is again an offset
-       bit for sequential accesses, even with both control bits set. */
+       that page's latches. With map 1 selected, A16 is not decoded and
+       the page select replaces A0, also for sequential accesses: both
+       bytes of a word go to the same place. */
     s->chain2_read = s->chain2_write = 1;
     svga_write(0xb0000, 0xab, s);
     svga_write(0xb0001, 0xcd, s);
@@ -1146,7 +1147,7 @@ run_ibm_aperture(svga_t *s)
     s->chain2_read = s->chain2_write = 0;
     s->gdcreg[6] = 7;
     svga_writew(0xa0000, 0x4321, s);
-    if (svga_readw(0xa0000, s) != 0x4321 || svga_read(0xb0000, s) != 0xff) {
+    if (svga_readw(0xa0000, s) != 0x4343 || svga_read(0xb0000, s) != 0xff) {
         printf("FAIL IBM VGA 64 KiB aperture\n");
         return 1;
     }
@@ -1163,6 +1164,9 @@ run_ibm_shifter(svga_t *s)
     static const uint8_t dots[]  = { 0x01, 0x11, 0x11, 0x11, 0x12, 0x22, 0x21, 0x12,
                                      0x23, 0x34, 0x41, 0x12, 0x21, 0x12, 0x22, 0x21 };
 
+    /* The palette of the BIOS, which changes nothing in 256-color modes. */
+    for (int i = 0; i < 16; i++)
+        s->attrregs[i] = i;
     s->gdcreg[5]    = 0x40;
     s->gdcreg[6]    = 5;
     s->crtc[0x17]   = 0x43;
@@ -1273,6 +1277,7 @@ main(int argc, char **argv)
         svga_t *s = &card[CUR];
 
         s->ibm_vga           = 1;
+        s->vga_rules         = VGA_RULES_IBM;
         s->vram_max          = 1 << 18;
         s->vram_display_mask = s->vram_mask = s->vram_max - 1;
         s->decode_mask       = 0x7fffff;

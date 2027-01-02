@@ -288,6 +288,42 @@ if(BUILD_TESTING)
     add_test(NAME Svga.Core.IBM COMMAND svga_core_tests --ibm-vga)
     set_tests_properties(Svga.Core.Render Svga.Core.Memory PROPERTIES TIMEOUT 120)
 
+    # The IBM VGA against measurements of a real one.
+    add_executable(ibm_vga_tests
+        vid_ibm_vga_test.c
+        vid_svga_core_stubs.c
+        ../../src/video/vid_svga.c
+        ../../src/video/vid_svga_render.c
+        ../../src/video/vid_vga.c
+    )
+    target_include_directories(ibm_vga_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(ibm_vga_tests PRIVATE m)
+    endif()
+    add_test(NAME Svga.IbmVga COMMAND ibm_vga_tests)
+
+    # The VGA modes of SVGA cards against measurements of real ones.
+    add_executable(svga_cards_tests
+        vid_svga_cards_test.c
+        vid_svga_core_stubs.c
+        ../../src/video/vid_svga.c
+        ../../src/video/vid_svga_render.c
+        ../../src/video/ramdac/vid_ramdac_tvp3026.c
+    )
+    target_include_directories(svga_cards_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(svga_cards_tests PRIVATE m)
+    endif()
+    add_test(NAME Svga.Cards COMMAND svga_cards_tests)
+
     # The renderers of the IBM RGB528, in the same way. Includes its source.
     add_executable(rgb528_tests
         vid_ramdac_ibm_rgb528_test.c

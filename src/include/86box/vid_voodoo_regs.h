@@ -596,7 +596,8 @@ enum {
 };
 
 enum {
-    FBZCP_TEXTURE_ENABLED = (1 << 27)
+    FBZCP_TEXTURE_ENABLED = (1 << 27),
+    FBZCP_PARAM_CLAMP     = (1 << 28)
 };
 
 enum {

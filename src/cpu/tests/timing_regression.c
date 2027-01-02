@@ -93,6 +93,7 @@ int timing_mr  = 3;
 int timing_mm  = 3;
 int timing_int = 4;
 int timing_bnt = 1;
+int timing_lock = 0;
 
 cpu_state_t cpu_state;
 uint32_t    pccache;

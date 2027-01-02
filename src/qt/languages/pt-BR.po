@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-31 12:56+0000\n"
+"PO-Revision-Date: 2027-01-02 09:50+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -258,7 +258,7 @@ msgid "%1 (%L2 fields/s)"
 msgstr "%1 (%L2 campos/s)"
 
 msgid "%1 (%L2 MHz)"
-msgstr ""
+msgstr "%1 (%L2 MHz)"
 
 msgid "Images"
 msgstr "Imagens"
@@ -485,7 +485,7 @@ msgid "Sound Gain"
 msgstr "Ganho de som"
 
 msgid "%1 dB"
-msgstr ""
+msgstr "%1 dB"
 
 msgid "New Image"
 msgstr "Nova imagem"
@@ -869,7 +869,7 @@ msgid "Floppy disk controller"
 msgstr "Controlador de disquete"
 
 msgid "U 8272 D C08 (4 and 8 MHz)"
-msgstr ""
+msgstr "U 8272 D C08 (4 e 8 MHz)"
 
 msgid "CD-ROM controller:"
 msgstr "Controlador de CD-ROM:"
@@ -929,7 +929,7 @@ msgid "Quaternary IDE controller"
 msgstr "Controlador IDE quaternário"
 
 msgid "80-conductor cable"
-msgstr ""
+msgstr "Cabo de 80 condutores"
 
 msgid "Hard disk controllers"
 msgstr "Controladores de disco rígido"
@@ -1000,7 +1000,7 @@ msgid "Onboard S3 86C928 (1 MB, An/U8W)"
 msgstr "S3 86C928 integrado (1 MB, An/U8W)"
 
 msgid "Onboard Cirrus Logic GD5430 window accelerator"
-msgstr ""
+msgstr "Cirrus Logic GD5430 window accelerator integrado"
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
 msgstr "Placa WSN-V MPEG (MELCO MBO-D, S3 Scenic/MX2)"
@@ -1054,6 +1054,12 @@ msgstr ""
 
 msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
 msgstr "PC-9801-27 usa setores de 256 bytes para discos rígidos SASI"
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nConvert this image to a %u MB SASI disk with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr ""
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nUse the existing %u MB SASI copy with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr ""
 
 msgid "Image creation on this interface uses 512-byte sectors"
 msgstr "A criação de imagem nesta interface usa setores de 512 bytes"
@@ -1245,16 +1251,16 @@ msgid "Tape images"
 msgstr "Imagens de fita"
 
 msgid "Drive model"
-msgstr ""
+msgstr "Modelo de drive"
 
 msgid "Cartridge image"
-msgstr ""
+msgstr "Imagem de cartucho"
 
 msgid "Cartridge capacity"
-msgstr ""
+msgstr "Capacidade do cartucho"
 
 msgid "Write protect"
-msgstr ""
+msgstr "Proteção de escrita"
 
 msgid "Image %1"
 msgstr "Imagem %1"
@@ -1940,7 +1946,7 @@ msgid "CPU mode"
 msgstr "Modo de CPU"
 
 msgid "V (V30-8 MHz equivalent)"
-msgstr ""
+msgstr "V (equivalente a V30 8 MHz)"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Interface SASI NEC PC-9801-27"
@@ -2012,7 +2018,7 @@ msgid "Sound BIOS at CC000H (SW2)"
 msgstr "BIOS de som em CC000H (SW2)"
 
 msgid "CD audio cabled to line-in"
-msgstr ""
+msgstr "Áudio do CD conectado à entrada de linha"
 
 msgid "Port base"
 msgstr "Base da porta"
@@ -2021,10 +2027,10 @@ msgid "Interrupt level"
 msgstr "Nível de interrupção"
 
 msgid "I/O address jumper value (2C2)"
-msgstr ""
+msgstr "Valor do jumper de endereço de I/O (2C2)"
 
 msgid "Interrupt level (1L1)"
-msgstr ""
+msgstr "Nível de interrupção (1L1)"
 
 msgid "16-foot stop"
 msgstr ""
@@ -2045,10 +2051,10 @@ msgid "Channels 1–2 right trim"
 msgstr ""
 
 msgid "Use onboard mono speaker"
-msgstr ""
+msgstr "Usar alto-falante mono integrado"
 
 msgid "Onboard speaker volume"
-msgstr ""
+msgstr "Volume do alto-falante interno"
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8-cabeças)"
@@ -2099,28 +2105,31 @@ msgid "Car&tridge %1: %2"
 msgstr "Car&tucho %1: %2"
 
 msgid "Cartridge %1 (%2): %3"
-msgstr ""
+msgstr "Cartucho %1 (%2): %3"
 
 msgid "Car&tridge %1 (%2): %3"
-msgstr ""
+msgstr "Car&tucho %1 (%2): %3"
 
 msgid "Cartridge images"
 msgstr "Imagens de cartucho"
 
 msgid "Select cartridge image"
-msgstr ""
+msgstr "Selecione a imagem de cartucho"
 
 msgid "Hard Disk ROM"
-msgstr ""
+msgstr "ROM de Disco Rígido"
 
 msgid "Video Titler ROM"
-msgstr ""
+msgstr "ROM do Video Titler"
 
 msgid "Unable to load cartridge"
-msgstr ""
+msgstr "Incapaz de carregar o cartucho"
 
 msgid "The cartridge image could not be loaded. Check the file format, ROM checksum, or the matching ROM files are in the same folder."
 msgstr ""
+"A imagem de cartucho não pôde ser carregada. Verifique o formato do arquivo, "
+"o checksum da ROM, ou que os arquivos de ROM correspondentes estejam na "
+"mesma pasta."
 
 msgid "Resume execution"
 msgstr "Continuar a execução"
@@ -3241,10 +3250,10 @@ msgid "GiB"
 msgstr "GiB"
 
 msgid "%1 KiB"
-msgstr ""
+msgstr "%1 KiB"
 
 msgid "%1 MiB"
-msgstr ""
+msgstr "%1 MiB"
 
 msgid "Adapter 1"
 msgstr "Adaptador 1"
@@ -3403,7 +3412,7 @@ msgid "BIOS Revision"
 msgstr "Revisão do BIOS"
 
 msgid "Tekram DC-390F BIOS 3.23 (incl. 0 sec delay option)"
-msgstr ""
+msgstr "Tekram DC-390F BIOS 3.23 (incl. opção de 0 seg de atraso)"
 
 msgid "BIOS Version"
 msgstr "Versão do BIOS"
@@ -3889,7 +3898,7 @@ msgid "Receive MIDI input"
 msgstr "Receber entrada MIDI"
 
 msgid "Add loopback noise for diagnostics"
-msgstr ""
+msgstr "Adicionar ruído de loopback para diagnósticos"
 
 msgid "Low DMA"
 msgstr "DMA baixo"
@@ -3985,10 +3994,10 @@ msgid "Delay memory size"
 msgstr ""
 
 msgid "64K x 4 (16K words)"
-msgstr ""
+msgstr "64K x 4 (palavras de 16K)"
 
 msgid "256K x 4 (64K words)"
-msgstr ""
+msgstr "256K x 4 (palavras de 64K)"
 
 msgid "EMU8000 Address"
 msgstr "Endereço da EMU8000"
@@ -4009,10 +4018,10 @@ msgid "Display type"
 msgstr "Tipo de tela"
 
 msgid "Composite (TV)"
-msgstr ""
+msgstr "Composto (TV)"
 
 msgid "RGB (Monitor)"
-msgstr ""
+msgstr "RGB (Monitor)"
 
 msgid "Composite type"
 msgstr "Tipo de composto"
@@ -4042,13 +4051,13 @@ msgid "Landscape-only (Multi-frequency)"
 msgstr ""
 
 msgid "Pivot orientation"
-msgstr ""
+msgstr "Orientação do pivô"
 
 msgid "Landscape"
-msgstr ""
+msgstr "Paisagem"
 
 msgid "Portrait"
-msgstr ""
+msgstr "Retrato"
 
 msgid "Character set"
 msgstr "Conjunto de caracteres"
@@ -5223,7 +5232,7 @@ msgid "Gothic font"
 msgstr "Fonte Gothic"
 
 msgid "Font files"
-msgstr ""
+msgstr "Arquivos de fonte"
 
 msgid "ESC/P (Japanese)"
 msgstr "ESC/P (Japônes)"
@@ -6744,10 +6753,10 @@ msgid "Disable APIC"
 msgstr "Desabilita APIC"
 
 msgid "Expose BIOS MP tables"
-msgstr ""
+msgstr "Expor tabelas MP da BIOS"
 
 msgid "Enable uniprocessor APIC probe mode"
-msgstr ""
+msgstr "Habilita modo de sonda APIC de processador único"
 
 msgid "Base memory"
 msgstr "Memória base"
@@ -6759,31 +6768,31 @@ msgid "Clock 2"
 msgstr "Clock 2"
 
 msgid "Oscillator crystal"
-msgstr ""
+msgstr "Cristal oscilador"
 
 msgid "16 MHz (stock)"
-msgstr ""
+msgstr "16 MHz (padrão)"
 
 msgid "20 MHz (stock)"
-msgstr ""
+msgstr "20 MHz (padrão)"
 
 msgid "Custom/modified"
-msgstr ""
+msgstr "Personalizado/modificado"
 
 msgid "Drive busy time after a command"
 msgstr ""
 
 msgid "Instant (not faithful)"
-msgstr ""
+msgstr "Instantâneo (não fiel)"
 
 msgid "750 ms (measured)"
-msgstr ""
+msgstr "750 ms (medido)"
 
 msgid "Drive settle time after SRST"
 msgstr ""
 
 msgid "2.5 s (measured)"
-msgstr ""
+msgstr "2.5 s (medido)"
 
 msgid "Chain address"
 msgstr "Encadear endereço"
@@ -6801,10 +6810,10 @@ msgid "Unit 3"
 msgstr "Unidade 3"
 
 msgid "Unit 7"
-msgstr ""
+msgstr "Unidade 7"
 
 msgid "7Fh (PC Convertible default)"
-msgstr ""
+msgstr "7Fh (Padrão PC Convertible)"
 
 msgid "Power-off delay (ms)"
 msgstr "Atraso de desligamento (ms)"
@@ -6864,7 +6873,7 @@ msgid "DMA 2 (Fixed IRQ 6)"
 msgstr "DMA 2 (IRQ 6 fixo)"
 
 msgid "Enable Autoboot"
-msgstr ""
+msgstr "Habilitar Autoboot"
 
 msgid "1.2MB Spindle Speed"
 msgstr "Velocidade do Eixo 1,2MB"
@@ -8191,3 +8200,9 @@ msgstr ""
 "\n"
 "A geometria configurada %u/%u/%u não corresponde a nenhum tipo de drive %u "
 "(%u/%u/%u). O disco não foi instalado."
+
+msgid "Tuner"
+msgstr ""
+
+msgid "Targets disconnect before data"
+msgstr ""

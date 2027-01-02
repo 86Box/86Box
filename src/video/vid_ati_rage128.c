@@ -858,7 +858,8 @@ static void    rage128_endian_apply(rage128_t *dev);
    irq_state shadow, as vid_ati_mach64.c does. CAP0_INT_ACTIVE and
    CAP1_INT_ACTIVE have no GEN_INT_CNTL enable: the capture engine sets
    them only for an interrupt CAP_INT_CNTL enables, so either one drives
-   INTA by itself (vid_ati_rage128_cap.c).
+   INTA by itself (vid_ati_rage128_cap.c). So does the vertical interrupt
+   of the VGA, in a VGA mode (rage128_vert_int_update).
 
    A type-0 or type-1 packet can write any register, these two among
    them, so the register changes also arrive from the CCE thread. The emulator's PCI and PIC interrupt code takes
@@ -878,10 +879,21 @@ rage128_gen_int_update(rage128_t *dev)
     atomic_store(&dev->gen_int_stale, 0);
     uint32_t st = atomic_load(&dev->gen_int_status);
     if ((atomic_load(&dev->gen_int_cntl) & st & RAGE128_GIC_SUPPORTED)
-        || (st & RAGE128_GIS_CAP_ACTIVE))
+        || (st & RAGE128_GIS_CAP_ACTIVE)
+        || (!(dev->crtc_gen_cntl & RAGE128_CRTC_EXT_DISP_EN) && svga_vert_int_active(&dev->svga)))
         pci_set_irq(dev->pci_slot, PCI_INTA, &dev->irq_state);
     else
         pci_clear_irq(dev->pci_slot, PCI_INTA, &dev->irq_state);
+}
+
+/* The vertical interrupt CRT11 bits 4 and 5 clear and enable: a Rage 128
+   Pro raised it on INTA at the end of the picture, and CRT_INTR (3C2 bit
+   7) showed it also while it was disabled. Not modeled in extended modes,
+   where it was not measured. */
+static void
+rage128_vert_int_update(svga_t *svga)
+{
+    rage128_gen_int_update((rage128_t *) svga->priv);
 }
 
 /* Bring INTA up to date after a change made on the CCE thread. CPU
@@ -2659,10 +2671,8 @@ rage128_reset(void *priv)
     dev->mm_index = 0;
     memset(dev->bios_scratch, 0, sizeof(dev->bios_scratch));
 
-    /* The power-on contents of the fog table are not documented. It is
-       filled with 0xff, which leaves pixels unfogged, until the driver
-       uploads a table. */
-    memset(dev->t3d.fog_table, 0xff, sizeof(dev->t3d.fog_table));
+    /* Only the write index returns to 0 (modeled). The fog table itself
+       keeps its contents (see rage128_3d_reset). */
     dev->fog_table_wr_index = 0;
 
     /* Every interrupt enable resets to 0 (RRG: GEN_INT_CNTL,
@@ -2672,6 +2682,7 @@ rage128_reset(void *priv)
     atomic_store(&dev->gen_int_cntl, 0);
     atomic_store(&dev->gen_int_status, RAGE128_GIS_GUI_IDLE);
     atomic_store(&dev->gui_idle_event, 0);
+    dev->svga.vert_int = 0;
     rage128_gen_int_update(dev);
 
     /* The stored read/write configuration bytes return to their
@@ -2881,6 +2892,11 @@ rage128_chip_init(const device_t *info, const rage128_chip_cfg_t *cfg)
               rage128_recalctimings,
               rage128_vga_in, rage128_vga_out,
               rage128_hwcursor_draw, rage128_overlay_draw);
+    /* Measured on a Rage 128 Pro, not on the GL of the PCI boards. */
+    if (dev->is_agp) {
+        svga->vga_rules       = VGA_RULES_RAGE128;
+        svga->vert_int_update = rage128_vert_int_update;
+    }
     svga->vsync_callback = rage128_vsync_callback;
     svga->line_callback  = rage128_line_callback;
     svga->vblank_start   = rage128_vblank_start;
@@ -3025,6 +3041,14 @@ rage128_chip_init(const device_t *info, const rage128_chip_cfg_t *cfg)
                  0xc0000, RAGE128_ROM_SIZE, RAGE128_ROM_SIZE - 1, 0, MEM_MAPPING_EXTERNAL);
         mem_mapping_disable(&dev->bios_rom.mapping);
     }
+
+    /* The fog table is RAM with no defined power-on contents: a measured
+       Rage 128 GL comes up with different values in it, without a pattern.
+       The device fills it with 0xff, which leaves pixels unfogged, so that
+       a program that turns table fog on before it uploads a table draws
+       the same picture in every run (modeled). It is filled here and not
+       in the reset, which keeps the table. */
+    memset(dev->t3d.fog_table, 0xff, sizeof(dev->t3d.fog_table));
 
     /* Reset runs after the ROM is loaded, because it reads the ROM-based
        straps. */

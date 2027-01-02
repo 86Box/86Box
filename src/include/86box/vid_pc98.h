@@ -15,6 +15,7 @@ extern "C" {
 #define PC98_GVRAM_PAGES     2u
 #define PC98_GVRAM_PLANES    4u
 #define PC98_GVRAM_WORDS     0x4000u
+#define PC98_TEXT_COLUMNS    80u
 #define PC98_FONT_DUMP_SIZE    0x46800u
 #define PC98_RAW_KANJI_SIZE    0x80000u
 #define PC98_FONT_ADDRESS_SIZE 0x100000u
@@ -68,6 +69,9 @@ typedef struct pc98_video_t {
     uint8_t  font_line;
     uint8_t  font_lr;
     uint8_t  kac;
+    uint8_t  cg_scan[PC98_TEXT_COLUMNS]; /* Raw glyph bytes for the current text raster. */
+    uint8_t  cg_columns;
+    uint32_t cg_line_start; /* Text bus phase at the start of this raster. */
 
     uint8_t palette[4]; /* packed digital palette registers A8h through AEh */
     uint8_t palette_index;
@@ -141,6 +145,13 @@ static inline uint16_t
 pc98_text_kanji_code(uint16_t tw)
 {
     return (uint16_t) (((tw & 0x7fu) << 8) | ((tw >> 8) & 0x7fu));
+}
+
+static inline bool
+pc98_cg_follows_display(const pc98_video_t *v)
+{
+    const unsigned row = (v->font_addr >> 8) & 0x7fu;
+    return (row == 0x58 || row >= 0x5d) && (v->font_addr & 0xffu) && pc98_has(v->model, PC98_FEAT_9821_CG);
 }
 
 static inline uint8_t

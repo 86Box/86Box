@@ -8,10 +8,9 @@
  *
  *          Xebec S1410-compatible SASI target and line bus.
  *
- *          The register layout and the phase encoding below were recovered
- *          from the board's own 4 KiB BIOS (pc9801_27/sasi.rom) rather than
- *          guessed: every constant here is one the ROM tests for.  See
- *          PC98_SASI_FIX.txt for the disassembly the mapping came from.
+ *          The register layout and phase encoding below come from the
+ *          4 KiB sasi.rom used for development. They still need to be
+ *          checked against a dump from a physical PC-9801-27.
  *
  *          This is the external SASI target, not the PC-9801-27 host adapter.
  *          The core is deliberately free of 86Box headers so the protocol
@@ -30,7 +29,7 @@
 extern "C" {
 #endif
 
-/* The PC-9801-27 SASI interface uses 256-byte logical blocks.  Port 82h
+/* The current SASI BIOS uses 256-byte logical blocks.  Port 82h
  * bits 7:6 are the *controller type* (CT1:CT0), not per-drive sector-size
  * flags.  NEC documents 00 specifically for PC-9801-27. */
 #define PC98_SASI_BLOCK_SIZE_256      256u
@@ -188,8 +187,7 @@ typedef struct pc98_sasi_t {
     uint8_t  sense_valid[PC98_SASI_MAX_UNITS];
     uint32_t sense_lba[PC98_SASI_MAX_UNITS];
 
-    /* Format the controller is jumpered for.  The PC-9801-27 uses 33 blocks
-     * of 256 bytes to the track. */
+    /* The current PC-98 BIOS uses 33 blocks of 256 bytes per track. */
     uint32_t block_size;
     uint32_t track_blocks;
     uint8_t  fixed_geometry; /* INITIALIZE DRIVE parameters are ignored */
@@ -306,11 +304,18 @@ void    pc98_sasi_ctrl_out(pc98_sasi_t *s, uint8_t val); /* 82h write */
 uint8_t pc98_sasi_data_in(pc98_sasi_t *s);               /* port 80h read  */
 void    pc98_sasi_data_out(pc98_sasi_t *s, uint8_t val); /* 80h write */
 
-/* PC-98 MS-DOS media import for the PC-9801-27's fixed 33x256 layout. */
+/* PC-98 MS-DOS media import for the current BIOS's 33x256 layout. */
 int pc98_sasi_import_image(const char *source_path, const char *output_path,
                            char *error, size_t error_size);
+/* Ask before switching from the configured image to a new or existing copy.
+ * A declined import must not fall through to attaching the original. */
+#define PC98_SASI_IMPORT_CANCELLED (-2)
+typedef int (*pc98_sasi_confirm_t)(const char *source, const char *output, unsigned dip, int reuse);
 int pc98_sasi_prepare_image(const char *path, char *out_path, size_t out_size,
-                            char *error, size_t error_size);
+                            char *error, size_t error_size, pc98_sasi_confirm_t confirm);
+/* Use the same confirmation for the settings dialog and controller startup. */
+int pc98_sasi_prepare_attachment(const char *path, char *out_path, size_t out_size,
+                                 char *error, size_t error_size);
 
 #ifdef __cplusplus
 }

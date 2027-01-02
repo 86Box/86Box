@@ -39,6 +39,8 @@ extern void ppi_reset(void);
    - out: called with the pin levels whenever an output changes. A port
           programmed as input drives its tri-state value instead.
    - tri: what an input port's pins float to; unset = 0xff.
+   - intr: called with the port (0 = A, 1 = B) and the new level whenever
+           an INTR output changes; unset = ignored.
 
    Handshake inputs (modes 1 and 2) come in through i8255_pc2_w(),
    i8255_pc4_w() and i8255_pc6_w(); i8255_acka_r()/i8255_ackb_r() are the
@@ -67,10 +69,12 @@ typedef struct i8255_t {
     int     inte1;     /* mode 2 output interrupt enable */
     int     inte2;     /* mode 2 input interrupt enable */
     int     intr[2];   /* interrupt */
+    int     pin_low[2]; /* mode 1 /STB (input) or /ACK (output) is held low */
 
     uint8_t (*in[3])(void *priv);
     void (*out[3])(uint8_t val, void *priv);
     uint8_t (*tri[3])(void *priv);
+    void (*intr_cb)(int port, int state, void *priv);
     void *priv;
 } i8255_t;
 
@@ -79,6 +83,7 @@ extern void i8255_set_flags(i8255_t *dev, uint8_t flags);
 extern void i8255_set_in(i8255_t *dev, int port, uint8_t (*func)(void *priv));
 extern void i8255_set_out(i8255_t *dev, int port, void (*func)(uint8_t val, void *priv));
 extern void i8255_set_tri(i8255_t *dev, int port, uint8_t (*func)(void *priv));
+extern void i8255_set_intr(i8255_t *dev, void (*func)(int port, int state, void *priv));
 
 extern void    i8255_reset(i8255_t *dev);
 extern uint8_t i8255_read(i8255_t *dev, uint8_t reg);

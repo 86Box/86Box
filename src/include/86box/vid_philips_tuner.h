@@ -9,19 +9,23 @@ struct video_input_consumer_t;
 struct fm_radio_receiver_t;
 
 typedef enum philips_tuner_model_t {
-    PHILIPS_TUNER_AUTO, /* Generic capture cards follow the VM's video standard. */
-    PHILIPS_TUNER_FI1216, /* Voodoo3 3500 PAL: B/G at 38.9 MHz IF, D/K at 40.125. */
-    PHILIPS_TUNER_FM1236,
-    PHILIPS_TUNER_FI1236, /* FI1236 MK2: M/N TV only, no FM */
-    PHILIPS_TUNER_ALPS_TSBH1 /* Alps TSBH1 (S3 Live): M/N TV, bands 01h/02h/08h */
+    PHILIPS_TUNER_AUTO       = 0, /* Generic capture cards follow the VM's video standard. */
+    PHILIPS_TUNER_FI1216     = 1, /* Voodoo3 3500 PAL: B/G at 38.9 MHz IF, D/K at 40.125. */
+    PHILIPS_TUNER_FM1236     = 2, /* FM1236: M/N TV and FM radio */
+    PHILIPS_TUNER_FI1236     = 3, /* FI1236 MK2: M/N TV only, no FM */
+    PHILIPS_TUNER_ALPS_TSBH1 = 4, /* Alps TSBH1 (S3 Live): M/N TV, bands 01h/02h/08h */
+    PHILIPS_TUNER_FM1216     = 5  /* FM1216: B/G and D/K TV and FM radio */
 } philips_tuner_model_t;
 
 typedef struct philips_tuner_t philips_tuner_t;
 
-/* fm_radio fits the FM receiver to a tuner of a model that has none of its
-   own (the FM1236 always has it). */
+/* An explicit FM1216 or FM1236 model always has an FM receiver; FI models
+   never do, regardless of fm_radio. fm_radio fits one to an automatic tuner
+   when the card has it. */
 philips_tuner_t *philips_tuner_init(void *bus, uint8_t addr, philips_tuner_model_t model,
                                    struct video_input_consumer_t *source, bool fm_radio);
+/* Whether an explicit tuner model has FM radio hardware. */
+bool             philips_tuner_model_has_fm(philips_tuner_model_t model);
 void philips_tuner_close(philips_tuner_t *tuner);
 void philips_tuner_reset(philips_tuner_t *tuner);
 

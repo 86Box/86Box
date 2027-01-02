@@ -16,6 +16,9 @@
  *          an FLD behind it must not change what the precision saves. No
  *          other instruction may follow the precision, FSQRT neither.
  *
+ *          FBLD and FRNDINT, which the precision does not change, are held to
+ *          the clocks measured on a Pentium MMX.
+ *
  *          The precision is set by hand here. That codegen.c passes on the
  *          one of the guest is outside this test.
  *
@@ -38,6 +41,7 @@
 
 /* What the model reaches outside itself */
 int codegen_block_cycles = 0;
+int timing_lock          = 0;
 
 void
 fatal(const char *fmt, ...)
@@ -85,6 +89,13 @@ static const form_t divides[] = {
 
 #define NR_DIVIDES ((int) (sizeof(divides) / sizeof(divides[0])))
 
+/* The clocks depend on the value: FBLD 49 to 53 (the manual: 48 to 58),
+   FRNDINT 19, and 9 for a number too large to have a fraction (9 to 20) */
+static const form_t others[] = {
+    {  "FBLD",           0xdf, 0x26, 0, 49 },
+    {  "FRNDINT",        0xd9, 0xfc, 0, 19 }
+};
+
 /* Behind a divide: FXCH pairs with FDIV, and FLD can start before the divide
    ends, as it does not need the result */
 static const struct {
@@ -121,6 +132,29 @@ run(const form_t *form, uint8_t follower, int count, int pc)
         if (follower)
             feed(0xd9, follower);
     }
+    codegen_timing_pentium.block_end();
+    return codegen_block_cycles;
+}
+
+/* FDIV ; NEG EBX or NEG ESI ; MOV EAX,[EBX] or FADD [EBX] ; FIDIV. Behind NEG EBX
+   the third waits for its address, while the divide goes on */
+static int
+run_wait(int x87, int wait)
+{
+    codegen_timing_x87_pc = 0x300;
+    codegen_block_cycles  = 0;
+    codegen_timing_pentium.load(NULL);
+    codegen_timing_pentium.block_start();
+    feed(0xd8, 0xf1);
+    codegen_timing_pentium.start();
+    codegen_timing_pentium.opcode(0xf7, wait ? 0xdb : 0xde, 0x300, 0);
+    if (x87)
+        feed(0xd8, 0x03);
+    else {
+        codegen_timing_pentium.start();
+        codegen_timing_pentium.opcode(0x8b, 0x03, 0x300, 0);
+    }
+    feed(0xda, 0x36);
     codegen_timing_pentium.block_end();
     return codegen_block_cycles;
 }
@@ -168,6 +202,18 @@ main(void)
         }
     }
 
+    /* Integer work cannot run beside them, so one alone costs all its clocks */
+    for (int i = 0; i < 2; i++) {
+        int alone = run(&others[i], 0, 1, 3);
+        int next  = run(&others[i], 0, 9, 3) - run(&others[i], 0, 8, 3);
+
+        cases++;
+        if (alone != others[i].clocks || next != others[i].clocks) {
+            printf("FAIL %s = %i clocks alone and %i in a row, expected %i\n", others[i].text, alone, next, others[i].clocks);
+            failures++;
+        }
+    }
+
     /* Every other x87 form, the ones that are no instruction included */
     for (int escape = 0xd8; escape < 0xe0; escape++) {
         for (int modrm = 0; modrm < 256; modrm++) {
@@ -185,6 +231,15 @@ main(void)
         }
     }
 
-    printf("divides by precision: %i cases, %i failure(s)\n", cases, failures);
+    for (int x87 = 0; x87 < 2; x87++) {
+        cases++;
+        if (run_wait(x87, 1) != run_wait(x87, 0)) {
+            printf("FAIL %s waits for its address behind FDIV = %i clocks, without the wait %i\n",
+                   x87 ? "FADD" : "MOV", run_wait(x87, 1), run_wait(x87, 0));
+            failures++;
+        }
+    }
+
+    printf("x87 clocks: %i cases, %i failure(s)\n", cases, failures);
     return !!failures;
 }

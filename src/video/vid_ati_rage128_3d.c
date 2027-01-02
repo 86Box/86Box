@@ -54,6 +54,14 @@
 void
 rage128_3d_reset(rage128_t *dev)
 {
+    uint8_t fog_table[sizeof(dev->t3d.fog_table)];
+
+    /* A PCI reset leaves the fog table as it was last written: measured on
+       a Rage 128 GL and modeled for the other chips. The table sits in
+       t3d, so it is carried over the memset below, together with the byte
+       behind it that repeats the entry the last one is blended with. */
+    memcpy(fog_table, dev->t3d.fog_table, sizeof(fog_table));
+
     /* The memset leaves PM4_VC_FPU_SETUP at 0, the reset value the CCE 3D
        supplement gives every one of its fields (CCE 3D supplement,
        PM4_VC_FPU_SETUP): both face functions at 0 (cull), solid shading.
@@ -62,6 +70,7 @@ rage128_3d_reset(rage128_t *dev)
        programs the register before its first draw (Mesa r128
        r128_state.c r128DDInitState). */
     memset(&dev->t3d, 0, sizeof(dev->t3d));
+    memcpy(dev->t3d.fog_table, fog_table, sizeof(fog_table));
     memset(dev->tex_pal16, 0, sizeof(dev->tex_pal16));
     memset(dev->tex_pal_view, 0, sizeof(dev->tex_pal_view));
     dev->vc_bundle.pending = 0;
@@ -412,6 +421,7 @@ r3d_decode_vertex(uint32_t fmt, const uint32_t *d, r3d_vtx_t *v)
     memcpy(&v->z, &d[i++], 4);
     v->rhw     = 1.0f;
     v->diffuse = 0xffffffff;
+    v->slot    = 0;
     /* Defaults for fields the format leaves out. Specular is black and
        the fog factor, the top byte of the specular dword, is 255. Fog
        computes f * pixel + (1 - f) * fog color (SDK: Setting 3D Render
@@ -2256,7 +2266,8 @@ rage128_3d_jit_row(r128_jit_tri_t *jt, r128_jit_span_fn jfn, int64_t e0, int64_t
         jt->x0 = xa;
         jt->x1 = xb;
         r      = jfn(jt, e0 + k * jt->e0dxi, e1 + k * jt->e1dxi, e2 + k * jt->e2dxi,
-                     zline + k * jt->dzx, cb, zb, py);
+                     (int64_t) ((uint64_t) zline + (uint64_t) k * (uint64_t) jt->dzx),
+                     cb, zb, py);
         jr0    = (int32_t) (uint32_t) r;
         if (jr0 >= 0) {
             if (rx0 < 0)
@@ -2540,7 +2551,7 @@ typedef struct r3d_setup_t {
     int64_t e0dxi, e0dyi, e1dxi, e1dyi, e2dxi, e2dyi, e0ri, e1ri, e2ri;
     int     e0b, e1b, e2b; /* 1 where the fill rule biased that edge */
     float   invs;
-    int64_t z0fx, dzx, dzy; /* depth plane, fixed point (r128_zfx) */
+    int64_t z0fx, dzx, dzy; /* depth plane, fixed point (R128_ZFX_BITS) */
     float   vca[4], vcb[4], vcc[4];
     float   spa[3], spb[3], spc[3];
     float   fga, fgb, fgc;
@@ -2548,6 +2559,122 @@ typedef struct r3d_setup_t {
     int     jneg, jverify;
     int32_t lcur, lrem, lstep;
 } r3d_setup_t;
+
+/* v cut to the 24 significant bits of a single-precision float. */
+static inline double
+r3d_cut24(double v)
+{
+    uint64_t u;
+
+    memcpy(&u, &v, sizeof(u));
+    u &= ~((1ull << 29) - 1); /* a double has 29 fraction bits more */
+    memcpy(&v, &u, sizeof(v));
+    return v;
+}
+
+/* A depth step's product in whole units, cut toward zero. The conversion
+   to an integer is undefined in C from 2^63 on, which only a sliver a few
+   subpixels wide reaches; taking a multiple of 2^53 units off first
+   leaves the plane, which wraps in 64 bits, as it is. */
+static inline int64_t
+r3d_cut_step(double v)
+{
+    if (!(v > -9007199254740992.0 && v < 9007199254740992.0))
+        v = fmod(v, 9007199254740992.0);
+    return (int64_t) v;
+}
+
+/* The depth plane of a triangle: its value at the pixel center (px0s,
+   py0s), given in subpixels, and its steps per pixel, in the units of
+   R128_ZFX_BITS. xs and ys are the snapped vertices in subpixels.
+
+   The setup engine starts at the top vertex. With (x1, y1, z1) and
+   (x2, y2, z2) the other two seen from there and s = 1 / (x1 * y2 -
+   x2 * y1), the steps are
+     dz/dx = z1 * (y2 * s) - z2 * (y1 * s)
+     dz/dy = z2 * (x1 * s) - z1 * (x2 * s)
+   where the area, s and each side times s keep the 24 significant bits
+   of a float, and each of the four products with a depth is cut toward
+   zero to a multiple of 2^-44 before the subtraction. It holds the step
+   across with its sign changed if the edge from the top to the bottom
+   vertex goes left. For a 16-bit Z buffer it uses only the upper of the
+   two registers of each step, so there the steps are cut downward to
+   multiples of 2^-27, and the step across upward if that edge goes left.
+   All of this is modeled on measurements of a Rage 128 GL; the guides
+   describe none of it.
+
+   Of two vertices of equal height the top one is the one in the lower
+   vertex slot and the bottom one the one in the higher slot. The order of
+   the other two makes no difference. */
+static void
+r3d_z_plane(const rage128_draw_state_t *ds, const r3d_vtx_t *a, const r3d_vtx_t *b,
+            const r3d_vtx_t *c, const int32_t xs[3], const int32_t ys[3],
+            int64_t px0s, int64_t py0s, int64_t *seed, int64_t *dzx, int64_t *dzy)
+{
+    const r3d_vtx_t *v[3] = { a, b, c };
+    int              t = 0, m = 0;
+    int              fb = (ds->sub == 16) ? 11 : 13; /* 2^-44 per pixel -> 2^-59 per subpixel */
+    double           unit = (double) ((int64_t) ds->sub << 20); /* 2^44 per 2^24, and
+                                                                   subpixels per pixel */
+    int              i1, i2, left;
+    double           x1, y1, z1, x2, y2, z2, s;
+    int64_t          nx, ny;
+    uint64_t         sx, sy;
+
+    for (int i = 1; i < 3; i++) {
+        if (ys[i] < ys[t] || (ys[i] == ys[t] && v[i]->slot < v[t]->slot))
+            t = i;
+        if (ys[i] > ys[m] || (ys[i] == ys[m] && v[i]->slot >= v[m]->slot))
+            m = i;
+    }
+    i1   = (t + 1) % 3;
+    i2   = (t + 2) % 3;
+    left = xs[m] < xs[t];
+    x1   = (double) (xs[i1] - xs[t]);
+    y1   = (double) (ys[i1] - ys[t]);
+    x2   = (double) (xs[i2] - xs[t]);
+    y2   = (double) (ys[i2] - ys[t]);
+    z1   = (double) ((int32_t) r128_z24(v[i1]->z) - (int32_t) r128_z24(v[t]->z)) * unit;
+    z2   = (double) ((int32_t) r128_z24(v[i2]->z) - (int32_t) r128_z24(v[t]->z)) * unit;
+    s    = r3d_cut24(1.0 / r3d_cut24(x1 * y2 - x2 * y1));
+    nx   = r3d_cut_step(z1 * r3d_cut24(y2 * s)) - r3d_cut_step(z2 * r3d_cut24(y1 * s));
+    ny   = r3d_cut_step(z2 * r3d_cut24(x1 * s)) - r3d_cut_step(z1 * r3d_cut24(x2 * s));
+    if (ds->zmax == 0xffffu) {
+        const int64_t low = (1ll << 17) - 1; /* 2^-44 below 2^-27 */
+
+        nx = left ? -(-nx & ~low) : (nx & ~low);
+        ny &= ~low;
+    }
+    sx    = (uint64_t) nx << fb;
+    sy    = (uint64_t) ny << fb;
+    *seed = (int64_t) (((uint64_t) r128_z24(v[t]->z) << (R128_ZFX_BITS - 24))
+                       + (uint64_t) (px0s - xs[t]) * sx + (uint64_t) (py0s - ys[t]) * sy);
+    *dzx  = (int64_t) (sx * (uint64_t) ds->sub);
+    *dzy  = (int64_t) (sy * (uint64_t) ds->sub);
+}
+
+/* The depth plane of a line, for the frame of r3d_line_setup: the first
+   drawn pixel has the first vertex's depth and each further one along the
+   major axis one step more, as the line's colors go. The step is cut like
+   a triangle's (modeled; the documents do not give a line's depth). */
+static void
+r3d_z_line(const rage128_draw_state_t *ds, const r3d_vtx_t *a, const r3d_vtx_t *b,
+           const r3d_line_t *ln, int32_t x0, int32_t y0,
+           int64_t *seed, int64_t *dzx, int64_t *dzy)
+{
+    int32_t  za = (int32_t) r128_z24(a->z), zb = (int32_t) r128_z24(b->z);
+    double   s = r3d_cut24(1.0 / r3d_cut24((double) ln->len));
+    int64_t  n = r3d_cut_step((double) (zb - za) * (double) ((int64_t) ds->sub << 20) * s);
+    uint64_t step;
+
+    if (ds->zmax == 0xffffu)
+        n &= ~((1ll << 17) - 1);
+    step  = (uint64_t) (n * ln->mstep) << (R128_ZFX_BITS - 44);
+    *dzx  = ln->ymajor ? 0 : (int64_t) step;
+    *dzy  = ln->ymajor ? (int64_t) step : 0;
+    *seed = (int64_t) (((uint64_t) za << (R128_ZFX_BITS - 24))
+                       + (uint64_t) ((int64_t) (ln->ymajor ? y0 : x0) - ln->m0) * step);
+}
 
 /* Returns 0 when there is nothing to draw (rejected datatype, zero
    snapped area, or an empty scissor intersection). tctx and jt are the
@@ -2717,12 +2844,6 @@ r3d_setup(rage128_t *dev, const rage128_raster_state_t *rs,
             e1ri  = (px0s - cxi) * (ayi - cyi) - (py0s - cyi) * (axi - cxi);
             e2ri  = (px0s - axi) * (byi - ayi) - (py0s - ayi) * (bxi - axi);
         }
-        /* Seed the z DDA from the exact integer row seeds, before the
-           fill-rule bias below changes them (dZdx and dZdy follow after the
-           texture gradients). */
-        double invd = 1.0 / (double) area2i;
-        double azd = (double) a->z, bzd = (double) b->z, czd = (double) c->z;
-        double zr_d = ((double) e0ri * azd + (double) e1ri * bzd + (double) e2ri * czd) * invd;
         /* Top-left fill rule: a pixel whose center lies on an edge (e == 0)
            belongs to the triangle only if that is a top or left edge, so two
            triangles that share an edge never both paint it. An edge is
@@ -2897,19 +3018,20 @@ r3d_setup(rage128_t *dev, const rage128_raster_state_t *rs,
             tctx->dW2dx = inv * (tctx->a2rhw * e0dx + tctx->b2rhw * e1dx + tctx->c2rhw * e2dx);
             tctx->dW2dy = inv * (tctx->a2rhw * e0dy + tctx->b2rhw * e1dy + tctx->c2rhw * e2dy);
         }
-        /* Depth is its own plane, not the float barycentric weights.
-           Window z is linear in screen space, so the plane gives it
-           exactly up to the fixed-point rounding (see r128_zfx). dZdx and
-           dZdy come from the exact integer edge gradients (the subpixel
-           scale cancels against invd); the row seed zr_d was taken above
-           from the integer row seeds before the fill-rule bias. All three
-           are converted to fixed point once here, and every renderer
-           steps the converted values. */
-        double  dZdx = ((double) e0dxi * azd + (double) e1dxi * bzd + (double) e2dxi * czd) * invd;
-        double  dZdy = ((double) e0dyi * azd + (double) e1dyi * bzd + (double) e2dyi * czd) * invd;
-        int64_t z0fx = r128_zfx(zr_d, R128_ZFX_SEED_LIM);
-        int64_t dzx  = r128_zfx(dZdx, R128_ZFX_GRAD_LIM);
-        int64_t dzy  = r128_zfx(dZdy, R128_ZFX_GRAD_LIM);
+        /* Depth is its own fixed-point plane, not the float barycentric
+           weights: window z is linear in screen space, and the setup
+           engine cuts its steps as r3d_z_plane describes. Every renderer
+           steps the same three integers. */
+        int64_t z0fx, dzx, dzy;
+
+        if (ln)
+            r3d_z_line(ds, a, b, ln, x0, y0, &z0fx, &dzx, &dzy);
+        else {
+            const int32_t xs[3] = { axi, bxi, cxi };
+            const int32_t ys[3] = { ayi, byi, cyi };
+
+            r3d_z_plane(ds, a, b, c, xs, ys, px0s, py0s, &z0fx, &dzx, &dzy);
+        }
         /* Gradients of the second coordinate set, for the secondary stage's
            LOD. They are computed only when that stage samples the second set
            (sec_sel); otherwise it uses the first set's gradients above. */
@@ -3168,7 +3290,10 @@ r3d_raster(rage128_t *dev, const rage128_raster_state_t *rs, int thr_id, int thr
         int64_t      e1bias = st.e1b ? ((area2i > 0) ? -1 : 1) : 0;
         int64_t      e2bias = st.e2b ? ((area2i > 0) ? -1 : 1) : 0;
         float        invs   = st.invs;
-        int64_t      zr_fx = st.z0fx, dzx = st.dzx, dzy = st.dzy;
+        /* The depth plane wraps in 64 bits, so it is walked in unsigned
+           arithmetic. That a step past the range wraps is modeled. */
+        uint64_t     zr_fx = (uint64_t) st.z0fx;
+        uint64_t     dzx = (uint64_t) st.dzx, dzy = (uint64_t) st.dzy;
         const float *vca = st.vca, *vcb = st.vcb, *vcc = st.vcc;
         const float *spa = st.spa, *spb = st.spb, *spc = st.spc;
         float        fga = st.fga, fgb = st.fgb, fgc = st.fgc;
@@ -3186,7 +3311,7 @@ r3d_raster(rage128_t *dev, const rage128_raster_state_t *rs, int thr_id, int thr
             if (!r128_row_owned(py, thr_id, thr_mask))
                 continue;
             int64_t e0 = e0ri, e1 = e1ri, e2 = e2ri;
-            int64_t zline = zr_fx;
+            uint64_t zline = zr_fx;
             int     rxa = x0, rxb = x1; /* this row's column walk */
 
             if (ln) {
@@ -3227,7 +3352,7 @@ r3d_raster(rage128_t *dev, const rage128_raster_state_t *rs, int thr_id, int thr
                     e0 += k * e0dxi;
                     e1 += k * e1dxi;
                     e2 += k * e2dxi;
-                    zline = zr_fx + k * dzx;
+                    zline = zr_fx + (uint64_t) k * dzx;
                 }
                 jt.x0 = rxa;
                 jt.x1 = rxb;
@@ -3246,9 +3371,9 @@ r3d_raster(rage128_t *dev, const rage128_raster_state_t *rs, int thr_id, int thr
 
                 if (!jverify) {
                     /* Compiled span replaces the pixel loop for this row. */
-                    uint64_t jr   = rage128_3d_jit_row(&jt, jfn, je0, je1, je2, zline,
-                                                       drow, zrow, py, c_tld, z_tld,
-                                                       bpp, (uint32_t) ds->zbpp);
+                    uint64_t jr   = rage128_3d_jit_row(&jt, jfn, je0, je1, je2,
+                                                       (int64_t) zline, drow, zrow, py,
+                                                       c_tld, z_tld, bpp, (uint32_t) ds->zbpp);
                     int32_t  jrx0 = (int32_t) (uint32_t) jr;
                     int32_t  jrx1 = (int32_t) (uint32_t) (jr >> 32);
 
@@ -3268,7 +3393,7 @@ r3d_raster(rage128_t *dev, const rage128_raster_state_t *rs, int thr_id, int thr
                    through the same split walk and a save and compare that use
                    the tile transform, so they are checked like linear ones. */
                 jrow_ver = rage128_jit_verify_pre(dev, &jt, ds, jfn, je0, je1, je2,
-                                                  zline, drow, zrow, py,
+                                                  (int64_t) zline, drow, zrow, py,
                                                   c_tld, z_tld);
             }
 
@@ -3310,8 +3435,8 @@ r3d_raster(rage128_t *dev, const rage128_raster_state_t *rs, int thr_id, int thr
 
                 /* Depth comes from the fixed-point plane (zline), not the
                    float weights; see the depth note in r3d_setup. zc is
-                   that value clamped to [0, 1.0]. */
-                uint64_t zc = r128_zfx_clamp(zline);
+                   that value limited to the range of a depth. */
+                uint64_t zc = r128_zfx_clamp((int64_t) zline);
 
                 /* Z and stencil tests. Stencil lives in the Z cell, and "if
                    the STENCIL_EN bit is set, Z reads will be done regardless
@@ -4896,7 +5021,17 @@ r3d_stage_hdr_init(const rage128_raster_state_t *rs, int st, r3d_stage_hdr_t *h)
                                     (int) ((h->border >> 16) & 0xff),
                                     (int) ((h->border >> 8) & 0xff),
                                     (int) (h->border & 0xff));
-    h->minb = (cntl >> 1) & 7;
+    h->mipdis = (cntl >> 7) & 1;
+    h->minb   = (cntl >> 1) & 7;
+    /* MIN codes 2 to 5 need mip mapping (SDK: Texture Mapping, p. 6-40 /
+       PDF 152). Without it SEC_MIN_BLEND_FCN 4 picks nearest and 5 is
+       bilinear (Registers for CCE 3D Packets, SEC_TEX_CNTL_C), which is
+       bit 0 of the code. That rule is modeled for code 2, for code 3 and
+       for the primary stage as well. Reducing the code here gives every
+       sampler 0 or 1, so a stage whose MIN and MAG filters are then equal
+       needs no LOD and still fetches with the right one. */
+    if (h->mipdis)
+        h->minb &= 1;
     /* PRIM_MAG_BLEND_FCN [6:4] takes the same codes 0-5 as the MIN
        filter, but magnification always uses the largest map, so only
        bit 0 matters: 0, 2 and 4 nearest, 1, 3 and 5 bilinear (SDK: Table
@@ -4904,9 +5039,8 @@ r3d_stage_hdr_init(const rage128_raster_state_t *rs, int st, r3d_stage_hdr_t *h)
        book: 0 nearest; 1, 2 and 3 bilinear (Registers for CCE 3D
        Packets, SEC_TEX_CNTL_C). Include secondary code 2 alongside the
        odd codes so every sampler receives a nearest-or-bilinear flag. */
-    h->mag    = (mag & 1) || (st && mag == 2);
-    h->mipdis = (cntl >> 7) & 1;
-    h->top    = R3D_TOPSLOT(h->tsp);
+    h->mag = (mag & 1) || (st && mag == 2);
+    h->top = R3D_TOPSLOT(h->tsp);
     if (h->top < 0)
         h->top = 0;
     if (h->top > 10)
@@ -5720,7 +5854,13 @@ r3d_vc_inhibited(const rage128_t *dev)
    PDF 344-346). The first vertex for flat shading is "the D3D
    convention" (SDK: Setting 3D Render States, p. 6-53 / PDF 165): for
    triangle i, counted from 0, Direct3D takes vertex 3i of a list, i of a
-   strip and i + 1 of a fan. */
+   strip and i + 1 of a fan.
+
+   Each vertex also gets the slot it holds in the setup engine, which
+   r3d_z_plane reads. A list fills the three slots in order. In a fan a
+   new vertex replaces the older of the last two (modeled on measurements
+   of a Rage 128 GL). In a strip it is modeled as replacing the oldest of
+   the three. */
 static void
 r3d_buffer_draw(rage128_t *dev, const uint32_t *pl, uint32_t count,
                 uint32_t base, uint32_t fmt, uint32_t stride,
@@ -5772,6 +5912,9 @@ r3d_buffer_draw(rage128_t *dev, const uint32_t *pl, uint32_t count,
                 GET(va, i);
                 GET(vb, i + 1);
                 GET(vc, i + 2);
+                va.slot = 0;
+                vb.slot = 1;
+                vc.slot = 2;
                 r3d_vc_face_draw(dev, rs, fs, &va, &vb, &vc, &va);
             }
             break;
@@ -5781,8 +5924,11 @@ r3d_buffer_draw(rage128_t *dev, const uint32_t *pl, uint32_t count,
                 break;
             GET(va, 0);
             GET(vb, 1);
+            va.slot = 0;
+            vb.slot = 1;
             for (i = 2; i < num; i++) {
                 GET(vc, i);
+                vc.slot = (i & 1) ? 1 : 2;
                 r3d_vc_face_draw(dev, rs, fs, &va, &vb, &vc, &vb);
                 vb = vc;
             }
@@ -5794,8 +5940,11 @@ r3d_buffer_draw(rage128_t *dev, const uint32_t *pl, uint32_t count,
                 break;
             GET(va, 0);
             GET(vb, 1);
+            va.slot = 0;
+            vb.slot = 1;
             for (i = 2; i < num; i++) {
                 GET(vc, i);
+                vc.slot = i % 3;
                 if (i & 1)
                     r3d_vc_face_draw(dev, rs, fs, &vb, &va, &vc, &va);
                 else

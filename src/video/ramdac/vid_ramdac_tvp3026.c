@@ -101,6 +101,23 @@ tvp3026_set_bpp(tvp3026_ramdac_t *ramdac, svga_t *svga)
     svga_recalctimings(svga);
 }
 
+/* The entry the palette data port is at: svga->dac_addr is one ahead of it after a
+   write of the read index, which is also how it reads back. */
+static uint8_t
+tvp3026_palette_index(const svga_t *svga)
+{
+    return (svga->dac_status ? (svga->dac_addr - 1) : svga->dac_addr) & 0xff;
+}
+
+static void
+tvp3026_palette_next(svga_t *svga)
+{
+    if (++svga->dac_pos == 3) {
+        svga->dac_pos  = 0;
+        svga->dac_addr = (svga->dac_addr + 1) & 0xff;
+    }
+}
+
 void
 tvp3026_ramdac_out(uint16_t addr, int rs2, int rs3, uint8_t val, void *priv, svga_t *svga)
 {
@@ -127,6 +144,27 @@ tvp3026_ramdac_out(uint16_t addr, int rs2, int rs3, uint8_t val, void *priv, svg
                 svga->dac_addr = (svga->dac_addr + 1) & da_mask;
             break;
         case 0x01: /* Palette Data Register (RS value = 0001) */
+            /* Reads and writes share the index and the component that is next, and a component
+               is stored as it is written (Matrox Millennium). */
+            index = tvp3026_palette_index(svga);
+            switch (svga->dac_pos) {
+                case 0:
+                    svga->vgapal[index].r = val;
+                    break;
+                case 1:
+                    svga->vgapal[index].g = val;
+                    break;
+                default:
+                    svga->vgapal[index].b = val;
+                    break;
+            }
+            if (svga->ramdac_type == RAMDAC_8BIT)
+                svga->pallook[index] = makecol32(svga->vgapal[index].r, svga->vgapal[index].g, svga->vgapal[index].b);
+            else
+                svga->pallook[index] = makecol32(video_6to8[svga->vgapal[index].r & 0x3f], video_6to8[svga->vgapal[index].g & 0x3f], video_6to8[svga->vgapal[index].b & 0x3f]);
+            svga->fullchange = svga->monitor->mon_changeframecount;
+            tvp3026_palette_next(svga);
+            break;
         case 0x02: /* Pixel Read Mask Register (RS value = 0010) */
             svga_out(addr, val, svga);
             break;
@@ -343,10 +381,16 @@ tvp3026_ramdac_in(uint16_t addr, int rs2, int rs3, void *priv, svga_t *svga)
 
     switch (rs) {
         case 0x00: /* Palette Write Index Register (RS value = 0000) */
-        case 0x01: /* Palette Data Register (RS value = 0001) */
         case 0x02: /* Pixel Read Mask Register (RS value = 0010) */
         case 0x04: /* Ext Palette Write Index Register (RS value = 0100) */
             temp = svga_in(addr, svga);
+            break;
+        case 0x01: /* Palette Data Register (RS value = 0001) */
+            index = tvp3026_palette_index(svga);
+            temp  = (svga->dac_pos == 0) ? svga->vgapal[index].r : ((svga->dac_pos == 1) ? svga->vgapal[index].g : svga->vgapal[index].b);
+            if (svga->ramdac_type != RAMDAC_8BIT)
+                temp &= 0x3f;
+            tvp3026_palette_next(svga);
             break;
         case 0x03: /* Palette Read Index Register (RS value = 0011) */
         case 0x07: /* Ext Palette Read Index Register (RS value = 0111) */

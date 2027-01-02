@@ -41,6 +41,7 @@ uint8_t *host_x86_JNBE_short(codeblock_t *block);
 uint8_t *host_x86_JNZ_short(codeblock_t *block);
 uint8_t *host_x86_JS_short(codeblock_t *block);
 uint8_t *host_x86_JZ_short(codeblock_t *block);
+uint8_t *host_x86_JMP_short(codeblock_t *block);
 
 uint32_t *host_x86_JMP_long(codeblock_t *block);
 uint32_t *host_x86_JNB_long(codeblock_t *block);
@@ -50,6 +51,7 @@ uint32_t *host_x86_JNLE_long(codeblock_t *block);
 uint32_t *host_x86_JNO_long(codeblock_t *block);
 uint32_t *host_x86_JNS_long(codeblock_t *block);
 uint32_t *host_x86_JNZ_long(codeblock_t *block);
+uint32_t *host_x86_JP_long(codeblock_t *block);
 uint32_t *host_x86_JB_long(codeblock_t *block);
 uint32_t *host_x86_JBE_long(codeblock_t *block);
 uint32_t *host_x86_JL_long(codeblock_t *block);

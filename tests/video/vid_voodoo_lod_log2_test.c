@@ -260,9 +260,9 @@ slope(double max)
 
    Some modes are left out because the two still differ there. Who repairs one can let it back in:
    - The recompiler does not subtract the dither before it blends.
-   - The recompiler rounds all fog but the constant one differently, and the x86-64 one clamps the W for it, of
-     which the interpreter takes 8 bits.
-   - The interpreter does not compare the depth from the register, it only tests it for zero.
+   - The recompiler halves the colour difference before it multiplies it with the fog, which loses the lowest bit.
+     Left are the constant fog, and fog without the colour of the pixel, with an even fog colour.
+   - Where the fog from the table passes 255, the recompiler reads behind the end of its table alookup.
    - The x86-64 recompiler does not take the linear frame buffer colour as black.
    - The x86-64 recompiler still uses the texture for the chroma key and as a colour factor when the texture units
      return their configuration (bit 18 of trexInit1).
@@ -289,9 +289,8 @@ random_modes(voodoo_params_t *params)
 
     /* Where the two differ, in the order from above. */
     params->fbzMode &= ~FBZ_DITHER_SUB;
-    if (params->fogMode & FOG_ENABLE)
-        params->fogMode |= FOG_CONSTANT;
-    params->fbzMode &= ~FBZ_DEPTH_SOURCE;
+    if ((params->fogMode & FOG_ENABLE) && !(params->fogMode & FOG_CONSTANT))
+        params->fogMode |= FOG_MULT;
     if (_rgb_sel == CC_LOCALSELECT_LFB)
         params->fbzColorPath ^= CC_LOCALSELECT_LFB ^ CC_LOCALSELECT_COLOR1;
     if (depth_op == DEPTHOP_NEVER)
@@ -365,6 +364,7 @@ random_triangle(voodoo_params_t *params)
     uint32_t *const start[5] = { &params->startR, &params->startG, &params->startB, &params->startA, &params->startZ };
     int32_t *const  dx[5]    = { &params->dRdX, &params->dGdX, &params->dBdX, &params->dAdX, &params->dZdX };
     int32_t *const  dy[5]    = { &params->dRdY, &params->dGdY, &params->dBdY, &params->dAdY, &params->dZdY };
+    const int       fog_mask = (params->fogMode & FOG_CONSTANT) ? 0xff : 0xfe;
 
     /* The corners from top to bottom, in 1/16 of a pixel. The sign tells whether B is left of the edge from A to C. */
     params->vertexAx = pick(WIDTH * 16);
@@ -390,16 +390,26 @@ random_triangle(voodoo_params_t *params)
     }
     params->startW = rnd32();
     params->startW >>= pick(18);
+    if (!pick(4)) /* also below 0 and from 256 on, where the fog from W clamps or wraps */
+        params->startW = (int64_t) ((unit() * 1.5 - 0.25) * 512.0 * 4294967296.0);
+    if (!pick(8)) /* the two values that always clamp */
+        params->startW = (pick(2) ? -1 : 256) * 4294967296LL + rnd32();
     params->dWdX   = slope(params->startW / 40.0);
     params->dWdY   = slope(params->startW / 40.0);
 
     params->color0      = rnd32();
     params->color1      = rnd32();
     params->zaColor     = rnd32();
+    if (!pick(4)) /* the lowest depth, if it comes from the register */
+        params->zaColor &= 0xffff0000;
     params->stipple     = rnd32();
-    params->fogColor.r  = pick(256);
-    params->fogColor.g  = pick(256);
-    params->fogColor.b  = pick(256);
+    params->fogColor.r  = pick(256) & fog_mask;
+    params->fogColor.g  = pick(256) & fog_mask;
+    params->fogColor.b  = pick(256) & fog_mask;
+    for (int i = 0; i < 64; i++) { /* with the part of dfog up to 254, see above */
+        params->fogTable[i].fog  = pick(192);
+        params->fogTable[i].dfog = pick(256);
+    }
     params->chromaKey   = pick(2) ? 0 : params->color1 & 0xffffff;
     params->chromaKey_r = (params->chromaKey >> 16) & 0xff;
     params->chromaKey_g = (params->chromaKey >> 8) & 0xff;

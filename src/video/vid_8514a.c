@@ -531,7 +531,7 @@ ibm8514_accel_out_fifo(svga_t *svga, uint16_t port, uint32_t val, int len)
             if (len == 2) {
                 dev->v_sync_start = val;
                 dev->v_sync_start &= 0x1fff;
-                ibm8514_log(dev->log,"IBM 8514/A compatible: V_SYNCSTART write 1AE8 = %d\n", dev->v_syncstart);
+                ibm8514_log(dev->log,"IBM 8514/A compatible: V_SYNCSTART write 1AE8 = %d\n", dev->v_sync_start);
                 ibm8514_log(dev->log,"IBM 8514/A compatible: (0x%04x): vsyncstart=0x%02x.\n", port, val);
                 svga_recalctimings(svga);
             } else {
@@ -543,11 +543,7 @@ ibm8514_accel_out_fifo(svga_t *svga, uint16_t port, uint32_t val, int len)
             if (len == 1) {
                 WRITE8(port, dev->v_sync_start, val >> 8);
                 dev->v_sync_start &= 0x1fff;
-                dev->v_syncstart = dev->v_sync_start + 1;
-                if (dev->interlace)
-                    dev->v_syncstart >>= 1;
-
-                ibm8514_log(dev->log,"IBM 8514/A compatible: V_SYNCSTART write 1AE8 = %d\n", dev->v_syncstart);
+                ibm8514_log(dev->log,"IBM 8514/A compatible: V_SYNCSTART write 1AE8 = %d\n", dev->v_sync_start);
                 ibm8514_log(dev->log,"IBM 8514/A compatible: (0x%04x): vsyncstart=0x%02x.\n", port, val);
                 svga_recalctimings(svga);
             }
@@ -729,8 +725,11 @@ ibm8514_accel_out_fifo(svga_t *svga, uint16_t port, uint32_t val, int len)
             break;
 
         case 0xaae8:
-            if (len == 2)
+            if (len == 2) {
+                if (IBM_8514A && (dev->type & DEVICE_MCA) && dev->vram_512k_8514)
+                    val &= 0x0f;
                 dev->accel.wrt_mask = val;
+            }
             break;
 
         case 0xaee8:
@@ -4430,6 +4429,35 @@ ibm8514_output_recalctimings(svga_t *svga)
     }
 }
 
+static int
+ibm8514_vertical_count(const ibm8514_t *dev, int value)
+{
+    /* The Y counter skips bit 2 in normal mode and bits 1 and 2 in
+       minimum mode. The registers hold the last count, starting at 0. */
+    if ((dev->disp_cntl & 0x06) == 0)
+        return ((value >> 3) << 1) + (value & 1) + 1;
+    return ((value >> 3) << 2) + (value & 3) + 1;
+}
+
+static void
+ibm8514_field_timings(ibm8514_t *dev)
+{
+    /* Default to the 1024x768 timings until the registers are set. */
+    dev->v_total     = dev->v_total_reg ? ibm8514_vertical_count(dev, dev->v_total_reg) : 817;
+    dev->v_syncstart = dev->v_sync_start ? ibm8514_vertical_count(dev, dev->v_sync_start) : 769;
+    dev->dispend     = dev->vdisp;
+
+    if (dev->interlace) {
+        /* Count half-lines, rounding up only for the even field.
+           displine retains the current parity after oddeven flips at sync. */
+        int round_up = !(dev->displine & 1);
+
+        dev->v_total     = (dev->v_total + round_up) >> 1;
+        dev->v_syncstart = (dev->v_syncstart + round_up) >> 1;
+        dev->dispend     = (dev->dispend + round_up) >> 1;
+    }
+}
+
 void
 ibm8514_poll(void *priv)
 {
@@ -4779,6 +4807,8 @@ ibm8514_poll(void *priv)
                     dev->scanline       = (svga->crtc[0x8] & 0x1f);
                     dev->dispon   = 1;
                     dev->displine = (dev->interlace && dev->oddeven) ? 1 : 0;
+                    if (dev->interlace && !dev->extensions)
+                        ibm8514_field_timings(dev);
 
                     svga->x_add = svga->left_overscan;
 
@@ -4807,21 +4837,7 @@ ibm8514_recalctimings(svga_t *svga)
             if (dev->h_total == 1) /*Default to 1024x768 87hz 8514/A htotal timings if it goes to 0.*/
                 dev->h_total = 0x9e;
 
-            dev->vdisp = (dev->v_disp + 1) >> 1;
-            if ((dev->vdisp == 478) || (dev->vdisp == 766))
-                dev->vdisp += 2;
-
-            dev->v_total = dev->v_total_reg + 1;
-            if (dev->v_total == 1)
-                dev->v_total = 0x0669;
-            if (dev->interlace)
-                dev->v_total >>= 1;
-
-            dev->v_syncstart = dev->v_sync_start + 1;
-            if (dev->v_syncstart == 1)
-                dev->v_syncstart = 0x0601;
-            if (dev->interlace)
-                dev->v_syncstart >>= 1;
+            dev->vdisp = ibm8514_vertical_count(dev, dev->v_disp);
 
             dev->rowcount = !!(dev->disp_cntl & 0x08);
 
@@ -4835,8 +4851,8 @@ ibm8514_recalctimings(svga_t *svga)
                 }
             }
 
+            ibm8514_field_timings(dev);
             dev->h_disp = dev->hdisp;
-            dev->dispend = dev->vdisp;
             dev->h_disp_time = dev->hdisp >> 3;
 
             if (dev->accel.advfunc_cntl & 0x04)
@@ -4844,18 +4860,10 @@ ibm8514_recalctimings(svga_t *svga)
             else
                 svga->clock_8514 = (cpuclock * (double) (1ULL << 32)) / 25175000.0;
 
-            if ((dev->dispend == 478) || (dev->dispend == 766))
-                dev->dispend += 2;
-
-            if (dev->interlace)
-                dev->dispend >>= 1;
-
             dev->pitch = 1024;
             dev->rowoffset = 0x80;
-            if (dev->vram_512k_8514) {
-                if (dev->h_disp == 640)
-                    dev->pitch = 640;
-            }
+            if (!(dev->type & DEVICE_MCA) && dev->vram_512k_8514 && dev->h_disp == 640)
+                dev->pitch = 640;
             dev->accel_bpp = 8;
             svga->render8514 = ibm8514_render_8bpp;
             ibm8514_log(dev->log,"BPP=%d, Pitch = %d, rowoffset = %d, crtc13 = %02x, highres bit = %02x, has_vga? = %d.\n", dev->bpp, dev->pitch, dev->rowoffset, svga->crtc[0x13], dev->accel.advfunc_cntl & 4, !ibm8514_standalone_enabled);
@@ -4940,9 +4948,16 @@ ibm8514_init(const device_t *info)
     svga->dev8514    = dev;
     svga->ext8514    = NULL;
 
+    dev->extensions = device_get_config_int("extensions");
+    const int use_mach8 = (dev->extensions == ATI) && rom_present(BIOS_MACH8_ROM_PATH);
+
     dev->vram_amount = device_get_config_int("memory");
     dev->vram_512k_8514 = dev->vram_amount == 512;
-    dev->vram_size   = dev->vram_amount << 10;
+
+    /* The IBM memory expansion adds planes, not rows. Both configurations
+       have 1024 x 1024 pixels, stored here as one byte each even with only
+       four planes installed (IBM 8514/A Technical Reference, pp. 1-4/1-5). */
+    dev->vram_size   = ((info->flags & DEVICE_MCA) && !use_mach8) ? 1024 * 1024 : dev->vram_amount << 10;
     dev->vram        = calloc(dev->vram_size, 1);
     dev->changedvram = calloc((dev->vram_size >> 12) + 1, 1);
     dev->vram_mask   = dev->vram_size - 1;
@@ -4954,7 +4969,6 @@ ibm8514_init(const device_t *info)
     dev->type     = info->flags;
     dev->bpp      = 0;
 
-    dev->extensions = device_get_config_int("extensions");
     dev->bios_addr = device_get_config_hex20("bios_addr");
     dev->monitorid = device_get_config_int("montype");
     if (dev->type & DEVICE_MCA)
@@ -4964,7 +4978,7 @@ ibm8514_init(const device_t *info)
 
     switch (dev->extensions) {
         case ATI:
-            if (rom_present(BIOS_MACH8_ROM_PATH)) {
+            if (use_mach8) {
                 mach_t * mach = (mach_t *) calloc(1, sizeof(mach_t));
                 svga->ext8514 = mach;
                 dev->rom_image = (uint8_t *) calloc(1, 0x2000);

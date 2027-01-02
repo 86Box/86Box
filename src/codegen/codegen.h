@@ -114,8 +114,20 @@ typedef struct codeblock_t {
 #    error SMC reuse tracking must fit in one byte
 #endif
 
-/*Most guest instructions a block is compiled from.*/
+/*Most guest instructions a block is compiled from, but for one more behind an
+  STI (codegen_block_full()).*/
 #define MAX_INSTRUCTION_COUNT 50
+
+/*Whether a block of ins instructions and size bytes ends here. Interrupts are
+  taken as a block ends, and never before the instruction behind an STI has
+  run, so a block that is full at an STI takes that one too. Its size may pass
+  the limit by 7 bytes there, a prefixed STI: 15 more still fit the 128 bytes
+  of a block with byte masks.*/
+static inline int
+codegen_block_full(int ins, uint32_t size, uint32_t max_size, int behind_sti)
+{
+    return (ins >= (MAX_INSTRUCTION_COUNT + (behind_sti ? 1 : 0))) || (size >= (max_size + (behind_sti ? 8 : 0)));
+}
 
 extern codeblock_t *codeblock;
 
@@ -608,6 +620,7 @@ extern int codegen_in_recompile;
 
 void codegen_generate_reset(void);
 extern void codegen_fpu_sf_reset(void);
+extern void codegen_mmx_to_x87(struct ir_data_t *ir);
 
 int  codegen_get_instruction_uop(codeblock_t *block, uint32_t pc, int *first_instruction, int *TOP);
 void codegen_get_instruction_entered(int ins, int *fpu_entered, int *fpu_es_check, int *mmx_entered);

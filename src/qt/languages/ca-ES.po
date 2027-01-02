@@ -261,7 +261,7 @@ msgid "%1 (%L2 fields/s)"
 msgstr "%1 (%L2 camps/s)"
 
 msgid "%1 (%L2 MHz)"
-msgstr ""
+msgstr "%1 (%L2 MHz)"
 
 msgid "Images"
 msgstr "Imatges"
@@ -497,7 +497,7 @@ msgid "Sound Gain"
 msgstr "Guany de so"
 
 msgid "%1 dB"
-msgstr ""
+msgstr "%1 dB"
 
 msgid "New Image"
 msgstr "Nova imatge"
@@ -892,7 +892,7 @@ msgid "Floppy disk controller"
 msgstr "Controladora de disquets"
 
 msgid "U 8272 D C08 (4 and 8 MHz)"
-msgstr ""
+msgstr "U 8272 D C08 (4 i 8 MHz)"
 
 msgid "CD-ROM controller:"
 msgstr "Controladora de CD-ROM:"
@@ -952,7 +952,7 @@ msgid "Quaternary IDE controller"
 msgstr "Controlador IDE quaternari"
 
 msgid "80-conductor cable"
-msgstr ""
+msgstr "Cable de 80 conductors"
 
 msgid "Hard disk controllers"
 msgstr "Controladores de disc dur"
@@ -1023,7 +1023,7 @@ msgid "Onboard S3 86C928 (1 MB, An/U8W)"
 msgstr "S3 86C928 integrat (1 MB, An/U8W)"
 
 msgid "Onboard Cirrus Logic GD5430 window accelerator"
-msgstr ""
+msgstr "Window Accelerator Cirrus Logic GD5430 integrat"
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
 msgstr "Placa MPEG WSN-V (MELCO MBO-D, S3 Scenic/MX2)"
@@ -1077,6 +1077,12 @@ msgstr "Les imatges de sectors de 256 bytes només s'ofereixen en màquines PC-9
 
 msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
 msgstr "El PC-9801-27 utilitza sectors de 256 bytes per als discs durs SASI"
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nConvert this image to a %u MB SASI disk with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr "El PC-9801-27 no pot utilitzar directament aquesta disposició de disc.\n%s\n\nVoleu convertir aquesta imatge en un disc SASI de %u MB amb sectors de 256 bytes?\n%s\n\n86Box desarà la ruta de la còpia a la configuració de la VM i la farà servir per a totes les escriptures i els inicis futurs. L'original no es modificarà. Trieu No per deixar aquest disc desconnectat."
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nUse the existing %u MB SASI copy with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr "El PC-9801-27 no pot utilitzar directament aquesta disposició de disc.\n%s\n\nVoleu utilitzar la còpia SASI existent de %u MB amb sectors de 256 bytes?\n%s\n\n86Box desarà la ruta de la còpia a la configuració de la VM i la farà servir per a totes les escriptures i els inicis futurs. L'original no es modificarà. Trieu No per deixar aquest disc desconnectat."
 
 msgid "Image creation on this interface uses 512-byte sectors"
 msgstr "La creació d'imatges en aquesta interfície utilitza sectors de 512 bytes"
@@ -1270,16 +1276,16 @@ msgid "Tape images"
 msgstr "Imatges de cinta"
 
 msgid "Drive model"
-msgstr ""
+msgstr "Model d'unitat"
 
 msgid "Cartridge image"
-msgstr ""
+msgstr "Imatge de cartutx"
 
 msgid "Cartridge capacity"
-msgstr ""
+msgstr "Capacitat del cartutx"
 
 msgid "Write protect"
-msgstr ""
+msgstr "Protecció contra escriptura"
 
 msgid "Image %1"
 msgstr "Imatge %1"
@@ -1960,10 +1966,10 @@ msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
 msgid "CPU mode"
-msgstr ""
+msgstr "Mode de CPU"
 
 msgid "V (V30-8 MHz equivalent)"
-msgstr ""
+msgstr "V (equivalent a V30-8 MHz)"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Interfície SASI NEC PC-9801-27"
@@ -2035,7 +2041,7 @@ msgid "Sound BIOS at CC000H (SW2)"
 msgstr "BIOS de so a CC000H (SW2)"
 
 msgid "CD audio cabled to line-in"
-msgstr ""
+msgstr "Àudio de CD connectat per cable a l'entrada de línia"
 
 msgid "Port base"
 msgstr "Base de ports"
@@ -2044,34 +2050,34 @@ msgid "Interrupt level"
 msgstr "Nivell d'interrupció"
 
 msgid "I/O address jumper value (2C2)"
-msgstr ""
+msgstr "Valor del pont de l'adreça d'E/S (2C2)"
 
 msgid "Interrupt level (1L1)"
-msgstr ""
+msgstr "Nivell d'interrupció (1L1)"
 
 msgid "16-foot stop"
-msgstr ""
+msgstr "Registre de 16 peus"
 
 msgid "8-foot stop"
-msgstr ""
+msgstr "Registre de 8 peus"
 
 msgid "4-foot stop"
-msgstr ""
+msgstr "Registre de 4 peus"
 
 msgid "2-foot stop"
-msgstr ""
+msgstr "Registre de 2 peus"
 
 msgid "Channels 1–2 left trim"
-msgstr ""
+msgstr "Ajust esquerre dels canals 1–2"
 
 msgid "Channels 1–2 right trim"
-msgstr ""
+msgstr "Ajust dret dels canals 1–2"
 
 msgid "Use onboard mono speaker"
-msgstr ""
+msgstr "Utilitza l'altaveu mono integrat"
 
 msgid "Onboard speaker volume"
-msgstr ""
+msgstr "Volum de l'altaveu integrat"
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8 capçals)"
@@ -2122,28 +2128,28 @@ msgid "Car&tridge %1: %2"
 msgstr "Car&tutx %1: %2"
 
 msgid "Cartridge %1 (%2): %3"
-msgstr ""
+msgstr "Cartutx %1 (%2): %3"
 
 msgid "Car&tridge %1 (%2): %3"
-msgstr ""
+msgstr "Car&tutx %1 (%2): %3"
 
 msgid "Cartridge images"
 msgstr "Imatges de cartutx"
 
 msgid "Select cartridge image"
-msgstr ""
+msgstr "Selecciona la imatge de cartutx"
 
 msgid "Hard Disk ROM"
-msgstr ""
+msgstr "ROM del disc dur"
 
 msgid "Video Titler ROM"
-msgstr ""
+msgstr "ROM del titulador de vídeo"
 
 msgid "Unable to load cartridge"
-msgstr ""
+msgstr "No s'ha pogut carregar el cartutx"
 
 msgid "The cartridge image could not be loaded. Check the file format, ROM checksum, or the matching ROM files are in the same folder."
-msgstr ""
+msgstr "No s'ha pogut carregar la imatge del cartutx. Comproveu el format del fitxer, la suma de verificació de la ROM o que els fitxers ROM corresponents siguin a la mateixa carpeta."
 
 msgid "Resume execution"
 msgstr "Reprendre la execució"
@@ -3255,10 +3261,10 @@ msgid "GiB"
 msgstr "GiB"
 
 msgid "%1 KiB"
-msgstr ""
+msgstr "%1 KiB"
 
 msgid "%1 MiB"
-msgstr ""
+msgstr "%1 MiB"
 
 msgid "Adapter 1"
 msgstr "Adaptador 1"
@@ -3417,7 +3423,7 @@ msgid "BIOS Revision"
 msgstr "Revisió de la BIOS"
 
 msgid "Tekram DC-390F BIOS 3.23 (incl. 0 sec delay option)"
-msgstr ""
+msgstr "BIOS Tekram DC-390F 3.23 (incl. opció de retard de 0 s)"
 
 msgid "BIOS Version"
 msgstr "Versió de la BIOS"
@@ -3903,7 +3909,7 @@ msgid "Receive MIDI input"
 msgstr "Rebre entrada MIDI"
 
 msgid "Add loopback noise for diagnostics"
-msgstr ""
+msgstr "Afegeix soroll de loopback per a diagnòstic"
 
 msgid "Low DMA"
 msgstr "DMA baix"
@@ -3996,13 +4002,13 @@ msgid "Memory size"
 msgstr "Mida de memòria"
 
 msgid "Delay memory size"
-msgstr ""
+msgstr "Mida de la memòria de retard"
 
 msgid "64K x 4 (16K words)"
-msgstr ""
+msgstr "64K x 4 (16K paraules)"
 
 msgid "256K x 4 (64K words)"
-msgstr ""
+msgstr "256K x 4 (64K paraules)"
 
 msgid "EMU8000 Address"
 msgstr "Adreça del EMU8000"
@@ -4023,10 +4029,10 @@ msgid "Display type"
 msgstr "Tipus de pantalla"
 
 msgid "Composite (TV)"
-msgstr ""
+msgstr "Compost (TV)"
 
 msgid "RGB (Monitor)"
-msgstr ""
+msgstr "RGB (monitor)"
 
 msgid "Composite type"
 msgstr "Tipus de pantalla composta"
@@ -4047,22 +4053,22 @@ msgid "Monitor type"
 msgstr "Tipus de monitor"
 
 msgid "Full Page Pivot (48 kHz)"
-msgstr ""
+msgstr "Pivot de pàgina completa (48 kHz)"
 
 msgid "PrecisionColor Pivot (Multi-frequency)"
-msgstr ""
+msgstr "PrecisionColor Pivot (multifreqüència)"
 
 msgid "Landscape-only (Multi-frequency)"
-msgstr ""
+msgstr "Només apaïsat (multifreqüència)"
 
 msgid "Pivot orientation"
-msgstr ""
+msgstr "Orientació del pivot"
 
 msgid "Landscape"
-msgstr ""
+msgstr "Apaïsat"
 
 msgid "Portrait"
-msgstr ""
+msgstr "Vertical"
 
 msgid "Character set"
 msgstr "Conjunt de caràcters"
@@ -5235,7 +5241,7 @@ msgid "Gothic font"
 msgstr "Tipus de lletra Gothic"
 
 msgid "Font files"
-msgstr ""
+msgstr "Fitxers de tipus de lletra"
 
 msgid "ESC/P (Japanese)"
 msgstr "ESC/P (japonès)"
@@ -6692,10 +6698,10 @@ msgid "Disable APIC"
 msgstr "Desactiva l'APIC"
 
 msgid "Expose BIOS MP tables"
-msgstr ""
+msgstr "Exposa les taules MP de la BIOS"
 
 msgid "Enable uniprocessor APIC probe mode"
-msgstr ""
+msgstr "Activa el mode de sondeig APIC d'uniprocessador"
 
 msgid "Base memory"
 msgstr "Memòria base"
@@ -6707,31 +6713,31 @@ msgid "Clock 2"
 msgstr "Rellotge 2"
 
 msgid "Oscillator crystal"
-msgstr ""
+msgstr "Cristall oscil·lador"
 
 msgid "16 MHz (stock)"
-msgstr ""
+msgstr "16 MHz (d'origen)"
 
 msgid "20 MHz (stock)"
-msgstr ""
+msgstr "20 MHz (d'origen)"
 
 msgid "Custom/modified"
-msgstr ""
+msgstr "Personalitzat/modificat"
 
 msgid "Drive busy time after a command"
-msgstr ""
+msgstr "Temps d'ocupació de la unitat després d'una ordre"
 
 msgid "Instant (not faithful)"
-msgstr ""
+msgstr "Instantani (no fidel)"
 
 msgid "750 ms (measured)"
-msgstr ""
+msgstr "750 ms (mesurat)"
 
 msgid "Drive settle time after SRST"
-msgstr ""
+msgstr "Temps d'estabilització de la unitat després d'SRST"
 
 msgid "2.5 s (measured)"
-msgstr ""
+msgstr "2,5 s (mesurat)"
 
 msgid "Chain address"
 msgstr "Adreça de cadena"
@@ -6749,10 +6755,10 @@ msgid "Unit 3"
 msgstr "Unitat 3"
 
 msgid "Unit 7"
-msgstr ""
+msgstr "Unitat 7"
 
 msgid "7Fh (PC Convertible default)"
-msgstr ""
+msgstr "7Fh (valor per defecte del PC Convertible)"
 
 msgid "Power-off delay (ms)"
 msgstr "Retard d'apagada (ms)"
@@ -6812,7 +6818,7 @@ msgid "DMA 2 (Fixed IRQ 6)"
 msgstr "DMA 2 (IRQ 6 fix)"
 
 msgid "Enable Autoboot"
-msgstr ""
+msgstr "Activa l'arrencada automàtica"
 
 msgid "1.2MB Spindle Speed"
 msgstr "Velocitat de rotació de 1.2MB"
@@ -7259,10 +7265,10 @@ msgid "B (Font 24)"
 msgstr "B (Font 24)"
 
 msgid "Async adapter (COM1)"
-msgstr ""
+msgstr "Adaptador asíncron (COM1)"
 
 msgid "Async adapter (COM2)"
-msgstr ""
+msgstr "Adaptador asíncron (COM2)"
 
 msgid "EISA slot"
 msgstr "Ranura EISA"
@@ -7343,16 +7349,16 @@ msgid "Enable SCSI BIOS"
 msgstr "Activa la BIOS SCSI"
 
 msgid "AHA-274xT (twin channel)"
-msgstr ""
+msgstr "AHA-274xT (doble canal)"
 
 msgid "AHA-2744W (Wide, differential)"
-msgstr ""
+msgstr "AHA-2744W (Wide, diferencial)"
 
 msgid "AHA-3950U2B (Channel B Narrow SE)"
-msgstr ""
+msgstr "AHA-3950U2B (canal B Narrow SE)"
 
 msgid "AHA-3950U2D (Dual Wide LVD)"
-msgstr ""
+msgstr "AHA-3950U2D (Dual Wide LVD)"
 
 msgid "Daughter card address"
 msgstr "Adreça de la targeta filla"
@@ -7385,16 +7391,16 @@ msgid "Mix rear channels into the stereo output"
 msgstr "Barreja els canals posteriors a la sortida estèreo"
 
 msgid "CD audio input level"
-msgstr ""
+msgstr "Nivell d'entrada d'àudio de CD"
 
 msgid "Game port"
 msgstr "Port de jocs"
 
 msgid "Port 1 Address"
-msgstr ""
+msgstr "Adreça del port 1"
 
 msgid "Port 2 Address"
-msgstr ""
+msgstr "Adreça del port 2"
 
 msgid "DSP (system sounds and recording)"
 msgstr ""
@@ -7667,10 +7673,10 @@ msgid "Video input decoder"
 msgstr "Descodificador d'entrada de vídeo"
 
 msgid "Graphics card and timing"
-msgstr ""
+msgstr "Targeta gràfica i temporització"
 
 msgid "Enable RISC dynamic recompiler"
-msgstr ""
+msgstr "Activa el recompilador dinàmic RISC"
 
 msgid "Model shared VRAM timing"
 msgstr "Modela la temporització de VRAM compartida"
@@ -7679,28 +7685,28 @@ msgid "Model native RISC cache timing"
 msgstr "Modela la temporització de la memòria cau RISC nativa"
 
 msgid "Mathematical perspective correction"
-msgstr ""
+msgstr "Correcció matemàtica de la perspectiva"
 
 msgid "Allow unaligned DMA data addresses"
-msgstr ""
+msgstr "Permet adreces de dades DMA no alineades"
 
 msgid "Keep DMA enabled across card soft reset"
 msgstr "Mantén el DMA activat durant el reinici suau de la targeta"
 
 msgid "Accept legacy zero DMA list terminator"
-msgstr ""
+msgstr "Accepta el terminador zero heretat de la llista DMA"
 
 msgid "Allow STEP Z clear in triangle mode"
-msgstr ""
+msgstr "Permet esborrar STEP Z en mode triangle"
 
 msgid "Allow unaligned native control register access"
-msgstr ""
+msgstr "Permet l'accés no alineat als registres de control natius"
 
 msgid "Allow packed RGB palette reads"
 msgstr "Permet lectures de paleta RGB empaquetada"
 
 msgid "Allow one depth step in read-only multiplicative passes"
-msgstr ""
+msgstr "Permet un pas de profunditat en passades multiplicatives de només lectura"
 
 msgid "Enable VPX 3225D video pixel decoder"
 msgstr "Activa el descodificador de píxels de vídeo VPX 3225D"
@@ -7766,16 +7772,16 @@ msgid "Channel 3 (COM3) bit rate (bps)"
 msgstr "Velocitat de bits del canal 3 (COM3) (bps)"
 
 msgid "PC-98 Window Accelerator Board"
-msgstr "Placa acceleradora de finestres PC-98"
+msgstr "Placa Window Accelerator PC-98"
 
 msgid "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
-msgstr "[C-BUS] Placa acceleradora de finestres NEC B (PC-9801-85, S3 86c928)"
+msgstr "[C-BUS] Placa Window Accelerator NEC B (PC-9801-85, S3 86c928)"
 
 msgid "[C-BUS] NEC Window Accelerator Board B3 (PC-9801-96, Cirrus Logic GD5428)"
-msgstr "[C-BUS] Placa acceleradora de finestres NEC B3 (PC-9801-96, Cirrus Logic GD5428)"
+msgstr "[C-BUS] Placa Window Accelerator NEC B3 (PC-9801-96, Cirrus Logic GD5428)"
 
 msgid "[MATE Local] NEC Window Accelerator Board A2 (PC-9821A-E11, Matrox MGA-II)"
-msgstr "[MATE Local] Placa acceleradora de finestres NEC A2 (PC-9821A-E11, Matrox MGA-II)"
+msgstr "[MATE Local] Placa Window Accelerator NEC A2 (PC-9821A-E11, Matrox MGA-II)"
 
 msgid "B3 VRAM window address (SW1-1, SW1-2)"
 msgstr "Adreça de la finestra de VRAM del B3 (SW1-1, SW1-2)"
@@ -8087,22 +8093,28 @@ msgid "SCSI IRQ"
 msgstr "IRQ SCSI"
 
 msgid "Drive type"
-msgstr ""
+msgstr "Tipus d'unitat"
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
-msgstr ""
+msgstr "No s'ha pogut connectar el disc SASI %u:\n%s\n\nEl Mindset necessita una imatge amb sectors de 512 bytes."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
-msgstr ""
+msgstr "No s'ha pogut connectar el disc SASI %u:\n%s\n\nLa configuració del tipus d'unitat seleccionada no és vàlida. El disc no s'ha instal·lat."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
-msgstr ""
+msgstr "No s'ha pogut connectar el disc SASI %u:\n%s\n\nTotes les unitats comparteixen els mateixos ponts, de manera que han de coincidir amb la mateixa geometria de cartutx. Aquest disc coincideix amb %u/%u/%u, però %s coincideix amb %u/%u/%u. No s'ha instal·lat cap unitat."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
-msgstr ""
+msgstr "No s'ha pogut connectar el disc SASI %u:\n%s\n\nLa geometria configurada %u/%u/%u no coincideix amb la configuració del tipus d'unitat (%u/%u/%u). El disc no s'ha instal·lat."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
-msgstr ""
+msgstr "No s'ha pogut connectar el disc SASI %u:\n%s\n\nLa geometria configurada %u/%u/%u no coincideix amb cap tipus d'unitat compatible. El disc no s'ha instal·lat."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
-msgstr ""
+msgstr "No s'ha pogut connectar el disc SASI %u:\n%s\n\nLa geometria configurada %u/%u/%u no coincideix amb el tipus d'unitat %u (%u/%u/%u). El disc no s'ha instal·lat."
+
+msgid "Tuner"
+msgstr "Sintonitzador"
+
+msgid "Targets disconnect before data"
+msgstr "Els dispositius de destinació es desconnecten abans de les dades"

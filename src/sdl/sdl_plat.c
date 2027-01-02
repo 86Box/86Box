@@ -214,6 +214,10 @@ plat_get_string(int i)
             return "%s was not connected: every USB port of this machine is in use.";
         case STRING_USB_NO_CONTROLLER:
             return "%s was not connected: this machine has no USB controller that can take devices.";
+        case STRING_PC98_SASI_CONFIRM_IMPORT:
+            return "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nConvert this image to a %u MB SASI disk with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected.";
+        case STRING_PC98_SASI_CONFIRM_REUSE:
+            return "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nUse the existing %u MB SASI copy with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected.";
         case STRING_MINDSET_HDC_SECTOR_SIZE:
             return "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors.";
         case STRING_MINDSET_HDC_TYPE_INVALID:

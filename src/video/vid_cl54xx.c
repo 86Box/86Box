@@ -451,6 +451,7 @@ typedef struct gd54xx_t {
     uint16_t                vpx_snow_bar_y;
     pc_timer_t              vport_timer;
     bool                    vport_timer_registered;
+    pc_timer_t              blt_timer; /* runs while the blitter is busy */
     bool                    vport_vref;
     bool                    vport_field_id;
     bool                    vport_irq_status;
@@ -1624,6 +1625,14 @@ gd54xx_has_transp(svga_t *svga, int mask)
         return 1; /* 5426 and 5428 have both. */
     else
         return 0; /* The rest have neither. */
+}
+
+/* The time the blitter takes is only known for the GD5426, '28 and '29. */
+static int
+gd54xx_has_blt_timing(svga_t *svga)
+{
+    return (svga->crtc[0x27] == CIRRUS_ID_CLGD5426) || (svga->crtc[0x27] == CIRRUS_ID_CLGD5428) ||
+           (svga->crtc[0x27] == CIRRUS_ID_CLGD5429);
 }
 
 /* Returns 1 if the card is a 5434, 5436/46, or 5480. */
@@ -3667,6 +3676,106 @@ gd54xx_mem_sys_dest_read(gd54xx_t *gd54xx, uint8_t ap)
     return ret;
 }
 
+/* Blitter timing. A page mode cycle of the display memory is 2 MCLK (CL-GD542X
+   TRM, tPC). The rest was measured on a CL-GD5428 with 1 MB on a 32-bit bus:
+   moving to another row costs about 10 MCLK, turning a read into a write of the
+   same row about 8, and data moves in groups of four dwords. */
+#define BLT_PAGE_CYCLE 2
+#define BLT_ROW_CHANGE 10
+#define BLT_TURNAROUND 8
+#define BLT_GROUP      4
+
+/* How much longer the blitter takes because of the display's own fetches. */
+static double
+gd54xx_blt_contention(gd54xx_t *gd54xx, double mclk)
+{
+    const svga_t *svga = &gd54xx->svga;
+    const double  line = (double) (svga->dispontime + svga->dispofftime) / 4294967296.0 / cpuclock;
+    double        used;
+
+    if ((svga->seqregs[1] & 0x20) || (svga->vtotal <= 0) || (line <= 0.0))
+        return 1.0;
+
+    /* A page mode cycle for each dword, and a row change for each FIFO fill of
+       about 16 dwords. */
+    used = (svga->hdisp * ((svga->bpp > 8) ? ((svga->bpp + 7) >> 3) : 1) / 4.0) *
+           (BLT_PAGE_CYCLE + (BLT_ROW_CHANGE / 16.0));
+    used = (used * svga->dispend) / (svga->vtotal * line * mclk);
+
+    return 1.0 / (1.0 - ((used > 0.75) ? 0.75 : used));
+}
+
+static double
+gd54xx_blt_mclk(const gd54xx_t *gd54xx)
+{
+    const int sel = gd54xx->svga.seqregs[0x1f] & 0x3f;
+
+    return (14318184.0 * (sel ? sel : 0x1c)) / 8.0;
+}
+
+/* The time of a blit within display memory, in us. */
+static double
+gd54xx_blt_time(gd54xx_t *gd54xx)
+{
+    const double mclk   = gd54xx_blt_mclk(gd54xx);
+    const int    dwords = (gd54xx->blt.width + 4) >> 2;
+    const int    groups = (dwords + BLT_GROUP - 1) / BLT_GROUP;
+    int          clocks = dwords * BLT_PAGE_CYCLE; /* writing the destination */
+
+    if (gd54xx->blt.mode & CIRRUS_BLTMODE_PATTERNCOPY)
+        clocks += BLT_ROW_CHANGE;
+    else if (gd54xx->blt.mode & CIRRUS_BLTMODE_COLOREXPAND) {
+        /* A dword of source is 32 pixels. */
+        const int sources = ((gd54xx->blt.width / gd54xx->blt.pixel_width) >> 5) + 1;
+
+        clocks += sources * (BLT_PAGE_CYCLE + (2 * BLT_ROW_CHANGE));
+    } else
+        clocks += (dwords * BLT_PAGE_CYCLE) + (groups * 2 * BLT_ROW_CHANGE);
+
+    switch (gd54xx->blt.rop) {
+        case 0x00: /* 0 */
+        case 0x0d: /* source */
+        case 0x0e: /* 1 */
+        case 0xd0: /* inverted source */
+            break;
+        default: /* the destination is read too */
+            clocks += (dwords * BLT_PAGE_CYCLE) + (groups * BLT_TURNAROUND);
+            break;
+    }
+
+    return ((double) clocks * (gd54xx->blt.height + 1) * gd54xx_blt_contention(gd54xx, mclk) * 1000000.0) / mclk;
+}
+
+static void
+gd54xx_blt_done(void *priv)
+{
+    gd54xx_t *gd54xx = (gd54xx_t *) priv;
+
+    gd54xx->blt.status &= ~CIRRUS_BLT_BUSY;
+}
+
+/* The CPU cycles of writing a dword of source data to the blitter: that of the
+   bus, or that of the blitter drawing the previous one if it takes longer. */
+static int
+gd54xx_blt_host_cycles(gd54xx_t *gd54xx)
+{
+    svga_t *svga = &gd54xx->svga;
+    int     bus  = video_timing_get(&svga->timing)->write_l;
+
+    if (gd54xx_has_blt_timing(svga) && (gd54xx->blt.mode & CIRRUS_BLTMODE_COLOREXPAND)) {
+        const double mclk   = gd54xx_blt_mclk(gd54xx);
+        const int    pixels = MIN(32, (gd54xx->blt.width / gd54xx->blt.pixel_width) + 1);
+        const int    clocks = (((pixels * gd54xx->blt.pixel_width) >> 2) * BLT_PAGE_CYCLE) +
+                              BLT_ROW_CHANGE + BLT_TURNAROUND;
+        const int    draw   = (int) ((clocks * gd54xx_blt_contention(gd54xx, mclk) * cpuclock) / mclk);
+
+        if (draw > bus)
+            return draw;
+    }
+
+    return bus;
+}
+
 static void
 gd54xx_mem_sys_src_write(gd54xx_t *gd54xx, uint8_t val, uint8_t ap)
 {
@@ -3677,6 +3786,8 @@ gd54xx_mem_sys_src_write(gd54xx_t *gd54xx, uint8_t val, uint8_t ap)
     gd54xx->blt.sys_cnt = (gd54xx->blt.sys_cnt + 1) & 3;
 
     if (gd54xx->blt.sys_cnt == 0) {
+        cycles -= gd54xx_blt_host_cycles(gd54xx);
+
         if ((gd54xx->blt.mode & CIRRUS_BLTMODE_COLOREXPAND) &&
             !(gd54xx->blt.modeext & CIRRUS_BLTMODEEXT_DWORDGRANULARITY)) {
             for (uint8_t i = 0; i < 32; i += 8)
@@ -4792,12 +4903,23 @@ gd543x_mmio_write(uint32_t addr, uint8_t val, void *priv)
                 old                = gd54xx->blt.status;
                 /* The progress bit is read-only. */
                 gd54xx->blt.status = val & ~CIRRUS_BLT_PROGRESS;
+                if (timer_is_on(&gd54xx->blt_timer))
+                    gd54xx->blt.status |= CIRRUS_BLT_BUSY;
                 gd543x_recalc_mapping(gd54xx);
-                if (!(old & CIRRUS_BLT_RESET) && (gd54xx->blt.status & CIRRUS_BLT_RESET))
+                if (!(old & CIRRUS_BLT_RESET) && (gd54xx->blt.status & CIRRUS_BLT_RESET)) {
+                    timer_disable(&gd54xx->blt_timer);
                     gd54xx_reset_blit(gd54xx);
-                else if (!(old & CIRRUS_BLT_START) && (gd54xx->blt.status & CIRRUS_BLT_START)) {
+                } else if (!(old & CIRRUS_BLT_START) && (gd54xx->blt.status & CIRRUS_BLT_START)) {
                     gd54xx->blt.status |= CIRRUS_BLT_BUSY;
                     gd54xx_start_blit(0, 0xffffffff, gd54xx, svga);
+                    /* The blit is drawn at once, but stays busy for as long as it takes. */
+                    if (gd54xx_has_blt_timing(svga) &&
+                        !(gd54xx->blt.mode & (CIRRUS_BLTMODE_MEMSYSSRC | CIRRUS_BLTMODE_MEMSYSDEST))) {
+                        double left = timer_is_on(&gd54xx->blt_timer) ? timer_get_remaining_us(&gd54xx->blt_timer) : 0.0;
+
+                        gd54xx->blt.status |= CIRRUS_BLT_BUSY;
+                        timer_on_auto(&gd54xx->blt_timer, left + gd54xx_blt_time(gd54xx));
+                    }
                 }
                 break;
 
@@ -6408,6 +6530,9 @@ gd54xx_reset(void *priv)
     gd54xx->pci_regs[0x32] = 0x0c;
     gd54xx->pci_regs[0x33] = 0x00;
 
+    timer_disable(&gd54xx->blt_timer);
+    gd54xx->blt.status &= ~CIRRUS_BLT_BUSY;
+
     svga->crtc[0x27] = gd54xx->id;
 
     svga->seqregs[6] = 0x0f;
@@ -6808,6 +6933,8 @@ gd54xx_init(const device_t *info)
     gd54xx->pci_regs[0x30] = 0x00;
     gd54xx->pci_regs[0x32] = 0x0c;
     gd54xx->pci_regs[0x33] = 0x00;
+
+    timer_add(&gd54xx->blt_timer, gd54xx_blt_done, gd54xx, 0);
 
     svga->crtc[0x27] = id;
 
@@ -7612,6 +7739,7 @@ gd54xx_close(void *priv)
 {
     gd54xx_t *gd54xx = (gd54xx_t *) priv;
 
+    timer_disable(&gd54xx->blt_timer);
     if (gd54xx->vport_timer_registered)
         timer_disable(&gd54xx->vport_timer);
     if (gd54xx->tuner) {

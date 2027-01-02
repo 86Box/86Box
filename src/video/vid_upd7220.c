@@ -314,10 +314,17 @@ figs_defaults(upd7220_t *g)
 }
 
 static void
+load_line_pattern(upd7220_t *g)
+{
+    g->pattern = (uint16_t) (g->ra[8] | ((uint16_t) g->ra[9] << 8));
+}
+
+static void
 reset_figs(upd7220_t *g)
 {
     figs_defaults(g);
-    g->pattern = (uint16_t) (g->ra[8] | ((uint16_t) g->ra[9] << 8));
+    if (g->model == upd72020)
+        load_line_pattern(g);
 }
 
 /* A programmed zero selects the full range of a vertical counter. */
@@ -339,8 +346,10 @@ timing_byte(upd7220_t *g, unsigned p, uint8_t data)
             break;
         case 2:
             g->aw = (data & 0xfe) + 2;
-            /* V200: 25h/26h/27h give three distinct RDAT strides. */
-            g->pitch = (g->pitch & 0x100) | (g->model == upd72020 ? data : g->aw & 0xff);
+            /* SYNC/RESET P2 and PITCH share the low-byte load on the 7220/A
+             * (control ROM 18h and 0Fh). Only the display width is biased.
+             * V200: 25h/26h/27h give three distinct RDAT strides. */
+            g->pitch = (g->pitch & 0x100) | data;
             break;
         case 3:
             g->hs = (data & 0x1f) + 1;
@@ -517,13 +526,17 @@ next_pixel(upd7220_t *g, unsigned direction)
     step_dot(g, direction, effective_pitch(g, true));
 }
 
-/* PC-9821V200, RDAT98 1.8 pages 1 and B: on the 72020 both PIO
+/* After a word or byte of WDAT or RDAT. In graphics mode the mask turns by a
+ * dot, and the address moves only when the mask leaves the word, in both
+ * directions (measured on an EC 1834 and on a PC-9821V200; the uPD7220A is
+ * assumed to do the same).
+ * PC-9821V200, RDAT98 1.8 pages 1 and B: on the 72020 both PIO
  * directions use the drawing pitch, even for a whole-word step. */
 static void
-step_pio(upd7220_t *g, bool read)
+step_pio(upd7220_t *g)
 {
     const bool     enhanced = g->model == upd72020;
-    const bool     dots     = enhanced ? bitmap_drawing(g) : read && (g->mode & 0x22) == 2;
+    const bool     dots     = enhanced ? bitmap_drawing(g) : (g->mode & 0x22) == 2;
     const uint16_t pitch    = effective_pitch(g, enhanced);
 
     if (dots && !g->wg)
@@ -812,11 +825,12 @@ figure_step(upd7220_t *g)
 {
     uint32_t i = g->work_index;
     if (g->work_kind == WORK_WDAT) {
-        /* On the 72020 the byte selection positions the input data.
-         * The entire execution mask still participates in the write. */
-        unsigned type = g->model == upd72020 ? 0 : g->transfer_type;
-        write_vram_op(g, type, g->bitmap_mod, g->work_data, g->mask);
-        step_pio(g, false);
+        /* The byte selection only positions the input data. "The unspecified
+         * byte is treated as all zeros" (uPD7220 data sheet, WDAT), and the
+         * entire execution mask still participates in the write (seen on a
+         * PC-9821V200, and on an EC 1834 in all three modes). */
+        write_vram_op(g, 0, g->bitmap_mod, g->work_data, g->mask);
+        step_pio(g);
         if (++g->work_index > g->figs.dc)
             finish_work(g);
         return;
@@ -949,18 +963,14 @@ start_figure(upd7220_t *g, unsigned kind)
 }
 
 static void
-start_write_transfer(upd7220_t *g, unsigned type, uint16_t data)
+start_write_transfer(upd7220_t *g, uint16_t data)
 {
-    /* In bitmap mode bit 0 fills the selected lane unless the 7220A
-     * CURS write gate enables raw bitmap data. */
-    if (bitmap_drawing(g) && !g->wg) {
-        if (g->model == upd72020)
-            data = (data & 1) ? 0xffff : 0;
-        else
-            data = (data & (type == 3 ? 0x100 : 1)) ? transfer_mask(type, 0xffff) : 0;
-    }
-    g->transfer_type = (uint8_t) type;
-    g->work_data     = data;
+    /* In graphics mode expand bit 0 of the positioned word over the mask,
+     * so a high byte acts as 0. The 7220A CURS write gate permits raw data. */
+    if (bitmap_drawing(g) && !g->wg)
+        data = (data & 1) ? 0xffff : 0;
+
+    g->work_data = data;
     start_figure(g, WORK_WDAT);
 }
 
@@ -980,7 +990,7 @@ finish_rdat_read(upd7220_t *g)
 {
     /* CURD sees the step after the last read too. */
     g->transfer_words_left--;
-    step_pio(g, true);
+    step_pio(g);
 }
 
 static void
@@ -1018,9 +1028,10 @@ slave_sync(upd7220_t *g)
 static void
 reset_command(upd7220_t *g, uint8_t cr)
 {
-    /* RESET3 enables the display on the uPD7220A (manual appendix E). */
+    /* RESET ignores DB0 on the 7220. On the 7220A, DB0 inhibits
+     * resync and only RESET3 enables the display (manual appendix E). */
     g->de     = (cr == CMD_RESET3);
-    g->resync = (cr == CMD_RESET);
+    g->resync = (g->model == upd7220) || !(cr & 1);
     if (g->resync && !g->master && (g->wmask_control & WMASK_TM))
         slave_sync(g);
     /* On the V200 an idle RESET retains both CURD registers. */
@@ -1164,6 +1175,10 @@ begin_command(upd7220_t *g, uint8_t cr)
         return;
     }
     if (cr == CMD_FIGD) {
+        /* The 7220/7220A control ROM selects RA8 at 59h, then loads
+         * PTNL at 4Ch and PTNH at 6Bh before starting the figure. */
+        if (g->model != upd72020)
+            load_line_pattern(g);
         draw_figure(g);
         g->command_active = 0;
         return;
@@ -1295,8 +1310,9 @@ accept_param(upd7220_t *g, uint8_t data)
     if ((cr & 0xf0) == CMD_PRAM) {
         g->ra[g->ra_addr] = data;
         g->ra_addr        = (g->ra_addr + 1) & 15;
+        if (g->model == upd72020)
+            load_line_pattern(g);
         /* PRAM accepts a stream. A new command terminates it. */
-        g->pattern = (uint16_t) (g->ra[8] | ((uint16_t) g->ra[9] << 8));
         return;
     }
     if (cr == CMD_PITCH) {
@@ -1364,7 +1380,7 @@ accept_param(upd7220_t *g, uint8_t data)
             else
                 g->pattern = w;
 
-            start_write_transfer(g, type, w);
+            start_write_transfer(g, w);
             /* Hardware keeps WDAT selected; another datum may follow. */
             g->param_ptr = 0;
         }
@@ -1447,7 +1463,7 @@ upd7220_set_microcode(upd7220_t *g, const uint8_t *rom, size_t size)
 {
     if ((g->model != upd7220 && g->model != upd7220a) || g->busy_clocks ||
         g->command_active || g->work_kind || g->fifo_count || g->read_ready ||
-        g->transfer_words_left || (g->sr & UPD7220_SR_DMA))
+        g->read_clocks || g->seq.roa || g->transfer_words_left || (g->sr & UPD7220_SR_DMA))
         return false;
 
     if (!rom && !size) {
@@ -1561,10 +1577,7 @@ micro_write(upd7220_t *g, unsigned reg, uint8_t data)
                 g->timing_changed(g->opaque);
             break;
         }
-        case 0x43:
-            g->ra[g->ra_addr & 15] = data;
-            g->pattern = g->ra[8] | ((uint16_t) g->ra[9] << 8);
-            break;
+        case 0x43: g->ra[g->ra_addr & 15] = data; break;
         case 0x45: g->ra_addr = data & 15; break;
         case 0x47: /* DB -> ROA overrides the normal next address. */
             u->roa = ((data & 63) << 1) | ((data >> 6) & 1);
@@ -1657,7 +1670,7 @@ micro_draw(upd7220_t *g)
     upd7220_sequencer_t *u = &g->seq;
     if (u->lanes) {
         /* The ROM can reach the same write loop through several aliases. */
-        start_write_transfer(g, u->lanes == 3 ? 0 : u->lanes + 1, g->pattern);
+        start_write_transfer(g, g->pattern);
         u->lanes = 0;
     } else if (!u->roa)
         draw_figure(g);

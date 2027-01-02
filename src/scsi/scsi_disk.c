@@ -82,8 +82,11 @@ const uint8_t scsi_disk_command_flags[0x100] = {
 uint64_t scsi_disk_mode_sense_page_flags = (GPMODEP_FORMAT_DEVICE_PAGE | GPMODEP_RIGID_DISK_PAGE |
                                             GPMODEP_UNK_VENDOR_PAGE | GPMODEP_ALL_PAGES);
 
+/* Page 1 has the 6-byte form that the NEC BIOSes expect. SCSI-2 (8.3.3)
+   allows a page shorter than its full length if no field is cut. */
 static const mode_sense_pages_t scsi_disk_mode_sense_pages_default = {
-    { [0x03] = { GPMODE_FORMAT_DEVICE_PAGE,           0x16, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01,
+    { [0x01] = { GPMODE_R_W_ERROR_PAGE,               0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 },
+      [0x03] = { GPMODE_FORMAT_DEVICE_PAGE,           0x16, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01,
                  0x00,                                0x01, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00,
                  0x00,                                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 },
       [0x04] = { GPMODE_RIGID_DISK_PAGE,              0x16, 0x00, 0x10, 0x00, 0x40, 0x00, 0x00,
@@ -95,7 +98,8 @@ static const mode_sense_pages_t scsi_disk_mode_sense_pages_default = {
 };
 
 static const mode_sense_pages_t scsi_disk_mode_sense_pages_changeable = {
-    { [0x03] = { GPMODE_FORMAT_DEVICE_PAGE,           0x16, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    { [0x01] = { GPMODE_R_W_ERROR_PAGE,               0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 },
+      [0x03] = { GPMODE_FORMAT_DEVICE_PAGE,           0x16, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                  0x00,                                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                  0x00,                                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 },
       [0x04] = { GPMODE_RIGID_DISK_PAGE,              0x16, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -236,6 +240,15 @@ scsi_disk_mode_sense_save(const scsi_disk_t *dev)
     }
 }
 
+/* The NEC BIOSes read the geometry at fixed offsets in the reply for all
+   pages, where page 1 comes before page 3. The PC-9801-92 BIOS checks for
+   pages 1, 3 and 4 there, and otherwise assumes 8 heads and 32 sectors. */
+static uint64_t
+scsi_disk_mode_pages(const scsi_disk_t *dev)
+{
+    return scsi_disk_mode_sense_page_flags | (dev->is_nec ? GPMODEP_R_W_ERROR_PAGE : 0);
+}
+
 /* SCSI Mode Sense 6/10 */
 uint8_t
 scsi_disk_mode_sense_read(const scsi_disk_t *dev, const uint8_t pgctl,
@@ -244,7 +257,10 @@ scsi_disk_mode_sense_read(const scsi_disk_t *dev, const uint8_t pgctl,
     if (pgctl == 1)
         return scsi_disk_mode_sense_pages_changeable.pages[page][pos];
 
-    if (page == GPMODE_RIGID_DISK_PAGE)
+    if (page == GPMODE_RIGID_DISK_PAGE) {
+        /* The drive table of the NEC BIOSes holds 12 bits of the last cylinder. */
+        const uint32_t cylinders = dev->is_nec ? MIN(dev->drv->tracks, 0x1000u) : dev->drv->tracks;
+
         switch (pgctl) {
             /* Rigid disk geometry page. */
             case 0:
@@ -258,15 +274,15 @@ scsi_disk_mode_sense_read(const scsi_disk_t *dev, const uint8_t pgctl,
                     case 2:
                     case 6:
                     case 9:
-                        return (dev->drv->tracks >> 16) & 0xff;
+                        return (cylinders >> 16) & 0xff;
                     case 3:
                     case 7:
                     case 10:
-                        return (dev->drv->tracks >> 8) & 0xff;
+                        return (cylinders >> 8) & 0xff;
                     case 4:
                     case 8:
                     case 11:
-                        return dev->drv->tracks & 0xff;
+                        return cylinders & 0xff;
                     case 5:
                         return dev->drv->hpc & 0xff;
                 }
@@ -274,7 +290,7 @@ scsi_disk_mode_sense_read(const scsi_disk_t *dev, const uint8_t pgctl,
             default:
                 break;
         }
-    else if (page == GPMODE_FORMAT_DEVICE_PAGE)
+    } else if (page == GPMODE_FORMAT_DEVICE_PAGE)
         switch (pgctl) {
             /* Format device page. */
             case 0:
@@ -285,6 +301,11 @@ scsi_disk_mode_sense_read(const scsi_disk_t *dev, const uint8_t pgctl,
                     case 0:
                     case 1:
                         return scsi_disk_mode_sense_pages_default.pages[page][pos];
+                    /* Tracks per zone. A zone is one cylinder on a NEC drive, and
+                       the NEC BIOSes take the number of heads from here. */
+                    case 3:
+                        return dev->is_nec ? (dev->drv->hpc & 0xff) :
+                                             scsi_disk_mode_sense_pages_default.pages[page][pos];
                     /* Actual sectors + the 1 "alternate sector" we report.
                        PC-98 partitions are cylinder-aligned to the real
                        geometry, so report it unmodified there. */
@@ -292,6 +313,11 @@ scsi_disk_mode_sense_read(const scsi_disk_t *dev, const uint8_t pgctl,
                         return ((dev->drv->spt + !IS_ARCH(machine, MACHINE_PC98)) >> 8) & 0xff;
                     case 11:
                         return (dev->drv->spt + !IS_ARCH(machine, MACHINE_PC98)) & 0xff;
+                    /* Data bytes per physical sector. */
+                    case 12:
+                        return (hdd_image_get_sector_size(dev->id) >> 8) & 0xff;
+                    case 13:
+                        return hdd_image_get_sector_size(dev->id) & 0xff;
                 }
 
             default:
@@ -316,8 +342,10 @@ uint32_t
 scsi_disk_mode_sense(const scsi_disk_t *dev, uint8_t *buf, uint32_t pos,
                      uint8_t page, const uint8_t block_descriptor_len)
 {
-    int           size  = hdd_image_get_last_sector(dev->id);
-    const uint8_t pgctl = (page >> 6) & 3;
+    int            size       = hdd_image_get_last_sector(dev->id);
+    const uint32_t bsize      = hdd_image_get_sector_size(dev->id);
+    const uint8_t  pgctl      = (page >> 6) & 3;
+    const uint64_t page_flags = scsi_disk_mode_pages(dev);
 
     page &= 0x3f;
 
@@ -327,9 +355,9 @@ scsi_disk_mode_sense(const scsi_disk_t *dev, uint8_t *buf, uint32_t pos,
         buf[pos++] = (size >> 8) & 0xff;
         buf[pos++] = size & 0xff;
         buf[pos++] = 0; /* Reserved. */
-        buf[pos++] = 0; /* Block length (0x200 = 512 bytes). */
-        buf[pos++] = 2;
-        buf[pos++] = 0;
+        buf[pos++] = (bsize >> 16) & 0xff; /* Block length. */
+        buf[pos++] = (bsize >> 8) & 0xff;
+        buf[pos++] = bsize & 0xff;
     }
 
     for (uint8_t pg = 1; pg < 0x41; pg++) {
@@ -338,7 +366,7 @@ scsi_disk_mode_sense(const scsi_disk_t *dev, uint8_t *buf, uint32_t pos,
         if ((page == GPMODE_ALL_PAGES) || (page == i)) {
             const uint8_t msplen = scsi_disk_mode_sense_read(dev, pgctl, i, 1);
 
-            if ((scsi_disk_mode_sense_page_flags & (1LL << ((uint64_t) i))) && msplen) {
+            if ((page_flags & (1LL << ((uint64_t) i))) && msplen) {
                 buf[pos++]           = scsi_disk_mode_sense_read(dev, pgctl, i, 0);
                 buf[pos++]           = msplen;
                 scsi_disk_log(dev->log, "MODE SENSE: Page [%02X] length %i\n",
@@ -794,6 +822,7 @@ static int
 scsi_disk_blocks(scsi_disk_t *dev, int32_t *len, const int out)
 {
     const uint32_t medium_size = hdd_image_get_last_sector(dev->id) + 1;
+    const int      block_size  = (int) hdd_image_get_sector_size(dev->id);
 
     int ret = 1;
     *len    = 0;
@@ -808,7 +837,7 @@ scsi_disk_blocks(scsi_disk_t *dev, int32_t *len, const int out)
             scsi_disk_lba_out_of_range(dev);
             ret = 0;
         } else {
-            *len    = dev->requested_blocks << 9;
+            *len    = dev->requested_blocks * block_size;
 
             /* Transfer the whole request in one image call. If that fails,
                redo it one sector at a time below, so the error is reported
@@ -822,13 +851,13 @@ scsi_disk_blocks(scsi_disk_t *dev, int32_t *len, const int out)
             else for (int i = 0; i < dev->requested_blocks; i++) {
                 if (out) {
                     if (hdd_image_write(dev->id, dev->sector_pos, 1, dev->temp_buffer +
-                                        (i << 9)) < 0) {
+                                        (i * block_size)) < 0) {
                         scsi_disk_log(dev->log, "scsi_disk_blocks(): Error writing data\n");
                         scsi_disk_write_error(dev);
                         ret = -1;
                     }
                 } else if (hdd_image_read(dev->id, dev->sector_pos, 1, dev->temp_buffer +
-                                          (i << 9)) < 0) {
+                                          (i * block_size)) < 0) {
                     scsi_disk_log(dev->log, "scsi_disk_blocks(): Error reading data\n");
                     scsi_disk_read_error(dev);
                     ret = -1;
@@ -991,6 +1020,7 @@ scsi_disk_command(scsi_common_t *sc, const uint8_t *cdb)
                                             'v', '1', '.', '0', '0', 0 };
     scsi_disk_t *  dev                    = (scsi_disk_t *) sc;
     const uint32_t last_sector            = hdd_image_get_last_sector(dev->id);
+    const int      block_size             = (int) hdd_image_get_sector_size(dev->id);
     const uint8_t  scsi_bus               = (dev->drv->scsi_id >> 4) & 0x0f;
     const uint8_t  scsi_id                = dev->drv->scsi_id & 0x0f;
     int32_t        blen                   = 65536;
@@ -1143,7 +1173,7 @@ scsi_disk_command(scsi_common_t *sc, const uint8_t *cdb)
         case GPCMD_READ_10:
         case GPCMD_READ_12:
             scsi_disk_set_phase(dev, SCSI_PHASE_DATA_IN);
-            alloc_length = 512;
+            alloc_length = block_size;
 
             switch (cdb[0]) {
                 case GPCMD_READ_6:
@@ -1188,7 +1218,7 @@ scsi_disk_command(scsi_common_t *sc, const uint8_t *cdb)
                 dev->drv->seek_len = dev->sector_len;
 
                 const int ret = scsi_disk_blocks(dev, &alloc_length, 0);
-                alloc_length  = dev->requested_blocks * 512;
+                alloc_length  = dev->requested_blocks * block_size;
 
                 if (ret > 0) {
                     dev->requested_blocks = max_len;
@@ -1196,7 +1226,7 @@ scsi_disk_command(scsi_common_t *sc, const uint8_t *cdb)
 
                     scsi_disk_set_buf_len(dev, BufLen, (int32_t *) &dev->packet_len);
 
-                    scsi_disk_data_command_finish(dev, alloc_length, 512,
+                    scsi_disk_data_command_finish(dev, alloc_length, block_size,
                                                   alloc_length, 0);
 
                     ui_sb_update_icon(SB_HDD | dev->drv->bus_type, dev->packet_status != PHASE_COMPLETE);
@@ -1232,7 +1262,7 @@ scsi_disk_command(scsi_common_t *sc, const uint8_t *cdb)
         case GPCMD_WRITE_12:
         case GPCMD_WRITE_AND_VERIFY_12:
             scsi_disk_set_phase(dev, SCSI_PHASE_DATA_OUT);
-            alloc_length = 512;
+            alloc_length = block_size;
 
             switch (cdb[0]) {
                 case GPCMD_VERIFY_6:
@@ -1287,11 +1317,11 @@ scsi_disk_command(scsi_common_t *sc, const uint8_t *cdb)
                     scsi_disk_buf_alloc(dev, dev->packet_len);
 
                     dev->requested_blocks = max_len;
-                    dev->packet_len       = max_len << 9;
+                    dev->packet_len       = max_len * block_size;
 
                     scsi_disk_set_buf_len(dev, BufLen, (int32_t *) &dev->packet_len);
 
-                    scsi_disk_data_command_finish(dev, dev->packet_len, 512, dev->packet_len, 1);
+                    scsi_disk_data_command_finish(dev, dev->packet_len, block_size, dev->packet_len, 1);
 
                     ui_sb_update_icon_write(SB_HDD | dev->drv->bus_type, dev->packet_status != PHASE_COMPLETE);
                 } else {
@@ -1305,7 +1335,7 @@ scsi_disk_command(scsi_common_t *sc, const uint8_t *cdb)
             break;
 
         case GPCMD_WRITE_SAME_10:
-            alloc_length = 512;
+            alloc_length = block_size;
 
             if ((cdb[1] & 6) == 6)
                 scsi_disk_invalid_field(dev, cdb[1]);
@@ -1329,7 +1359,7 @@ scsi_disk_command(scsi_common_t *sc, const uint8_t *cdb)
 
                         scsi_disk_set_phase(dev, SCSI_PHASE_DATA_OUT);
 
-                        scsi_disk_data_command_finish(dev, 512, 512, alloc_length, 1);
+                        scsi_disk_data_command_finish(dev, block_size, block_size, alloc_length, 1);
 
                         ui_sb_update_icon_write(SB_HDD | dev->drv->bus_type,
                                           dev->packet_status != PHASE_COMPLETE);
@@ -1365,7 +1395,7 @@ scsi_disk_command(scsi_common_t *sc, const uint8_t *cdb)
                If PC == 0 and page code == 0, return only the header and,
                if applicable, the block descriptor.
              */
-            if (!cdb[2] || (scsi_disk_mode_sense_page_flags &
+            if (!cdb[2] || (scsi_disk_mode_pages(dev) &
                             (1LL << (uint64_t) (cdb[2] & 0x3f)))) {
                 memset(dev->temp_buffer, 0, len);
                 alloc_length = len;
@@ -1373,20 +1403,6 @@ scsi_disk_command(scsi_common_t *sc, const uint8_t *cdb)
                 if (cdb[0] == GPCMD_MODE_SENSE_6) {
                     len = scsi_disk_mode_sense(dev, dev->temp_buffer, 4,
                                                cdb[2], block_desc);
-                    if (block_desc && alloc_length == 0x40 &&
-                        ((cdb[2] == 0x3f) || (cdb[2] == 0xff)) &&
-                        dev->drv->bus_type == HDD_BUS_SCSI &&
-                        hdd_scsi_controller_requires_nec_scsi1(scsi_bus_get_controller_internal_name(scsi_bus))) {
-                        /* The PC-9801-55 BIOS reads geometry at fixed offsets in
-                           this reply. Its drive table shares the upper cylinder
-                           nibble with the sector size and drive flags. */
-                        const uint32_t cylinders = MIN(dev->drv->tracks, 0x1000u);
-                        dev->temp_buffer[0x17] = dev->drv->hpc;
-                        dev->temp_buffer[0x1f] = dev->drv->spt;
-                        dev->temp_buffer[0x28] &= ~0x40;
-                        dev->temp_buffer[0x2f] = cylinders >> 8;
-                        dev->temp_buffer[0x30] = cylinders & 0xff;
-                    }
                     dev->temp_buffer[0] = len - 1;
                     len                 = MIN(len, alloc_length);
                     dev->temp_buffer[1] = 0;
@@ -1596,7 +1612,8 @@ atapi_out:
             dev->temp_buffer[1] = (max_len >> 16) & 0xff;
             dev->temp_buffer[2] = (max_len >> 8) & 0xff;
             dev->temp_buffer[3] = max_len & 0xff;
-            dev->temp_buffer[6] = 2;
+            dev->temp_buffer[6] = (block_size >> 8) & 0xff;
+            dev->temp_buffer[7] = block_size & 0xff;
             len                 = 8;
 
             scsi_disk_set_buf_len(dev, BufLen, &len);
@@ -1737,7 +1754,7 @@ scsi_disk_phase_data_out(scsi_common_t *sc)
 
                 pos += 2;
 
-                if (!(scsi_disk_mode_sense_page_flags & (1LL << ((uint64_t) page))))
+                if (!(scsi_disk_mode_pages(dev) & (1LL << ((uint64_t) page))))
                     error |= 1;
                 else  for (i = 0; i < page_len; i++) {
                     const uint8_t old  = dev->ms_pages_saved.pages[page][i + 2];
@@ -1897,8 +1914,7 @@ scsi_disk_hard_reset(void)
 
             valid = 1;
 
-            const char *ctrl_name = scsi_bus_get_controller_internal_name(scsi_bus);
-            hdd_preset_apply_for_scsi_controller(c, ctrl_name);
+            hdd_preset_apply_for_scsi_controller(c, scsi_bus_get_controller_internal_name(scsi_bus));
 
             if (hdd[c].priv == NULL) {
                 hdd[c].priv  = (scsi_disk_t *) calloc(1, sizeof(scsi_disk_t));
@@ -1916,6 +1932,8 @@ scsi_disk_hard_reset(void)
 
             if (dev->tf == NULL)
                 dev->tf     = (ide_tf_t *) calloc(1, sizeof(ide_tf_t));
+
+            dev->is_nec = hdd_preset_is_nec_scsi1((int) hdd[c].speed_preset);
 
             /* SCSI disk, attach to the SCSI bus. */
             scsi_device_t *sd = &scsi_devices[scsi_bus][scsi_id];
@@ -1965,6 +1983,7 @@ scsi_disk_hard_reset(void)
                 dev = (scsi_disk_t *) hdd[c].priv;
 
                 id->sc               = (scsi_common_t *) dev;
+                dev->is_nec          = 0;
                 dev->tf              = id->tf;
                 IDE_ATAPI_IS_EARLY   = 0;
                 id->get_max          = scsi_disk_get_max;

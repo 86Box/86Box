@@ -3,12 +3,12 @@ add_executable(imfc_tests
     ../imfc_test.cpp
     ../../../src/sound/snd_imfc.c
     ../../../src/sound/z80/z80_wrap.c
-    ../../../src/device/pc98_ppi8255.c
-    ../../../src/pit_exact.c
+    ../../../src/ppi.c
     ../../../src/sound/ymfm/ymfm_opm.cpp)
 target_include_directories(imfc_tests PRIVATE
     ../../../src/include
     ../../../src/sound
+    ../../../src/cpu
     ${PROJECT_BINARY_DIR}/src/include
     ${CMAKE_CURRENT_BINARY_DIR}/include)
 target_compile_features(imfc_tests PRIVATE c_std_11 cxx_std_17)

@@ -96,14 +96,21 @@ param(uint8_t op, uint8_t value)
 
 /* 40 display cycles, HFP 4, HS 3, HBP 5, VS 4, as every COL mode uses. */
 static void
-col_mode(uint8_t p1, unsigned al, unsigned vfp, unsigned vbp, uint8_t pitch)
+init_model(upd7220_model_t model, const uint8_t *rom)
+{
+    upd7220_init(&g, model, NULL, rd, wr);
+    if (rom)
+        CHECK(upd7220_set_microcode(&g, rom, UPD7220_ROM_SIZE));
+}
+
+static void
+program_col_mode(uint8_t p1, unsigned al, unsigned vfp, unsigned vbp, uint8_t pitch)
 {
     const uint8_t sync[] = { p1, 0x26, 0x82, 0x0c, 0x04, (uint8_t) vfp, (uint8_t) al,
                              (uint8_t) ((al >> 8) | (vbp << 2)) };
     memset(ram, 0, sizeof(ram));
     writes = 0;
     drq    = 0;
-    upd7220_init(&g, upd7220, NULL, rd, wr);
     g.drq_changed = drq_changed;
     cmd(0x00, sync, sizeof(sync));
     cmd(0x6b, NULL, 0);
@@ -112,9 +119,17 @@ col_mode(uint8_t p1, unsigned al, unsigned vfp, unsigned vbp, uint8_t pitch)
 }
 
 static void
-col_graphics(void)
+col_mode(uint8_t p1, unsigned al, unsigned vfp, unsigned vbp, uint8_t pitch)
 {
-    col_mode(0x16, 480, 1, 21, 80);
+    init_model(upd7220, NULL);
+    program_col_mode(p1, al, vfp, vbp, pitch);
+}
+
+static void
+col_graphics(upd7220_model_t model, const uint8_t *rom)
+{
+    init_model(model, rom);
+    program_col_mode(0x16, 480, 1, 21, 80);
 }
 
 static void
@@ -122,13 +137,13 @@ sync_and_pitch(void)
 {
     const uint8_t sync[] = { 0x16, 0x26, 0x82, 0x0c, 0x04, 0x01, 0xe0, 0x55 };
 
-    col_graphics();
+    col_graphics(upd7220, NULL);
     CHECK(g.aw == 40 && g.hfp == 4 && g.hs == 3 && g.hbp == 5);
     CHECK(g.al == 480 && g.vfp == 1 && g.vs == 4 && g.vbp == 21 && g.pitch == 80);
 
-    /* A whole SYNC loads PITCH from AW. */
+    /* P2 loads the raw pitch, while the display width includes the bias. */
     cmd(0x0f, sync, sizeof(sync));
-    CHECK(g.pitch == 40 && g.de);
+    CHECK(g.aw == 40 && g.pitch == 0x26 && g.de);
     param(0x47, 84);
 
     /* Changing only P1 leaves the raster position and the pitch alone. */
@@ -146,7 +161,7 @@ cursor_and_mask(void)
 {
     const uint8_t address[] = { 0x34, 0x12 };
 
-    col_graphics();
+    col_graphics(upd7220, NULL);
     mask(0x00ff);
     cmd(0x49, address, sizeof(address));
     CHECK(g.ead == 0x1234 && g.mask == 0x00ff);
@@ -162,7 +177,7 @@ word_writes(void)
     const uint8_t text[]  = { 0x41, 0x1e };
 
     /* Graphics mode takes bit 0 of the parameter; MASK selects the bits. */
-    col_graphics();
+    col_graphics(upd7220, NULL);
     for (unsigned i = 0; i < 0x1000; i++)
         ram[i] = 0x5555;
     cursor(0x100, 0);
@@ -235,9 +250,7 @@ rdat_counts(void)
 static void
 rdat_steps(upd7220_model_t model, unsigned dir, const uint8_t *rom)
 {
-    upd7220_init(&g, model, NULL, rd, wr);
-    if (rom)
-        CHECK(upd7220_set_microcode(&g, rom, UPD7220_ROM_SIZE));
+    init_model(model, rom);
     param(0x0f, 0x16);
     param(0x47, 80);
     for (unsigned i = 0; i < 33; i++)
@@ -521,7 +534,7 @@ model_commands(void)
         int enhanced = models[i] == upd72020;
         upd7220_init(&g, models[i], NULL, rd, wr);
         cmd(0x0f, sync, sizeof(sync));
-        CHECK(g.aw == 40 && g.pitch == (original ? 40 : enhanced ? 294 : 296));
+        CHECK(g.aw == 40 && g.pitch == (original ? 0x26 : 0x126));
         CHECK(g.draw_wait_enabled == !original && g.vh == !original && g.vl == !original);
         param(0x4b, 0x40);
         CHECK(g.ce == !original);
@@ -560,10 +573,47 @@ check_readback(uint8_t op, uint32_t address, uint16_t expected_mask)
     CHECK(!(upd7220_read(&g, 0) & UPD7220_SR_DRDY));
 }
 
+/* RDAT98 1.8 page 2 on the PC-9821V200, with the same P2 load on the 7220/A.
+ * A command ending after P1 leaves the programmed pitch alone. */
+static void
+rdat_sync_pitch(upd7220_model_t model, const uint8_t *rom)
+{
+    static const uint8_t ops[] = { 0x00, 0x0e };
+    static const struct {
+        uint8_t count, pitch;
+    } cases[] = { { 1, 0x50 }, { 2, 0x25 }, { 2, 0x26 }, { 2, 0x27 } };
+
+    init_model(model, rom);
+    for (unsigned i = 0; i < sizeof(ops); i++) {
+        for (unsigned j = 0; j < sizeof(cases) / sizeof(cases[0]); j++) {
+            const uint8_t p = cases[j].pitch;
+            const uint8_t timing[] = { 2, p };
+            const uint8_t bytes[] = { 0, 0x80, p, p ^ 0x80 };
+
+            ram[0x7e00] = 0x8000;
+            ram[0x7e00 + p] = p | ((p ^ 0x80) << 8);
+            param(0x47, 0x50);
+            cmd(ops[i], timing, cases[j].count);
+            cursor(0x7e00, 0);
+            mask(0xffff);
+            figs(0, 2, 0);
+            send(0xa0, NULL, 0);
+            for (unsigned k = 0; k < sizeof(bytes); k++) {
+                upd7220_advance(&g, 32);
+                CHECK(upd7220_read(&g, 0) & UPD7220_SR_DRDY);
+                CHECK(upd7220_read(&g, 1) == bytes[k]);
+            }
+            upd7220_advance(&g, 32);
+            CHECK(!(upd7220_read(&g, 0) & UPD7220_SR_DRDY));
+            check_readback(0xe0, 0x7e00 + 2 * p, 0xffff);
+        }
+    }
+}
+
 /* CURD after graphics reads on the EC 1834 COL and PC-9821V200.
  * The uPD7220A is assumed to behave like the uPD7220 with WG clear. */
 static void
-rdat_horizontal(upd7220_model_t model)
+rdat_horizontal(upd7220_model_t model, const uint8_t *rom)
 {
     static const uint8_t ops[] = { 0xa0, 0xb0, 0xb8 };
     static const struct {
@@ -581,7 +631,7 @@ rdat_horizontal(upd7220_model_t model)
         { 6, 0xf8,  2,  1, 0x7efe, 0x0001 }
     };
 
-    upd7220_init(&g, model, NULL, rd, wr);
+    init_model(model, rom);
     param(0x0f, 0x16);
     ram[0x7eff] = 0x7fff;
     ram[0x7f00] = 0x8000;
@@ -847,6 +897,8 @@ microcode_scroll(void)
     for (unsigned i = 0; i < 16; i++)
         g.ra[i] = i + 1;
 
+    /* A PRAM write must leave the pattern register alone. */
+    g.pattern = 0x3455;
     /* Suspend a synthetic PRAM write loop between parameters. */
     g.control[0x40] = 0x08a8; /* DB -> RA */
     g.control[0x14] = 0x0869; /* DB -> M */
@@ -869,6 +921,24 @@ microcode_scroll(void)
     upd7220_write(&g, 0, 0x53);
     upd7220_advance(&g, 4);
     CHECK(g.ra[6] == 0x53 && g.ra_addr == 7);
+    CHECK(g.pattern == 0x3455);
+}
+
+static void
+microcode_resets(void)
+{
+    cmd(0x00, NULL, 0);
+    CHECK(g.resync && !g.de);
+    g.ead = 0x1234;
+    cmd(0x01, NULL, 0);
+    CHECK(!g.ead && g.resync == (g.model == upd7220) && !g.de);
+    if (g.model == upd7220a) {
+        g.ead = 0x1234;
+        cmd(0x08, NULL, 0);
+        CHECK(!g.ead && g.resync && !g.de);
+        cmd(0x09, NULL, 0);
+        CHECK(!g.resync && g.de);
+    }
 }
 
 /* Seed the control store directly for synthetic programs. The public
@@ -885,11 +955,21 @@ microcode_switch(void)
     CHECK(!g.control[0x40]);
     g.control[0x40] = 0x0a00; /* DB -> DISP */
     microcode_blank();
+    microcode_resets();
     upd7220_init(&g, upd7220a, NULL, rd, wr);
     g.control[0x40] = 0x0a00;
     microcode_blank();
+    microcode_resets();
 
     upd7220_init(&g, upd7220, NULL, rd, wr);
+    /* A pending read latch or sequencer address alone prevents switching. */
+    g.read_clocks = 4;
+    CHECK(!upd7220_set_microcode(&g, NULL, 0));
+    g.read_clocks = 0;
+    g.seq.roa     = 0x40;
+    CHECK(!upd7220_set_microcode(&g, NULL, 0));
+    g.seq.roa = 0;
+
     g.control[0x40] = 0x08e0; /* indirect jump */
     g.control[0x0f] = 0x0d00; /* 47h loads zoom instead of pitch */
     upd7220_write(&g, 1, 0x47);
@@ -944,8 +1024,8 @@ static void
 microcode_commands(const uint8_t *rom, upd7220_model_t model)
 {
     const uint8_t sync[] = { 2, 0x26, 0x82, 0x0c, 4, 1, 0xe0, 0x55 };
-    upd7220_init(&g, model, NULL, rd, wr);
-    CHECK(upd7220_set_microcode(&g, rom, UPD7220_ROM_SIZE));
+    init_model(model, rom);
+    microcode_resets();
     cmd(0x00, sync, sizeof(sync));
     CHECK(g.mode == 2 && g.aw == 40 && g.al == 480 && g.vbp == 21 && !g.de);
     if (model == upd7220a) {
@@ -1014,7 +1094,7 @@ microcode_commands(const uint8_t *rom, upd7220_model_t model)
     ram[0x122] = ram[0x123] = 0xffff;
     param(0x30, 0x42);
     param(0x38, 0x53);
-    CHECK(ram[0x122] == 0xff42 && ram[0x123] == 0x53ff);
+    CHECK(ram[0x122] == 0x0042 && ram[0x123] == 0x5300);
     /* The 10h alias reaches the word loop despite CR bit 4. */
     cmd(0x10, (const uint8_t[]) { 0x57, 0x13 }, 2);
     CHECK(ram[0x124] == 0x1357);
@@ -1049,6 +1129,8 @@ microcode_commands(const uint8_t *rom, upd7220_model_t model)
     CHECK(g.pitch == 88 && !g.fifo_count && !g.ead);
 }
 
+static void command_tests(const uint8_t *rom);
+
 static void
 microcode_rom(const char *path)
 {
@@ -1073,10 +1155,7 @@ microcode_rom(const char *path)
 
     microcode_commands(rom, upd7220);
     microcode_commands(rom, upd7220a);
-    rdat_steps(upd7220, 2, rom);
-    rdat_steps(upd7220, 0, rom);
-    rdat_steps(upd7220a, 2, rom);
-    rdat_steps(upd7220a, 0, rom);
+    command_tests(rom);
 }
 
 /* The old BGI driver of the EC 1834 drew single pixels with FIGS without
@@ -1084,12 +1163,12 @@ microcode_rom(const char *path)
  * to the left and to the right in turn. The bar with an odd number of rows
  * was measured there too. */
 static void
-area_state(void)
+area_state(upd7220_model_t model, const uint8_t *rom)
 {
     const uint8_t pattern[] = { 0xff, 0x88, 0x88, 0x88, 0xff, 0x88, 0x88, 0x88 };
     const uint8_t solid[]   = { 0xff, 0xff };
 
-    col_graphics();
+    col_graphics(model, rom);
     cmd(0x23, NULL, 0);
     figs(2, 5, 8);
     cmd(0x4c, NULL, 0);
@@ -1131,17 +1210,18 @@ area_state(void)
  * and DIR turns after each rendered row. The uPD7220 of an EC 1834 draws
  * eight dots there, with the same commands; the uPD7220A is an assumption. */
 static void
-area_state_models(void)
+area_state_models(const uint8_t *rom)
 {
     const upd7220_model_t models[] = { upd7220, upd7220a, upd72020 };
     const uint8_t         solid[]  = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
 
     for (unsigned i = 0; i < sizeof(models) / sizeof(models[0]); i++) {
+        if (rom && models[i] == upd72020)
+            continue;
         const unsigned dots = models[i] == upd72020 ? 1 : 8;
 
         /* FIGS alone leaves a figure of eight dots as it is. */
-        col_graphics();
-        g.model = models[i];
+        col_graphics(models[i], rom);
         cmd(0x23, NULL, 0);
         cmd(0x78, solid, sizeof(solid));
         figs(2, 7, 8);
@@ -1177,15 +1257,15 @@ area_state_models(void)
 }
 
 /* Parameter loads from the 7220/7220A control ROM (CRC32 b984efea).
- * Test the HLE through the command port without requiring a ROM file. */
+ * Exercise the same command sequences with and without the ROM. */
 static void
-partial_registers(upd7220_model_t model)
+partial_registers(upd7220_model_t model, const uint8_t *rom)
 {
     const uint8_t addr[] = { 0x76, 0x54, 0x32 };
     const uint8_t edit[] = { 0xa5, 0x6a, 0x50 };
     const uint8_t geom[] = { 0x0a, 6, 0x40, 0xc0, 0xca, 0, 0x13, 2, 0, 3, 0 };
 
-    upd7220_init(&g, model, NULL, rd, wr);
+    init_model(model, rom);
     param(0x0e, 2);
     cmd(0x49, addr, 3);
     param(0x49, edit[0]);
@@ -1220,12 +1300,12 @@ partial_registers(upd7220_model_t model)
 }
 
 static void
-partial_timing(upd7220_model_t model)
+partial_timing(upd7220_model_t model, const uint8_t *rom)
 {
     const uint8_t full[] = { 2, 0x26, 0x82, 0x0e, 0x44, 1, 0xe0, 0x55 };
     const uint8_t edit[] = { 0x20, 0x35, 0x26, 0x1d, 9, 0x47, 0x70, 0x46 };
 
-    upd7220_init(&g, model, NULL, rd, wr);
+    init_model(model, rom);
     for (unsigned reset = 0; reset < 2; reset++) {
         for (unsigned n = 1; n <= 8; n++) {
             cmd(0x0e, full, sizeof(full));
@@ -1233,7 +1313,7 @@ partial_timing(upd7220_model_t model)
             cmd(reset ? 0x00 : 0x0e, edit, n);
             unsigned ph = model == upd7220a && n < 5 ? 0x100 : 0;
             CHECK(g.mode == 0x20 && g.aw == (n >= 2 ? 54 : 40));
-            CHECK(g.pitch == (ph | (n >= 2 ? 54 : 0x50)));
+            CHECK(g.pitch == (ph | (n >= 2 ? edit[1] : 0x50)));
             CHECK(g.hs == (n >= 3 ? 7 : 3) && g.vs == (n >= 4 ? 9 : n >= 3 ? 17 : 20));
             CHECK(g.hfp == (n >= 4 ? 8 : 4) && g.hbp == (n >= 5 ? 10 : 5));
             CHECK(g.vfp == (n >= 6 ? 7 : 1));
@@ -1250,14 +1330,51 @@ partial_timing(upd7220_model_t model)
     CHECK(g.al == 0x2e0 && g.vbp == 17);
 }
 
+/* The 7220/7220A control ROM loads PTN at FIGD entry (59h, 4Ch, 6Bh).
+ * The first byte of a word WDAT only replaces PTNL. */
 static void
-pio_word_aliases(upd7220_model_t model)
+figd_pattern(upd7220_model_t model, const uint8_t *rom)
+{
+    const uint8_t pat[] = { 0x12, 0x34 };
+
+    init_model(model, rom);
+    cursor(0x100, 0);
+    mask(0xffff);
+    ram[0x100] = 0;
+    writes     = 0;
+    cmd(0x78, pat, 2);
+    CHECK(!g.pattern);
+    param(0x20, 0x99);
+    CHECK(g.pattern == 0x0099);
+    cmd(0x6c, NULL, 0);
+    CHECK(writes == 1 && ram[0x100] == 0x3412);
+
+    /* Neither RESET nor a PRAM write should undo a partial WDAT. */
+    param(0x20, 0x55);
+    CHECK(g.pattern == 0x3455);
+    cmd(0x00, NULL, 0);
+    CHECK(g.pattern == 0x3455);
+    param(0x70, 0xff);
+    CHECK(g.pattern == 0x3455);
+    param(0x79, 0x56);
+    CHECK(g.pattern == 0x3455);
+
+    /* Area FIGD takes the same path, using the updated RA9. */
+    cursor(0x100, 0);
+    mask(0xffff);
+    figs(0x12, 0, 1);
+    cmd(0x6c, NULL, 0);
+    CHECK(ram[0x100] == 0x5612);
+}
+
+static void
+pio_word_aliases(upd7220_model_t model, const uint8_t *rom)
 {
     const uint8_t data[] = { 0x3c, 0xa5 };
     const uint8_t pat[]  = { 0x12, 0x34 };
 
-    upd7220_init(&g, model, NULL, rd, wr);
-    cmd(0x78, pat, 2);
+    init_model(model, rom);
+    cmd(0x20, pat, 2); /* Seed the high byte of PTN. */
     cursor(0x100, 0);
     mask(0xffff);
     figs(2, 1, 8);
@@ -1273,7 +1390,7 @@ pio_word_aliases(upd7220_model_t model)
     CHECK(ram[0x100] == 0); /* MOD = complement survives alias decoding. */
     rdat_count(0xa8, 19);
 
-    /* Sample the latch while DRAW is active, before the PRAM reload. */
+    /* The positioned byte stays in PTN after DRAW goes low. */
     for (unsigned high = 0; high <= 1; high++) {
         cursor(0x100, 0);
         mask(0xffff);
@@ -1285,8 +1402,71 @@ pio_word_aliases(upd7220_model_t model)
         CHECK(g.sr & UPD7220_SR_DRAW);
         CHECK(g.pattern == (high ? 0x3c00 : 0x003c));
         upd7220_advance(&g, 128);
-        CHECK(ram[0x100] == (high ? 0x3c5a : 0x5a3c));
-        CHECK(g.pattern == 0x3412);
+        /* The other byte counts as zeros (data sheet, WDAT). */
+        CHECK(ram[0x100] == (high ? 0x3c00 : 0x003c));
+        CHECK(g.pattern == ram[0x100]);
+    }
+}
+
+/* Measured on an EC 1834 (uPD7220), 80 words a line. */
+static void
+wdat_steps(upd7220_model_t model, const uint8_t *rom)
+{
+    static const struct {
+        uint8_t  op;
+        uint8_t  mode;
+        uint8_t  dir;
+        uint8_t  dc;
+        uint16_t mask;
+        uint16_t data;
+        uint16_t ground;
+        uint32_t ead;
+        uint16_t end_mask;
+        int      second; /* where the last word is written, from the first */
+        uint16_t word[2];
+    } c[] = {
+        /* Graphics mode: dots to the right, left, down and across. */
+        { 0x23, 2, 2, 0, 0x0001, 0xffff, 0, 0x7f00, 0x0002, 1, { 0x0001, 0 } },
+        { 0x23, 2, 2, 15, 0x0001, 0xffff, 0, 0x7f01, 0x0001, 1, { 0xffff, 0 } },
+        { 0x23, 2, 2, 20, 0x0001, 0xffff, 0, 0x7f01, 0x0020, 1, { 0xffff, 0x001f } },
+        { 0x23, 2, 2, 3, 0x8001, 0xffff, 0, 0x7f01, 0x0018, 1, { 0x8001, 0x000f } },
+        { 0x23, 2, 2, 3, 0xffff, 0xffff, 0, 0x7f04, 0xffff, 3, { 0xffff, 0xffff } },
+        { 0x23, 2, 2, 3, 0x0000, 0xffff, 0, 0x7f00, 0x0000, 1, { 0, 0 } },
+        { 0x23, 2, 6, 20, 0x0100, 0xffff, 0, 0x7eff, 0x0008, -1, { 0x01ff, 0xfff0 } },
+        { 0x23, 2, 0, 3, 0x8001, 0xffff, 0, 0x8040, 0x8001, 240, { 0x8001, 0x8001 } },
+        { 0x23, 2, 3, 20, 0x0100, 0xffff, 0, 0x7871, 0x2000, -1599, { 0x0100, 0x1000 } },
+        { 0x21, 2, 2, 5, 0x0003, 0xffff, 0, 0x7f00, 0x00c0, 1, { 0x0041, 0 } },
+        { 0x22, 2, 2, 5, 0x0001, 0xffff, 0xffff, 0x7f00, 0x0040, 1, { 0xffc0, 0xffff } },
+        /* Bytes there: bit 0 of the word with the byte in place counts. */
+        { 0x33, 2, 2, 20, 0x0001, 0xff, 0, 0x7f01, 0x0020, 1, { 0xffff, 0x001f } },
+        { 0x3b, 2, 2, 20, 0x0001, 0xff, 0, 0x7f01, 0x0020, 1, { 0, 0 } },
+        { 0x30, 2, 2, 1, 0xffff, 0x34, 0xffff, 0x7f02, 0xffff, 1, { 0, 0 } },
+        { 0x38, 2, 2, 1, 0x0ff0, 0x35, 0xffff, 0x7f00, 0x3fc0, 1, { 0xe00f, 0xffff } },
+        /* Mixed mode: whole words, and a byte clears the other one. */
+        { 0x23, 0, 2, 1, 0x00ff, 0x1234, 0, 0x7f02, 0x00ff, 1, { 0x0034, 0x0034 } },
+        { 0x30, 0, 2, 1, 0xffff, 0x35, 0xffff, 0x7f02, 0xffff, 1, { 0x0035, 0x0035 } },
+        { 0x38, 0, 2, 1, 0xffff, 0x35, 0xffff, 0x7f02, 0xffff, 1, { 0x3500, 0x3500 } },
+        { 0x38, 0, 2, 1, 0x0ff0, 0x35, 0xffff, 0x7f02, 0x0ff0, 1, { 0xf50f, 0xf50f } },
+        { 0x32, 0, 2, 1, 0xffff, 0x35, 0xffff, 0x7f02, 0xffff, 1, { 0xffca, 0xffca } }
+    };
+
+    for (unsigned i = 0; i < sizeof(c) / sizeof(c[0]); i++) {
+        const uint8_t figs_data[] = { c[i].dir, c[i].dc, 0 };
+        const uint8_t data[]      = { (uint8_t) c[i].data, (uint8_t) (c[i].data >> 8) };
+        int           ok;
+
+        col_graphics(model, rom);
+        for (unsigned a = 0x7000; a < 0x9000; a++)
+            ram[a] = c[i].ground;
+        param(0x0f, 0x14 | c[i].mode);
+        cursor(0x7f00, 0);
+        mask(c[i].mask);
+        cmd(0x4c, figs_data, sizeof(figs_data));
+        cmd(c[i].op, data, (c[i].op & 0x10) ? 1 : 2);
+        ok = g.ead == c[i].ead && g.mask == c[i].end_mask && ram[0x7f00] == c[i].word[0] && ram[0x7f00 + c[i].second] == c[i].word[1];
+        if (!ok)
+            printf("  WDAT case %u, model %d: EAD %04X mask %04X words %04X %04X\n", i, (int) model, (unsigned) g.ead, g.mask, ram[0x7f00], ram[0x7f00 + c[i].second]);
+        CHECK(ok);
     }
 }
 
@@ -1513,6 +1693,26 @@ v200_interrupt_figure(void)
     }
 }
 
+static void
+command_tests(const uint8_t *rom)
+{
+    const upd7220_model_t models[] = { upd7220, upd7220a };
+    for (unsigned i = 0; i < sizeof(models) / sizeof(models[0]); i++) {
+        const upd7220_model_t model = models[i];
+        partial_registers(model, rom);
+        partial_timing(model, rom);
+        figd_pattern(model, rom);
+        pio_word_aliases(model, rom);
+        wdat_steps(model, rom);
+        area_state(model, rom);
+        rdat_steps(model, 2, rom);
+        rdat_steps(model, 0, rom);
+        rdat_sync_pitch(model, rom);
+        rdat_horizontal(model, rom);
+    }
+    area_state_models(rom);
+}
+
 int
 main(void)
 {
@@ -1521,19 +1721,12 @@ main(void)
     const char *path = getenv("UPD7220_TEST_ROM");
     if (path && *path)
         microcode_rom(path);
-    partial_registers(upd7220);
-    partial_registers(upd7220a);
-    partial_timing(upd7220);
-    partial_timing(upd7220a);
-    pio_word_aliases(upd7220);
-    pio_word_aliases(upd7220a);
+    command_tests(NULL);
     v200_figs();
     v200_interrupt_figure();
     v200_transfers();
     v200_timing_and_cursor();
     v200_patterns();
-    area_state();
-    area_state_models();
     model_commands();
     expanded_addresses();
     mixed_character_areas();
@@ -1543,15 +1736,10 @@ main(void)
     sync_and_pitch();
     cursor_and_mask();
     word_writes();
-    col_graphics();
+    col_graphics(upd7220, NULL);
     rdat_counts();
-    rdat_steps(upd7220, 2, NULL);
-    rdat_steps(upd7220, 0, NULL);
-    rdat_steps(upd7220a, 2, NULL);
-    rdat_steps(upd7220a, 0, NULL);
-    rdat_horizontal(upd7220);
-    rdat_horizontal(upd7220a);
-    rdat_horizontal(upd72020);
+    rdat_sync_pitch(upd72020, NULL);
+    rdat_horizontal(upd72020, NULL);
     fill_rate();
     dma_raster_lines();
     dma_rate_and_rectangle();

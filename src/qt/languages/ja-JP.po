@@ -257,7 +257,7 @@ msgid "%1 (%L2 fields/s)"
 msgstr "%1 (%L2 フィールド/秒)"
 
 msgid "%1 (%L2 MHz)"
-msgstr ""
+msgstr "%1 (%L2 MHz)"
 
 msgid "Images"
 msgstr "画像"
@@ -482,7 +482,7 @@ msgid "Sound Gain"
 msgstr "ゲイン調整"
 
 msgid "%1 dB"
-msgstr ""
+msgstr "%1 dB"
 
 msgid "New Image"
 msgstr "新規のイメージ"
@@ -863,7 +863,7 @@ msgid "Floppy disk controller"
 msgstr "フロッピーディスクコントローラー"
 
 msgid "U 8272 D C08 (4 and 8 MHz)"
-msgstr ""
+msgstr "U 8272 D C08 (4 MHz および 8 MHz)"
 
 msgid "CD-ROM controller:"
 msgstr "CD-ROMコントローラー:"
@@ -923,7 +923,7 @@ msgid "Quaternary IDE controller"
 msgstr "第四IDEコントローラー"
 
 msgid "80-conductor cable"
-msgstr ""
+msgstr "80芯ケーブル"
 
 msgid "Hard disk controllers"
 msgstr "ハードディスクコントローラー"
@@ -992,7 +992,7 @@ msgid "Onboard S3 86C928 (1 MB, An/U8W)"
 msgstr "内蔵 S3 86C928 (1 MB, An/U8W)"
 
 msgid "Onboard Cirrus Logic GD5430 window accelerator"
-msgstr ""
+msgstr "オンボード Cirrus Logic GD5430 ウィンドウアクセラレーター"
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
 msgstr "WSN-V MPEG ボード (MELCO MBO-D, S3 Scenic/MX2)"
@@ -1044,6 +1044,12 @@ msgstr "256バイトセクターのイメージはPC-98マシンでのみ利用�
 
 msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
 msgstr "PC-9801-27はSASIハードディスクに256バイトセクターを使用します"
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nConvert this image to a %u MB SASI disk with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr "PC-9801-27はSASIハードディスクに256バイトセクターを使用します。次のディスクイメージは現在の構成のままでは使用できません。\n%s\n\nこのイメージを%u MBのSASIハードディスク用に変換し、コピーを作成しますか？\n%s\n\n86Boxはコピーのパスを仮想マシンの設定に保存し、次回以降の起動時にもこのコピーを使用します。書き込みはすべてコピーに対して行われ、元のイメージは変更されません。「いいえ」を選択すると、このハードディスクは接続されません。"
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nUse the existing %u MB SASI copy with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr "PC-9801-27はSASIハードディスクに256バイトセクターを使用します。次のディスクイメージは現在の構成のままでは使用できません。\n%s\n\n変換済みのコピー（%u MB）を使用しますか？\n%s\n\n86Boxはコピーのパスを仮想マシンの設定に保存し、次回以降の起動時にもこのコピーを使用します。書き込みはすべてコピーに対して行われ、元のイメージは変更されません。「いいえ」を選択すると、このハードディスクは接続されません。"
 
 msgid "Image creation on this interface uses 512-byte sectors"
 msgstr "このインターフェースでのイメージ作成には512バイトセクターを使用します"
@@ -1235,16 +1241,16 @@ msgid "Tape images"
 msgstr "テープイメージ"
 
 msgid "Drive model"
-msgstr ""
+msgstr "ドライブモデル"
 
 msgid "Cartridge image"
-msgstr ""
+msgstr "カートリッジイメージ"
 
 msgid "Cartridge capacity"
-msgstr ""
+msgstr "カートリッジ容量"
 
 msgid "Write protect"
-msgstr ""
+msgstr "書き込み禁止"
 
 msgid "Image %1"
 msgstr "イメージ %1"
@@ -1917,7 +1923,7 @@ msgid "CPU mode"
 msgstr "CPUモード"
 
 msgid "V (V30-8 MHz equivalent)"
-msgstr ""
+msgstr "V (V30-8 MHz 相当)"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 5インチ固定ディスクインタフェースボード"
@@ -1989,7 +1995,7 @@ msgid "Sound BIOS at CC000H (SW2)"
 msgstr "CC000HのサウンドBIOS (SW2)"
 
 msgid "CD audio cabled to line-in"
-msgstr ""
+msgstr "CDオーディオをライン入力に接続"
 
 msgid "Port base"
 msgstr "ポートベース"
@@ -1998,34 +2004,34 @@ msgid "Interrupt level"
 msgstr "割り込みレベル"
 
 msgid "I/O address jumper value (2C2)"
-msgstr ""
+msgstr "I/Oアドレスジャンパー値 (2C2)"
 
 msgid "Interrupt level (1L1)"
-msgstr ""
+msgstr "割り込みレベル (1L1)"
 
 msgid "16-foot stop"
-msgstr ""
+msgstr "16フィートストップ"
 
 msgid "8-foot stop"
-msgstr ""
+msgstr "8フィートストップ"
 
 msgid "4-foot stop"
-msgstr ""
+msgstr "4フィートストップ"
 
 msgid "2-foot stop"
-msgstr ""
+msgstr "2フィートストップ"
 
 msgid "Channels 1–2 left trim"
-msgstr ""
+msgstr "チャンネル1–2 左トリム"
 
 msgid "Channels 1–2 right trim"
-msgstr ""
+msgstr "チャンネル1–2 右トリム"
 
 msgid "Use onboard mono speaker"
-msgstr ""
+msgstr "オンボードモノラルスピーカーを使用する"
 
 msgid "Onboard speaker volume"
-msgstr ""
+msgstr "オンボードスピーカーの音量"
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8ヘッド)"
@@ -2076,28 +2082,28 @@ msgid "Car&tridge %1: %2"
 msgstr "カートリッジ(&T) %1: %2"
 
 msgid "Cartridge %1 (%2): %3"
-msgstr ""
+msgstr "カートリッジ %1 (%2): %3"
 
 msgid "Car&tridge %1 (%2): %3"
-msgstr ""
+msgstr "カートリッジ %1 (%2): %3 (&T)"
 
 msgid "Cartridge images"
 msgstr "カートリッジイメージ"
 
 msgid "Select cartridge image"
-msgstr ""
+msgstr "カートリッジイメージを選択"
 
 msgid "Hard Disk ROM"
-msgstr ""
+msgstr "ハードディスクROM"
 
 msgid "Video Titler ROM"
-msgstr ""
+msgstr "ビデオタイトラーROM"
 
 msgid "Unable to load cartridge"
-msgstr ""
+msgstr "カートリッジを読み込めません"
 
 msgid "The cartridge image could not be loaded. Check the file format, ROM checksum, or the matching ROM files are in the same folder."
-msgstr ""
+msgstr "カートリッジイメージを読み込めませんでした。ファイル形式、ROMチェックサム、または対応するROMファイルが同じフォルダーにあるかを確認してください。"
 
 msgid "Resume execution"
 msgstr "実行を再開"
@@ -3204,10 +3210,10 @@ msgid "GiB"
 msgstr "GiB"
 
 msgid "%1 KiB"
-msgstr ""
+msgstr "%1 KiB"
 
 msgid "%1 MiB"
-msgstr ""
+msgstr "%1 MiB"
 
 msgid "Adapter 1"
 msgstr "アダプター 1"
@@ -3366,7 +3372,7 @@ msgid "BIOS Revision"
 msgstr "BIOSリビジョン"
 
 msgid "Tekram DC-390F BIOS 3.23 (incl. 0 sec delay option)"
-msgstr ""
+msgstr "Tekram DC-390F BIOS 3.23 (遅延0秒オプション含む)"
 
 msgid "BIOS Version"
 msgstr "BIOSバージョン"
@@ -3852,7 +3858,7 @@ msgid "Receive MIDI input"
 msgstr "MIDI入力を受信する"
 
 msgid "Add loopback noise for diagnostics"
-msgstr ""
+msgstr "診断用にループバックノイズを追加する"
 
 msgid "Low DMA"
 msgstr "低DMA"
@@ -3945,13 +3951,13 @@ msgid "Memory size"
 msgstr "メモリーサイズ"
 
 msgid "Delay memory size"
-msgstr ""
+msgstr "メモリサイズを遅延させる"
 
 msgid "64K x 4 (16K words)"
-msgstr ""
+msgstr "64K x 4 (16Kワード)"
 
 msgid "256K x 4 (64K words)"
-msgstr ""
+msgstr "256K x 4 (64Kワード)"
 
 msgid "EMU8000 Address"
 msgstr "EMU8000 アドレス"
@@ -3972,10 +3978,10 @@ msgid "Display type"
 msgstr "表示タイプ"
 
 msgid "Composite (TV)"
-msgstr ""
+msgstr "コンポジット (TV)"
 
 msgid "RGB (Monitor)"
-msgstr ""
+msgstr "RGB (モニター)"
 
 msgid "Composite type"
 msgstr "コンポジットタイプ"
@@ -3996,22 +4002,22 @@ msgid "Monitor type"
 msgstr "モニタータイプ"
 
 msgid "Full Page Pivot (48 kHz)"
-msgstr ""
+msgstr "フルページピボット (48 kHz)"
 
 msgid "PrecisionColor Pivot (Multi-frequency)"
-msgstr ""
+msgstr "PrecisionColor ピボット (マルチ周波数)"
 
 msgid "Landscape-only (Multi-frequency)"
-msgstr ""
+msgstr "横向きのみ (マルチ周波数)"
 
 msgid "Pivot orientation"
-msgstr ""
+msgstr "ピボットの向き"
 
 msgid "Landscape"
-msgstr ""
+msgstr "横向き"
 
 msgid "Portrait"
-msgstr ""
+msgstr "縦向き"
 
 msgid "Character set"
 msgstr "文字セット"
@@ -5182,7 +5188,7 @@ msgid "Gothic font"
 msgstr "ゴシック体"
 
 msgid "Font files"
-msgstr ""
+msgstr "フォントファイル"
 
 msgid "ESC/P (Japanese)"
 msgstr "ESC/P (日本語)"
@@ -6638,10 +6644,10 @@ msgid "Disable APIC"
 msgstr "APICを無効にする"
 
 msgid "Expose BIOS MP tables"
-msgstr ""
+msgstr "BIOS MPテーブルを公開する"
 
 msgid "Enable uniprocessor APIC probe mode"
-msgstr ""
+msgstr "シングルプロセッサーAPICプローブモードを有効にする"
 
 msgid "Base memory"
 msgstr "ベースメモリ"
@@ -6653,31 +6659,31 @@ msgid "Clock 2"
 msgstr "クロック 2"
 
 msgid "Oscillator crystal"
-msgstr ""
+msgstr "発振水晶"
 
 msgid "16 MHz (stock)"
-msgstr ""
+msgstr "16 MHz (標準)"
 
 msgid "20 MHz (stock)"
-msgstr ""
+msgstr "20 MHz (標準)"
 
 msgid "Custom/modified"
-msgstr ""
+msgstr "カスタム/改造"
 
 msgid "Drive busy time after a command"
-msgstr ""
+msgstr "コマンド後のドライブビジー時間"
 
 msgid "Instant (not faithful)"
-msgstr ""
+msgstr "即時 (非忠実)"
 
 msgid "750 ms (measured)"
-msgstr ""
+msgstr "750 ms (実測値)"
 
 msgid "Drive settle time after SRST"
-msgstr ""
+msgstr "SRST後のドライブ安定時間"
 
 msgid "2.5 s (measured)"
-msgstr ""
+msgstr "2.5 秒 (実測値)"
 
 msgid "Chain address"
 msgstr "チェーンアドレス"
@@ -6695,10 +6701,10 @@ msgid "Unit 3"
 msgstr "ユニット 3"
 
 msgid "Unit 7"
-msgstr ""
+msgstr "ユニット7"
 
 msgid "7Fh (PC Convertible default)"
-msgstr ""
+msgstr "7Fh (PC Convertibleのデフォルト)"
 
 msgid "Power-off delay (ms)"
 msgstr "電源オフ遅延 (ms)"
@@ -6758,7 +6764,7 @@ msgid "DMA 2 (Fixed IRQ 6)"
 msgstr "DMA 2 (IRQ 6固定)"
 
 msgid "Enable Autoboot"
-msgstr ""
+msgstr "オートブートを有効にする"
 
 msgid "1.2MB Spindle Speed"
 msgstr "1.2MBスピンドル速度"
@@ -7205,10 +7211,10 @@ msgid "B (Font 24)"
 msgstr "B（フォント24）"
 
 msgid "Async adapter (COM1)"
-msgstr ""
+msgstr "非同期アダプター (COM1)"
 
 msgid "Async adapter (COM2)"
-msgstr ""
+msgstr "非同期アダプター (COM2)"
 
 msgid "EISA slot"
 msgstr "EISAスロット"
@@ -7289,16 +7295,16 @@ msgid "Enable SCSI BIOS"
 msgstr "SCSI BIOSを有効にする"
 
 msgid "AHA-274xT (twin channel)"
-msgstr ""
+msgstr "AHA-274xT (ツインチャンネル)"
 
 msgid "AHA-2744W (Wide, differential)"
-msgstr ""
+msgstr "AHA-2744W (Wide、ディファレンシャル)"
 
 msgid "AHA-3950U2B (Channel B Narrow SE)"
-msgstr ""
+msgstr "AHA-3950U2B (チャンネルB Narrow SE)"
 
 msgid "AHA-3950U2D (Dual Wide LVD)"
-msgstr ""
+msgstr "AHA-3950U2D (デュアル Wide LVD)"
 
 msgid "Daughter card address"
 msgstr "ドーターカードのアドレス"
@@ -7331,16 +7337,16 @@ msgid "Mix rear channels into the stereo output"
 msgstr "リアチャンネルをステレオ出力にミックスする"
 
 msgid "CD audio input level"
-msgstr ""
+msgstr "CDオーディオ入力レベル"
 
 msgid "Game port"
 msgstr "ゲームポート"
 
 msgid "Port 1 Address"
-msgstr ""
+msgstr "ポート1のアドレス"
 
 msgid "Port 2 Address"
-msgstr ""
+msgstr "ポート2のアドレス"
 
 msgid "DSP (system sounds and recording)"
 msgstr ""
@@ -7613,10 +7619,10 @@ msgid "Video input decoder"
 msgstr "ビデオ入力デコーダー"
 
 msgid "Graphics card and timing"
-msgstr ""
+msgstr "グラフィックスカードとタイミング"
 
 msgid "Enable RISC dynamic recompiler"
-msgstr ""
+msgstr "RISC動的リコンパイラーを有効にする"
 
 msgid "Model shared VRAM timing"
 msgstr "共有VRAMのタイミングをモデル化"
@@ -7625,28 +7631,28 @@ msgid "Model native RISC cache timing"
 msgstr "ネイティブRISCキャッシュのタイミングをモデル化"
 
 msgid "Mathematical perspective correction"
-msgstr ""
+msgstr "数学的パースペクティブ補正"
 
 msgid "Allow unaligned DMA data addresses"
-msgstr ""
+msgstr "アラインされていないDMAデータアドレスを許可する"
 
 msgid "Keep DMA enabled across card soft reset"
 msgstr "カードのソフトリセット後もDMAを有効に保つ"
 
 msgid "Accept legacy zero DMA list terminator"
-msgstr ""
+msgstr "レガシーなゼロのDMAリスト終端を受け入れる"
 
 msgid "Allow STEP Z clear in triangle mode"
-msgstr ""
+msgstr "三角形モードでのSTEP Zクリアを許可する"
 
 msgid "Allow unaligned native control register access"
-msgstr ""
+msgstr "アラインされていないネイティブ制御レジスタアクセスを許可する"
 
 msgid "Allow packed RGB palette reads"
 msgstr "パックドRGBパレットの読み取りを許可"
 
 msgid "Allow one depth step in read-only multiplicative passes"
-msgstr ""
+msgstr "読み取り専用の乗算パスで1段階の深度ステップを許可する"
 
 msgid "Enable VPX 3225D video pixel decoder"
 msgstr "VPX 3225D ビデオピクセルデコーダーを有効にする"
@@ -8082,3 +8088,9 @@ msgstr ""
 "\n"
 "設定されたジオメトリ %u/%u/%u はドライブタイプ %u (%u/%u/%u) と一致しません。"
 "このディスクはインストールされませんでした。"
+
+msgid "Tuner"
+msgstr "チューナー"
+
+msgid "Targets disconnect before data"
+msgstr "ターゲットはデータの前に切断する"

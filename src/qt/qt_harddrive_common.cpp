@@ -27,6 +27,7 @@ extern "C" {
 #include <86box/86box.h>
 #include <86box/timer.h>
 #include <86box/hdd.h>
+#include <86box/pc98_sasi.h>
 #include <86box/device.h>
 #include <86box/scsi.h>
 #include <86box/pcmcia.h>
@@ -48,6 +49,7 @@ extern "C" {
 }
 
 #include "qt_settings.hpp"
+#include "qt_harddiskdialog.hpp"
 
 #include <QAbstractItemModel>
 #include <QAbstractItemView>
@@ -56,6 +58,47 @@ extern "C" {
 #include <QTimer>
 #include <QStandardItemModel>
 #include <QIcon>
+#include <QMessageBox>
+
+#ifdef USE_PC9801_27
+/* Only replace the selection once the user has approved the copy and its
+   header has been read. An unchanged path keeps the original geometry. */
+bool
+Harddrives::prepareSasiImage(QWidget *parent, QString &path, hdd_image_info_t &info)
+{
+    const int selectedMachine = Settings::settings ? Settings::settings->currentMachine() : machine;
+    if (!IS_ARCH(selectedMachine, MACHINE_PC98))
+        return true;
+
+    char output[MAX_IMAGE_PATH_LEN];
+    char error[256];
+    const int prep = pc98_sasi_prepare_attachment(path.toUtf8().constData(), output, sizeof(output),
+                                                  error, sizeof(error));
+    if (prep == 0)
+        return true;
+    if (prep == PC98_SASI_IMPORT_CANCELLED)
+        return false;
+    if (prep < 0) {
+        QMessageBox::critical(parent, HarddiskDialog::tr("Unsupported disk image"), QString::fromUtf8(error));
+        return false;
+    }
+
+    hdd_image_info_t copy = {};
+    if (hdd_image_probe(output, &copy) != HDD_IMAGE_OK || copy.sector_size != 256 || copy.spt != 33) {
+        QMessageBox::critical(parent, HarddiskDialog::tr("Unable to read file"), HarddiskDialog::tr("Failed to read the disk image."));
+        return false;
+    }
+    path = QString::fromUtf8(output);
+    info = copy;
+    return true;
+}
+#else
+bool
+Harddrives::prepareSasiImage(QWidget *, QString &, hdd_image_info_t &)
+{
+    return true;
+}
+#endif
 
 void
 Harddrives::populateBuses(QAbstractItemModel *model)
@@ -167,7 +210,7 @@ Harddrives::populateSpeeds(QAbstractItemModel *model, SettingsCompleter *sc, int
         model->setData(model->index(r, 0), QObject::tr(hdd_preset_getname(presetIdx)).append(presetCHS));
         model->setData(model->index(r, 0), presetIdx, Qt::UserRole);
 
-        sc->addDevice(nullptr, QObject::tr(hdd_preset_getname(presetIdx)));
+        sc->addDevice(nullptr, QObject::tr(hdd_preset_getname(presetIdx)).append(presetCHS));
     }
 }
 
@@ -610,6 +653,23 @@ Harddrives::scsiPlan(bus_owner_t *owners)
     }
 
     return scsi_plan(owners, mach, snd, net, scsi, msd, pccard);
+}
+
+int
+Harddrives::pc98Bus256(int bus)
+{
+    bus_owner_t owners[SCSI_BUS_MAX];
+    const bool  hasSasi = hdcPlan(owners, HDD_BUS_SASI);
+    const int   count   = scsiPlan(owners);
+    bool        hasNec  = false;
+
+    for (int i = 0; i < count; i++)
+        hasNec |= (owners[i].device != nullptr) && hdd_scsi_controller_prefers_nec_scsi1(owners[i].device->internal_name);
+
+    if (hasNec && ((bus == HDD_BUS_SCSI) || !hasSasi))
+        return HDD_BUS_SCSI;
+
+    return hasSasi ? HDD_BUS_SASI : bus;
 }
 
 /**

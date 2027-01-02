@@ -775,6 +775,7 @@ opLOCK(uint32_t fetchdat)
     uint8_t  opcode;
     int      is_0f = 0;
     int      legal = 0;
+    UNUSED(int lock) = timing_lock; /* the recompiler charges it elsewhere */
 
     fetchdat = fastreadl(cs + cpu_state.pc);
     if (cpu_state.abrt)
@@ -801,6 +802,8 @@ opLOCK(uint32_t fetchdat)
         if ((opcode != 0x26) && (opcode != 0x2e) && (opcode != 0x36) && (opcode != 0x3e) && (opcode != 0x64) &&
             (opcode != 0x65) && (opcode != 0x66) && (opcode != 0x67) && (opcode != 0xf0) && (opcode != 0xf2) && (opcode != 0xf3))
             break;
+        if (opcode == 0xf0)
+            lock = 0; /* The last LOCK charges it */
         opcode = fastreadb(cs + ++pc);
         if (cpu_state.abrt)
             return 0;
@@ -820,7 +823,9 @@ opLOCK(uint32_t fetchdat)
 
     ILLEGAL_ON(!legal);
 
-    CLOCK_CYCLES(4);
+    if (!is_0f && ((opcode & 0xfe) == 0x86))
+        lock = 0; /* XCHG charges it itself */
+    CLOCK_CYCLES(4 + lock);
     PREFETCH_PREFIX();
     return x86_opcodes[(fetchdat & 0xff) | cpu_state.op32](fetchdat >> 8);
 }
@@ -1194,7 +1199,9 @@ opRDMSR(UNUSED(uint32_t fetchdat))
             return 1;
 #endif
         CLOCK_CYCLES(9);
-        return 0;
+        /* A nonzero return takes the #GP of a refused access here, not at the
+           end of the recompiled block */
+        return cpu_state.abrt;
     }
     cpu_state.pc = cpu_state.oldpc;
     x86illegal();
@@ -1207,7 +1214,7 @@ opWRMSR(UNUSED(uint32_t fetchdat))
     if (cpu_has_feature(CPU_FEATURE_MSR)) {
         cpu_WRMSR();
         CLOCK_CYCLES(9);
-        return 0;
+        return cpu_state.abrt;
     }
     cpu_state.pc = cpu_state.oldpc;
     x86illegal();
@@ -1221,6 +1228,7 @@ opRSM(UNUSED(uint32_t fetchdat))
         leave_smm();
         if (smi_latched)
             enter_smm(smm_in_hlt);
+        x86_init_after_rsm();
         CPU_BLOCK_END();
         return 0;
     }

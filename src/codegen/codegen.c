@@ -35,7 +35,7 @@ static struct {
     int      mmx_entered;  /*codegen_mmx_entered as the instruction was compiled*/
     uint8_t  tag_valid;    /*codegen_fpu_tag_valid as the instruction was compiled*/
     uint8_t  tag_empty;    /*codegen_fpu_tag_empty as the instruction was compiled*/
-} codegen_instructions[MAX_INSTRUCTION_COUNT];
+} codegen_instructions[MAX_INSTRUCTION_COUNT + 1];
 
 int
 codegen_get_instruction_uop(codeblock_t *block, uint32_t pc, int *first_instruction, int *TOP)
@@ -645,6 +645,20 @@ codegen_fpu_emit_record(ir_data_t *ir, x86seg *seg)
     return seg != NULL;
 }
 
+/* The clocks of the change from MMX, as the interpreter's FP_ENTER charges
+   them. Only the running block knows what ran before it. An MMX instruction
+   further on in the block makes the change again, so it enters again */
+void
+codegen_mmx_to_x87(ir_data_t *ir)
+{
+    if (!timing_x87_to_mmx)
+        return;
+    uop_MOV_REG_PTR(ir, IREG_temp3, &cpu_state.mmx_to_x87);
+    uop_SUB(ir, IREG_cycles, IREG_cycles, IREG_temp3);
+    uop_STORE_PTR_IMM(ir, &cpu_state.mmx_to_x87, 0);
+    codegen_mmx_entered = 0;
+}
+
 /* An undefined escape on the 486 and later: past FP_ENTER it is always #UD,
    which leaves it unexecuted (FPU_ILLEGAL), so it records nothing */
 static int
@@ -1240,11 +1254,11 @@ codegen_fpu_rc_nearest(ir_data_t *ir)
     return 1;
 }
 
-/* As codegen_fpu_rc_nearest(), for an instruction whose interpreted form
-   gives the round to nearest result whatever RC says: FSUB, FSUBR, FMUL,
-   FADD of two registers, FSQRT and FST m32 (x87_ops_arith.h,
-   x87_ops_loadstore.h). Compiling it under a directed RC then changes
-   nothing a guest can see, and keeps a game that renders with RC set to
+/* As codegen_fpu_rc_nearest(), for an instruction that compiles under a
+   directed RC too: FST m32, which rounds to nearest whatever RC says, and
+   FSUB, FSUBR, FMUL, FADD of two registers and FSQRT, which look at RC only
+   to round to single (uop_FROUND_PC), as interpreted (x87_ops_arith.h,
+   x87_ops_loadstore.h). This keeps a game that renders with RC set to
    chop or up (Quake) out of the interpreter. Never returns 0.
    With RC other than nearest its check holds both classes to what they
    are now, PC24 and RC_NZ, not which of the directed modes it is: an
@@ -1994,6 +2008,9 @@ generate_call:
         }
     }
 
+    if (is_fpu && !fpu_softfloat && !codegen_fpu_entered)
+        codegen_mmx_to_x87(ir);
+
     /* A pending exception is taken only with ES set: the call only then. Once
        the block has entered the FPU it is left out, unless a compiled
        instruction since the last check can have set ES and gone on */
@@ -2050,9 +2067,6 @@ generate_call:
             codegen_endpc = (cs + cpu_state.pc) + 8;
 
             block->ins++;
-
-            if (block->ins >= MAX_INSTRUCTION_COUNT)
-                CPU_BLOCK_END();
 
             return;
         }
@@ -2211,6 +2225,9 @@ codegen_skip:
           control word's classes checks them (codegen_fpu_rc_nearest).*/
         codegen_fpu_class_dirty = 1;
     }
+    /*opWAIT made the change from MMX, as codegen_mmx_to_x87 does*/
+    if (timing_x87_to_mmx && (op_table == x86_dynarec_opcodes) && (opcode == 0x9b))
+        codegen_mmx_entered = 0;
     /*No softfloat exception check after the instruction: a pending #MF is
       raised by the next waiting FPU instruction (or WAIT), as the book says,
       and the no-wait ones (FNSTSW, FNSTCW, FNCLEX...) don't raise it*/
@@ -2262,9 +2279,6 @@ codegen_skip:
 #endif
 
     block->ins++;
-
-    if (block->ins >= MAX_INSTRUCTION_COUNT)
-        CPU_BLOCK_END();
 
     /*MOV CR0 can switch protected mode, which the block is keyed on, change
       the address translation, or set CD, which the loop tests before it runs

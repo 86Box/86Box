@@ -343,9 +343,8 @@ write_fifo(serial_t *dev, uint8_t dat)
 static void
 serial_receive_loopback_break(serial_t *dev)
 {
-    /* In diagnostic loopback the transmitter feeds the receiver internally.
-       Asserting Break therefore receives a zero character with the parity,
-       framing, and break-error indications set. */
+    /* In diagnostic loopback a break delivers a zero character with
+       the stop bit and any parity bit held low. */
     if (dev->fifo_enabled)
         fifo_write_evt(0x00, dev->rcvr_fifo);
     else {
@@ -356,7 +355,10 @@ serial_receive_loopback_break(serial_t *dev)
         dev->int_status |= SERIAL_INT_RECEIVE;
     }
 
-    dev->lsr |= 0x1c;
+    dev->lsr |= 0x18; /* Break and framing error. */
+    /* For zero data only odd and mark parity expect a one. */
+    if ((dev->lcr & 0x18) == 0x08)
+        dev->lsr |= 0x04;
     dev->int_status |= SERIAL_INT_LSR;
     serial_update_ints(dev);
 }
@@ -376,9 +378,11 @@ serial_write_fifo(serial_t *dev, uint8_t dat)
 void
 serial_transmit(serial_t *dev, uint8_t val)
 {
-    if (dev->mctrl & 0x10)
-        write_fifo(dev, val);
-    else if ((dev->ep.be != NULL) && (dev->ep.be->write_byte != NULL))
+    if (dev->mctrl & 0x10) {
+        const unsigned int data_bits = 5 + (dev->lcr & 0x03);
+
+        write_fifo(dev, val & ((1u << data_bits) - 1));
+    } else if ((dev->ep.be != NULL) && (dev->ep.be->write_byte != NULL))
         dev->ep.be->write_byte(dev->ep.be->priv, val);
 }
 
@@ -786,8 +790,6 @@ serial_write(uint16_t addr, uint8_t val, void *priv)
                     dev->ep.be->rcr(dev->ep.be->priv);
                 }
             }
-            if (!(val & 8) && (dev->mctrl & 8) && !dev->irq_direct)
-                serial_do_irq(dev, 0);
             if ((dev->ep.be != NULL) && (dev->ep.be->dtr != NULL) && ((val ^ dev->mctrl) & 1))
                 dev->ep.be->dtr(dev->ep.be->priv, val & 1);
             if (((dev->mctrl ^ val) & 0x03) && (dev->ep.be != NULL) && (dev->ep.be->control != NULL))
@@ -809,11 +811,6 @@ serial_write(uint16_t addr, uint8_t val, void *priv)
                     new_msr |= 0x04;
 
                 dev->msr = new_msr;
-
-                if (dev->msr & 0x0f) {
-                    dev->int_status |= SERIAL_INT_MSR;
-                    serial_update_ints(dev);
-                }
             } else if (old & 0x10) {
                 /*
                  * Leaving diagnostic loopback reconnects the MSR condition
@@ -833,12 +830,16 @@ serial_write(uint16_t addr, uint8_t val, void *priv)
                     new_msr |= 0x08;
 
                 dev->msr = new_msr;
-
-                if (dev->msr & 0x0f) {
-                    dev->int_status |= SERIAL_INT_MSR;
-                    serial_update_ints(dev);
-                }
             }
+
+            /* A single write can change both the loopback inputs and the
+               OUT2 gate for an already pending interrupt. */
+            if (((old | val) & 0x10) && (dev->msr & 0x0f)) {
+                dev->int_status |= SERIAL_INT_MSR;
+                serial_update_ints(dev);
+            } else if (((old ^ dev->mctrl) & 0x08) && !dev->irq_direct)
+                serial_update_ints(dev);
+
             /* What is plugged in answers a change of DTR or RTS at once: a
                wrap plug ties them straight to the modem status inputs, and
                IBM's diagnostics read the MSR right after writing the MCR. */

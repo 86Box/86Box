@@ -152,12 +152,10 @@ dynarec_iret_pm(int is32)
 }
 
 /*The CS load and the tail of the compiled IRET's real-mode and CR4.VME
-  forms, which pop and merge the flags themselves. The real-mode IRETD can
-  load VM, ahead of the CS load as in the op*/
+  forms, which pop and merge the flags themselves*/
 void
 dynarec_iret_cs(uint16_t seg)
 {
-    cpu_set_v86_status();
     op_loadcs(seg);
     cycles -= timing_iret_rm;
     nmi_enable       = 1;
@@ -557,6 +555,7 @@ dynarec_mov_cr0(uint32_t rm)
         cpu_cur_status |= CPU_STATUS_PMODE;
     else
         cpu_cur_status &= ~CPU_STATUS_PMODE;
+    CLOCK_CYCLES_ALWAYS(timing_mov_cr0);
 
     return 0;
 }
@@ -581,6 +580,7 @@ dynarec_mov_cr3(uint32_t rm)
         return 1;
     cr3 = val;
     flushmmucache();
+    CLOCK_CYCLES_ALWAYS((cr0 & 0x80000000) ? timing_mov_cr3_paging : timing_mov_cr3);
 
     return 0;
 }

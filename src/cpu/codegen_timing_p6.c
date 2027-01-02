@@ -365,6 +365,16 @@ static const macro_op_t fdiv_mem_op = {
     .uop[0]      = {.type = UOP_FLOAD,  .latency = 1 },
     .uop[1]      = { .type = UOP_FLOAT, .latency = 37}
 };
+/*A divide in 24 and 53 bits; the two above are in 64. Measured on a Pentium Pro
+  and a Pentium II by InstLatx64: one every 17, 31 and 37 clocks*/
+static const macro_op_t fdiv_pc_op[2] = {
+    { .nr_uops = 1, .decode_type = DECODE_SIMPLE, .uop[0] = { .type = UOP_FLOAT, .latency = 17 } },
+    { .nr_uops = 1, .decode_type = DECODE_SIMPLE, .uop[0] = { .type = UOP_FLOAT, .latency = 31 } }
+};
+static const macro_op_t fdiv_pc_mem_op[2] = {
+    { .nr_uops = 2, .decode_type = DECODE_COMPLEX, .uop[0] = { .type = UOP_FLOAD, .latency = 1 }, .uop[1] = { .type = UOP_FLOAT, .latency = 17 } },
+    { .nr_uops = 2, .decode_type = DECODE_COMPLEX, .uop[0] = { .type = UOP_FLOAD, .latency = 1 }, .uop[1] = { .type = UOP_FLOAT, .latency = 31 } }
+};
 static const macro_op_t fsin_op = {
     .nr_uops     = 1,
     .decode_type = DECODE_SIMPLE,
@@ -1864,6 +1874,7 @@ void
 codegen_timing_p6_opcode(uint8_t opcode, UNUSED(uint32_t fetchdat), int op_32, UNUSED(uint32_t op_pc))
 {
     const macro_op_t **ins_table;
+    const macro_op_t  *ins;
     const uint64_t    *deps;
     int                mod3                        = ((fetchdat & 0xc0) == 0xc0);
     int                old_last_complete_timestamp = last_complete_timestamp;
@@ -1970,13 +1981,23 @@ codegen_timing_p6_opcode(uint8_t opcode, UNUSED(uint32_t fetchdat), int op_32, U
             }
     }
 
+    /*A divide is faster in 24 bits (00b) and in 53 (10b). FPREM and FSCALE (D9)
+      share its entry, but not its precision*/
+    ins = ins_table[opcode];
+    if (last_prefix != 0xd9 && !(codegen_timing_x87_pc & 0x100)) {
+        if (ins == &fdiv_op)
+            ins = &fdiv_pc_op[codegen_timing_x87_pc >> 9];
+        else if (ins == &fdiv_mem_op)
+            ins = &fdiv_pc_mem_op[codegen_timing_x87_pc >> 9];
+    }
+
     /*The MMX rows (0F 60-7F, D0-FF) on a P6 without MMX, the Pentium Pro: the
       instructions are #UD there, and its units have no MMX uop types to run
       them on*/
     if ((last_prefix == 0x0f) && !cpu_has_feature(CPU_FEATURE_MMX) && (((opcode & 0xe0) == 0x60) || (opcode >= 0xd0)))
         decode_instruction(&complex_alu1_op, 0, fetchdat, op_32, bit8);
-    else if (ins_table[opcode])
-        decode_instruction(ins_table[opcode], deps[opcode], fetchdat, op_32, bit8);
+    else if (ins)
+        decode_instruction(ins, deps[opcode], fetchdat, op_32, bit8);
     else
         decode_instruction(&complex_alu1_op, 0, fetchdat, op_32, bit8);
     codegen_block_cycles += (last_complete_timestamp - old_last_complete_timestamp);

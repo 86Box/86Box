@@ -1,4 +1,4 @@
-/* PC-98 MS-DOS media import for the real PC-9801-27's fixed 33x256 layout.
+/* PC-98 MS-DOS media import for the current SASI BIOS's 33x256 layout.
  * Relocate complete FAT volumes, preserving their FATs, directories, file
  * contents and DOS installation. Only disk/partition geometry and the DOS
  * boot loader's physical-sector metadata change. No guest BIOS calls are
@@ -433,7 +433,7 @@ source_sasi_blocks(const import_source_t *src)
 
 int
 pc98_sasi_prepare_image(const char *path, char *out_path, size_t out_size,
-                        char *error, size_t error_size)
+                        char *error, size_t error_size, pc98_sasi_confirm_t confirm)
 {
     import_source_t src;
 
@@ -485,8 +485,9 @@ pc98_sasi_prepare_image(const char *path, char *out_path, size_t out_size,
         return 0;
     }
 
-    char output[4096];
-    if (snprintf(output, sizeof(output), "%s.sasi.hdi", path) >= (int) sizeof(output)) {
+    char      output[4096];
+    const int length = snprintf(output, sizeof(output), "%s.sasi.hdi", path);
+    if (length < 0 || (size_t) length >= sizeof(output) || !out_path || (size_t) length >= out_size) {
         close_import_source(&src);
         return fail(error, error_size, "The SASI import path is too long.");
     }
@@ -502,7 +503,8 @@ pc98_sasi_prepare_image(const char *path, char *out_path, size_t out_size,
         return fail(error, error_size, "Cannot fingerprint the original disk.");
     }
 
-    FILE *cached = plat_fopen(output, "rb");
+    FILE     *cached = plat_fopen(output, "rb");
+    const int reuse  = cached != NULL;
     if (cached) {
         const int matches = fseeko64(cached, 64, SEEK_SET) == 0 && fread(existing, 1, 32, cached) == 32 && !memcmp(existing, marker, 32);
         fclose(cached);
@@ -510,16 +512,19 @@ pc98_sasi_prepare_image(const char *path, char *out_path, size_t out_size,
             close_import_source(&src);
             return fail(error, error_size, "Existing .sasi.hdi belongs to a different source; move it aside to import again.");
         }
-    } else if (import_source_to_path(&src, &plan, marker, output, error, error_size) < 0) {
+    }
+
+    if (!confirm || !confirm(path, output, plan.dip, reuse)) {
+        close_import_source(&src);
+        return PC98_SASI_IMPORT_CANCELLED;
+    }
+    if (!reuse && import_source_to_path(&src, &plan, marker, output, error, error_size) < 0) {
         close_import_source(&src);
         return -1;
     }
 
     close_import_source(&src);
 
-    if (out_path && out_size) {
-        if (snprintf(out_path, out_size, "%s", output) >= (int) out_size)
-            return fail(error, error_size, "The imported SASI image path exceeds the disk settings limit.");
-    }
+    memcpy(out_path, output, (size_t) length + 1);
     return 1;
 }

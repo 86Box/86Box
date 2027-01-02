@@ -569,8 +569,10 @@ nec_unsigned_vector_d1(void)
 {
     const uint8_t sync[] = { 2, 62, 0x43, 12, 0x42, 7, 0x90, 0x65 };
     const uint8_t cursor[] = { 0, 0, 0 };
+    const uint8_t pitch = 64;
     init_gdc();
     cmd(&f.g, 0x0f, sync, sizeof(sync));
+    cmd(&f.g, 0x47, &pitch, 1); /* PH from SYNC plus 64 words. */
     cmd(&f.g, 0x49, cursor, sizeof(cursor));
     CHECK(f.g.pitch == 320);
     figs(&f.g, 1, 0, 5500, 2900, 0x3fff + 1 - 2600, 8400, 0x3fff);
@@ -690,6 +692,8 @@ long_parameter_stream(void)
     CHECK(f.g.ra_addr == 4);
     for (unsigned i = 284; i < 300; i++)
         CHECK(f.g.ra[(8 + i) & 15] == (uint8_t) i);
+    CHECK(f.g.pattern == 0xffff);
+    cmd(&f.g, 0x6c, NULL, 0);
     CHECK(f.g.pattern == 0x2120);
     uint8_t p = 17;
     cmd(&f.g, 0x47, &p, 1);
@@ -830,11 +834,11 @@ nec_sync_counts(void)
 
     init_gdc();
     cmd(&f.g, 0x0f, sync, sizeof(sync));
-    CHECK(f.g.aw == 80 && f.g.pitch == 80);
+    CHECK(f.g.aw == 80 && f.g.pitch == 0x4e);
     CHECK(f.g.al == 400 && f.g.vfp == 7 && f.g.vbp == 25 && f.g.vs == 2);
 
     cmd(&f.g, 0x00, reset, sizeof(reset));
-    CHECK(f.g.aw == 256 && f.g.pitch == 256);
+    CHECK(f.g.aw == 256 && f.g.pitch == 0x1ff);
     CHECK(f.g.al == 1024 && f.g.vfp == 64 && f.g.vbp == 64 && f.g.vs == 32);
     CHECK(f.g.vh == 1);
 }
@@ -1252,7 +1256,7 @@ pc9821_cg_window(void)
 
     /* CGDUMP reads both halves at odd addresses through A5h.
      * A9h takes its line from A5h, the memory window from the address. */
-    const unsigned rows[] = { 0x09, 0x0a, 0x0b, 0x0d, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x5b, 0x5c };
+    const unsigned rows[] = { 0x09, 0x0a, 0x0b, 0x0d, 0x56, 0x57, 0x59, 0x5a, 0x5b, 0x5c };
     for (unsigned i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
         const unsigned off = ((rows[i] << 8) | 0x21) * 32;
         font[off + 2] = 0x11;
@@ -1266,9 +1270,17 @@ pc9821_cg_window(void)
         pc98_video_out8(&v, 0xa5, 0x01);
         CHECK(pc98_cg_window_read(&v, 7) == 0x44);
         CHECK(pc98_video_in8(&v, 0xa9) == 0x22);
-        if (rows[i] <= 0x0b || rows[i] >= 0x58)
-            CHECK(pc98_cg_window_read(&v, 6) == 0x33);
+        CHECK(pc98_cg_window_read(&v, 6) == ((rows[i] == 0x56 || rows[i] == 0x57) ? 0xcf : 0xff));
     }
+
+    /* JIS98 W: no display fetch yet. Row zero must not alias ANK. */
+    pc98_video_out8(&v, 0xa3, 0x58);
+    CHECK(pc98_cg_window_read(&v, 6) == 0xcf);
+    CHECK(pc98_cg_window_read(&v, 7) == 0);
+    CHECK(pc98_video_in8(&v, 0xa9) == 0);
+    pc98_video_out8(&v, 0xa3, 0);
+    font[0x21 * 32 + 3] = 0x42;
+    CHECK(pc98_video_in8(&v, 0xa9) == 0);
 
     /* Ordinary kanji use byte lanes. A3h=08h also selects ANK code 08h
      * when A1h is zero. */
