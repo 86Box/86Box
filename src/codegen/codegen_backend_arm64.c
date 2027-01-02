@@ -2717,6 +2717,11 @@ link_short_routine(const void *dest)
         if (dest == routines[c])
             return 1;
     }
+    /*The same memory routines, entered past their lookup*/
+    for (int c = 0; c < nr_mem_routine_entries; c++) {
+        if ((dest == mem_routine_entries[c].looked_up) || (dest == mem_routine_entries[c].no_entry))
+            return 1;
+    }
     if (codegen_is_late_routine(dest))
         return 1;
     for (int c = 0; c < 12; c++) {
