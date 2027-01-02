@@ -463,6 +463,52 @@ test_window(void)
     set_mode(&mode_12);
 }
 
+/* Chain-4: the offsets in the planes of addresses in the window, and the picture,
+   which shows the bytes in the order of their addresses. */
+static void
+test_chain4(void)
+{
+    static const struct {
+        uint8_t  gdc6;
+        uint32_t addr;
+        uint16_t offset;
+    } cases[] = {
+        { 0x05, 0xa0000, 0x0000 }, { 0x05, 0xa0005, 0x0004 }, { 0x05, 0xa4001, 0x4001 }, { 0x05, 0xa8002, 0x8002 }, { 0x05, 0xac007, 0xc007 },
+        { 0x01, 0xa0005, 0x0004 }, { 0x01, 0xac005, 0xc007 }, { 0x01, 0xb0006, 0x0004 }, { 0x01, 0xbc003, 0xc003 }, { 0x03, 0xbc006, 0xc007 }
+    };
+    int bad = 0;
+
+    if (!(svga->vga_rules & VGA_RULE_CHAIN4))
+        return;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        set_mode(&mode_13);
+        out_indexed(0x3ce, 6, cases[i].gdc6);
+        write_byte(cases[i].addr, 0xa5);
+        bad += read_byte(cases[i].addr) != 0xa5;
+        set_planar();
+        out_indexed(0x3ce, 4, cases[i].addr & 3);
+        bad += read_byte(0xa0000 + cases[i].offset) != 0xa5;
+        write_byte(0xa0000 + cases[i].offset, 0x00);
+    }
+    check(!bad, "chain-4 offsets");
+
+    bad = 0;
+    set_mode(&mode_13);
+    for (int i = 0; i < 0x10000; i++)
+        write_byte(0xa0000 + i, (i * 7) ^ (i >> 8));
+    run_frame();
+    draw_frame();
+    for (int y = 0; y < 200; y += 3) {
+        for (int x = 0; x < 320; x++) {
+            const int i = (y * 320) + x;
+
+            bad += pixel(x * 2, y * 2) != svga->pallook[((i * 7) ^ (i >> 8)) & 0xff];
+        }
+    }
+    check(!bad, "mode 13h picture");
+    set_mode(&mode_12);
+}
+
 int
 main(void)
 {
@@ -499,6 +545,7 @@ main(void)
         test_palette_13();
         test_palette_access();
         test_window();
+        test_chain4();
     }
 
     printf("%s\n", failed ? "FAILED" : "All card checks passed.");

@@ -2403,12 +2403,13 @@ svga_planar_address(const svga_t *svga, uint32_t addr, int odd_even, int linear)
 }
 
 /* The same for chain-4, where A1 and A0 select the plane. The VGA has A15
-   and A14 in their place, and A16 goes nowhere (PS/2 Model 30 286). */
+   and A14 in their place, and A16 goes nowhere (PS/2 Model 30 286, Rage IIC,
+   Rage 128 Pro). A bank is taken to add whole planes of 64 KiB. */
 static inline __attribute__((always_inline)) uint32_t
 svga_chain4_address(const svga_t *svga, uint32_t addr, int linear)
 {
     if (!linear && (svga->vga_rules & VGA_RULE_CHAIN4))
-        return ((addr & 0xfffc) << 2) | ((addr & 0xc000) >> 12);
+        return ((addr & 0xfffc) << 2) | ((addr & 0xc000) >> 12) | ((addr & ((svga->gdcreg[6] & 0x0c) ? ~0xffffu : ~0x1ffffu)) << 2);
 
     return ((addr & 0xfffc) << 2) | ((addr & 0x30000) >> 14) | (addr & ~0x3ffff);
 }

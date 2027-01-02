@@ -22,7 +22,7 @@
 #define VAR_MODE_MASK      (3 << 0)
 #define VAR_ROW0_MA13      (1 << 2)
 #define VAR_ROW1_MA14      (1 << 3)
-#define VAR_DWORD_MA12     (1 << 4) /* the IBM VGA: MA13 and MA12 in the low bits, not MA15 and MA14 */
+#define VAR_DWORD_MA12     (1 << 4) /* VGA_RULE_CHAIN4: MA13 and MA12 in the low bits, not MA15 and MA14 */
 
 #define ADDRESS_REMAP_FUNC(nr)                                                                          \
     static uint32_t address_remap_func_##nr(svga_t *svga, uint32_t in_addr)                             \
