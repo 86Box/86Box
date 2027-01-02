@@ -82,10 +82,14 @@ static int pair_timings[4][4] = {
   f_overlap = cycles that overlap with subsequent FPU*/
 #define FPU_CYCLES(comp_time, i_overlap, f_overlap) ((uint64_t) comp_time) | ((uint64_t) i_overlap << 41) | ((uint64_t) f_overlap << 49) | PAIR_FPU
 
+/*FMUL. Another one can not start in the next clock*/
+#define FPU_MUL (1ull << 57)
 /*MUL and IMUL. They wait for the x87, whose multiplier they use*/
 #define INT_MUL (1ull << 58)
 /*FWAIT. Waits like an x87 instruction that needs no result*/
 #define FPU_WAIT (1ull << 59)
+/*FST and FSTP to memory. Need their operand one clock earlier*/
+#define FPU_STORE (1ull << 60)
 
 #define FPU_COMP_TIME(timing)                       (timing & 0xff)
 #define FPU_I_OVERLAP(timing)                       ((timing >> 41) & 0xff)
@@ -95,7 +99,8 @@ static int pair_timings[4][4] = {
 
 #define FPU_F_LATENCY(timing)                       (FPU_I_OVERLAP(timing) - FPU_F_OVERLAP(timing))
 
-#define FPU_RESULT_LATENCY(timing)                  ((timing >> 41) & 0xff)
+/*A store needs the result a clock before it starts*/
+#define FPU_RESULT_LATENCY(timing)                  (FPU_I_OVERLAP(timing) + 1)
 
 #define INVALID                                     0
 
@@ -113,7 +118,10 @@ static uint32_t regmask_modified;
 
 static int lock_prefix;
 
+/*Clocks until the next x87 instruction can start, the next FMUL, and a store
+  of each register. Any other use of a register can start one clock earlier*/
 static int fpu_latency;
+static int fpu_mul_latency;
 static int fpu_st_latency[8];
 
 /*The MMX registers an instruction or a pair uses, a bit for each. 0 if it is no
@@ -665,7 +673,7 @@ static uint64_t opcode_timings_p6_ff_mod3[8] = {
 static uint64_t opcode_timings_p6_d8[8] = {
     // clang-format off
 /*      FADDs                         FMULs                         FCOMs                           FCOMPs*/
-        PAIR_FX | FPU_CYCLES(3,2,2),  PAIR_FX | FPU_CYCLES(3,2,2),  PAIR_FX | FPU_CYCLES(1,0,0),    PAIR_FX | FPU_CYCLES(1,0,0),
+        PAIR_FX | FPU_CYCLES(3,2,2),  PAIR_FX | FPU_CYCLES(3,2,2) | FPU_MUL,  PAIR_FX | FPU_CYCLES(1,0,0),    PAIR_FX | FPU_CYCLES(1,0,0),
 /*      FSUBs                         FSUBRs                        FDIVs                           FDIVRs*/
         PAIR_FX | FPU_CYCLES(3,2,2),  PAIR_FX | FPU_CYCLES(3,2,2),  PAIR_FX | FPU_CYCLES(39,38,2),  PAIR_FX | FPU_CYCLES(39,38,2)
     // clang-format on
@@ -673,7 +681,7 @@ static uint64_t opcode_timings_p6_d8[8] = {
 static uint64_t opcode_timings_p6_d8_mod3[8] = {
     // clang-format off
 /*      FADD                            FMUL                            FCOM                            FCOMP*/
-        PAIR_FX | FPU_CYCLES(3,2,2),    PAIR_FX | FPU_CYCLES(3,2,2),    PAIR_FX | FPU_CYCLES(1,0,0),    PAIR_FX | FPU_CYCLES(1,0,0),
+        PAIR_FX | FPU_CYCLES(3,2,2),    PAIR_FX | FPU_CYCLES(3,2,2) | FPU_MUL,  PAIR_FX | FPU_CYCLES(1,0,0),    PAIR_FX | FPU_CYCLES(1,0,0),
 /*      FSUB                            FSUBR                           FDIV                            FDIVR*/
         PAIR_FX | FPU_CYCLES(3,2,2),    PAIR_FX | FPU_CYCLES(3,2,2),    PAIR_FX | FPU_CYCLES(39,38,2),  PAIR_FX | FPU_CYCLES(39,38,2)
     // clang-format on
@@ -682,7 +690,7 @@ static uint64_t opcode_timings_p6_d8_mod3[8] = {
 static uint64_t opcode_timings_p6_d9[8] = {
     // clang-format off
 /*      FLDs                                                         FSTs                           FSTPs*/
-        PAIR_FX | FPU_CYCLES(1,0,0),   INVALID,                      PAIR_NP | FPU_CYCLES(2,0,0),   PAIR_NP | FPU_CYCLES(2,0,0),
+        PAIR_FX | FPU_CYCLES(1,0,0),   INVALID,                      PAIR_NP | FPU_STORE | FPU_CYCLES(2,0,0),  PAIR_NP | FPU_STORE | FPU_CYCLES(2,0,0),
 /*      FLDENV                         FLDCW                         FSTENV                         FSTCW*/
         PAIR_NP | FPU_CYCLES(32,0,0),  PAIR_NP | FPU_CYCLES(8,0,0),  PAIR_NP | FPU_CYCLES(48,0,0),  PAIR_NP | FPU_CYCLES(2,0,0)
     // clang-format on
@@ -741,7 +749,7 @@ static uint64_t opcode_timings_p6_db[8] = {
 /*      FLDil                                                       FSTil                         FSTPil*/
         PAIR_NP | FPU_CYCLES(3,2,2),  INVALID,                      PAIR_NP | FPU_CYCLES(6,0,0),  PAIR_NP | FPU_CYCLES(6,0,0),
 /*                                    FLDe                                                        FSTPe*/
-        INVALID,                      PAIR_NP | FPU_CYCLES(3,0,0),  INVALID,                      PAIR_NP | FPU_CYCLES(3,0,0)
+        INVALID,                      PAIR_NP | FPU_CYCLES(3,0,0),  INVALID,                      PAIR_NP | FPU_STORE | FPU_CYCLES(3,0,0)
     // clang-format on
 };
 static uint64_t opcode_timings_p6_db_mod3[64] = {
@@ -777,7 +785,7 @@ static uint64_t opcode_timings_p6_db_mod3[64] = {
 static uint64_t opcode_timings_p6_dc[8] = {
     // clang-format off
 /*      FADDd                         FMULd                         FCOMd                           FCOMPd*/
-        PAIR_FX | FPU_CYCLES(3,2,2),  PAIR_FX | FPU_CYCLES(3,2,2),  PAIR_FX | FPU_CYCLES(1,0,0),    PAIR_FX | FPU_CYCLES(1,0,0),
+        PAIR_FX | FPU_CYCLES(3,2,2),  PAIR_FX | FPU_CYCLES(3,2,2) | FPU_MUL,  PAIR_FX | FPU_CYCLES(1,0,0),    PAIR_FX | FPU_CYCLES(1,0,0),
 /*      FSUBd                         FSUBRd                        FDIVd                           FDIVRd*/
         PAIR_FX | FPU_CYCLES(3,2,2),  PAIR_FX | FPU_CYCLES(3,2,2),  PAIR_FX | FPU_CYCLES(39,38,2),  PAIR_FX | FPU_CYCLES(39,38,2)
     // clang-format on
@@ -785,7 +793,7 @@ static uint64_t opcode_timings_p6_dc[8] = {
 static uint64_t opcode_timings_p6_dc_mod3[8] = {
     // clang-format off
 /*      opFADDr                         opFMULr*/
-        PAIR_FX | FPU_CYCLES(3,2,2),    PAIR_FX | FPU_CYCLES(3,2,2),    INVALID,                         INVALID,
+        PAIR_FX | FPU_CYCLES(3,2,2),    PAIR_FX | FPU_CYCLES(3,2,2) | FPU_MUL,  INVALID,                         INVALID,
 /*      opFSUBRr                        opFSUBr                         opFDIVRr                         opFDIVr*/
         PAIR_FX | FPU_CYCLES(3,2,2),    PAIR_FX | FPU_CYCLES(3,2,2),    PAIR_FX | FPU_CYCLES(39,38,2),   PAIR_FX | FPU_CYCLES(39,38,2)
     // clang-format on
@@ -794,7 +802,7 @@ static uint64_t opcode_timings_p6_dc_mod3[8] = {
 static uint64_t opcode_timings_p6_dd[8] = {
     // clang-format off
 /*      FLDd                                                FSTd                            FSTPd*/
-        PAIR_FX | FPU_CYCLES(1,0,0),  INVALID,              PAIR_NP | FPU_CYCLES(2,0,0),    PAIR_NP | FPU_CYCLES(2,0,0),
+        PAIR_FX | FPU_CYCLES(1,0,0),  INVALID,              PAIR_NP | FPU_STORE | FPU_CYCLES(2,0,0),  PAIR_NP | FPU_STORE | FPU_CYCLES(2,0,0),
 /*      FRSTOR                                              FSAVE                           FSTSW*/
         PAIR_NP | FPU_CYCLES(70,0,0), INVALID,              PAIR_NP | FPU_CYCLES(127,0,0),  PAIR_NP | FPU_CYCLES(6,0,0)
     // clang-format on
@@ -819,7 +827,7 @@ static uint64_t opcode_timings_p6_de[8] = {
 static uint64_t opcode_timings_p6_de_mod3[8] = {
     // clang-format off
 /*      FADDP                         FMULP                                                          FCOMPP*/
-        PAIR_FX | FPU_CYCLES(3,2,2),  PAIR_FX | FPU_CYCLES(3,2,2),   INVALID,                        PAIR_FX | FPU_CYCLES(1,0,0),
+        PAIR_FX | FPU_CYCLES(3,2,2),  PAIR_FX | FPU_CYCLES(3,2,2) | FPU_MUL,  INVALID,                        PAIR_FX | FPU_CYCLES(1,0,0),
 /*      FSUBP                         FSUBRP                         FDIVP                           FDIVRP*/
         PAIR_FX | FPU_CYCLES(3,2,2),  PAIR_FX | FPU_CYCLES(3,2,2),   PAIR_FX | FPU_CYCLES(39,38,2),  PAIR_FX | FPU_CYCLES(39,38,2)
     // clang-format on
@@ -918,16 +926,19 @@ COUNT(uint64_t timings, uint64_t deps, int op_32)
 }
 
 static int
-codegen_fpu_latencies(uint64_t deps, int reg)
+codegen_fpu_latencies(uint64_t timing, uint64_t deps, int reg)
 {
     int latency = fpu_latency;
+    int early   = !(timing & FPU_STORE);
 
-    if ((deps & FPU_RW_ST0) && fpu_st_latency[0] && fpu_st_latency[0] > latency)
-        latency = fpu_st_latency[0];
-    if ((deps & FPU_RW_ST1) && fpu_st_latency[1] && fpu_st_latency[1] > latency)
-        latency = fpu_st_latency[1];
-    if ((deps & FPU_RW_STREG) && fpu_st_latency[reg] && fpu_st_latency[reg] > latency)
-        latency = fpu_st_latency[reg];
+    if ((timing & FPU_MUL) && fpu_mul_latency > latency)
+        latency = fpu_mul_latency;
+    if ((deps & FPU_READ_ST0) && fpu_st_latency[0] - early > latency)
+        latency = fpu_st_latency[0] - early;
+    if ((deps & FPU_READ_ST1) && fpu_st_latency[1] - early > latency)
+        latency = fpu_st_latency[1] - early;
+    if ((deps & FPU_RW_STREG) && fpu_st_latency[reg] - early > latency)
+        latency = fpu_st_latency[reg] - early;
 
     return latency;
 }
@@ -941,6 +952,7 @@ static void
 codegen_fpu_latency_clock(int count)
 {
     SUB_AND_CLAMP(fpu_latency, count);
+    SUB_AND_CLAMP(fpu_mul_latency, count);
     SUB_AND_CLAMP(fpu_st_latency[0], count);
     SUB_AND_CLAMP(fpu_st_latency[1], count);
     SUB_AND_CLAMP(fpu_st_latency[2], count);
@@ -1256,7 +1268,7 @@ codegen_instruction(uint64_t *timings, uint64_t *deps, uint8_t opcode, uint32_t 
     codegen_fpu_latency_clock(delay);
 
     if ((timing & PAIR_FPU) && !(deps[opcode] & FPU_FXCH))
-        latency = codegen_fpu_latencies(deps[opcode], fetchdat & 7);
+        latency = codegen_fpu_latencies(timing, deps[opcode], fetchdat & 7);
     else if ((deps[opcode] & FPU_FXCH) || (timing & FPU_WAIT))
         latency = fpu_latency;
     else if ((timing & INT_MUL) && fpu_latency)
@@ -1283,8 +1295,9 @@ codegen_instruction(uint64_t *timings, uint64_t *deps, uint8_t opcode, uint32_t 
         fpu_st_latency[6] = fpu_st_latency[7] = 0;
     }
     if ((timing & PAIR_FPU) && !(deps[opcode] & FPU_FXCH)) {
-        fpu_latency = FPU_F_LATENCY(timing);
-        x87_clocks  = FPU_I_OVERLAP(timing);
+        fpu_latency     = FPU_F_LATENCY(timing);
+        fpu_mul_latency = (timing & FPU_MUL) ? 1 : 0;
+        x87_clocks      = FPU_I_OVERLAP(timing);
     }
 
     if (deps[opcode] & FPU_PUSH) {
@@ -1342,7 +1355,7 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
             break;
         case 0xd9:
             timings = mod3 ? opcode_timings_p6_d9_mod3 : opcode_timings_p6_d9;
-            deps    = mod3 ? opcode_deps_d9_mod3 : opcode_deps_d9;
+            deps    = mod3 ? opcode_xdeps_d9_mod3 : opcode_xdeps_d9;
             opcode  = mod3 ? opcode & 0x3f : (opcode >> 3) & 7;
             break;
         case 0xda:
@@ -1352,7 +1365,7 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
             break;
         case 0xdb:
             timings = mod3 ? opcode_timings_p6_db_mod3 : opcode_timings_p6_db;
-            deps    = mod3 ? opcode_deps_db_mod3 : opcode_deps_db;
+            deps    = mod3 ? opcode_deps_db_mod3 : opcode_xdeps_db;
             opcode  = mod3 ? opcode & 0x3f : (opcode >> 3) & 7;
             break;
         case 0xdc:
@@ -1362,7 +1375,7 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
             break;
         case 0xdd:
             timings = mod3 ? opcode_timings_p6_dd_mod3 : opcode_timings_p6_dd;
-            deps    = mod3 ? opcode_deps_dd_mod3 : opcode_deps_dd;
+            deps    = mod3 ? opcode_deps_dd_mod3 : opcode_xdeps_dd;
             opcode  = (opcode >> 3) & 7;
             break;
         case 0xde:
@@ -1372,7 +1385,7 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
             break;
         case 0xdf:
             timings = mod3 ? opcode_timings_p6_df_mod3 : opcode_timings_p6_df;
-            deps    = mod3 ? opcode_deps_df_mod3 : opcode_deps_df;
+            deps    = mod3 ? opcode_deps_df_mod3 : opcode_xdeps_df;
             opcode  = (opcode >> 3) & 7;
             break;
 
@@ -1584,6 +1597,7 @@ codegen_timing_pentium_save(codegen_timing_state_t *state)
 {
     state->regmask_modified = regmask_modified;
     state->fpu_latency      = fpu_latency;
+    state->fpu_mul_latency  = fpu_mul_latency;
     memcpy(state->fpu_st_latency, fpu_st_latency, sizeof(fpu_st_latency));
     memcpy(state->mmx_latency, mmx_latency, sizeof(mmx_latency));
 }
@@ -1594,11 +1608,13 @@ codegen_timing_pentium_load(const codegen_timing_state_t *state)
     if (state) {
         regmask_modified = state->regmask_modified;
         fpu_latency      = state->fpu_latency;
+        fpu_mul_latency  = state->fpu_mul_latency;
         memcpy(fpu_st_latency, state->fpu_st_latency, sizeof(fpu_st_latency));
         memcpy(mmx_latency, state->mmx_latency, sizeof(mmx_latency));
     } else {
         regmask_modified = 0;
         fpu_latency      = 0;
+        fpu_mul_latency  = 0;
         memset(fpu_st_latency, 0, sizeof(fpu_st_latency));
         memset(mmx_latency, 0, sizeof(mmx_latency));
     }

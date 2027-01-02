@@ -247,11 +247,118 @@ static const struct {
     { "FDIV ; 10 NEG ; MUL ; 27 NEG",         4, { 209, 265, 289 }, { X87(0xd8, 0xf1), NEG_EDI(10), { 0, 0xf7, 0xe1, 1 }, NEG_EDI(27) } },
     { "FDIV ; 10 NEG ; FLD ; FSTP ; 27 NEG",  4, { 185, 241, 265 }, { X87(0xd8, 0xf1), NEG_EDI(10), X87(0xd9, 0x06), X87(0xdd, 0xd8), NEG_EDI(27) } },
     { "FDIV ; FXCH ; 20 NEG ; FLD ; FSTP",    4, { 97, 133, 157 },  { X87(0xd8, 0xf1), X87(0xd9, 0xc9), NEG_EDI(20), X87(0xd9, 0x06), X87(0xdd, 0xd8) } },
+    { "FSQRT ; 68 NEG",                       4, { 280, 280, 280 }, { X87(0xd9, 0xfa), NEG_EDI(68) } },
     { "FSQRT ; 69 NEG",                       4, { 281, 281, 281 }, { X87(0xd9, 0xfa), NEG_EDI(69) } },
     { "FADD ; 2 NEG",                        16, { 49, 49, 49 },    { X87(0xd8, 0xc1), NEG_EDI(2) } },
     { "FMUL ; FXCH ; 4 NEG",                 16, { 97, 97, 97 },    { X87(0xd8, 0xc9), X87(0xd9, 0xca), NEG_EDI(4) } },
-    { "FLD ; FISTP m32",                     16, { 113, 113, 113 }, { X87(0xd9, 0xc0), X87(0xdb, 0x1e) } }
+    { "FMUL ; FXCH ; FMUL ; FXCH ...",        8, { 48, 48, 48 },    { X87(0xd8, 0x0e), X87(0xd9, 0xc9), X87(0xd8, 0x0e), X87(0xd9, 0xca), X87(0xd8, 0x0e), X87(0xd9, 0xcb) } },
+    { "FILD ; FCOMP",                        16, { 65, 65, 65 },    { X87(0xdb, 0x06), X87(0xd8, 0xd9) } },
+    { "FILD m16 ; FCOMP",                    16, { 65, 65, 65 },    { X87(0xdf, 0x06), X87(0xd8, 0xd9) } },
+    { "FILD m64 ; FCOMP",                    16, { 65, 65, 65 },    { X87(0xdf, 0x2e), X87(0xd8, 0xd9) } },
+    { "FLDPI ; FCOMP",                       16, { 97, 97, 97 },    { X87(0xd9, 0xeb), X87(0xd8, 0xd9) } },
+    { "FADD ; FST m64",                      16, { 97, 97, 97 },    { X87(0xd8, 0xc1), X87(0xdd, 0x16) } },
+    { "FLD ; FSTP m32",                      16, { 65, 65, 65 },    { X87(0xd9, 0xc0), X87(0xd9, 0x1e) } },
+    { "FLD m64 ; FSTP m64",                  16, { 65, 65, 65 },    { X87(0xdd, 0x06), X87(0xdd, 0x1e) } },
+    { "FLD ; FSTP m80",                      16, { 81, 81, 81 },    { X87(0xd9, 0xc0), X87(0xdb, 0x3e) } },
+    { "FLD ; FISTP m32",                     16, { 113, 113, 113 }, { X87(0xd9, 0xc0), X87(0xdb, 0x1e) } },
+    { "FLD ; FST m32 ; FSTP",                16, { 81, 81, 81 },    { X87(0xd9, 0xc0), X87(0xd9, 0x16), X87(0xdd, 0xd8) } },
+    { "FLD ; FIST m32 ; FSTP",               16, { 129, 129, 129 }, { X87(0xd9, 0xc0), X87(0xdb, 0x16), X87(0xdd, 0xd8) } },
+    { "FLD ; FISTP m16",                     16, { 113, 113, 113 }, { X87(0xd9, 0xc0), X87(0xdf, 0x1e) } },
+    { "FLD ; FISTP m64",                     16, { 113, 113, 113 }, { X87(0xd9, 0xc0), X87(0xdf, 0x3e) } },
+    { "FADD ; FSTP ST(2), DD and D9",        16, { 129, 129, 129 }, { X87(0xd8, 0xc1), X87(0xdd, 0xda), X87(0xd8, 0xc1), X87(0xd9, 0xda) } },
+    { "FADD ST(1) ; FCOMPP",                 16, { 65, 65, 65 },    { X87(0xdc, 0xc1), X87(0xde, 0xd9) } }
 };
+
+/* The integer multiplies and divides, and what those wait for */
+static const struct {
+    const char *text;
+    uint8_t     prefix;
+    uint8_t     opcode;
+    uint8_t     modrm;
+    uint8_t     waits;
+} integers[] = {
+    { "MUL BL",          0x00, 0xf6, 0xe3, 1 },
+    { "MUL m8",          0x00, 0xf6, 0x26, 1 },
+    { "IMUL BL",         0x00, 0xf6, 0xeb, 1 },
+    { "IMUL m8",         0x00, 0xf6, 0x2e, 1 },
+    { "MUL EBX",         0x00, 0xf7, 0xe3, 1 },
+    { "MUL m32",         0x00, 0xf7, 0x26, 1 },
+    { "IMUL EBX",        0x00, 0xf7, 0xeb, 1 },
+    { "IMUL m32",        0x00, 0xf7, 0x2e, 1 },
+    { "IMUL EAX,EBX,32", 0x00, 0x69, 0xc3, 1 },
+    { "IMUL EAX,m32,32", 0x00, 0x69, 0x06, 1 },
+    { "IMUL EAX,EBX,8",  0x00, 0x6b, 0xc3, 1 },
+    { "IMUL EAX,m32,8",  0x00, 0x6b, 0x06, 1 },
+    { "IMUL EAX,EBX",    0x0f, 0xaf, 0xc3, 1 },
+    { "IMUL EAX,m32",    0x0f, 0xaf, 0x06, 1 },
+    { "DIV EBX",         0x00, 0xf7, 0xf3, 0 },
+    { "DIV m32",         0x00, 0xf7, 0x36, 0 },
+    { "IDIV EBX",        0x00, 0xf7, 0xfb, 0 },
+    { "IDIV BL",         0x00, 0xf6, 0xfb, 0 }
+};
+
+/* FMUL and FADD in the same form. Both leave ST(0) free, where needed with an
+   FXCH ST(2) behind them */
+static const struct {
+    const char *text;
+    uint8_t     escape;
+    uint8_t     fmul;
+    uint8_t     fadd;
+    uint8_t     fxch;
+} fmuls[] = {
+    { "FMUL m32",       0xd8, 0x0e, 0x06, 1 },
+    { "FMUL m64",       0xdc, 0x0e, 0x06, 1 },
+    { "FMUL ST,ST(1)",  0xd8, 0xc9, 0xc1, 1 },
+    { "FMUL ST(2),ST",  0xdc, 0xca, 0xc2, 0 },
+    { "FMULP ST(2),ST", 0xde, 0xca, 0xc2, 0 }
+};
+
+/* One of them behind an FDIV, or behind a NEG of one clock */
+static int
+run_integer(int nr, int divide)
+{
+    codegen_timing_x87_pc = 0x300;
+    codegen_block_cycles  = 0;
+    codegen_timing_pentium.load(NULL);
+    codegen_timing_pentium.block_start();
+    codegen_timing_pentium.start();
+    if (divide)
+        feed(0xd8, 0xf1);
+    else
+        codegen_timing_pentium.opcode(0xf7, 0xdf, 0x300, 0);
+    codegen_timing_pentium.start();
+    if (integers[nr].prefix)
+        codegen_timing_pentium.prefix(integers[nr].prefix, integers[nr].opcode);
+    codegen_timing_pentium.opcode(integers[nr].opcode, integers[nr].modrm, 0x300, 0);
+    codegen_timing_pentium.block_end();
+    return codegen_block_cycles;
+}
+
+/* One of them, then FMUL m32. With saved, the state is taken and put back between
+   the two, as for the copies of a loop */
+static int
+run_fmul(int nr, uint8_t first, int saved)
+{
+    codegen_timing_state_t state;
+
+    codegen_timing_x87_pc = 0x300;
+    codegen_block_cycles  = 0;
+    codegen_timing_pentium.load(NULL);
+    codegen_timing_pentium.block_start();
+    feed(fmuls[nr].escape, first);
+    if (fmuls[nr].fxch)
+        feed(0xd9, 0xca);
+    if (saved) {
+        codegen_timing_pentium.block_end();
+        codegen_timing_pentium.save(&state);
+        codegen_timing_pentium.load(NULL);
+        codegen_timing_pentium.load(&state);
+        codegen_timing_pentium.block_start();
+    }
+    feed(0xd8, 0x0e);
+    codegen_timing_pentium.block_end();
+    return codegen_block_cycles;
+}
 
 static void
 feed_step(const step_t *step)
@@ -398,6 +505,52 @@ main(void)
                 }
             }
         }
+    }
+
+    /* A multiply begins 3 clocks before the FDIV ends, a divide of integers one
+       clock behind its start. A 0F is decoded meanwhile */
+    for (int i = 0; i < (int) (sizeof(integers) / sizeof(integers[0])); i++) {
+        const int expected = run_integer(i, 0) + (integers[i].waits ? (integers[i].prefix ? 34 : 35) : 0);
+        const int got      = run_integer(i, 1);
+
+        cases++;
+        if (got != expected) {
+            printf("FAIL FDIV ; %s = %i clocks, expected %i\n", integers[i].text, got, expected);
+            failures++;
+        }
+    }
+
+    /* An FMUL begins one clock behind an FADD, and two behind another FMUL */
+    for (int i = 0; i < (int) (sizeof(fmuls) / sizeof(fmuls[0])); i++) {
+        for (int saved = 0; saved < 2; saved++) {
+            const int fadd = run_fmul(i, fmuls[i].fadd, saved);
+            const int fmul = run_fmul(i, fmuls[i].fmul, saved);
+
+            cases++;
+            if (fadd != 2 || fmul != 3) {
+                printf("FAIL %s ; FMUL m32%s = %i clocks, expected 3, and %i with FADD first, expected 2\n",
+                       fmuls[i].text, saved ? ", state taken and put back" : "", fmul, fadd);
+                failures++;
+            }
+        }
+    }
+
+    /* FADD and FXCH end a block. The NEG that begins another does not wait for
+       that pair */
+    codegen_timing_pentium.load(NULL);
+    codegen_timing_pentium.block_start();
+    feed(0xd8, 0xc1);
+    feed(0xd9, 0xca);
+    codegen_timing_pentium.block_end();
+    codegen_block_cycles = 0;
+    codegen_timing_pentium.block_start();
+    codegen_timing_pentium.start();
+    codegen_timing_pentium.opcode(0xf7, 0xdf, 0x300, 0);
+    codegen_timing_pentium.block_end();
+    cases++;
+    if (codegen_block_cycles != 1) {
+        printf("FAIL NEG in the block behind FADD ; FXCH = %i clocks, expected 1\n", codegen_block_cycles);
+        failures++;
     }
 
     printf("x87 clocks: %i cases, %i failure(s)\n", cases, failures);
