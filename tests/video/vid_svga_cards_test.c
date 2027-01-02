@@ -81,6 +81,10 @@ static void
 card_out(uint16_t addr, uint8_t val, void *priv)
 {
     val &= svga_vga_bits(svga, addr);
+    if ((card == MILLENNIUM) && (addr >= 0x3c6) && (addr <= 0x3c9)) {
+        tvp3026_ramdac_out(addr, 0, 0, val, svga->ramdac, svga);
+        return;
+    }
     switch (addr) {
         case 0x3d4:
             svga->crtcreg = val & 0x3f;
@@ -102,6 +106,8 @@ card_in(uint16_t addr, void *priv)
 {
     if (addr == 0x3d5)
         return svga->crtc[svga->crtcreg];
+    if ((card == MILLENNIUM) && (addr >= 0x3c6) && (addr <= 0x3c9) && (addr != 0x3c7))
+        return tvp3026_ramdac_in(addr, 0, 0, svga->ramdac, svga);
     return svga_in(addr, priv);
 }
 
@@ -637,6 +643,75 @@ test_status(void)
     }
 }
 
+/* Sequences of accesses to the DAC, in the order they were made on the cards, and
+   the bytes they gave. Rnn writes the read index, Wnn the write index and Dnn the
+   data port; rn reads n bytes of data, s reads the state and the write index, and F
+   fills the DAC again. The Rage 128 Pro has its own code. */
+static void
+test_dac(void)
+{
+    static const struct {
+        const char *ops;
+        const char *bytes[1];
+    } tests[] = {
+        { "R10 s r1 s r2 s r3 s", { "0311100311252e031211262e0313" } },
+        { "R10 W40 s r9 s", { "004000153a01163a02173a0043" } },
+        { "R10 r3 W40 s r9 s", { "10252e004000153a01163a02173a0043" } },
+        { "R10 r1 W40 r9 s", { "1000153a01163a02173a0043" } },
+        { "R10 W40 D2a r8 s", { "153a01163a02173a0043" } },
+        { "F W40 D01 D02 R40 r6 s", { "01023a01163a0343" } },
+        { "F W10 r9 s", { "10252e11262e12272e0013" } },
+        { "Rff r6 s", { "3f141500152a0302" } },
+        { "R10 D01 D02 D03 s R0e r9 r6", { "03120e23290f242901020311262e12272e" } },
+        { "F R10 r3 D01 D02 D03 s R0e r9 r9", { "10252e03130e23290f242910252e01020312272e13282e" } },
+        { "F W20 Dff Dff Dff R20 r3", { "3f3f3f" } }
+    };
+    const int column = card >> 1;
+
+    if (column >= (int) (sizeof(tests[0].bytes) / sizeof(tests[0].bytes[0])))
+        return;
+    fill_dac();
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        char got[64] = "";
+        int  n       = 0;
+
+        for (const char *op = tests[i].ops; *op; op++) {
+            const int val = (int) strtol(op + 1, NULL, 16);
+
+            switch (*op) {
+                case 'R':
+                    outp(0x3c7, val);
+                    op += 2;
+                    break;
+                case 'W':
+                    outp(0x3c8, val);
+                    op += 2;
+                    break;
+                case 'D':
+                    outp(0x3c9, val);
+                    op += 2;
+                    break;
+                case 'r':
+                    for (int k = 0; k < val; k++)
+                        n += snprintf(got + n, sizeof(got) - n, "%02x", inp(0x3c9));
+                    op++;
+                    break;
+                case 's':
+                    n += snprintf(got + n, sizeof(got) - n, "%02x", inp(0x3c7));
+                    n += snprintf(got + n, sizeof(got) - n, "%02x", inp(0x3c8));
+                    break;
+                case 'F':
+                    fill_dac();
+                    break;
+                default:
+                    break;
+            }
+        }
+        check(!strcmp(got, tests[i].bytes[column]), tests[i].ops);
+    }
+    fill_dac();
+}
+
 int
 main(void)
 {
@@ -666,6 +741,7 @@ main(void)
         svga_init(&info, svga, svga, 1 << 20, NULL, card_in, card_out, NULL, NULL);
         svga->bpp       = 8;
         svga->vga_rules = cards[i].rules;
+        svga->ramdac    = tvp3026_ramdac_device.init(&tvp3026_ramdac_device);
         fill_dac();
         test_width();
         test_underline();
@@ -677,6 +753,7 @@ main(void)
         test_chain4_64k();
         test_register_bits();
         test_status();
+        test_dac();
     }
 
     printf("%s\n", failed ? "FAILED" : "All card checks passed.");

@@ -289,6 +289,7 @@ if(BUILD_TESTING)
         vid_svga_core_stubs.c
         ../../src/video/vid_svga.c
         ../../src/video/vid_svga_render.c
+        ../../src/video/ramdac/vid_ramdac_tvp3026.c
     )
     target_include_directories(svga_cards_tests PRIVATE
         ${PROJECT_SOURCE_DIR}/src/include
