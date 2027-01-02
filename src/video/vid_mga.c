@@ -5149,6 +5149,9 @@ blit_line(mystique_t *mystique, int closed)
             break;
     }
 
+    /* The line ends here, and one that goes on from it needs no new start (YDST has moved along). */
+    mystique->dwgreg.xdst = x;
+
     mystique->blitter_complete_refcount++;
 }
 
