@@ -30,6 +30,8 @@
 #include <86box/vid_svga_render.h>
 #include <86box/vid_vga.h>
 
+#include "vid_svga_core_stubs.h"
+
 #define ROW_PIXELS 2048
 #define ROWS       1100
 
@@ -109,13 +111,13 @@ extern void *ps1vga_init(const device_t *info);
 static void
 outp(uint16_t port, uint8_t val)
 {
-    vga_out(port, val, vga);
+    stub_outb(port, val);
 }
 
 static uint8_t
 inp(uint16_t port)
 {
-    return vga_in(port, vga);
+    return stub_inb(port);
 }
 
 static void
@@ -858,6 +860,39 @@ test_register_bits(void)
     check_bytes(got, p - got, "203f70010203ff03010000ff67ff0510ffffffff014fffffffff04", "every port");
 }
 
+/* 3C3h bit 0 takes the card off the bus, except for 3C3h. */
+static void
+test_video_enable(void)
+{
+    uint8_t got[8];
+
+    set_mode(&mode_03);
+    outp(0x3c4, 2);
+    got[0] = inp(0x3c3);
+    outp(0x3c3, 0x00);
+    got[1] = inp(0x3c3);
+    got[2] = inp(0x3cc);
+    got[3] = inp(0x3c5);
+    check(!svga->mapping.enable, "3C3h switches the memory off");
+    outp(0x3cc, 0x00);
+    outp(0x3c2, 0x00);
+    outp(0x3c3, 0x01);
+    check(svga->mapping.enable, "3C3h switches the memory on");
+    got[4] = inp(0x3c3);
+    got[5] = inp(0x3cc);
+    check_bytes(got, 6, "0100ffff0167", "3C3h switches the registers");
+
+    /* Also when the CRTC is at 3B4h. */
+    outp(0x3c2, 0x66);
+    out_indexed(0x3b4, 0x0f, 0x5a);
+    outp(0x3c3, 0x00);
+    got[0] = inp(0x3b5);
+    outp(0x3c3, 0x01);
+    got[1] = inp(0x3b5);
+    got[2] = inp(0x3d5);
+    check((got[0] == 0xff) && (got[1] == 0x5a) && (got[2] == 0xff), "3C3h with monochrome addresses");
+}
+
 int
 main(void)
 {
@@ -888,6 +923,7 @@ main(void)
     test_undocumented();
     test_palette_access();
     test_register_bits();
+    test_video_enable();
     test_odd_even();
     test_chain4();
     test_mode_13();

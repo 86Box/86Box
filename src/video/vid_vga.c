@@ -31,6 +31,7 @@
 #include <86box/vid_xga.h>
 #include <86box/vid_svga.h>
 #include <86box/vid_vga.h>
+#include <86box/plat_unused.h>
 #include "cpu.h"
 
 video_timings_t        timing_vga = { .type = VIDEO_ISA, .write_b = 8, .write_w = 16, .write_l = 32, .read_b = 8, .read_w = 16, .read_l = 32 };
@@ -376,6 +377,28 @@ vga_standalone_init(const device_t *info)
     return vga;
 }
 
+/* 3C3h bit 0 switches the registers and memory of an onboard VGA off and on. It
+   stays there itself and reads 0 while they are off (PS/2 Model 30 286). The
+   Micro Channel machines have a handler of their own. */
+static uint8_t
+ps1vga_enable_in(UNUSED(uint16_t addr), void *priv)
+{
+    return vga_isenabled(priv) ? 0x01 : 0x00;
+}
+
+static void
+ps1vga_enable_out(UNUSED(uint16_t addr), uint8_t val, void *priv)
+{
+    if ((val & 0x01) == !!vga_isenabled(priv))
+        return;
+
+    /* Not as 3C3h, which would also give the picture to an 8514/A or XGA. */
+    if (val & 0x01)
+        vga_enable(priv, 0);
+    else
+        vga_disable(priv, 0);
+}
+
 /*PS/1 uses a standard VGA controller, but with no option ROM*/
 void *
 ps1vga_init(const device_t *info)
@@ -391,6 +414,8 @@ ps1vga_init(const device_t *info)
     vga->svga.ibm_vga = 1;
 
     io_sethandler(0x03a0, 0x0040, vga_in, NULL, NULL, vga_out, NULL, NULL, vga);
+    if (!(info->flags & DEVICE_MCA))
+        io_sethandler(0x03c3, 0x0001, ps1vga_enable_in, NULL, NULL, ps1vga_enable_out, NULL, NULL, vga);
 
     return vga;
 }
