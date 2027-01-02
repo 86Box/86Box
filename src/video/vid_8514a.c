@@ -723,8 +723,11 @@ ibm8514_accel_out_fifo(svga_t *svga, uint16_t port, uint32_t val, int len)
             break;
 
         case 0xaae8:
-            if (len == 2)
+            if (len == 2) {
+                if (IBM_8514A && (dev->type & DEVICE_MCA) && dev->vram_512k_8514)
+                    val &= 0x0f;
                 dev->accel.wrt_mask = val;
+            }
             break;
 
         case 0xaee8:
@@ -4857,10 +4860,8 @@ ibm8514_recalctimings(svga_t *svga)
 
             dev->pitch = 1024;
             dev->rowoffset = 0x80;
-            if (dev->vram_512k_8514) {
-                if (dev->h_disp == 640)
-                    dev->pitch = 640;
-            }
+            if (!(dev->type & DEVICE_MCA) && dev->vram_512k_8514 && dev->h_disp == 640)
+                dev->pitch = 640;
             dev->accel_bpp = 8;
             svga->render8514 = ibm8514_render_8bpp;
             ibm8514_log(dev->log,"BPP=%d, Pitch = %d, rowoffset = %d, crtc13 = %02x, highres bit = %02x, has_vga? = %d.\n", dev->bpp, dev->pitch, dev->rowoffset, svga->crtc[0x13], dev->accel.advfunc_cntl & 4, !ibm8514_standalone_enabled);
@@ -4945,9 +4946,16 @@ ibm8514_init(const device_t *info)
     svga->dev8514    = dev;
     svga->ext8514    = NULL;
 
+    dev->extensions = device_get_config_int("extensions");
+    const int use_mach8 = (dev->extensions == ATI) && rom_present(BIOS_MACH8_ROM_PATH);
+
     dev->vram_amount = device_get_config_int("memory");
     dev->vram_512k_8514 = dev->vram_amount == 512;
-    dev->vram_size   = dev->vram_amount << 10;
+
+    /* The IBM memory expansion adds planes, not rows. Both configurations
+       have 1024 x 1024 pixels, stored here as one byte each even with only
+       four planes installed (IBM 8514/A Technical Reference, pp. 1-4/1-5). */
+    dev->vram_size   = ((info->flags & DEVICE_MCA) && !use_mach8) ? 1024 * 1024 : dev->vram_amount << 10;
     dev->vram        = calloc(dev->vram_size, 1);
     dev->changedvram = calloc((dev->vram_size >> 12) + 1, 1);
     dev->vram_mask   = dev->vram_size - 1;
@@ -4959,7 +4967,6 @@ ibm8514_init(const device_t *info)
     dev->type     = info->flags;
     dev->bpp      = 0;
 
-    dev->extensions = device_get_config_int("extensions");
     dev->bios_addr = device_get_config_hex20("bios_addr");
     dev->monitorid = device_get_config_int("montype");
     if (dev->type & DEVICE_MCA)
@@ -4969,7 +4976,7 @@ ibm8514_init(const device_t *info)
 
     switch (dev->extensions) {
         case ATI:
-            if (rom_present(BIOS_MACH8_ROM_PATH)) {
+            if (use_mach8) {
                 mach_t * mach = (mach_t *) calloc(1, sizeof(mach_t));
                 svga->ext8514 = mach;
                 dev->rom_image = (uint8_t *) calloc(1, 0x2000);
