@@ -312,6 +312,41 @@ rage128_dac_io_gated(const rage128_t *dev, uint16_t addr)
         && !(dev->dac_cntl & RAGE128_DAC_VGA_ADR_EN);
 }
 
+/* Ports 3C7 to 3C9 as a real Rage 128 Pro had them. There is one index,
+   which reads back as it was written, or as it moved on, in both modes.
+   Reads and writes count their components apart: 3C7 starts both again and
+   3C8 only the writes. Reading red takes the whole color of the entry, and
+   green and blue come from that even if 3C8 is written in between. */
+static void
+rage128_pro_dac_index(svga_t *svga, uint16_t addr, uint8_t val)
+{
+    svga->dac_addr   = val;
+    svga->dac_status = addr & 0x03;
+    svga->dac_pos    = 0;
+    if (svga->dac_status)
+        svga->dac_rd_pos = 0;
+}
+
+static uint8_t
+rage128_pro_dac_read(svga_t *svga)
+{
+    if (svga->dac_rd_pos == 0) {
+        svga->dac_rd_r = svga->vgapal[svga->dac_addr].r;
+        svga->dac_rd_g = svga->vgapal[svga->dac_addr].g;
+        svga->dac_rd_b = svga->vgapal[svga->dac_addr].b;
+    }
+    switch (svga->dac_rd_pos++) {
+        case 0:
+            return svga->dac_rd_r;
+        case 1:
+            return svga->dac_rd_g;
+        default:
+            svga->dac_rd_pos = 0;
+            svga->dac_addr   = (svga->dac_addr + 1) & 0xff;
+            return svga->dac_rd_b;
+    }
+}
+
 /* Port 3C9 read: red, green, blue of the entry 3C7 selected, then the
    next entry. The core's dac_addr runs one entry ahead in read mode, as
    its 3C7 write sets it. The palette RAM holds 8 bits per gun, and with
@@ -323,6 +358,11 @@ rage128_dac_data_read(rage128_t *dev)
     svga_t *svga = &dev->svga;
     uint8_t idx  = (uint8_t) (svga->dac_addr - 1);
     uint8_t ret;
+
+    if (dev->is_agp) {
+        ret = rage128_pro_dac_read(svga);
+        return (dev->dac_cntl & RAGE128_DAC_8BIT_EN) ? ret : (ret >> 2);
+    }
 
     switch (svga->dac_pos) {
         case 0:
@@ -523,6 +563,13 @@ rage128_vga_port_write(uint16_t addr, uint8_t val, void *priv)
                rage128_dac_mask_apply derives from it and the mode. */
             dev->dac_mask_prog = val;
             rage128_dac_mask_apply(dev);
+            return;
+        case 0x3c7:
+        case 0x3c8:
+            if (dev->is_agp)
+                rage128_pro_dac_index(svga, addr, val);
+            else
+                svga_out(addr, val, svga);
             return;
         case 0x3c9:
             rage128_dac_data_write(dev, val);

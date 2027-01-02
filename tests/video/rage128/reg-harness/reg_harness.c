@@ -13824,6 +13824,11 @@ vectors_overscan(rage128_t *dev)
 static void
 dac_port_index(rage128_t *dev, uint16_t port, uint8_t idx)
 {
+    if (dev->is_agp) {
+        rage128_vga_out(port, idx, dev);
+        return;
+    }
+    /* svga_out() is a stub. */
     dev->svga.dac_pos    = 0;
     dev->svga.dac_status = port & 0x03;
     dev->svga.dac_addr   = (idx + (port & 0x01)) & 0xff;
@@ -14026,6 +14031,78 @@ vectors_vga_vstatus(rage128_t *dev)
     svga->vblankstart = tim[5];
     svga->vc          = tim[4];
     svga->dispon      = dispon;
+}
+
+/* Sequences of accesses to the DAC, in the order they were made on a real
+   Rage 128 Pro, and the bytes it gave. Rnn writes the read index, Wnn the
+   write index and Dnn the data port; rn reads n bytes of data, s reads the
+   write index, and F fills the DAC with n, n + 21 and (n >> 2) ^ 42. */
+static void
+dac_fill(rage128_t *dev)
+{
+    rage128_vga_out(0x3c8, 0, dev);
+    for (int i = 0; i < 256; i++) {
+        rage128_vga_out(0x3c9, i & 0x3f, dev);
+        rage128_vga_out(0x3c9, (i + 21) & 0x3f, dev);
+        rage128_vga_out(0x3c9, ((i >> 2) ^ 42) & 0x3f, dev);
+    }
+}
+
+static void
+vectors_dac_sequences(rage128_t *dev)
+{
+    static const char *const tests[][2] = {
+        { "R10 s r1 s r2 s r3 s", "101010252e1111262e12" },
+        { "R10 W40 s r9 s", "4000153a01163a02173a43" },
+        { "R10 r3 W40 s r9 s", "10252e4000153a01163a02173a43" },
+        { "R10 r1 W40 r9 s", "10252e01163a02173a0343" },
+        { "R10 W40 D2a r8 s", "00153a01163a021742" },
+        { "F W40 D01 D02 R40 r6 s", "00153a01163a42" },
+        { "F W10 r9 s", "10252e11262e12272e13" },
+        { "Rff r6 s", "3f141500152a01" },
+        { "R10 D01 D02 D03 s R0e r9 r6", "110e23290f242901020311262e12272e" },
+        { "F R10 r3 D01 D02 D03 s R0e r9 r9", "10252e120e23290f242910252e01020312272e13282e" },
+        { "F W20 Dff Dff Dff R20 r3", "3f3f3f" }
+    };
+    uint32_t    dac_save = rd(dev, RAGE128_DAC_CNTL);
+    uint32_t    gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    svga_t      saved    = dev->svga;
+
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    wr(dev, RAGE128_DAC_CNTL, dac_save & ~RAGE128_DAC_8BIT_EN);
+    dac_fill(dev);
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        char got[64] = "";
+        int  n       = 0;
+
+        for (const char *op = tests[i][0]; *op; op++) {
+            const int val = (int) strtol(op + 1, NULL, 16);
+
+            if (*op == 'r') {
+                for (int k = 0; k < val; k++)
+                    n += snprintf(got + n, sizeof(got) - n, "%02x", rage128_vga_in(0x3c9, dev));
+                op++;
+            } else if (*op == 's')
+                n += snprintf(got + n, sizeof(got) - n, "%02x", (unsigned) dev->svga.dac_addr);
+            else if (*op == 'F')
+                dac_fill(dev);
+            else if (*op != ' ') {
+                rage128_vga_out((*op == 'R') ? 0x3c7 : ((*op == 'W') ? 0x3c8 : 0x3c9), val, dev);
+                op += 2;
+            }
+        }
+        if (strcmp(got, tests[i][1]))
+            printf("dac sequence %s: %s, expected %s\n", tests[i][0], got, tests[i][1]);
+        check_true("dac: sequence of a real card", !strcmp(got, tests[i][1]));
+    }
+
+    memcpy(dev->svga.vgapal, saved.vgapal, sizeof(saved.vgapal));
+    memcpy(dev->svga.pallook, saved.pallook, sizeof(saved.pallook));
+    dev->svga.dac_addr   = saved.dac_addr;
+    dev->svga.dac_status = saved.dac_status;
+    dev->svga.dac_pos    = 0;
+    wr(dev, RAGE128_DAC_CNTL, dac_save);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
 }
 
 /* The vertical interrupt of the VGA, as a real Rage 128 Pro had it: CRT_INTR
@@ -17085,6 +17162,7 @@ run_agp_32mb(void)
     vectors_palette_width(dev);
     vectors_vga_vstatus(dev);
     vectors_vga_vert_int(dev);
+    vectors_dac_sequences(dev);
     vectors_vga_start_load(dev);
     vectors_crt22_latch(dev);
     vectors_xcrt_cnt(dev);
