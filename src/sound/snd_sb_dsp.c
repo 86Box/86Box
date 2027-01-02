@@ -57,6 +57,7 @@ enum {
 
 void pollsb(void *priv);
 static void sb_asp_poll(void *priv);
+static void sb_dsp_record_resync(sb_dsp_t *dsp);
 void sb_poll_i(void *priv);
 
 static int sbe2dat[4][9] = {
@@ -961,6 +962,27 @@ sb_asp_present(const sb_dsp_t *dsp)
     return (dsp->sb_type >= SB16_DSP_404) && (dsp->sb_type != SBAWE64_DSP_416) && IS_NOT_ESS(dsp) && !dsp->asp_disabled;
 }
 
+/* Running, connected to the bus and set up for audio. */
+static int
+sb_asp_connected(const sb_dsp_t *dsp)
+{
+    return dsp->asp_running && (dsp->sb_asp_mode & 0x70) && dsp->asp.audio_mode;
+}
+
+static int
+sb_asp_plays(const sb_dsp_t *dsp)
+{
+    return sb_asp_connected(dsp) && (dsp->asp.audio_mode & ASP_AUDIO_PLAY);
+}
+
+/* A program controls the playback data as soon as it runs, before it connects
+   itself to the audio path: without a request, none is transferred. */
+static int
+sb_asp_takes_dma(const sb_dsp_t *dsp)
+{
+    return sb_asp_connected(dsp) || (dsp->asp_running && (dsp->sb_asp_mode & 0x70) && !dsp->asp_request);
+}
+
 static double
 sb_asp_period(const sb_dsp_t *dsp)
 {
@@ -980,6 +1002,13 @@ sb_asp_port_read(void *priv, const uint16_t port)
     sb_dsp_t *dsp = (sb_dsp_t *) priv;
 
     switch (port) {
+        case ASP_PORT_DMA_L:
+        case ASP_PORT_DMA_R:
+            dsp->asp.cond |= 1 << ASP_COND_BS1;
+            return dsp->asp_play[port & 1];
+        case ASP_PORT_ADC_L:
+        case ASP_PORT_ADC_R:
+            return dsp->asp_adc[port & 1];
         case ASP_PORT_HOST:
             return dsp->asp_host;
         default:
@@ -993,9 +1022,27 @@ sb_asp_port_write(void *priv, const uint32_t port, const uint16_t val)
     sb_dsp_t *dsp = (sb_dsp_t *) priv;
 
     switch (port) {
+        case ASP_PORT_REC_L:
+        case ASP_PORT_REC_R:
+            dsp->asp_rec[port & 1] = val;
+            dsp->asp_rec_ready     = 1;
+            break;
+        case ASP_PORT_DAC_L:
+        case ASP_PORT_DAC_R:
+            if (sb_asp_plays(dsp)) {
+                sb_dsp_update(dsp);
+                if (port == ASP_PORT_DAC_L)
+                    dsp->sbdatl = (int16_t) val;
+                else
+                    dsp->sbdatr = (int16_t) val;
+            }
+            break;
         case ASP_PORT_HOST:
             dsp->asp_reply = val;
             dsp->asp.cond &= ~(1 << ASP_COND_BS2);
+            break;
+        case ASP_PORT_CONTROL:
+            dsp->asp_request = !(val & 2);
             break;
         default:
             break;
@@ -1027,11 +1074,33 @@ sb_asp_set_mode(sb_dsp_t *dsp, const uint8_t mode)
         dsp->asp_running = 0;
         timer_disable(&dsp->asp_timer);
     } else if (!dsp->asp_running) {
-        dsp->asp_running = 1;
+        dsp->asp_running   = 1;
+        dsp->asp_request   = 1;
+        dsp->asp_due       = 0;
+        dsp->asp_rec_ready = 0;
         dsp->asp.cond |= 1 << ASP_COND_BS1;
         asp_start(&dsp->asp);
+
+        /* On the card, commands take long enough for two samples. Creative's
+           programs wait for one or two before they accept a parameter. */
+        for (int i = 0; i < 2; i++) {
+            sb_asp_command_time(dsp);
+            asp_irq(&dsp->asp, ASP_VEC_ADC);
+            asp_irq(&dsp->asp, ASP_VEC_DAC);
+        }
         timer_set_delay_u64(&dsp->asp_timer, (uint64_t) sb_asp_period(dsp));
     }
+}
+
+/* While a transfer runs, each sample of the ASP follows the transfer's. */
+static void
+sb_asp_follow(sb_dsp_t *dsp, const int output)
+{
+    const int active = (dsp->sb_8_enable && !dsp->sb_8_pause && (dsp->sb_8_output == output))
+        || (dsp->sb_16_enable && !dsp->sb_16_pause && (dsp->sb_16_output == output));
+
+    if (dsp->asp_running && active)
+        timer_set_delay_u64(&dsp->asp_timer, (uint64_t) (sb_asp_period(dsp) / 8.0));
 }
 
 /* Upload, command 01h: the program, its checksum and its ID. */
@@ -1060,6 +1129,101 @@ sb_asp_upload(sb_dsp_t *dsp, const uint8_t val)
     }
 }
 
+/* While the program requests data, each sample brings one word for each channel,
+   whatever the sample format and whether or not the program read the last one.
+   It arrives two samples after the request. In mono both ports get the same
+   word. */
+static void
+sb_asp_read_dma(sb_dsp_t *dsp, const int is_8)
+{
+    const int words = ((is_8 ? dsp->sb_8_format : dsp->sb_16_format) & 0x20) ? 2 : 1;
+    const int due   = dsp->asp_due;
+    int       data[2];
+
+    dsp->asp_due = dsp->asp_request;
+    if (!due)
+        return;
+
+    for (int i = 0; i < words; i++) {
+        if (is_8) {
+            const int low  = dsp->dma_readb(dsp->dma_priv);
+            const int high = dsp->dma_readb(dsp->dma_priv);
+
+            if ((low == DMA_NODATA) || (high == DMA_NODATA))
+                return;
+            data[i] = (low & 0xff) | ((high & 0xff) << 8);
+        } else {
+            data[i] = dsp->dma_readw(dsp->dma_priv);
+            if (data[i] == DMA_NODATA)
+                return;
+        }
+    }
+
+    dsp->asp_play[0] = data[0] & 0xffff;
+    dsp->asp_play[1] = data[words - 1] & 0xffff;
+    if (is_8)
+        dsp->sb_8_length -= words * 2;
+    else
+        dsp->sb_16_length -= words;
+
+    dsp->asp.cond &= ~(1 << ASP_COND_BS1);
+}
+
+/* The PC only receives what the program writes, and only as often. */
+static void
+sb_asp_write_dma(sb_dsp_t *dsp, const int is_8)
+{
+    const int words = ((is_8 ? dsp->sb_8_format : dsp->sb_16_format) & 0x20) ? 2 : 1;
+
+    if (!(dsp->asp.audio_mode & ASP_AUDIO_RECORD) || !dsp->asp_rec_ready)
+        return;
+
+    for (int i = 0; i < words; i++) {
+        if (is_8) {
+            dsp->dma_writeb(dsp->dma_priv, dsp->asp_rec[i] & 0xff);
+            dsp->dma_writeb(dsp->dma_priv, dsp->asp_rec[i] >> 8);
+            dsp->sb_8_length -= 2;
+        } else {
+            if (dsp->dma_writew(dsp->dma_priv, dsp->asp_rec[i]))
+                return;
+            dsp->sb_16_length--;
+        }
+    }
+    dsp->asp_rec_ready = 0;
+}
+
+/* Input samples arrive at the programmed rate, recording or not. */
+static void
+sb_asp_sample_input(sb_dsp_t *dsp, const double period)
+{
+    const int diff      = (int) (int16_t) (dsp->record_pos_write_mic - dsp->record_pos_read);
+    const int recording = (dsp->sb_8_enable && !dsp->sb_8_pause && !dsp->sb_8_output)
+        || (dsp->sb_16_enable && !dsp->sb_16_pause && !dsp->sb_16_output);
+
+    /* A recording that bypasses the ASP moves along by itself. */
+    if (recording && !sb_asp_connected(dsp)) {
+        dsp->asp_adc[0] = dsp->record_buffer[dsp->record_pos_read];
+        dsp->asp_adc[1] = dsp->record_buffer[dsp->record_pos_read + 1];
+        return;
+    }
+
+    if ((diff <= 0) || (diff > SB_DSP_REC_MAX_MARGIN))
+        sb_dsp_record_resync(dsp);
+
+    /* A transfer, in either direction, runs at the programmed rate itself. */
+    if ((dsp->sb_8_enable && !dsp->sb_8_pause) || (dsp->sb_16_enable && !dsp->sb_16_pause))
+        dsp->asp_adc_phase = 1.0;
+    else
+        dsp->asp_adc_phase += ((double) dsp->sb_freq * period) / ((double) TIMER_USEC * 1000000.0);
+
+    while (dsp->asp_adc_phase >= 1.0) {
+        dsp->asp_adc[0]      = dsp->record_buffer[dsp->record_pos_read];
+        dsp->asp_adc[1]      = dsp->record_buffer[dsp->record_pos_read + 1];
+        dsp->record_pos_read = (dsp->record_pos_read + 2) & 0xffff;
+        dsp->asp_adc_phase -= 1.0;
+    }
+}
+
 static void
 sb_asp_poll(void *priv)
 {
@@ -1068,6 +1232,9 @@ sb_asp_poll(void *priv)
 
     timer_advance_u64(&dsp->asp_timer, (uint64_t) period);
 
+    sb_asp_sample_input(dsp, period);
+    asp_irq(&dsp->asp, ASP_VEC_ADC);
+    asp_irq(&dsp->asp, ASP_VEC_DAC);
     asp_run(&dsp->asp, (int) ((period * (double) ASP_CLOCK) / ((double) TIMER_USEC * 1000000.0)));
 }
 
@@ -3167,6 +3334,7 @@ pollsb(void *priv)
     int       data[2];
 
     timer_advance_u64(&dsp->output_timer, (uint64_t) dsp->sblatcho);
+    sb_asp_follow(dsp, 1);
 
     /* Let the host source run at the rate the guest programmed. */
     if ((dsp->sblatcho != dsp->rate_latch) && (dsp->clock != NULL) && (dsp->sblatcho > 0.0) &&
@@ -3180,7 +3348,10 @@ pollsb(void *priv)
         dsp->out_count++;
 
         sb_dsp_log("8-bit format=%02x, pause=%x, length=%d.\n", dsp->sb_8_format, dsp->sb_8_pause, dsp->sb_8_length);
-        switch (dsp->sb_8_format) {
+        if (sb_asp_takes_dma(dsp)) {
+            if (!dsp->sb_8_pause)
+                sb_asp_read_dma(dsp, 1);
+        } else switch (dsp->sb_8_format) {
             case 0x00: /* Mono unsigned */
                 if (!dsp->sb_8_pause) {
                     data[0] = dsp->dma_readb(dsp->dma_priv);
@@ -3596,7 +3767,10 @@ pollsb(void *priv)
         sb_dsp_update(dsp);
         dsp->out_count++;
 
-        switch (dsp->sb_16_format) {
+        if (sb_asp_takes_dma(dsp)) {
+            if (!dsp->sb_16_pause)
+                sb_asp_read_dma(dsp, 0);
+        } else switch (dsp->sb_16_format) {
             case 0x00: /* Mono unsigned */
                 data[0] = dsp->dma_readw(dsp->dma_priv);
                 if (data[0] == DMA_NODATA)
@@ -3711,17 +3885,20 @@ sb_poll_i(void *priv)
     int       processed = 0;
 
     timer_advance_u64(&dsp->input_timer, (uint64_t) dsp->sblatchi);
+    sb_asp_follow(dsp, 0);
 
     if ((dsp->sb_8_enable && !dsp->sb_8_pause && (dsp->sb_pausetime < 0LL) && !dsp->sb_8_output)
         || (dsp->sb_16_enable && !dsp->sb_16_pause && (dsp->sb_pausetime < 0LL) && !dsp->sb_16_output)) {
         const int diff = (int) (int16_t) (dsp->record_pos_write_mic - dsp->record_pos_read);
 
-        if ((diff <= 0) || (diff > SB_DSP_REC_MAX_MARGIN))
+        if (!sb_asp_connected(dsp) && ((diff <= 0) || (diff > SB_DSP_REC_MAX_MARGIN)))
             sb_dsp_record_resync(dsp);
     }
 
     if (dsp->sb_8_enable && !dsp->sb_8_pause && dsp->sb_pausetime < 0 && !dsp->sb_8_output) {
-        switch (dsp->sb_8_format) {
+        if (sb_asp_connected(dsp))
+            sb_asp_write_dma(dsp, 1);
+        else switch (dsp->sb_8_format) {
             case 0x00: /* Mono unsigned As the manual says, only the left channel is recorded */
                 dsp->dma_writeb(dsp->dma_priv, (dsp->record_buffer[dsp->record_pos_read] >> 8) ^ 0x80);
                 dsp->sb_8_length--;
@@ -3858,7 +4035,9 @@ sb_poll_i(void *priv)
         processed = 1;
     }
     if (dsp->sb_16_enable && !dsp->sb_16_pause && (dsp->sb_pausetime < 0LL) && !dsp->sb_16_output) {
-        switch (dsp->sb_16_format) {
+        if (sb_asp_connected(dsp))
+            sb_asp_write_dma(dsp, 0);
+        else switch (dsp->sb_16_format) {
             case 0x00: /* Unsigned mono. As the manual says, only the left channel is recorded */
                 if (dsp->dma_writew(dsp->dma_priv, dsp->record_buffer[dsp->record_pos_read] ^ 0x8000))
                     return;
@@ -3940,7 +4119,8 @@ sb_poll_i(void *priv)
 void
 sb_dsp_update(sb_dsp_t *dsp)
 {
-    if (dsp->muted) {
+    /* A program that does not drive the output silences it. */
+    if (dsp->muted || (sb_asp_connected(dsp) && !sb_asp_plays(dsp))) {
         dsp->sbdatl = 0;
         dsp->sbdatr = 0;
     }

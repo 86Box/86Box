@@ -148,8 +148,15 @@ typedef struct sb_dsp_t {
     uint8_t    asp_lock;       /* Uploads are refused while nonzero. */
     uint8_t    asp_program_id[2];
     uint16_t   asp_checksum;   /* Of the program being uploaded. */
+    uint8_t    asp_request;    /* The program wants playback data. */
+    uint8_t    asp_due;        /* The next sample brings playback data. */
+    uint8_t    asp_rec_ready;
+    uint16_t   asp_play[2];    /* Playback data from the PC. */
+    uint16_t   asp_rec[2];     /* Recorded data to the PC. */
+    uint16_t   asp_adc[2];     /* Input sample. */
     uint16_t   asp_host;       /* Parameter from the PC. */
     uint16_t   asp_reply;      /* Reply to the PC. */
+    double     asp_adc_phase;
 
     uint8_t sb_8051_ram[256];
 
