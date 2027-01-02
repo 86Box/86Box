@@ -271,6 +271,39 @@ test_underline(void)
     }
 }
 
+/* CRTC 0Ah and 0Bh, and the lines the cursor had. */
+static void
+test_cursor_range(void)
+{
+    static const struct {
+        uint8_t  start;
+        uint8_t  end;
+        uint16_t lines;
+    } shapes[] = {
+        { 0x0d, 0x0e, 0x6000 }, { 0x0e, 0x0d, 0x0000 }, { 0x0c, 0x04, 0x0000 }, { 0x00, 0x0f, 0xffff },
+        { 0x0f, 0x00, 0x0000 }, { 0x0c, 0x1f, 0xf000 }, { 0x10, 0x1f, 0x0000 }, { 0x1f, 0x05, 0x0000 }
+    };
+    int bad = 0;
+
+    set_text();
+    for (int i = 0; i < 80; i++)
+        put_text(i, 0, ' ', 0x07);
+    out_indexed(0x3d4, 0x0f, 40);
+    for (size_t i = 0; i < sizeof(shapes) / sizeof(shapes[0]); i++) {
+        uint16_t lines = 0;
+
+        out_indexed(0x3d4, 0x0a, shapes[i].start);
+        out_indexed(0x3d4, 0x0b, shapes[i].end);
+        run_frame();
+        for (int k = 0; k < 70; k++) {
+            draw_frame();
+            lines |= row_lines(40 * 9, 0, 0);
+        }
+        bad += lines != shapes[i].lines;
+    }
+    check(!bad, "cursor shapes");
+}
+
 int
 main(void)
 {
@@ -303,6 +336,7 @@ main(void)
         fill_dac();
         test_width();
         test_underline();
+        test_cursor_range();
     }
 
     printf("%s\n", failed ? "FAILED" : "All card checks passed.");

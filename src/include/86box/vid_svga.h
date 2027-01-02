@@ -49,7 +49,7 @@
 
 /* What the SVGA cards that were measured have in common, and each of them: a Matrox
    Millennium (MGA-2064W), an ATI Rage IIC AGP and an ATI Rage 128 Pro. */
-#    define VGA_RULES_SVGA        (VGA_RULE_WIDTH | VGA_RULE_UNDERLINE)
+#    define VGA_RULES_SVGA        (VGA_RULE_WIDTH | VGA_RULE_UNDERLINE | VGA_RULE_CURSOR_RANGE)
 #    define VGA_RULES_MILLENNIUM  (VGA_RULES_SVGA)
 #    define VGA_RULES_RAGE2C      (VGA_RULES_SVGA)
 #    define VGA_RULES_RAGE128     (VGA_RULES_SVGA)
