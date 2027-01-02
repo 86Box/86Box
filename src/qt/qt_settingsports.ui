@@ -515,6 +515,122 @@
        </item>
       </layout>
      </widget>
+     <widget class="QWidget" name="tabFireWire">
+      <attribute name="icon">
+       <iconset resource="../qt_resources.qrc">
+        <normaloff>:/settings/qt/icons/ports.ico</normaloff>:/settings/qt/icons/ports.ico</iconset>
+      </attribute>
+      <attribute name="title">
+       <string>FireWire</string>
+      </attribute>
+      <layout class="QVBoxLayout" name="verticalLayoutFireWire">
+       <item>
+        <layout class="QGridLayout" name="gridLayoutFireWire">
+         <item row="0" column="0">
+          <widget class="QLabel" name="labelFireWireCard">
+           <property name="text">
+            <string>Card:</string>
+           </property>
+          </widget>
+         </item>
+         <item row="0" column="1">
+          <widget class="QComboBox" name="comboBoxFireWireCard">
+           <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+             <horstretch>0</horstretch>
+             <verstretch>0</verstretch>
+            </sizepolicy>
+           </property>
+           <property name="maxVisibleItems">
+            <number>30</number>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="0">
+          <widget class="QLabel" name="labelFireWireMsd">
+           <property name="text">
+            <string>Mass storage:</string>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="1">
+          <widget class="QComboBox" name="comboBoxFireWireMsd">
+           <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+             <horstretch>0</horstretch>
+             <verstretch>0</verstretch>
+            </sizepolicy>
+           </property>
+           <property name="maxVisibleItems">
+            <number>30</number>
+           </property>
+          </widget>
+         </item>
+         <item row="2" column="1">
+          <widget class="QLabel" name="labelFireWireMsdDrives">
+           <property name="text">
+            <string>Its drives are hard disks, CD-ROM drives and other removable devices set up on their own pages, on bus SCSI, in the channels named &quot;FireWire Mass Storage&quot;. Each drive is one logical unit, in channel order.</string>
+           </property>
+           <property name="wordWrap">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+         <item row="3" column="1">
+          <layout class="QHBoxLayout" name="horizontalLayoutFireWireMsdDrives">
+           <item>
+            <widget class="QPushButton" name="pushButtonFireWireMsdHardDisks">
+             <property name="text">
+              <string>Hard disks…</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="pushButtonFireWireMsdCdrom">
+             <property name="text">
+              <string>CD-ROM drives…</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="pushButtonFireWireMsdRemovable">
+             <property name="text">
+              <string>Other removable devices…</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <spacer name="horizontalSpacerFireWireMsdDrives">
+             <property name="orientation">
+              <enum>Qt::Horizontal</enum>
+             </property>
+             <property name="sizeHint" stdset="0">
+              <size>
+               <width>40</width>
+               <height>20</height>
+              </size>
+             </property>
+            </spacer>
+           </item>
+          </layout>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <spacer name="verticalSpacerFireWire">
+         <property name="orientation">
+          <enum>Qt::Vertical</enum>
+         </property>
+         <property name="sizeHint" stdset="0">
+          <size>
+           <width>20</width>
+           <height>40</height>
+          </size>
+         </property>
+        </spacer>
+       </item>
+      </layout>
+     </widget>
     </widget>
    </item>
 

@@ -59,6 +59,9 @@ add_executable(86Box
     usb_hub.c
     usb_legacy.c
     usb_msd.c
+    firewire.c
+    firewire_card.c
+    firewire_sbp2.c
     device.c
     upi42.c
     nvr.c

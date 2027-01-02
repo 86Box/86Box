@@ -45,9 +45,10 @@ extern int             scsi_card_available(int card);
 extern const device_t *scsi_card_getdevice(int card);
 
 /* The owner of each SCSI bus, in device startup order. msd is the USB
-   mass storage type and pccard holds the card types in each PCMCIA socket
-   (all zero without a controller). Returns the number of buses. */
-extern int  scsi_plan(bus_owner_t owners[SCSI_BUS_MAX], int mach, const int snd[], const int net[], const int scsi[], int msd, const int pccard[]);
+   mass storage type, fw_msd is the FireWire mass storage type, and pccard
+   holds the card types in each PCMCIA socket (all zero without a
+   controller). Returns the number of buses. */
+extern int  scsi_plan(bus_owner_t owners[SCSI_BUS_MAX], int mach, const int snd[], const int net[], const int scsi[], int msd, int fw_msd, const int pccard[]);
 #endif
 extern void scsi_plan_check(void);
 extern const char     *scsi_bus_get_controller_internal_name(uint8_t bus);

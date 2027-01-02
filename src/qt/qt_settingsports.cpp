@@ -35,6 +35,7 @@ extern "C" {
 #include <86box/char.h>
 #include <86box/mem.h>
 #include <86box/usb.h>
+#include <86box/firewire.h>
 }
 
 #include "qt_deviceconfig.hpp"
@@ -161,6 +162,7 @@ SettingsPorts::~SettingsPorts()
     /* The card picked in the dialog no longer applies once it closes; the
        saved usb_card_type decides which machines have a USB bus again. */
     usb_card_pending = -1;
+    firewire_card_pending = -1;
 
     delete ui;
 }
@@ -257,6 +259,8 @@ SettingsPorts::changed()
     for (int i = 0; i < USB_HUB_MAX; i++)
         has_changed |= (usb_hub_type[i] != findChild<QComboBox *>(QString("comboBoxUsbHub%1").arg(i + 1))->currentData().toInt());
     has_changed |= (usb_msd_type != ui->comboBoxUsbMsd->currentData().toInt());
+    has_changed |= (firewire_card_type != ui->comboBoxFireWireCard->currentData().toInt());
+    has_changed |= (firewire_msd_type != ui->comboBoxFireWireMsd->currentData().toInt());
 
     for (int i = 0; i < PARALLEL_MAX; i++) {
         auto *checkBox = findChild<QCheckBox *>(QString("checkBoxParallel%1").arg(i + 1));
@@ -329,6 +333,8 @@ SettingsPorts::save(int soft)
     serial_board_type         = ui->comboBoxSerialBoard->currentData().toInt();
     usb_card_type             = ui->comboBoxUsbCard->currentData().toInt();
     usb_msd_type              = ui->comboBoxUsbMsd->currentData().toInt();
+    firewire_card_type        = ui->comboBoxFireWireCard->currentData().toInt();
+    firewire_msd_type         = ui->comboBoxFireWireMsd->currentData().toInt();
     for (int i = 0; i < USB_HUB_MAX; i++)
         usb_hub_type[i] = findChild<QComboBox *>(QString("comboBoxUsbHub%1").arg(i + 1))->currentData().toInt();
 }
@@ -337,6 +343,12 @@ int
 SettingsPorts::usbMsd() const
 {
     return (ui->comboBoxUsbMsd->count() > 0) ? ui->comboBoxUsbMsd->currentData().toInt() : usb_msd_type;
+}
+
+int
+SettingsPorts::fireWireMsd() const
+{
+    return (ui->comboBoxFireWireMsd->count() > 0) ? ui->comboBoxFireWireMsd->currentData().toInt() : firewire_msd_type;
 }
 
 bool
@@ -525,6 +537,30 @@ SettingsPorts::onCurrentMachineChanged(int machineId)
         ui->comboBoxUsbCard->setCurrentIndex(-1);
     }
     ui->comboBoxUsbCard->setCurrentIndex(selectedRow);
+
+    auto *fwCardModel   = ui->comboBoxFireWireCard->model();
+    auto  removeRowsFw  = fwCardModel->rowCount();
+    int   curFwCard     = (removeRowsFw > 0) ? ui->comboBoxFireWireCard->currentData().toInt() : firewire_card_type;
+
+    selectedRow = 0;
+    {
+        const QSignalBlocker blockFw(ui->comboBoxFireWireCard);
+        Models::Batch        fwCardRows(fwCardModel);
+
+        for (const auto &card : Models::Devices(firewire_card_get_device, firewire_card_get_internal_name, nullptr, 0)) {
+            if (device_is_valid(card.dev, machineId) == 0)
+                continue;
+
+            int row = fwCardRows.add(card.name, card.id);
+            if (card.id == curFwCard)
+                selectedRow = row - removeRowsFw;
+        }
+        fwCardRows.commit();
+        fwCardModel->removeRows(0, removeRowsFw);
+        ui->comboBoxFireWireCard->setEnabled(fwCardModel->rowCount() > 1);
+        ui->comboBoxFireWireCard->setCurrentIndex(-1);
+    }
+    ui->comboBoxFireWireCard->setCurrentIndex(selectedRow);
 }
 
 /* The hub is a USB device: it is offered only while the machine, or the
@@ -660,6 +696,73 @@ SettingsPorts::on_pushButtonUsbMsdCdrom_clicked()
 
 void
 SettingsPorts::on_pushButtonUsbMsdRemovable_clicked()
+{
+    emit drivePageRequested(DrivePage::Removable);
+}
+
+void
+SettingsPorts::updateFireWireMsdList()
+{
+    auto *fwMsdModel   = ui->comboBoxFireWireMsd->model();
+    auto  removeRowsFw = fwMsdModel->rowCount();
+    int   curFwMsd     = (removeRowsFw > 0) ? ui->comboBoxFireWireMsd->currentData().toInt() : firewire_msd_type;
+    int   selectedRow  = 0;
+    bool  hasBus       = firewire_has_bus(machineId) != 0;
+
+    Models::Batch fwMsdRows(fwMsdModel);
+    for (const auto &msd : Models::Devices(firewire_msd_get_device, firewire_msd_get_internal_name, nullptr, 0)) {
+        if (msd.id > 0 && !hasBus)
+            continue;
+
+        int row = fwMsdRows.add(msd.name, msd.id);
+        if (msd.id == curFwMsd)
+            selectedRow = row - removeRowsFw;
+    }
+    fwMsdRows.commit();
+    fwMsdModel->removeRows(0, removeRowsFw);
+    ui->comboBoxFireWireMsd->setEnabled(fwMsdModel->rowCount() > 1);
+    ui->comboBoxFireWireMsd->setCurrentIndex(-1);
+    ui->comboBoxFireWireMsd->setCurrentIndex(selectedRow);
+}
+
+void
+SettingsPorts::on_comboBoxFireWireCard_currentIndexChanged(int index)
+{
+    if (index < 0)
+        return;
+
+    firewire_card_pending = ui->comboBoxFireWireCard->currentData().toInt();
+    updateFireWireMsdList();
+}
+
+void
+SettingsPorts::on_comboBoxFireWireMsd_currentIndexChanged(int index)
+{
+    if (index < 0)
+        return;
+
+    const bool on = (ui->comboBoxFireWireMsd->currentData().toInt() > 0);
+
+    ui->labelFireWireMsdDrives->setEnabled(on);
+    ui->pushButtonFireWireMsdHardDisks->setEnabled(on);
+    ui->pushButtonFireWireMsdCdrom->setEnabled(on);
+    ui->pushButtonFireWireMsdRemovable->setEnabled(on);
+}
+
+void
+SettingsPorts::on_pushButtonFireWireMsdHardDisks_clicked()
+{
+    emit drivePageRequested(DrivePage::HardDisks);
+}
+
+void
+SettingsPorts::on_pushButtonFireWireMsdCdrom_clicked()
+{
+    emit drivePageRequested(DrivePage::Cdrom);
+}
+
+void
+SettingsPorts::on_pushButtonFireWireMsdRemovable_clicked()
 {
     emit drivePageRequested(DrivePage::Removable);
 }

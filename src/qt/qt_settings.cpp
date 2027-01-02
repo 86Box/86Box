@@ -49,6 +49,7 @@ extern "C" {
 #include <86box/midi.h>
 #include <86box/mem.h>
 #include <86box/usb.h>
+#include <86box/firewire.h>
 #include <86box/thread.h>
 #include <86box/network.h>
 }
@@ -439,6 +440,12 @@ int
 Settings::currentUsbMsd() const
 {
     return (ports != nullptr) ? ports->usbMsd() : usb_msd_type;
+}
+
+int
+Settings::currentFireWireMsd() const
+{
+    return (ports != nullptr) ? ports->fireWireMsd() : firewire_msd_type;
 }
 
 bool

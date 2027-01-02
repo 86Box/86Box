@@ -79,6 +79,7 @@
 #include <86box/mouse.h>
 #include <86box/mem.h>
 #include <86box/usb.h>
+#include <86box/firewire.h>
 #include <86box/fat_image.h>
 #include <86box/thread.h>
 #include <86box/network.h>
@@ -1903,6 +1904,10 @@ load_ports(void)
     }
     p             = ini_section_get_string(cat, "usb_msd", "none");
     usb_msd_type  = usb_msd_get_from_internal_name(p);
+    p                  = ini_section_get_string(cat, "firewire_card", "none");
+    firewire_card_type = firewire_card_get_from_internal_name(p);
+    p                  = ini_section_get_string(cat, "firewire_msd", "none");
+    firewire_msd_type  = firewire_msd_get_from_internal_name(p);
 
     for (int i = 0; i < USB_SLOTS; i++) {
         sprintf(temp, "%s_connected", usb_slot_internal_name(i));
@@ -5145,6 +5150,16 @@ save_ports(void)
         ini_section_delete_var(cat, "usb_msd");
     else
         ini_section_set_string(cat, "usb_msd", usb_msd_get_internal_name(usb_msd_type));
+
+    if (firewire_card_type == 0)
+        ini_section_delete_var(cat, "firewire_card");
+    else
+        ini_section_set_string(cat, "firewire_card", firewire_card_get_internal_name(firewire_card_type));
+
+    if (firewire_msd_type == 0)
+        ini_section_delete_var(cat, "firewire_msd");
+    else
+        ini_section_set_string(cat, "firewire_msd", firewire_msd_get_internal_name(firewire_msd_type));
 
     /* Written only for a device the user unplugged, or moved to a port. */
     for (int i = 0; i < USB_SLOTS; i++) {

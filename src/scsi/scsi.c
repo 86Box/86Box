@@ -31,6 +31,7 @@
 #include <86box/hdd.h>
 #include <86box/plat.h>
 #include <86box/scsi.h>
+#include <86box/firewire.h>
 #include <86box/sound.h>
 #include <86box/scsi_cei3plus.h>
 #include <86box/scsi_device.h>
@@ -267,7 +268,7 @@ scsi_plan_take(bus_owner_t owners[SCSI_BUS_MAX], int *next, int buses, const dev
 }
 
 int
-scsi_plan(bus_owner_t owners[SCSI_BUS_MAX], int mach, const int snd[], const int net[], const int scsi[], int msd, const int pccard[])
+scsi_plan(bus_owner_t owners[SCSI_BUS_MAX], int mach, const int snd[], const int net[], const int scsi[], int msd, int fw_msd, const int pccard[])
 {
     const machine_t *m    = &machines[mach];
     int              next = 0;
@@ -313,6 +314,8 @@ scsi_plan(bus_owner_t owners[SCSI_BUS_MAX], int mach, const int snd[], const int
     }
     if (msd > 0)
         scsi_plan_take(owners, &next, 1, usb_msd_get_device(msd), 1, 0);
+    if (fw_msd > 0)
+        scsi_plan_take(owners, &next, 1, firewire_msd_get_device(fw_msd), 1, 0);
 
     for (int s = 0; s < PCMCIA_SOCKETS; s++) {
         if (pcmcia_card_is_scsi(pccard[s])) {
@@ -341,7 +344,7 @@ scsi_plan_check(void)
     for (int s = 0; s < PCMCIA_SOCKETS; s++)
         pccard[s] = ((pcmcia_controller_type != PCMCIA_CONTROLLER_NONE) && (s < pcmcia_socket_count())) ? pcmcia_card_type[s] : 0;
 
-    const int planned = scsi_plan(owners, machine, sound_card_current, net, scsi_card_current, usb_msd_type, pccard);
+    const int planned = scsi_plan(owners, machine, sound_card_current, net, scsi_card_current, usb_msd_type, firewire_msd_type, pccard);
 
     if (planned != next_scsi_bus)
         warning("SCSI: the machine has %i buses, but the settings show %i\n", next_scsi_bus, planned);
@@ -360,7 +363,7 @@ scsi_bus_get_controller_internal_name(uint8_t bus)
     for (int s = 0; s < PCMCIA_SOCKETS; s++)
         pccard[s] = ((pcmcia_controller_type != PCMCIA_CONTROLLER_NONE) && (s < pcmcia_socket_count())) ? pcmcia_card_type[s] : 0;
 
-    const int planned = scsi_plan(owners, machine, sound_card_current, net, scsi_card_current, usb_msd_type, pccard);
+    const int planned = scsi_plan(owners, machine, sound_card_current, net, scsi_card_current, usb_msd_type, firewire_msd_type, pccard);
     if ((bus < planned) && (owners[bus].device != NULL))
         return owners[bus].device->internal_name;
 
