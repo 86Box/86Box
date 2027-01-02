@@ -286,6 +286,7 @@
 #define DWGCTRL_OPCODE_LINE_CLOSE     (0x2 << 0)
 #define DWGCTRL_OPCODE_AUTOLINE_CLOSE (0x3 << 0)
 #define DWGCTRL_OPCODE_TRAP           (0x4 << 0)
+#define DWGCTRL_OPCODE_TEXEL_TRAP     (0x5 << 0) /* TEXTURE_TRAP of the 2064W */
 #define DWGCTRL_OPCODE_TEXTURE_TRAP   (0x6 << 0)
 #define DWGCTRL_OPCODE_ILOAD_HIGH     (0x7 << 0)
 #define DWGCTRL_OPCODE_BITBLT         (0x8 << 0)
@@ -524,6 +525,7 @@ typedef struct mystique_t {
             ytop, texorg, texwidth, texheight,
             texctl, textrans, zorg, ydst_lin,
             src_addr, z_base, iload_rem_data, spage,
+            texel_z,
             fogcol, fogxinc : 24, fogyinc : 24, fogstart : 24,
             alphactrl, alphaxinc : 24, alphayinc : 24, alphastart : 24,
             texfilter;
@@ -709,6 +711,7 @@ static void     mystique_iload_write_l(uint32_t addr, uint32_t val, void *priv);
 
 static uint32_t blit_idump_read(mystique_t *mystique);
 static void     blit_iload_write(mystique_t *mystique, uint32_t data, int size);
+static void     blit_texel_trap_write(mystique_t *mystique, uint32_t data, int size);
 
 /* Bits the sequencer registers SEQ0 to SEQ4 and the graphics controller registers GCTL0 to
    GCTL8 have: the others are reserved in the books of all four chips and read zero. */
@@ -4758,6 +4761,10 @@ blit_iload_write(mystique_t *mystique, uint32_t data, int size)
             blit_iload_scaled(mystique, data, size);
             break;
 
+        case DWGCTRL_OPCODE_TEXEL_TRAP:
+            blit_texel_trap_write(mystique, data, size);
+            break;
+
         default:
             mystique_unsupported("blit_iload_write: bad opcode %08x\n", mystique->dwgreg.dwgctrl_running);
     }
@@ -4807,6 +4814,147 @@ z_check_32(uint32_t z, uint32_t old_z, uint32_t z_mode) // mystique->dwgreg.dwgc
         default:
             return 1;
     }
+}
+
+/* TEXTURE_TRAP of the Millennium (2064W, book 5.5.4.5): a trapezoid whose pixels the host sends, as
+   32-bit or 24-bit RGB or BGR. There is one for every pixel from left to right and from the top line
+   down; one that is clipped or fails the depth test uses up its data as well. A line of 24-bit
+   pixels is padded to a dword. A pixel is stored as an image load stores it; the colours of DR4 to
+   DR15 are not used, only depth is as in a Gouraud trapezoid. All of this is the same on a real
+   Millennium at 8, 16 and 32 bits per pixel, depth at 16 and 32. */
+
+/* Ends a line: depth and both edges go on to the next one, as in blit_trap. */
+static void
+blit_texel_trap_end_line(mystique_t *mystique)
+{
+    const int16_t old_left = mystique->dwgreg.fxleft;
+    int           dx;
+
+    while ((int32_t) mystique->dwgreg.ar[1] < 0 && mystique->dwgreg.ar[0]) {
+        mystique->dwgreg.ar[1] += mystique->dwgreg.ar[0];
+        mystique->dwgreg.fxleft += (mystique->dwgreg.sgn.sdxl ? -1 : 1);
+    }
+    mystique->dwgreg.ar[1] += mystique->dwgreg.ar[2];
+
+    while ((int32_t) mystique->dwgreg.ar[4] < 0 && mystique->dwgreg.ar[6]) {
+        mystique->dwgreg.ar[4] += mystique->dwgreg.ar[6];
+        mystique->dwgreg.fxright += (mystique->dwgreg.sgn.sdxr ? -1 : 1);
+    }
+    mystique->dwgreg.ar[4] += mystique->dwgreg.ar[5];
+
+    dx                              = (int16_t) ((mystique->dwgreg.fxleft - old_left) & 0xffff);
+    mystique->dwgreg.dr[0]          = mystique->dwgreg.texel_z + mystique->dwgreg.dr[3] + dx * mystique->dwgreg.dr[2];
+    mystique->dwgreg.extended_dr[0] = (mystique->dwgreg.extended_dr[0] & ~0xFFFFull) | ((uint64_t) mystique->dwgreg.dr[0] << 16ull);
+
+    mystique->dwgreg.ydst++;
+    mystique->dwgreg.ydst &= 0x7fffff;
+    mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+    mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
+    mystique->dwgreg.length_cur--;
+}
+
+/* Goes to the next line that has pixels. Without one the command is complete. */
+static void
+blit_texel_trap_next_line(mystique_t *mystique)
+{
+    while (mystique->dwgreg.length_cur > 0) {
+        mystique->dwgreg.xdst    = mystique->dwgreg.fxleft;
+        mystique->dwgreg.texel_z = mystique->dwgreg.dr[0];
+        if (mystique->dwgreg.xdst < mystique->dwgreg.fxright)
+            return;
+
+        blit_texel_trap_end_line(mystique);
+    }
+
+    mystique->busy = 0;
+    mystique->blitter_complete_refcount++;
+}
+
+static void
+blit_texel_trap_pixel(mystique_t *mystique, int r, int g, int b)
+{
+    svga_t   *svga      = &mystique->svga;
+    const int trans_sel = (mystique->dwgreg.dwgctrl_running & DWGCTRL_TRANS_MASK) >> DWGCTRL_TRANS_SHIFT;
+    const int x         = mystique->dwgreg.xdst;
+
+    if (x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && trans_masks[trans_sel][((mystique->dwgreg.selline & 3) * 4) + (x & 3)]) {
+        uint16_t      *z_p = (uint16_t *) &svga->vram[(mystique->dwgreg.ydst_lin * 2 + mystique->dwgreg.zorg) & mystique->vram_mask];
+        const uint16_t z   = mystique_shade_z(mystique->dwgreg.dr[0]);
+
+        if (z_check(z, z_p[x], mystique->dwgreg.dwgctrl_running & DWGCTRL_ZMODE_MASK)) {
+            if ((mystique->dwgreg.dwgctrl_running & DWGCTRL_ATYPE_MASK) == DWGCTRL_ATYPE_ZI)
+                z_p[x] = z;
+
+            mystique_shade_write(mystique, x, mystique_colour_pixel(mystique, r, g, b, x, mystique->dwgreg.selline));
+        }
+    }
+
+    mystique->dwgreg.dr[0] += mystique->dwgreg.dr[2];
+    mystique->dwgreg.xdst++;
+}
+
+static void
+blit_texel_trap_write(mystique_t *mystique, uint32_t data, int size)
+{
+    const uint32_t bltmod = mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK;
+    const int      bgr    = (bltmod == DWGCTRL_BLTMOD_BU32BGR) || (bltmod == DWGCTRL_BLTMOD_BU24BGR);
+    const int      need   = ((bltmod == DWGCTRL_BLTMOD_BU24RGB) || (bltmod == DWGCTRL_BLTMOD_BU24BGR)) ? 24 : 32;
+    uint64_t       data64 = mystique->dwgreg.iload_rem_data | ((uint64_t) data << mystique->dwgreg.iload_rem_count);
+
+    size += mystique->dwgreg.iload_rem_count;
+
+    while (mystique->busy && (size >= need)) {
+        const int lo  = data64 & 0xff;
+        const int mid = (data64 >> 8) & 0xff;
+        const int hi  = (data64 >> 16) & 0xff;
+
+        data64 >>= need;
+        size -= need;
+
+        blit_texel_trap_pixel(mystique, bgr ? lo : hi, mid, bgr ? hi : lo);
+
+        if (mystique->dwgreg.xdst >= mystique->dwgreg.fxright) {
+            data64 = 0;
+            size   = 0;
+            blit_texel_trap_end_line(mystique);
+            blit_texel_trap_next_line(mystique);
+        }
+    }
+
+    mystique->dwgreg.iload_rem_count = size;
+    mystique->dwgreg.iload_rem_data  = data64;
+}
+
+/* The start of it: the engine waits for the host's data. */
+static void
+blit_texel_trap_start(mystique_t *mystique)
+{
+    const uint32_t atype  = mystique->dwgreg.dwgctrl_running & DWGCTRL_ATYPE_MASK;
+    const uint32_t bltmod = mystique->dwgreg.dwgctrl_running & DWGCTRL_BLTMOD_MASK;
+
+    if ((atype != DWGCTRL_ATYPE_I) && (atype != DWGCTRL_ATYPE_ZI)) {
+        mystique_unsupported("2064W TEXTURE_TRAP: atype %03x %08x\n", atype, mystique->dwgreg.dwgctrl_running);
+        return;
+    }
+
+    switch (bltmod) {
+        case DWGCTRL_BLTMOD_BU32BGR:
+        case DWGCTRL_BLTMOD_BU32RGB:
+        case DWGCTRL_BLTMOD_BU24BGR:
+        case DWGCTRL_BLTMOD_BU24RGB:
+            break;
+
+        default:
+            mystique_unsupported("2064W TEXTURE_TRAP: bltmod %08x %08x\n", bltmod, mystique->dwgreg.dwgctrl_running);
+            return;
+    }
+
+    mystique->dwgreg.length_cur      = mystique->dwgreg.length;
+    mystique->dwgreg.iload_rem_data  = 0;
+    mystique->dwgreg.iload_rem_count = 0;
+    mystique->dwgreg.words           = 0;
+    mystique->busy                   = 1;
+    blit_texel_trap_next_line(mystique);
 }
 
 static void
@@ -6599,6 +6747,13 @@ mystique_start_blit(mystique_t *mystique)
 
         case DWGCTRL_OPCODE_TRAP:
             blit_trap(mystique);
+            break;
+
+        case DWGCTRL_OPCODE_TEXEL_TRAP:
+            if (mystique->type == MGA_2064W)
+                blit_texel_trap_start(mystique);
+            else
+                mystique_unsupported("mystique_start_blit: unknown blit %08x\n", mystique->dwgreg.dwgctrl_running & DWGCTRL_OPCODE_MASK);
             break;
 
         case DWGCTRL_OPCODE_TEXTURE_TRAP:
