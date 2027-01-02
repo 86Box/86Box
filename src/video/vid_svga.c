@@ -2333,16 +2333,24 @@ svga_ibm_128k(const svga_t *svga, int linear)
     return svga->ibm_vga && !linear && !(svga->gdcreg[6] & 0x0c);
 }
 
-/* A0 has already selected the plane for odd/even accesses. The IBM
-   128 KiB aperture can independently route A16 to the plane offset's
-   low bit, even in sequential mode (PS/2 Model 30 286, #6553). */
+/* The offset in the planes, times four. A0 has already selected the plane for
+   odd/even accesses. On the IBM VGA it stays in the offset unless graphics
+   controller 6 bit 1 replaces it, which does not depend on odd/even mode:
+   with A16 in the 128 KiB aperture (only with extended memory enabled), and
+   with the page select in the others (PS/2 Model 30 286, #6553). */
 static inline uint32_t
 svga_planar_address(const svga_t *svga, uint32_t addr, int odd_even, int linear)
 {
-    if (svga_ibm_128k(svga, linear)) {
-        if (svga->seqregs[4] & svga->gdcreg[6] & 2)
-            return ((addr & 0xfffe) | ((addr >> 16) & 1)) << 2;
-        addr &= 0xffff;
+    if (svga->ibm_vga && !linear) {
+        const int extended = svga->seqregs[4] & 2;
+
+        if (svga_ibm_128k(svga, linear)) {
+            if (extended && (svga->gdcreg[6] & 2))
+                return ((addr & 0xfffe) | ((addr >> 16) & 1)) << 2;
+            addr &= 0xffff;
+        } else if (svga->gdcreg[6] & 2)
+            addr = (addr & ~1u) | (extended && !(svga->miscout & 0x20));
+        return addr << 2;
     }
 
     if (odd_even) {
@@ -2646,7 +2654,7 @@ svga_read_common(uint32_t addr, uint8_t linear, void *priv)
         if (svga->chain2_read)
             readplane = (readplane & 2) | (addr & 1);
         addr = svga_planar_address(svga, addr, svga->chain2_read, linear);
-        if (svga_ibm_128k(svga, linear) || (svga->chain2_read && svga->chain2_page_select))
+        if ((svga->ibm_vga && !linear) || (svga->chain2_read && svga->chain2_page_select))
             latch_addr = addr;
     }
 
@@ -2716,7 +2724,7 @@ svga_plain_vram(svga_t *svga, uint32_t addr)
 static __inline int
 svga_is_direct(const svga_t *svga)
 {
-    if (((svga->gdcreg[6] & 0x0d) ^ 0x05) | (~svga->miscout & 0x02) | svga->chain2_write |
+    if (((svga->gdcreg[6] & (svga->ibm_vga ? 0x0f : 0x0d)) ^ 0x05) | (~svga->miscout & 0x02) | svga->chain2_write |
         (svga->adv_flags & (FLAG_ADDR_BY8 | FLAG_LATCH8)) | xga_active)
         return 0;
 

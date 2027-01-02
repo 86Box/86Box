@@ -401,6 +401,176 @@ test_undocumented(void)
     check(!memcmp(got, flipflop, sizeof(flipflop)), "CRTC 24h reads the attribute index and flip-flop");
 }
 
+static void
+write_byte(uint32_t addr, uint8_t val)
+{
+    svga_write(addr, val, svga);
+}
+
+static uint8_t
+read_byte(uint32_t addr)
+{
+    return svga_read(addr, svga);
+}
+
+/* Write mode 0 to all planes, sequential, in the A0000-AFFFF window. */
+static void
+set_planar(void)
+{
+    static const uint8_t gdc[9] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x0f, 0xff };
+
+    for (int i = 0; i < 9; i++)
+        out_indexed(0x3ce, i, gdc[i]);
+    out_indexed(0x3c4, 2, 0x0f);
+    out_indexed(0x3c4, 4, 0x06);
+}
+
+static void
+select_page(int bit5)
+{
+    outp(0x3c2, (inp(0x3cc) & ~0x20) | (bit5 ? 0x20 : 0x00));
+}
+
+/* Compares bytes read with those the PS/2 gave, in hexadecimal. */
+static void
+check_bytes(const uint8_t *got, size_t len, const char *ibm, const char *what)
+{
+    int bad = strlen(ibm) != (len * 2);
+
+    for (size_t i = 0; !bad && (i < len); i++) {
+        char hex[3];
+
+        snprintf(hex, sizeof(hex), "%02x", got[i]);
+        if (memcmp(hex, &ibm[i * 2], 2)) {
+            printf("     byte %u is %s, IBM %.2s\n", (unsigned) i, hex, &ibm[i * 2]);
+            bad = 1;
+        }
+    }
+    check(!bad, what);
+}
+
+/* A byte read, the latches as CRTC 22h gives them for each read map, and the
+   byte read with map 2 selected. */
+static uint8_t *
+read_latched(uint8_t *p, uint32_t window, int offset)
+{
+    out_indexed(0x3ce, 4, 0);
+    read_byte(window + 12);
+    *p++ = read_byte(window + offset);
+    for (int map = 0; map < 4; map++) {
+        out_indexed(0x3ce, 4, map);
+        outp(0x3d4, 0x22);
+        *p++ = inp(0x3d5);
+    }
+    out_indexed(0x3ce, 4, 2);
+    *p++ = read_byte(window + offset);
+    out_indexed(0x3ce, 4, 0);
+    return p;
+}
+
+/* Where odd/even and sequential accesses go, in windows other than the
+   128 KB one: graphics controller 6 bit 1 and not odd/even mode replaces A0,
+   and the latches are loaded from the same place as the data. */
+static void
+test_odd_even(void)
+{
+    static const char *const reads =
+        "1010203040301111213141311212223242321313233343331020204040302121"
+        "2141414112222242423223232343434311112131413111112131413113132333"
+        "4333131323334333112121414131212121414141132323434333232323434343"
+        "1010203040301111213141311212223242321313233343331020204040302121"
+        "2141414112222242423223232343434310102030403010102030403012122232"
+        "4232121222324232102020404030202020404040122222424232222222424242";
+    static const char *const text =
+        "1121214141312121214141411323234343332323234343431020204040302020"
+        "20404040122222424232222222424242";
+    static const char *const copies =
+        "10203040102030401222324212223242";
+    static const char *const writes =
+        "1100330000220044110033000022004411003300002200441100330000220044"
+        "1122334411223344112233441122334411223344112233441122334411223344"
+        "1100330022004400110033002200440000110033002200440011003300220044"
+        "2200440022004400220044002200440000220044002200440022004400220044"
+        "1100330000220044110033000022004411003300002200441100330000220044"
+        "1122334411223344112233441122334411223344112233441122334411223344"
+        "1100330022004400110033002200440011003300220044001100330022004400"
+        "2200440022004400220044002200440022004400220044002200440022004400";
+    uint8_t  got[256];
+    uint8_t *p = got;
+
+    /* Each byte has its plane plus one and its offset. */
+    set_mode(&mode_12);
+    set_planar();
+    for (int plane = 0; plane < 4; plane++) {
+        out_indexed(0x3c4, 2, 1 << plane);
+        for (int i = 0; i < 16; i++)
+            write_byte(0xa0000 + i, ((plane + 1) << 4) | i);
+    }
+    out_indexed(0x3c4, 2, 0x0f);
+
+    for (int i = 0; i < 8; i++) {
+        out_indexed(0x3ce, 5, (i & 1) ? 0x10 : 0x00);
+        out_indexed(0x3ce, 6, 0x05 | (i & 2));
+        out_indexed(0x3c4, 4, (i & 1) ? 0x02 : 0x06);
+        select_page(i & 4);
+        for (int offset = 0; offset < 4; offset++)
+            p = read_latched(p, 0xa0000, offset);
+    }
+    check_bytes(got, p - got, reads, "reads and latches at A0000");
+
+    p = got;
+    out_indexed(0x3ce, 5, 0x10);
+    out_indexed(0x3ce, 6, 0x0e);
+    out_indexed(0x3c4, 4, 0x02);
+    for (int i = 0; i < 2; i++) {
+        select_page(i);
+        for (int offset = 0; offset < 4; offset++)
+            p = read_latched(p, 0xb8000, offset);
+    }
+    check_bytes(got, p - got, text, "reads and latches at B8000");
+
+    p = got;
+    select_page(1);
+    for (int offset = 0; offset < 4; offset++) {
+        out_indexed(0x3ce, 5, 0x10);
+        out_indexed(0x3ce, 6, 0x07);
+        out_indexed(0x3c4, 4, 0x02);
+        read_byte(0xa000c);
+        read_byte(0xa0000 + offset);
+        out_indexed(0x3c4, 4, 0x06);
+        out_indexed(0x3ce, 6, 0x05);
+        out_indexed(0x3ce, 5, 0x01);
+        write_byte(0xa0100 + offset, 0x00);
+        out_indexed(0x3ce, 5, 0x00);
+        for (int map = 0; map < 4; map++) {
+            out_indexed(0x3ce, 4, map);
+            *p++ = read_byte(0xa0100 + offset);
+        }
+    }
+    check_bytes(got, p - got, copies, "latches copied in write mode 1");
+
+    p = got;
+    for (int i = 0; i < 16; i++) {
+        set_planar();
+        for (int offset = 0; offset < 32; offset++)
+            write_byte(0xa0000 + offset, 0x00);
+        out_indexed(0x3c4, 4, (i & 3) << 1);
+        out_indexed(0x3ce, 5, (i & 2) ? 0x00 : 0x10);
+        out_indexed(0x3ce, 6, 0x05 | ((i & 4) >> 1));
+        select_page(i & 8);
+        for (int offset = 0; offset < 4; offset++)
+            write_byte(0xa0000 + offset, 0x11 * (offset + 1));
+        select_page(1);
+        set_planar();
+        for (int map = 0; map < 4; map++) {
+            out_indexed(0x3ce, 4, map);
+            for (int offset = 0; offset < 4; offset++)
+                *p++ = read_byte(0xa0000 + offset);
+        }
+    }
+    check_bytes(got, p - got, writes, "writes");
+}
+
 int
 main(void)
 {
@@ -429,6 +599,7 @@ main(void)
     test_display_width();
     test_dac();
     test_undocumented();
+    test_odd_even();
 
     printf("%s\n", failed ? "FAILED" : "All IBM VGA checks passed.");
     return failed != 0;
