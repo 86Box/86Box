@@ -79,11 +79,13 @@ offsets before multiplying by four.
 | Condition | Plane offset |
 | --- | --- |
 | SR04.1 and GC06.1 both set | `(a & 0xfffe) \| ((a >> 16) & 1)` |
-| Otherwise, odd/even | `a & 0xfffe` |
-| Otherwise, sequential | `a & 0xffff` |
+| Otherwise | `a & 0xffff` |
 
 Odd/even still uses the original A0 to select a read plane or gate the
-write mask. Only the offset within a plane substitutes A16 for A0.
+write mask. Only the offset within a plane substitutes A16 for A0. The
+words above do not show whether odd/even itself drops A0 from the offset;
+the later measurements [below](#odd-even-offsets-and-latches) say that it
+does not.
 Sequential addressing has no A0 plane selection, so the substitution
 also explains the duplicate bytes in cases 11 and 15. This is a model
 consistent with the samples. The physical VRAM wiring was not probed.
@@ -92,9 +94,8 @@ consistent with the samples. The physical VRAM wiring was not probed.
 planar writes, reads and the memory viewer. Reads load the latches from
 the same decoded group in this window. Doing the substitution in
 `svga_decode_addr()` would lose A0 before plane selection. Changing the
-global decode mask would also affect unrelated mappings. Chain-4,
-linear accesses, other aperture selections and clone page selection
-retain their existing paths.
+global decode mask would also affect unrelated mappings. Linear accesses
+and clone page selection retain their existing paths.
 
 ## 256-color shift with AC10.6 clear
 
@@ -133,6 +134,83 @@ with isolated transitions and a dot-resolving acquisition path could
 discriminate those cases. The pixel test pins the chosen model,
 including carry across a fetch boundary.
 
+## Registers, timing and addressing
+
+A second probe of the same Model 30 286 (BIOS of 08/25/88) recorded
+register bits, status timing, DAC sequences and memory layouts on its
+boot diskette, each record with a CRC. Two runs agree apart from sampled
+values. `Svga.IbmVga` repeats the accesses through the card's ports and
+compares them with the bytes of the record. Numbers are hexadecimal
+unless they count lines, characters or dots.
+
+### Status and interrupt
+
+* Input Status 1 bit 3 is set for the 2 lines CR11 asks for in all BIOS
+  modes. It rises at the end of the display time of the line CR10
+  selects: 11.02 lines after the display ends in mode 12, 13.03 in modes
+  03 and 13, and 38.02 in mode 10.
+* CR01 values 4F, 4E, 4D and 4C display 80, 79, 78 and 77 characters.
+* Input Status 0 bit 7 is set at the vertical retrace event while CR11
+  bit 4 is set, reads 1 only while CR11 bit 5 is clear, and is cleared
+  with CR11 bit 4. IRQ 9 is requested if bit 5 is clear as the event
+  comes. Clearing bit 5 afterwards made no request in the interrupt
+  controller, and clearing bit 4 did not withdraw one.
+
+### Odd/even offsets and latches
+
+In the 64 KiB and 32 KiB windows the offset in the planes is:
+
+| Condition | Plane offset |
+| --- | --- |
+| GC06.1 clear | `a` |
+| GC06.1 set, SR04.1 set | `(a & ~1) \| !misc.5` |
+| GC06.1 set, SR04.1 clear (writes only) | `a & ~1` |
+
+This does not depend on odd/even mode, which only makes A0 select the
+plane. The latches are loaded from the same offset. With SR04.1 clear the
+128 KiB window kept adjacent sequential bytes apart and the 64 KiB window
+did not; that difference is unexplained.
+
+### Chain-4 and doubleword mode
+
+The plane is A1:A0 and the offset `(a & 0xfffc) | ((a >> 14) & 3)`. A16
+is not decoded in the 128 KiB window, and SR04.1 and GC06.1 change
+nothing. As mode 13 displays correctly, the CRTC's doubleword mode has to
+put MA13:MA12 in the low address bits. That is inferred, not measured.
+
+### DAC
+
+The color read is held in a register. It is loaded by a write of 3C7 and
+after every third read of 3C9, and the index then advances. A write of
+3C8 changes neither the register nor the component to be read next.
+
+### Register access
+
+* Bits that exist: SR00-04 `03 3F 0F 3F 0E`; GC00-08
+  `0F 0F 0F 1F F3 FB 0F 0F FF`; CR08 `7F`, CR0A `3F`, CR0B `7F`,
+  CR14 `7F`, CR17 without bit 4; AR00-0F `3F`, AR10-14
+  `EF FF 3F 0F 0F`; Miscellaneous Output without bit 4; Feature Control
+  `3B`. Other bits read 0. SR05-07 and GC09-0F read 0F.
+* The index registers hold `07`, `0F`, and `BF` for the CRTC. AR18-1F are
+  AR10-17 again.
+* Writes of 3C1 do nothing. With bit 5 of the attribute index set, AR00-0F
+  read 3F and ignore writes.
+* CR22 is a latch, of the plane a read at address 3D5 would use. CR24 has
+  the flip-flop in bit 7, 1 in bit 4 and the low index bits in bits 3-0.
+  CR19-27 give other values that are not understood, some of them
+  changing.
+* 3C3 bit 0 clear makes all registers and the memory read FF, and 3C3
+  itself 0.
+
+### Known differences
+
+* Input Status 0 bit 4 follows the color on the screen on the PS/2, in
+  86Box DAC entry 0.
+* Input Status 1 bits 5-4 are the selected bits of the color on the
+  screen on the PS/2. 86Box only approximates them.
+* A byte written to video memory took 1.9 us while the display was active
+  and 1.05 us otherwise. 86Box uses a constant time.
+
 ## Scope and controls
 
 The opt-in lives in the standalone IBM VGA and integrated PS/1 VGA
@@ -165,8 +243,8 @@ GB1024, so it does not enable the IBM behavior itself.
 Build with `BUILD_TESTING=ON` and run the focused regression tests.
 
 ```sh
-cmake --build build --target svga_core_tests gb1024_tests
-ctest --test-dir build -R '^(Svga[.]Core[.](IBM|Memory|Render)|GB1024([.]PlainVGA)?)$' --output-on-failure
+cmake --build build --target ibm_vga_tests svga_core_tests gb1024_tests
+ctest --test-dir build -R '^(Svga[.]IbmVga|Svga[.]Core[.](IBM|Memory|Render)|GB1024([.]PlainVGA)?)$' --output-on-failure
 ```
 
 `Svga.Core.IBM` encodes the measured table independently of the frozen
