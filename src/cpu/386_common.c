@@ -2121,9 +2121,13 @@ x86_int_sw_rm(int num)
     flags_rebuild();
     cycles -= timing_int;
 
-    addr   = num << 2;
-    new_pc = readmemw(0, addr);
-    new_cs = readmemw(0, addr + 2);
+    /* The processor reads the table, not the program: a page fault there has
+       the error code of the supervisor */
+    addr         = num << 2;
+    cpl_override = 1;
+    new_pc       = readmemw(0, addr);
+    new_cs       = readmemw(0, addr + 2);
+    cpl_override = 0;
 
     if (cpu_state.abrt)
         return 1;

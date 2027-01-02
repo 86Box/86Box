@@ -79,6 +79,8 @@ void     writememll(UNUSED(uint32_t addr), UNUSED(uint32_t val)) { }
 
 enum { OWN_TABLE, GATE, GP };
 static int way;
+static int table_reads_as_program; /* words of the table, read with the program's rights */
+static int writes_as_system;       /* words of the frame, written with the system's */
 
 void pmodeint(UNUSED(int num), UNUSED(int soft)) { way = GATE; }
 void pmodeint_2386(UNUSED(int num), UNUSED(int soft)) { way = GATE; }
@@ -107,11 +109,19 @@ readmemwl(uint32_t addr)
 {
     uint16_t val;
 
+    if (addr < 0x400)
+        table_reads_as_program += !cpl_override;
     memcpy(&val, &test_ram[addr], 2);
     return val;
 }
 
-void writememwl(uint32_t addr, uint16_t val) { memcpy(&test_ram[addr], &val, 2); }
+void
+writememwl(uint32_t addr, uint16_t val)
+{
+    writes_as_system += cpl_override;
+    memcpy(&test_ram[addr], &val, 2);
+}
+
 void writememwl_nh(uint32_t addr, uint16_t val) { writememwl(addr, val); }
 
 static const struct {
@@ -169,10 +179,14 @@ main(void)
         SP                 = 0x2800;
         way                = OWN_TABLE;
 
+        table_reads_as_program = 0;
+        writes_as_system       = 0;
+
         opINT_n(VECTOR, 0);
 
         ok = (way == cases[i].want_way) && (cpu_state.flags == cases[i].want_flags) && (cpu_state.eflags == cases[i].want_eflags) &&
-             (SP == (own ? 0x27fa : 0x2800)) && (CS == (own ? 0x3000 : 0x1000)) && (cpu_state.pc == (own ? 0x2345 : 0x0102));
+             (SP == (own ? 0x27fa : 0x2800)) && (CS == (own ? 0x3000 : 0x1000)) && (cpu_state.pc == (own ? 0x2345 : 0x0102)) &&
+             !table_reads_as_program && !writes_as_system && !cpl_override;
         if (own)
             ok = ok && (readmemwl(SS_BASE + 0x27fe) == cases[i].want_pushed) && (readmemwl(SS_BASE + 0x27fc) == 0x1000) && (readmemwl(SS_BASE + 0x27fa) == 0x0102);
         if (!ok) {
