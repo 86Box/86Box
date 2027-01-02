@@ -1071,10 +1071,10 @@ msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
 msgstr "PC-9801-27 gebruikt sectoren van 256 bytes voor SASI harde schijven"
 
 msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nConvert this image to a %u MB SASI disk with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
-msgstr ""
+msgstr "De PC-9801-27 kan deze schijfindeling niet rechtstreeks gebruiken.\n%s\n\nDit image omzetten naar een SASI-schijf van %u MB met sectoren van 256 bytes?\n%s\n\n86Box slaat het pad van de kopie op in de VM-configuratie en gebruikt deze voor alle schrijfacties en toekomstige opstartbeurten. Het origineel blijft ongewijzigd. Kies Nee om deze schijf losgekoppeld te laten."
 
 msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nUse the existing %u MB SASI copy with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
-msgstr ""
+msgstr "De PC-9801-27 kan deze schijfindeling niet rechtstreeks gebruiken.\n%s\n\nDe bestaande SASI-kopie van %u MB met sectoren van 256 bytes gebruiken?\n%s\n\n86Box slaat het pad van de kopie op in de VM-configuratie en gebruikt deze voor alle schrijfacties en toekomstige opstartbeurten. Het origineel blijft ongewijzigd. Kies Nee om deze schijf losgekoppeld te laten."
 
 msgid "Image creation on this interface uses 512-byte sectors"
 msgstr ""
@@ -7349,7 +7349,7 @@ msgstr ""
 "(%u/%u/%u). De schijf is niet geïnstalleerd."
 
 msgid "Tuner"
-msgstr ""
+msgstr "Tuner"
 
 msgid "Targets disconnect before data"
-msgstr ""
+msgstr "Targets verbreken de verbinding vóór de data"
