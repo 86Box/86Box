@@ -25,7 +25,7 @@
 #include "codegen_timing_common.h"
 
 /*Instruction has different execution time for 16 and 32 bit data. Does not pair */
-#define CYCLES_HAS_MULTI       (1 << 31)
+#define CYCLES_HAS_MULTI       (1u << 31)
 
 #define CYCLES_MULTI(c16, c32) (CYCLES_HAS_MULTI | c16 | (c32 << 8))
 
@@ -655,7 +655,7 @@ static uint32_t opcode_timings_686_da[8] = {
 /*      FIADDl                  FIMULl                  FICOMl                  FICOMPl*/
         PAIR_X | CYCLES(12),    PAIR_X | CYCLES(11),    PAIR_X | CYCLES(10),    PAIR_X | CYCLES(10),
 /*      FISUBl                  FISUBRl                 FIDIVl                  FIDIVRl*/
-        PAIR_X | CYCLES(29),    PAIR_X | CYCLES(27),    PAIR_X | CYCLES(38),    PAIR_X | CYCLES(48)
+        PAIR_X | CYCLES(29),    PAIR_X | CYCLES(27),    PAIR_X | CYCLES(38),    PAIR_X | CYCLES(38)
     // clang-format on
 };
 static uint32_t opcode_timings_686_da_mod3[8] = {

@@ -1371,10 +1371,8 @@ acpi_reg_write_common_regs(UNUSED(int size), uint16_t addr, uint8_t val, void *p
                 }
 
                 if (sus_typ & SUS_SUSPEND) {
-                    if (sus_typ & SUS_NVR) {
-                        /* Suspend to RAM. */
-                        nvr_reg_write(0x000f, 0xff, dev->nvr);
-                    }
+                    /* Suspend to RAM writes nothing to the RTC's shutdown byte (0Fh):
+                       a BIOS finds the resume in SLP_TYP, and the chipset writes no CMOS. */
 
                     /* The machine sleeps: from the end
                        of this block of CPU time, the CPU no longer runs and
@@ -3042,6 +3040,11 @@ acpi_wake_now(acpi_t *dev)
         device_reset_all(DEVICE_PCI | DEVICE_AGP);
         dev->regs       = regs;
         acpi_rtc_status = rtc_sts;
+
+        /* VIA's INSMI is not in the suspend well (VT82C686B p. 118-119). The
+           BIOS may set SLP_EN from its SMI handler, and with SMIIG set, INSMI
+           would then block the SMIs it needs to resume. */
+        dev->regs.smi_active = 0;
     }
 
     if (sus_typ & SUS_RESET_CPU)
@@ -3314,6 +3317,11 @@ acpi_reset(void *priv)
            - Bit 5: Must be cleared to avoid the password violated error.
            - Bit 6: OEM mode(?) - Hides Acer logo and copyright string in POST when cleared. */
         dev->regs.gpireg[1] = 0xdf;
+    else if (machines[machine].init == machine_at_ergox365_init)
+        /* Fujitsu ErgoPro x365:
+           - Bit 5 (GPI13): On-board video populated when clear - the BIOS copies the video BIOS
+                            out of its flash (for the device at bus 1, device 0) only then. */
+        dev->regs.gpireg[1] = (gfxcard[0] == VID_INTERNAL) ? 0xdf : 0xff;
     else
         dev->regs.gpireg[1] = 0xff;
     /* A-Trend ATC7020BXII:

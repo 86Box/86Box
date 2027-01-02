@@ -49,6 +49,7 @@ public:
     void modemChanged(int port);
     /* Which ports take a device, after a change on the Network or Input page. */
     void updatePortControls();
+    void updateDevicePortControls();
 
 public slots:
     void onCurrentMachineChanged(int machineId);
@@ -114,6 +115,7 @@ private:
     void updateLptPortTracking(int i);
     void updateLptPortControls(int i);
     void updateComPortControls(int i);
+    bool portUsedByNetworkOrMouse(bool parallel, int port) const;
     void updateSerialBoardControls();
     void updateUsbHubList();
     void updateUsbMsdList();

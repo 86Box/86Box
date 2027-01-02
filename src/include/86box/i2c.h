@@ -54,6 +54,12 @@ extern uint8_t log2i(uint32_t i);
 extern void   *i2c_eeprom_init(void *i2c, uint8_t addr, uint8_t *data, uint32_t size, uint8_t writable);
 extern void    i2c_eeprom_close(void *dev_handle);
 
+/* pcf8573.c */
+extern void *pcf8573_init(void *i2c, uint8_t addr);
+extern void  pcf8573_close(void *priv);
+extern int   pcf8573_is_new(const void *priv);
+extern void  pcf8573_set_reg(void *priv, uint8_t reg, uint8_t val);
+
 /* i2c_gpio.c */
 extern void   *i2c_gpio_init(char *bus_name);
 extern void    i2c_gpio_close(void *dev_handle);

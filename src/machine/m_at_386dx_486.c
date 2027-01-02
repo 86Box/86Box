@@ -48,14 +48,72 @@
 #include <86box/plat_unused.h>
 #include <86box/sound.h>
 
+static const device_config_t exp4349_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "exp4349",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            /* TODO: add their 2.1 revision BIOS as it has been recently dumped and added into its The Retro Web entry */
+            {
+                .name          = "PhoenixBIOS 4.03 - Revision 09/14/94", // Probably 1.2?
+                .internal_name = "exp4349",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 65536,
+                .files         = { "roms/machines/exp4349/biosdump.bin", "" }
+            },
+            {
+                .name          = "PhoenixBIOS 4.04 - Revision 2.3 (05/29/95)",
+                .internal_name = "exp4349_404",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 65536,
+                .files         = { "roms/machines/exp4349/EXP4349.BIN", "" }
+            },
+            { .files_no = 0 }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t exp4349_device = {
+    .name          = "DataExpert EXP4349",
+    .internal_name = "exp4349",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = exp4349_config
+};
+
 /* ALi M1429G */
 int
 machine_at_exp4349_init(const machine_t *model)
 {
-    int ret;
+    int         ret = 0;
+    const char *fn;
 
-    ret = bios_load_linear("roms/machines/exp4349/biosdump.bin",
-                           0x000f0000, 65536, 0);
+    if (!device_available(model->device))
+        return ret;
+
+    device_context(model->device);
+    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
+    ret = bios_load_linear(fn, 0x000f0000, 65536, 0);
+    device_context_restore();
 
     if (bios_only || !ret)
         return ret;

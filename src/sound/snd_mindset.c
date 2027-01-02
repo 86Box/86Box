@@ -36,22 +36,27 @@
 #include <86box/sound.h>
 #include <86box/timer.h>
 #include <86box/upi42.h>
+#include <86box/m_mindset.h>
 #include <86box/plat_unused.h>
 
 #define MIND_SND_ROM_FILE "roms/sound/mindset/U16_253006-001.bin"
 #define MIND_SND_ROM_SIZE 2048
 
 /* U16 runs straight from the board's 12 MHz crystal: fifteen clocks to the
-   machine cycle, so 800000 cycles a second (eight every five microseconds).
+   machine cycle, so 800000 cycles a second (four every five microseconds).
    The pitch conversion factors in the Software Developer's Guide, table 5-2,
    give a voice update rate of 10 kHz (8.16 kHz in mode 2), which the firmware
-   reaches in 80 machine cycles a round; 6 MHz would play an octave low. With
-   no sound source running the firmware is advanced on demand, converting the
-   emulated tsc time through TIMER_USEC. */
-#define MIND_SND_CYC_PER_SEC 800000
-#define MIND_SND_CYC_PER_US  8
-#define MIND_SND_US_PER_CYC  5
+   reaches in 80 machine cycles a round; 6 MHz would play an octave low. The
+   firmware advances with the machine's emulated tsc time, converted through
+   TIMER_USEC, both on mailbox accesses and across each audio block. */
+#define MIND_SND_CYC_NUM     4 /* cycles per 5 us: 800 kHz */
+#define MIND_SND_CYC_DEN     5
 #define MIND_SND_MAX_US      2000000
+
+/* D/A converter level history. 8192 entries hold well over 100 ms of converter
+   steps, far more than a 20 ms audio block can produce between pulls. */
+#define MIND_SND_LOG_SIZE    8192
+#define MIND_SND_LOG_MASK    (MIND_SND_LOG_SIZE - 1)
 
 /* The voices take turns on the one converter, so each of them is a
    staircase that steps 10000 times a second (8160 in mode 2), and everything
@@ -99,11 +104,20 @@ mind_snd_biquad(mind_snd_biquad_t *f, const double x)
 }
 
 typedef struct {
+    uint64_t tsc;
+    int32_t  level;
+} mind_snd_dac_ev_t;
+
+typedef struct {
     upi42_t *mcu;
     uint8_t  rom[MIND_SND_ROM_SIZE];
-    uint32_t sample_acc; /* cycles for the ones the audio clock owes */
+    uint64_t tsc_base;   /* emulated time at machine cycle 0 */
+    uint32_t smp_frac;   /* fractional part of the next sample time */
+    uint64_t smp_tsc;    /* next audio sample time, integer tsc ticks */
     uint64_t acc;        /* fractional machine cycles device is owed */
-    uint64_t tsc;        /* emulated time the firmware has been run to */
+    uint64_t cyc_now;    /* firmware machine cycles run since tsc_base */
+    int32_t  cyc_left;   /* signed cycle budget left over from the last run */
+    int32_t  dac_hold;   /* converter level currently being held */
     int      module;     /* this instance is the stereo module, on the right */
     void    *source;     /* the mixer's input from P1 and P2 */
     uint8_t  p1;         /* the sample the D/A converter is holding */
@@ -111,14 +125,14 @@ typedef struct {
     uint8_t  pend;       /* a sample P1 has taken that its volume has not */
     int      pending;
     int      filt_rate;  /* the rate filt was computed for; 0 until it is */
+    uint32_t log_wr, log_rd;
+    mindset_module_t  *slot; /* the module socket this instance answers */
     mind_snd_biquad_t filt[4]; /* the converter's reconstruction filter */
+    mind_snd_dac_ev_t dac_log[MIND_SND_LOG_SIZE]; /* converter level history */
 } mindset_snd_t;
 
-/* The stereo module plugs into a module socket: the system controller's P2
-   bit 6 switches every socket's window between reading the module's ID and
-   reaching the module itself.  Only one module can be answered here, so the
-   flag and the presence of the second processor are file-wide. */
-static int mind_snd_windows_id; /* the sockets are in ID mode */
+/* The stereo module plugs into a module socket; the system controller's P2
+   bit 6 switches every socket between reading its ID and its registers. */
 static int mind_snd_stereo;     /* the second processor is plugged in */
 
 #ifdef ENABLE_MINDSET_SOUND_LOG
@@ -139,46 +153,68 @@ mind_snd_log(const char *fmt, ...)
 #    define mind_snd_log(fmt, ...)
 #endif
 
-/* Called from the system controller's output port. */
-void
-mindset_sound_window_id_mode(int on)
+/* Machine cycles of the firmware owed for delta tsc ticks, carrying the
+   fractional part in snd->acc. TIMER_USEC is tsc ticks per microsecond in
+   32.32 fixed point. */
+static uint32_t
+mind_snd_delta_cycles(mindset_snd_t *snd, uint64_t delta)
 {
-    mind_snd_windows_id = !!on;
+    uint64_t  denom = (uint64_t) MIND_SND_CYC_DEN * TIMER_USEC;
+    uint128_t num   = ((uint128_t) delta * MIND_SND_CYC_NUM * ((uint128_t) 1 << 32)) + snd->acc;
+
+    snd->acc = (uint64_t) (num % denom);
+    return (uint32_t) (num / denom);
+}
+
+/* Emulated time of the firmware's current machine-cycle position: one cycle
+   is 5/4 microseconds (800 kHz) and TIMER_USEC is tsc ticks per microsecond
+   in 32.32 fixed point. */
+static uint64_t
+mind_snd_core_tsc(const mindset_snd_t *snd)
+{
+    uint128_t num = (uint128_t) snd->cyc_now * MIND_SND_CYC_DEN * TIMER_USEC;
+
+    return snd->tsc_base + (uint64_t) (num / ((uint128_t) MIND_SND_CYC_NUM * ((uint128_t) 1 << 32)));
+}
+
+/* Run the firmware forward to now_tsc at exact cycle-accounted budget (signed
+   instruction remainder in cyc_left), never ahead of the machine's tsc. */
+static void
+mind_snd_advance(mindset_snd_t *snd, uint64_t now_tsc)
+{
+    uint64_t max = (uint64_t) (((uint128_t) TIMER_USEC * MIND_SND_MAX_US) >> 32);
+    uint64_t core_tsc = mind_snd_core_tsc(snd);
+    uint64_t delta;
+    int64_t  left;
+
+    if (now_tsc <= core_tsc)
+        return;
+
+    delta = now_tsc - core_tsc;
+    if (delta > max)
+        delta = max;
+
+    left = (int64_t) snd->cyc_left + (int64_t) mind_snd_delta_cycles(snd, delta);
+    while (left > 0) {
+        int cost = upi42_step(snd->mcu);
+
+        /* A suspended core does not consume any cycles. */
+        if (cost <= 0) {
+            left = 0;
+            break;
+        }
+
+        snd->cyc_now += (uint64_t) cost;
+        left -= cost;
+    }
+    snd->cyc_left = (int32_t) left;
 }
 
 static void
 mind_snd_poll(mindset_snd_t *snd)
 {
-    uint64_t  max = (uint64_t) (((uint128_t) TIMER_USEC * MIND_SND_MAX_US) >> 32);
-    uint64_t  delta;
-    uint64_t  denom;
-    uint128_t num;
-    uint32_t  cycles;
-
-    if (snd->mcu == NULL)
-        return;
-
-    /* The audio clock can be a little ahead of the machine's: it covers whole
-       blocks, so wait for the emulated time to catch up instead of running
-       cycles that the next block would run again. */
-    if (tsc <= snd->tsc)
-        return;
-
-    delta = tsc - snd->tsc;
-    if (delta > max)
-        delta = max;
-
-    snd->tsc += delta;
-
-    /* TIMER_USEC is tsc ticks per microsecond in 32.32 fixed point. */
-    denom    = (uint64_t) MIND_SND_US_PER_CYC * TIMER_USEC;
-    num      = (uint128_t) delta * MIND_SND_CYC_PER_US * ((uint128_t) 1 << 32);
-    num     += snd->acc;
-    cycles   = (uint32_t) (num / denom);
-    snd->acc = (uint64_t) (num % denom);
-
-    if (cycles > 0)
-        upi42_run(snd->mcu, cycles);
+    if (snd->mcu != NULL)
+        mind_snd_advance(snd, tsc);
 }
 
 /* P1 and P2 are the two halves of the D/A converter's input: the sample and
@@ -209,7 +245,16 @@ mind_snd_port_out(void *priv, int port, uint8_t val)
     } else if (port == 2) {
         mind_snd_commit(snd);
         snd->p2 = val;
+    } else {
+        return;
     }
+
+    /* Record the converter's output level at the exact time of this change so
+       each audio sample can average the voltage held during its own period. */
+    int32_t level = (int32_t) ((int8_t) (snd->p1 - 0x80)) * (int32_t) snd->p2 / 255;
+    snd->dac_log[snd->log_wr & MIND_SND_LOG_MASK].tsc   = mind_snd_core_tsc(snd);
+    snd->dac_log[snd->log_wr & MIND_SND_LOG_MASK].level = level * 0x40;
+    snd->log_wr++;
 }
 
 static const upi42_hooks mind_snd_hooks = {
@@ -222,17 +267,38 @@ static const upi42_hooks mind_snd_hooks = {
 };
 
 /* The mixer pulls the converter's output a sample at a time. The firmware
-   runs on its own clock, so each sample hands it that sample's worth of machine
-   cycles first and then takes the level P1 and P2 hold; the block also covers
-   that much of the emulated time, which keeps the two clocks together. */
+   advances with the machine's tsc time, wherever that advance happened.
+   Firmware multiplexes the voices onto one converter many times per audio
+   sample; each sample integrates the converter's held voltage over its own
+   period (continuous-time averaging, as the board's filter sees it) before
+   the reconstruction low-pass, rather than point-sampling it (which would
+   alias the voice-multiplexing harmonics into the audio band). */
 static void
 mind_snd_get_buffer(int32_t *buffer, uint16_t len, void *priv)
 {
     mindset_snd_t *snd  = (mindset_snd_t *) priv;
+    uint32_t       step_frac;
+    uint64_t       step_int;
+    uint64_t       step_q32;
+    uint32_t       rd;
+    int32_t        held_level;
+    double         last_level;
     int            rate = sound_source_get_rate(snd->source);
 
     if ((snd->mcu == NULL) || (rate <= 0))
         return;
+
+    mind_snd_advance(snd, tsc);
+
+    /* One sample period in tsc ticks in 32.32 fixed point. */
+    step_q32  = (uint64_t) (((uint128_t) 1000000u * TIMER_USEC) / (uint32_t) rate);
+    step_frac = (uint32_t) step_q32;
+    step_int  = step_q32 >> 32;
+
+    rd         = snd->log_rd;
+    held_level = snd->dac_hold;
+    if ((int32_t) (snd->log_wr - rd) > MIND_SND_LOG_SIZE)
+        rd = snd->log_wr - MIND_SND_LOG_SIZE;
 
     if (snd->filt_rate != rate) {
         for (int i = 0; i < 4; i++)
@@ -241,25 +307,36 @@ mind_snd_get_buffer(int32_t *buffer, uint16_t len, void *priv)
     }
 
     for (uint16_t c = 0; c < len; c++) {
-        int32_t  level;
+        uint64_t t_lo = snd->smp_tsc;
+        uint64_t seg_t = t_lo, t_hi;
+        uint64_t carry;
         double   sample;
-        uint32_t cycles;
+        double   area = 0.0;
 
-        snd->sample_acc += MIND_SND_CYC_PER_SEC;
-        cycles = snd->sample_acc / (uint32_t) rate;
-        snd->sample_acc %= (uint32_t) rate;
+        carry = (uint64_t) snd->smp_frac + step_frac;
+        snd->smp_tsc += step_int + (carry >> 32);
+        snd->smp_frac = (uint32_t) carry;
+        t_hi = snd->smp_tsc;
 
-        if (cycles > 0)
-            upi42_run(snd->mcu, cycles);
+        while ((int32_t) (snd->log_wr - rd) > 0) {
+            const mind_snd_dac_ev_t *ev = &snd->dac_log[rd & MIND_SND_LOG_MASK];
 
-        /* The converter takes an unsigned byte and P2 scales it linearly
-           from silent at 00h to full at FFh, so the signal is the distance
-           from mid scale at full volume. */
-        level = (int32_t) ((int8_t) (snd->p1 - 0x80)) * (int32_t) snd->p2 / 255;
-        level *= 0x40;
+            if (ev->tsc >= t_hi)
+                break;
+            if (ev->tsc > t_lo) {
+                area += (double) held_level * (double) (ev->tsc - seg_t);
+                seg_t = ev->tsc;
+            }
+            held_level = ev->level;
+            rd++;
+        }
+        if (t_hi > seg_t)
+            area += (double) held_level * (double) (t_hi - seg_t);
+
+        last_level = (t_hi > t_lo) ? (area / (double) (t_hi - t_lo)) : (double) held_level;
 
         /* The sections' Q values make the four of them a Butterworth response. */
-        sample = (double) level;
+        sample = last_level;
         for (int i = 0; i < 4; i++)
             sample = mind_snd_biquad(&snd->filt[i], sample);
 
@@ -276,7 +353,8 @@ mind_snd_get_buffer(int32_t *buffer, uint16_t len, void *priv)
         }
     }
 
-    snd->tsc += (uint64_t) ((((uint128_t) len * 1000000u * TIMER_USEC) / (uint32_t) rate) >> 32);
+    snd->log_rd   = rd;
+    snd->dac_hold = held_level;
 }
 
 /* 82A2h is the mailbox: the status byte the host polls before each transfer,
@@ -322,36 +400,55 @@ mind_snd_data_write(UNUSED(uint16_t port), uint8_t val, void *priv)
 /* In a module socket the two mailbox ports sit at offsets 0 and 2 of the
    window, the spacing the board's own 82A0h/82A2h pair has: the BIOS takes
    the socket address from the ID table, adds two for the register port, and
-   its shared helper subtracts two again to reach the data port. While the
-   sockets are in ID mode any offset answers with the module's ID and
-   writes are ignored. */
+   its shared helper subtracts two again to reach the data port. */
 #define MIND_SND_MODULE_ID 0x13
 
 static uint8_t
-mind_snd_module_read(uint16_t port, void *priv)
+mind_snd_module_read(void *priv, uint8_t offset)
 {
-    if (mind_snd_windows_id)
-        return MIND_SND_MODULE_ID;
+    if (offset & 2)
+        return mind_snd_status_read(0, priv);
 
-    if (port & 2)
-        return mind_snd_status_read(port, priv);
-
-    return mind_snd_data_read(port, priv);
+    return mind_snd_data_read(0, priv);
 }
 
 static void
-mind_snd_module_write(uint16_t port, uint8_t val, void *priv)
+mind_snd_module_write(void *priv, uint8_t offset, uint8_t val)
 {
-    if (mind_snd_windows_id)
-        return;
-
-    if (port & 2)
-        mind_snd_cmd_write(port, val, priv);
+    if (offset & 2)
+        mind_snd_cmd_write(0, val, priv);
     else
-        mind_snd_data_write(port, val, priv);
+        mind_snd_data_write(0, val, priv);
 }
 
+static const mindset_module_ops_t mind_snd_module_ops = {
+    .id    = MIND_SND_MODULE_ID,
+    .read  = mind_snd_module_read,
+    .write = mind_snd_module_write
+};
+
 static const device_t mindset_snd_module_device;
+
+/* Reset the firmware clock and D/A level history to power-on state at tsc. */
+static void
+mind_snd_reset_state(mindset_snd_t *snd)
+{
+    snd->tsc_base = tsc;
+    snd->acc      = 0;
+    snd->cyc_now  = 0;
+    snd->cyc_left = 0;
+    snd->smp_frac = 0;
+    snd->smp_tsc  = tsc;
+    snd->p1       = 0x80; /* the converter idles at mid scale */
+    snd->p2       = 0x00; /* and the board comes up silent */
+    snd->pend     = 0x80;
+    snd->pending  = 0;
+    snd->dac_hold = 0;
+    snd->log_wr   = 1;
+    snd->log_rd   = 1;
+    snd->dac_log[0].tsc   = tsc;
+    snd->dac_log[0].level = 0;
+}
 
 static void *
 mind_snd_init(const device_t *info)
@@ -388,22 +485,13 @@ mind_snd_init(const device_t *info)
     upi42_attach(snd->mcu, &mind_snd_hooks, snd);
     upi42_reset(snd->mcu);
 
-    snd->sample_acc = 0;
-    snd->acc        = 0;
-    snd->tsc        = tsc;
-    snd->p1         = 0x80; /* the converter idles at mid scale */
-    snd->p2         = 0x00; /* and the board comes up silent */
-    snd->pend       = 0x80;
-    snd->pending    = 0;
+    mind_snd_reset_state(snd);
 
     if (snd->module) {
-        /* The module answers its socket's window; the system controller
-           picks between the ID and the registers. */
+        /* The module answers its socket's window; the slot manager picks
+           between the ID and the registers. */
         mind_snd_stereo = 1;
-
-        io_sethandler(0x8080, 0x0040,
-                      mind_snd_module_read, NULL, NULL,
-                      mind_snd_module_write, NULL, NULL, snd);
+        snd->slot       = mindset_module_register(0, &mind_snd_module_ops, snd);
     } else {
         io_sethandler(0x82a0, 0x0001,
                       mind_snd_data_read, NULL, NULL,
@@ -433,8 +521,11 @@ mind_snd_close(void *priv)
 {
     mindset_snd_t *snd = (mindset_snd_t *) priv;
 
-    if (snd->module)
+    if (snd->module) {
+        mindset_module_unregister(snd->slot);
+        snd->slot       = NULL;
         mind_snd_stereo = 0;
+    }
 
     if (snd->source != NULL)
         sound_source_remove(snd->source);
@@ -452,14 +543,8 @@ mind_snd_reset(void *priv)
 
     upi42_reset(snd->mcu);
 
-    snd->sample_acc = 0;
-    snd->acc        = 0;
-    snd->tsc        = tsc;
-    snd->p1         = 0x80;
-    snd->p2         = 0x00;
-    snd->pend       = 0x80;
-    snd->pending    = 0;
     snd->filt_rate  = 0;
+    mind_snd_reset_state(snd);
     memset(snd->filt, 0x00, sizeof(snd->filt));
 }
 

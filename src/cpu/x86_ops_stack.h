@@ -79,6 +79,8 @@ POP_L_OP(ESP)
 static int
 opPUSHA_w(UNUSED(uint32_t fetchdat))
 {
+    if (stack_frame_fault(stack32 ? (ESP - 16) : ((SP - 16) & 0xffff), 2))
+        return 1;
     if (stack32) {
         writememw(ss, ESP - 2, AX);
         writememw(ss, ESP - 4, CX);
@@ -109,6 +111,8 @@ opPUSHA_w(UNUSED(uint32_t fetchdat))
 static int
 opPUSHA_l(UNUSED(uint32_t fetchdat))
 {
+    if (stack_frame_fault(stack32 ? (ESP - 32) : ((SP - 32) & 0xffff), 4))
+        return 1;
     if (stack32) {
         writememl(ss, ESP - 4, EAX);
         writememl(ss, ESP - 8, ECX);
@@ -140,53 +144,64 @@ opPUSHA_l(UNUSED(uint32_t fetchdat))
 static int
 opPOPA_w(UNUSED(uint32_t fetchdat))
 {
+    uint16_t di, si, bp, bx, dx, cx, ax;
+
+    if (stack_frame_fault(stack32 ? ESP : SP, 2))
+        return 1;
     if (stack32) {
-        DI = readmemw(ss, ESP);
+        di = readmemw(ss, ESP);
         if (cpu_state.abrt)
             return 1;
-        SI = readmemw(ss, ESP + 2);
+        si = readmemw(ss, ESP + 2);
         if (cpu_state.abrt)
             return 1;
-        BP = readmemw(ss, ESP + 4);
+        bp = readmemw(ss, ESP + 4);
         if (cpu_state.abrt)
             return 1;
-        BX = readmemw(ss, ESP + 8);
+        bx = readmemw(ss, ESP + 8);
         if (cpu_state.abrt)
             return 1;
-        DX = readmemw(ss, ESP + 10);
+        dx = readmemw(ss, ESP + 10);
         if (cpu_state.abrt)
             return 1;
-        CX = readmemw(ss, ESP + 12);
+        cx = readmemw(ss, ESP + 12);
         if (cpu_state.abrt)
             return 1;
-        AX = readmemw(ss, ESP + 14);
+        ax = readmemw(ss, ESP + 14);
         if (cpu_state.abrt)
             return 1;
         ESP += 16;
     } else {
-        DI = readmemw(ss, ((SP) &0xFFFF));
+        di = readmemw(ss, ((SP) &0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        SI = readmemw(ss, ((SP + 2) & 0xFFFF));
+        si = readmemw(ss, ((SP + 2) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        BP = readmemw(ss, ((SP + 4) & 0xFFFF));
+        bp = readmemw(ss, ((SP + 4) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        BX = readmemw(ss, ((SP + 8) & 0xFFFF));
+        bx = readmemw(ss, ((SP + 8) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        DX = readmemw(ss, ((SP + 10) & 0xFFFF));
+        dx = readmemw(ss, ((SP + 10) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        CX = readmemw(ss, ((SP + 12) & 0xFFFF));
+        cx = readmemw(ss, ((SP + 12) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        AX = readmemw(ss, ((SP + 14) & 0xFFFF));
+        ax = readmemw(ss, ((SP + 14) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
         SP += 16;
     }
+    DI = di;
+    SI = si;
+    BP = bp;
+    BX = bx;
+    DX = dx;
+    CX = cx;
+    AX = ax;
     CLOCK_CYCLES((is486) ? 9 : 24);
     PREFETCH_RUN(24, 1, -1, 7, 0, 0, 0, 0);
     return 0;
@@ -194,53 +209,72 @@ opPOPA_w(UNUSED(uint32_t fetchdat))
 static int
 opPOPA_l(UNUSED(uint32_t fetchdat))
 {
+    uint32_t edi, esi, ebp, ebx, edx, ecx, eax;
+
+    if (stack_frame_fault(stack32 ? ESP : SP, 4))
+        return 1;
     if (stack32) {
-        EDI = readmeml(ss, ESP);
+        edi = readmeml(ss, ESP);
         if (cpu_state.abrt)
             return 1;
-        ESI = readmeml(ss, ESP + 4);
+        esi = readmeml(ss, ESP + 4);
         if (cpu_state.abrt)
             return 1;
-        EBP = readmeml(ss, ESP + 8);
+        ebp = readmeml(ss, ESP + 8);
         if (cpu_state.abrt)
             return 1;
-        EBX = readmeml(ss, ESP + 16);
+        ebx = readmeml(ss, ESP + 16);
         if (cpu_state.abrt)
             return 1;
-        EDX = readmeml(ss, ESP + 20);
+        edx = readmeml(ss, ESP + 20);
         if (cpu_state.abrt)
             return 1;
-        ECX = readmeml(ss, ESP + 24);
+        ecx = readmeml(ss, ESP + 24);
         if (cpu_state.abrt)
             return 1;
-        EAX = readmeml(ss, ESP + 28);
+        eax = readmeml(ss, ESP + 28);
         if (cpu_state.abrt)
             return 1;
         ESP += 32;
     } else {
-        EDI = readmeml(ss, ((SP) &0xFFFF));
+        edi = readmeml(ss, ((SP) &0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        ESI = readmeml(ss, ((SP + 4) & 0xFFFF));
+        esi = readmeml(ss, ((SP + 4) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        EBP = readmeml(ss, ((SP + 8) & 0xFFFF));
+        ebp = readmeml(ss, ((SP + 8) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        EBX = readmeml(ss, ((SP + 16) & 0xFFFF));
+        ebx = readmeml(ss, ((SP + 16) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        EDX = readmeml(ss, ((SP + 20) & 0xFFFF));
+        edx = readmeml(ss, ((SP + 20) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        ECX = readmeml(ss, ((SP + 24) & 0xFFFF));
+        ecx = readmeml(ss, ((SP + 24) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
-        EAX = readmeml(ss, ((SP + 28) & 0xFFFF));
+        eax = readmeml(ss, ((SP + 28) & 0xFFFF));
         if (cpu_state.abrt)
             return 1;
+        /* The 386 takes the upper half of ESP from the image it skips, as
+           recorded on an 80386EX (SingleStepTests/80386, 66 61) */
+        if ((cpu_s->cpu_type == CPU_386SX) || (cpu_s->cpu_type == CPU_386DX)) {
+            uint16_t esp_high = readmemw(ss, ((SP + 14) & 0xFFFF));
+            if (cpu_state.abrt)
+                return 1;
+            ESP = ((uint32_t) esp_high << 16) | SP;
+        }
         SP += 32;
     }
+    EDI = edi;
+    ESI = esi;
+    EBP = ebp;
+    EBX = ebx;
+    EDX = edx;
+    ECX = ecx;
+    EAX = eax;
     CLOCK_CYCLES((is486) ? 9 : 24);
     PREFETCH_RUN(24, 1, -1, 0, 7, 0, 0, 0);
     return 0;
@@ -307,7 +341,17 @@ opPOPW_a16(uint32_t fetchdat)
     if (cpu_state.abrt)
         return 1;
 
-    fetch_ea_16(fetchdat);
+    cpu_state.pc++;
+    cpu_mod = (fetchdat >> 6) & 3;
+    cpu_reg = (fetchdat >> 3) & 7;
+    cpu_rm  = fetchdat & 7;
+    if (cpu_mod != 3) {
+        fetch_ea_16_long(fetchdat);
+        if (cpu_state.abrt) {
+            ESP = temp_esp;
+            return 1;
+        }
+    }
     if (cpu_mod == 3) {
         seteaw(temp);
     } else {
@@ -340,7 +384,16 @@ opPOPW_a32(uint32_t fetchdat)
     if (cpu_state.abrt)
         return 1;
 
-    fetch_ea_32(fetchdat);
+    cpu_state.pc++;
+    cpu_mod = (fetchdat >> 6) & 3;
+    cpu_reg = (fetchdat >> 3) & 7;
+    cpu_rm  = fetchdat & 7;
+    if (cpu_mod != 3)
+        fetch_ea_32_long(fetchdat);
+    if (cpu_state.abrt) {
+        ESP = temp_esp;
+        return 1;
+    }
     if (cpu_mod == 3) {
         seteaw(temp);
     } else {
@@ -374,7 +427,17 @@ opPOPL_a16(uint32_t fetchdat)
     if (cpu_state.abrt)
         return 1;
 
-    fetch_ea_16(fetchdat);
+    cpu_state.pc++;
+    cpu_mod = (fetchdat >> 6) & 3;
+    cpu_reg = (fetchdat >> 3) & 7;
+    cpu_rm  = fetchdat & 7;
+    if (cpu_mod != 3) {
+        fetch_ea_16_long(fetchdat);
+        if (cpu_state.abrt) {
+            ESP = temp_esp;
+            return 1;
+        }
+    }
     if (cpu_mod == 3) {
         seteal(temp);
     } else {
@@ -407,7 +470,16 @@ opPOPL_a32(uint32_t fetchdat)
     if (cpu_state.abrt)
         return 1;
 
-    fetch_ea_32(fetchdat);
+    cpu_state.pc++;
+    cpu_mod = (fetchdat >> 6) & 3;
+    cpu_reg = (fetchdat >> 3) & 7;
+    cpu_rm  = fetchdat & 7;
+    if (cpu_mod != 3)
+        fetch_ea_32_long(fetchdat);
+    if (cpu_state.abrt) {
+        ESP = temp_esp;
+        return 1;
+    }
     if (cpu_mod == 3) {
         seteal(temp);
     } else {
@@ -426,6 +498,17 @@ opPOPL_a32(uint32_t fetchdat)
     }
     PREFETCH_RUN((cpu_mod == 3) ? 4 : 5, 2, rmdat, 0, 1, 0, (cpu_mod == 3) ? 0 : 1, 1);
     return cpu_state.abrt;
+}
+
+/* ENTER's accesses that are no push: whether n bytes from addr lie outside the
+   limits of SS, with #SS(0) raised if so */
+static __inline int
+enter_limit_fault(uint32_t addr, uint32_t n)
+{
+    if ((addr >= cpu_state.seg_ss.limit_low) && (((uint64_t) addr + n - 1) <= cpu_state.seg_ss.limit_high))
+        return 0;
+    x86ss(NULL, 0);
+    return 1;
 }
 
 static int
@@ -461,7 +544,7 @@ opENTER_w(uint32_t fetchdat)
                 EBP -= 2;
             else
                 BP -= 2;
-            tempw = readmemw(ss, stack32 ? EBP : BP);
+            tempw = enter_limit_fault(stack32 ? EBP : BP, 2) ? 0 : readmemw(ss, stack32 ? EBP : BP);
             if (cpu_state.abrt) {
                 ESP = tempESP;
                 EBP = tempEBP;
@@ -491,6 +574,12 @@ opENTER_w(uint32_t fetchdat)
         writes++;
         instr_cycles += (is486) ? 3 : 5;
 #endif
+    }
+    /* #SS(0) as well when there is no room for the variables */
+    if (enter_limit_fault(stack32 ? (ESP - offset) : ((SP - offset) & 0xffff), 1)) {
+        ESP = tempESP;
+        EBP = tempEBP;
+        return 1;
     }
     /* The operand size picks BP or EBP for the frame (the current SDM's
        ENTER, and Bochs; the 1999 book had the stack size pick it) */
@@ -531,8 +620,9 @@ opENTER_l(uint32_t fetchdat)
     PUSH_L(EBP);
     if (cpu_state.abrt)
         return 1;
-    /* The stack size picks SP or ESP, BP or EBP; the operand size the pushes */
-    frame_ptr = stack32 ? ESP : SP;
+    /* The stack size picks SP or ESP, BP or EBP; the operand size the pushes.
+       The frame is all of ESP on a 16-bit stack too */
+    frame_ptr = ESP;
 
     if (count > 0) {
         while (--count) {
@@ -540,7 +630,7 @@ opENTER_l(uint32_t fetchdat)
                 EBP -= 4;
             else
                 BP -= 4;
-            templ = readmeml(ss, stack32 ? EBP : BP);
+            templ = enter_limit_fault(stack32 ? EBP : BP, 4) ? 0 : readmeml(ss, stack32 ? EBP : BP);
             if (cpu_state.abrt) {
                 ESP = tempESP;
                 EBP = tempEBP;
@@ -570,6 +660,12 @@ opENTER_l(uint32_t fetchdat)
         writes++;
         instr_cycles += (is486) ? 3 : 5;
 #endif
+    }
+    /* #SS(0) as well when there is no room for the variables */
+    if (enter_limit_fault(stack32 ? (ESP - offset) : ((SP - offset) & 0xffff), 1)) {
+        ESP = tempESP;
+        EBP = tempEBP;
+        return 1;
     }
     /* The operand size picks BP or EBP for the frame (the current SDM's
        ENTER, and Bochs; the 1999 book had the stack size pick it) */
@@ -689,6 +785,17 @@ POP_SEG_OPS(ES, &cpu_state.seg_es)
 POP_SEG_OPS(FS, &cpu_state.seg_fs)
 POP_SEG_OPS(GS, &cpu_state.seg_gs)
 
+/* A Pentium raises only SP when POP SS goes from a 32-bit to a 16-bit stack
+   (Pentium Developer's Manual, Volume 3, 1995, POP, Notes). The Pentium
+   OverDrive for 486 boards behaves like the Pentium (its data sheet, 7.1). For
+   other types no source was found, they are left as they were. */
+static __inline void
+pop_ss_keep_esp_high(uint32_t old_esp)
+{
+    if (!stack32 && (cpu_is_p5() || (cpu_s->cpu_type == CPU_P24T)))
+        ESP = (old_esp & 0xffff0000) | SP;
+}
+
 static int
 opPOP_SS_w(uint32_t fetchdat)
 {
@@ -702,6 +809,7 @@ opPOP_SS_w(uint32_t fetchdat)
         ESP = temp_esp;
         return 1;
     }
+    pop_ss_keep_esp_high(temp_esp);
     CLOCK_CYCLES(is486 ? 3 : 7);
     PREFETCH_RUN(is486 ? 3 : 7, 1, -1, 0, 0, 1, 0, 0);
 
@@ -734,6 +842,7 @@ opPOP_SS_l(uint32_t fetchdat)
         ESP = temp_esp;
         return 1;
     }
+    pop_ss_keep_esp_high(temp_esp);
     CLOCK_CYCLES(is486 ? 3 : 7);
     PREFETCH_RUN(is486 ? 3 : 7, 1, -1, 0, 0, 1, 0, 0);
 

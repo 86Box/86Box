@@ -32,6 +32,7 @@ VMManagerServerSocket::VMManagerServerSocket(const QFileInfo &config_path, const
 
 VMManagerServerSocket::~VMManagerServerSocket()
 {
+    stopServer();
     delete server;
 }
 
@@ -57,6 +58,24 @@ VMManagerServerSocket::startServer()
         qInfo("Failed to start server: %s", qPrintable(server->errorString()));
         serverIsRunning = false;
         return false;
+    }
+}
+
+void
+VMManagerServerSocket::stopServer()
+{
+    if (server && server->isListening()) {
+        server->close();
+    }
+    serverIsRunning = false;
+    if (socket) {
+        socket->disconnectFromServer();
+        socket->deleteLater();
+        socket = nullptr;
+    }
+    // Explicitly remove the socket file to ensure cleanup
+    if (socket_path.exists() && !socket_path.isDir()) {
+        QFile::remove(socket_path.filePath());
     }
 }
 

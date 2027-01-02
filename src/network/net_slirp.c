@@ -47,7 +47,6 @@
 #else
 #    include <sys/socket.h>
 #    include <poll.h>
-#    include <signal.h>
 #endif
 #include <86box/net_event.h>
 #include <86box/network/net_vserver_config.h>
@@ -69,6 +68,7 @@
 #endif
 
 #define SLIRP_PKT_BATCH NET_QUEUE_LEN
+#define SLIRP_RAS_CLIENTS 16 /* as many as libslirp has addresses for */
 
 enum {
     NET_EVENT_STOP = 0,
@@ -90,6 +90,12 @@ typedef struct net_slirp_t {
     int            during_tx;
     int            recv_on_tx;
     bool           use_8023_rx;
+    struct {
+        uint8_t alias[6];
+        uint8_t mac[6];
+    }              ras_clients[SLIRP_RAS_CLIENTS]; /* see net_slirp_dhcp_alias_ras_client() */
+    uint8_t        ras_clients_num;
+    uint8_t        ras_clients_next;
 #ifdef ENABLE_VSERVER
     vserver_eth_t *vserver;    /* the virtual server, for network cards */
     void          *vserver_log;
@@ -510,6 +516,11 @@ net_slirp_send_packet(const void *qp, size_t pkt_len, void *opaque)
         return -1;
 
     memcpy(slirp->pkt.data, (uint8_t *) qp, pkt_len);
+    for (uint8_t i = 0; i < slirp->ras_clients_num; i++) {
+        if (net_slirp_dhcp_restore_ras_client(slirp->pkt.data, pkt_len, slirp->ras_clients[i].alias,
+                                              slirp->ras_clients[i].mac))
+            break;
+    }
 #ifdef ENABLE_VSERVER_WINS
     if (slirp->vserver)
         net_slirp_dhcp_add_wins_options(slirp->pkt.data, &frame_len, NET_MAX_FRAME, slirp->vserver_ip);
@@ -725,6 +736,33 @@ net_slirp_normalize_frame(uint8_t *pkt, int pkt_len)
     return ETHER_HEADER_LEN + payload_len;
 }
 
+/* Give the addresses leased by a Windows Remote Access server their own DHCP clients. */
+static void
+net_slirp_alias_ras_client(net_slirp_t *slirp, uint8_t *pkt, int pkt_len)
+{
+    uint8_t alias[6];
+    uint8_t mac[6];
+    uint8_t i;
+
+    if (pkt_len <= 0 || !net_slirp_dhcp_alias_ras_client(pkt, (size_t) pkt_len, alias, mac))
+        return;
+
+    for (i = 0; i < slirp->ras_clients_num; i++) {
+        if (!memcmp(slirp->ras_clients[i].alias, alias, sizeof(alias)))
+            break;
+    }
+    if (i == slirp->ras_clients_num) {
+        if (slirp->ras_clients_num < SLIRP_RAS_CLIENTS) {
+            slirp->ras_clients_num++;
+        } else {
+            i                       = slirp->ras_clients_next;
+            slirp->ras_clients_next = (i + 1) % SLIRP_RAS_CLIENTS;
+        }
+        memcpy(slirp->ras_clients[i].alias, alias, sizeof(alias));
+    }
+    memcpy(slirp->ras_clients[i].mac, mac, sizeof(mac));
+}
+
 /* Send a packet to the SLiRP interface. */
 static void
 net_slirp_in(net_slirp_t *slirp, uint8_t *pkt, int pkt_len)
@@ -764,6 +802,8 @@ net_slirp_in(net_slirp_t *slirp, uint8_t *pkt, int pkt_len)
 #endif
 
     slirp_log_packet_summary("to SLiRP", pkt, (size_t) pkt_len);
+
+    net_slirp_alias_ras_client(slirp, pkt, pkt_len);
 
     slirp_input(slirp->slirp, (const uint8_t *) pkt, pkt_len);
 }
@@ -1054,13 +1094,6 @@ net_slirp_init(const netcard_t *card, const uint8_t *mac_addr, UNUSED(void *priv
         .oob_eth_addr          = { 0, 0, 0, 0, 0, 0 }
 #endif
     };
-
-#ifndef _WIN32
-    /* libslirp writes to host sockets without MSG_NOSIGNAL, so a host peer
-       closing a forwarded connection mid-transfer raises SIGPIPE, whose
-       default action kills the emulator. */
-    signal(SIGPIPE, SIG_IGN);
-#endif
 
     /* Initialize SLiRP. */
     slirp->slirp = slirp_new(&slirp_config, &slirp_cb, slirp);

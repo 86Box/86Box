@@ -8,6 +8,15 @@ if(BUILD_TESTING)
     target_include_directories(vid_upd7220_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/include)
     add_test(NAME Upd7220 COMMAND vid_upd7220_tests)
 
+    add_executable(mindset_interlace_tests mindset_interlace_test.c)
+    add_test(NAME Mindset.Interlace COMMAND mindset_interlace_tests)
+
+    add_executable(mindset_overscan_tests mindset_overscan_test.c)
+    add_test(NAME Mindset.Overscan COMMAND mindset_overscan_tests)
+
+    add_executable(mindset_tv_mode_tests mindset_tv_mode_test.c)
+    add_test(NAME Mindset.TV COMMAND mindset_tv_mode_tests)
+
     # The COL adapter is included as C.
     add_executable(vid_ec1834_col_tests
         vid_ec1834_col_test.c
@@ -256,6 +265,42 @@ if(BUILD_TESTING)
     add_test(NAME Svga.Core.IBM COMMAND svga_core_tests --ibm-vga)
     set_tests_properties(Svga.Core.Render Svga.Core.Memory PROPERTIES TIMEOUT 120)
 
+    # The IBM VGA against measurements of a real one.
+    add_executable(ibm_vga_tests
+        vid_ibm_vga_test.c
+        vid_svga_core_stubs.c
+        ../../src/video/vid_svga.c
+        ../../src/video/vid_svga_render.c
+        ../../src/video/vid_vga.c
+    )
+    target_include_directories(ibm_vga_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(ibm_vga_tests PRIVATE m)
+    endif()
+    add_test(NAME Svga.IbmVga COMMAND ibm_vga_tests)
+
+    # The VGA modes of SVGA cards against measurements of real ones.
+    add_executable(svga_cards_tests
+        vid_svga_cards_test.c
+        vid_svga_core_stubs.c
+        ../../src/video/vid_svga.c
+        ../../src/video/vid_svga_render.c
+        ../../src/video/ramdac/vid_ramdac_tvp3026.c
+    )
+    target_include_directories(svga_cards_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    if(NOT MSVC)
+        target_link_libraries(svga_cards_tests PRIVATE m)
+    endif()
+    add_test(NAME Svga.Cards COMMAND svga_cards_tests)
+
     # The renderers of the IBM RGB528, in the same way. Includes its source.
     add_executable(rgb528_tests
         vid_ramdac_ibm_rgb528_test.c
@@ -341,6 +386,7 @@ if(BUILD_TESTING)
         vid_capture_cards_test.c
         input_route_device_stubs.c
         ../../src/input_routing.c
+        ../../src/video/vid_saa7110.c
         ../../src/video/vid_s3_scenic_mx2.c
         ../../src/video/vid_video_input.c
         ../../src/video/vid_video_input_native.c

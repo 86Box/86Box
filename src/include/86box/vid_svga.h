@@ -31,6 +31,41 @@
 #    define FLAG_PRECISETIME  2048 /* Needed for Copper demo if on dynarec. */
 #    define FLAG_PANNING_ATI  4096
 #    define FLAG_EXT_AR 8192
+#    define FLAG_NO_SCRBLANK 16384 /* SR01 bit 5 does not reach the display. */
+#    define FLAG_NO_PANNING  32768 /* AR13 (horizontal pel panning) does not reach the display. */
+
+/* vga_rules: what the VGA modes of a card were measured to do. A card without a
+   bit keeps what this code did before. See doc/hardware/svga-vga-modes.md. */
+#    define VGA_RULE_WIDTH        0x0001 /* CRTC 1 + 1 characters are displayed, also if it is even. */
+#    define VGA_RULE_UNDERLINE    0x0002 /* Blue on black is underlined in the line CRTC 14h selects. */
+#    define VGA_RULE_CURSOR_RANGE 0x0004 /* A cursor that starts below its end is not shown. */
+#    define VGA_RULE_PALETTE8     0x0008 /* 256-color pixels pass the palette registers. */
+#    define VGA_RULE_DISPLAY      0x0010 /* Display enable in 3DAh is in step with the lines. */
+#    define VGA_RULE_RETRACE      0x0020 /* The retrace flag follows CRTC 10h and 11h by the line. */
+#    define VGA_RULE_SPLIT        0x0040 /* The first line below the split is doubled too. */
+#    define VGA_RULE_WINDOW       0x0080 /* A0 stays in the offset unless GC 6 bit 1 replaces it. */
+#    define VGA_RULE_CHAIN4       0x0100 /* Chain-4 has A15 and A14 in the place of A1 and A0. */
+#    define VGA_RULE_PALETTE_LOCK 0x0200 /* No access to the palette while it is displayed, or writes of 3C1h. */
+#    define VGA_RULE_LOCKED_0     0x0400 /* It reads 00h then, not 3Fh. */
+#    define VGA_RULE_WINDOW_SEQ4  0x0800 /* GC 6 bit 1 needs extended memory (SEQ 4 bit 1). */
+#    define VGA_RULE_CHAIN4_64K   0x1000 /* Chain-4 drops A16 of the 128K window, and A15-A14 without extended memory. */
+#    define VGA_RULE_RETRACE_BLANK 0x2000 /* The retrace flag is set for 16 lines from the vertical blank start. */
+#    define VGA_RULE_DAC_LATCH    0x4000 /* DAC reads come from a latch a read index fills; see svga_in(). */
+#    define VGA_RULE_BLINK        0x8000 /* The cursor blinks every 16 frames with any skew, characters every 32. */
+#    define VGA_RULE_START_TOP   0x10000 /* The start address is taken where the picture starts. */
+#    define VGA_RULES_IBM         0x0bff
+
+/* What the SVGA cards that were measured have in common, and each of them: a Matrox
+   Millennium (MGA-2064W), an ATI Rage IIC AGP and an ATI Rage 128 Pro. */
+#    define VGA_RULES_SVGA        (VGA_RULE_WIDTH | VGA_RULE_UNDERLINE | VGA_RULE_CURSOR_RANGE | VGA_RULE_PALETTE8 | VGA_RULE_PALETTE_LOCK | \
+                                   VGA_RULE_WINDOW | VGA_RULE_DISPLAY)
+#    define VGA_RULES_MILLENNIUM  (VGA_RULES_SVGA | VGA_RULE_CHAIN4_64K | VGA_RULE_RETRACE | \
+                                   VGA_RULE_BLINK | VGA_RULE_START_TOP | VGA_RULE_SPLIT)
+#    define VGA_RULES_RAGE2C      (VGA_RULES_SVGA | VGA_RULE_LOCKED_0 | VGA_RULE_CHAIN4 | VGA_RULE_RETRACE_BLANK | \
+                                   VGA_RULE_DAC_LATCH)
+#    define VGA_RULES_RAGE128     (VGA_RULES_SVGA | VGA_RULE_LOCKED_0 | VGA_RULE_CHAIN4)
+
+#    define SVGA_SCREEN_OFF(svga) ((svga)->scrblank && !((svga)->adv_flags & FLAG_NO_SCRBLANK))
 struct monitor_t;
 
 typedef struct hwcursor_t {
@@ -89,6 +124,11 @@ typedef struct svga_t {
     int dac_r;
     int dac_g;
     int dac_b;
+    int dac_rd_latched;
+    int dac_rd_r;
+    int dac_rd_g;
+    int dac_rd_b;
+    int dac_rd_pos; /* components read, if the DAC counts them apart from those written */
     int vtotal;
     int dispend;
     int vdisp;
@@ -128,6 +168,7 @@ typedef struct svga_t {
     int pan;
     int vidclock;
     int dots_per_clock;
+    int clocks_per_dot; /* dots_per_clock is divided by this: 3 where a pixel takes three byte clocks */
     int hwcursor_on;
     int dac_hwcursor_on;
     int overlay_on;
@@ -138,7 +179,7 @@ typedef struct svga_t {
     int hblank_end_len;
     int hblank_end_mask;
     int hblank_sub;
-    int packed_4bpp;
+    int packed_4bpp; /* 1 = left pixel in the high nibble, 2 = in the low one */
     int ps_bit_bug;
     int ati_4color;
     int vblankend;
@@ -168,7 +209,9 @@ typedef struct svga_t {
     uint32_t  charseta;
     uint32_t  charsetb;
     uint32_t  adv_flags;
+    uint32_t  vga_rules;
     uint32_t  memaddr_latch;
+    uint32_t  memaddr_retrace; /* memaddr_latch when the retrace flag rose (IBM VGA) */
     uint32_t  ca_adj;
     uint32_t  memaddr;
     uint32_t  memaddr_backup;
@@ -304,6 +347,7 @@ typedef struct svga_t {
     uint16_t ksc5601_english_font_type;
 
     int vertical_linedbl;
+    int hdisp_doubled;    /* a 320 or 400 pixel mode is drawn twice as wide: the pointers are widened too */
     int doubling_swapped; /* a lowres renderer was replaced by its highres counterpart */
     int doubling_disabled; /* disable_doubling as last applied by recalctimings */
 
@@ -382,6 +426,14 @@ typedef struct svga_t {
     void *     local;
 } svga_t;
 
+/* Whether the card follows a rule now: none applies in the modes of its own, where
+   the memory is linear. */
+static inline uint32_t
+svga_vga_rule(const svga_t *svga, uint32_t rule)
+{
+    return (svga->packed_chain4 || svga->fb_only) ? 0 : (svga->vga_rules & rule);
+}
+
 extern void     ibm8514_set_poll(svga_t *svga);
 extern void     ibm8514_poll(void *priv);
 extern void     ibm8514_recalctimings(svga_t *svga);
@@ -436,6 +488,7 @@ extern int  svga_init(const device_t *info, svga_t *svga, void *priv, int memsiz
 extern void svga_recalctimings(svga_t *svga);
 extern void svga_vert_int_crtc_write(svga_t *svga);
 extern int  svga_vert_int_active(const svga_t *svga);
+extern uint8_t svga_vga_bits(const svga_t *svga, uint16_t addr);
 extern void svga_close(svga_t *svga);
 
 uint8_t  svga_read(uint32_t addr, void *priv);
@@ -465,6 +518,7 @@ uint8_t svga_in(uint16_t addr, void *priv);
 svga_t *svga_get_pri(void);
 int     svga_text_mode(uint32_t *base);
 void    svga_set_override(svga_t *svga, int val);
+void    svga_save_attached(svga_t *reset_state, const svga_t *svga);
 
 void svga_set_ramdac_type(svga_t *svga, int type);
 void svga_close(svga_t *svga);

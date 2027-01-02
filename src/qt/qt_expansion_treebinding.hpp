@@ -38,7 +38,7 @@
  *
  *          - from the Ports page: checkBoxSerial1-4, comboBoxCom1-4,
  *            checkBoxParallel1-4, comboBoxLpt1-4, comboBoxUsbCard,
- *            comboBoxUsbHub, comboBoxUsbMsd and the tab tabUsb;
+ *            comboBoxUsbHub1..USB_HUB_MAX, comboBoxUsbMsd and the tab tabUsb;
  *          - from the Input page: comboBoxKeyboard, comboBoxMouse,
  *            comboBoxTablet, comboBoxJoystick0,
  *            pushButtonConfigureMouse and pushButtonConfigureTablet;

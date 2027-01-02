@@ -65,6 +65,16 @@ host_x86_CVTSD2SI_REG64_XREG(codeblock_t *block, int dst_reg, int src_reg)
     emit_rr(block, 0xf2, 1, 0, 2, 0x0f2d, dst_reg, src_reg); /*CVTSD2SI dst_reg, src_reg*/
 }
 void
+host_x86_CVTTSD2SI_REG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0xf2, 0, 0, 2, 0x0f2c, dst_reg, src_reg); /*CVTTSD2SI dst_reg, src_reg*/
+}
+void
+host_x86_CVTTSD2SI_REG64_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0xf2, 1, 0, 2, 0x0f2c, dst_reg, src_reg); /*CVTTSD2SI dst_reg, src_reg*/
+}
+void
 host_x86_CVTSD2SS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
 {
     codegen_alloc_bytes(block, 4);
@@ -104,6 +114,14 @@ host_x86_DIVSD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
 {
     codegen_alloc_bytes(block, 4);
     codegen_addbyte4(block, 0xf2, 0x0f, 0x5e, 0xc0 | src_reg | (dst_reg << 3));
+}
+/*FMA3. XMM0-XMM7 only, as the rest here*/
+void
+host_x86_VFNMADD231SD_XREG_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg_a, int src_reg_b)
+{
+    codegen_alloc_bytes(block, 5);
+    codegen_addbyte3(block, 0xc4, 0xe2, 0x81 | ((~src_reg_a & 0xf) << 3));
+    codegen_addbyte2(block, 0xbd, 0xc0 | src_reg_b | (dst_reg << 3)); /*VFNMADD231SD dst_reg, src_reg_a, src_reg_b: dst -= a * b, rounded once*/
 }
 void
 host_x86_DIVSS_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
@@ -160,6 +178,7 @@ host_x86_MOVQ_ABS_XREG(codeblock_t *block, void *p, int src_reg)
 
     if (src_reg & 8)
         fatal("host_x86_MOVQ_ABS_REG reg & 8\n");
+    codegen_link_store(block, p, 8);
 
     if (offset >= -128 && offset <= 127) {
         codegen_alloc_bytes(block, 5);
@@ -526,6 +545,55 @@ host_x86_PSRLQ_XREG_IMM(codeblock_t *block, int dst_reg, int shift)
     codegen_alloc_bytes(block, 5);
     codegen_addbyte4(block, 0x66, 0x0f, 0x73, 0xc0 | 0x10 | dst_reg); /*PSRLD dst_reg, imm*/
     codegen_addbyte(block, shift);
+}
+
+void
+host_x86_PSLLW_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_alloc_bytes(block, 4);
+    codegen_addbyte4(block, 0x66, 0x0f, 0xf1, 0xc0 | src_reg | (dst_reg << 3)); /*PSLLW dst_reg, src_reg*/
+}
+void
+host_x86_PSLLD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_alloc_bytes(block, 4);
+    codegen_addbyte4(block, 0x66, 0x0f, 0xf2, 0xc0 | src_reg | (dst_reg << 3)); /*PSLLD dst_reg, src_reg*/
+}
+void
+host_x86_PSLLQ_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_alloc_bytes(block, 4);
+    codegen_addbyte4(block, 0x66, 0x0f, 0xf3, 0xc0 | src_reg | (dst_reg << 3)); /*PSLLQ dst_reg, src_reg*/
+}
+void
+host_x86_PSRAW_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_alloc_bytes(block, 4);
+    codegen_addbyte4(block, 0x66, 0x0f, 0xe1, 0xc0 | src_reg | (dst_reg << 3)); /*PSRAW dst_reg, src_reg*/
+}
+void
+host_x86_PSRAD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_alloc_bytes(block, 4);
+    codegen_addbyte4(block, 0x66, 0x0f, 0xe2, 0xc0 | src_reg | (dst_reg << 3)); /*PSRAD dst_reg, src_reg*/
+}
+void
+host_x86_PSRLW_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_alloc_bytes(block, 4);
+    codegen_addbyte4(block, 0x66, 0x0f, 0xd1, 0xc0 | src_reg | (dst_reg << 3)); /*PSRLW dst_reg, src_reg*/
+}
+void
+host_x86_PSRLD_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_alloc_bytes(block, 4);
+    codegen_addbyte4(block, 0x66, 0x0f, 0xd2, 0xc0 | src_reg | (dst_reg << 3)); /*PSRLD dst_reg, src_reg*/
+}
+void
+host_x86_PSRLQ_XREG_XREG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    codegen_alloc_bytes(block, 4);
+    codegen_addbyte4(block, 0x66, 0x0f, 0xd3, 0xc0 | src_reg | (dst_reg << 3)); /*PSRLQ dst_reg, src_reg*/
 }
 
 void

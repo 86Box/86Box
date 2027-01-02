@@ -16,6 +16,8 @@
 #ifndef VIDEO_VOODOO_COMMON_H
 #define VIDEO_VOODOO_COMMON_H
 
+#include <stdatomic.h>
+
 #ifdef CLAMP
 #    undef CLAMP
 #endif
@@ -106,17 +108,11 @@ enum {
 #define PARAM_MASK       (PARAM_SIZE - 1)
 #define PARAM_ENTRY_SIZE (1 << 31)
 
-/* On ARM64, params/busy fields are cache-line padded to prevent false sharing
+/* The params/busy fields are cache-line padded to prevent false sharing
    between render threads. These accessors hide the .value indirection. */
-#if (defined __aarch64__ || defined _M_ARM64)
 #define PARAMS_READ_IDX(v, x)       ((v)->params_read_idx[x].value)
 #define PARAMS_WRITE_IDX(v)         ((v)->params_write_idx.value)
 #define RENDER_VOODOO_BUSY(v, x)    ((v)->render_voodoo_busy[x].value)
-#else
-#define PARAMS_READ_IDX(v, x)       ((v)->params_read_idx[x])
-#define PARAMS_WRITE_IDX(v)         ((v)->params_write_idx)
-#define RENDER_VOODOO_BUSY(v, x)    ((v)->render_voodoo_busy[x])
-#endif
 
 #define PARAM_ENTRIES(x) (PARAMS_WRITE_IDX(voodoo) - PARAMS_READ_IDX(voodoo, x))
 #define PARAM_FULL(x)    ((PARAMS_WRITE_IDX(voodoo) - PARAMS_READ_IDX(voodoo, x)) >= PARAM_SIZE)
@@ -400,30 +396,15 @@ typedef struct voodoo_t {
     event_t  *render_not_full_event[4];
     event_t  *wake_render_thread[4];
 
-    int voodoo_busy;
-#if (defined __aarch64__ || defined _M_ARM64)
-    /* Each render_voodoo_busy entry is on its own 128-byte cache line to
-       prevent false sharing between render threads on Apple Silicon. */
+    /* Each render_voodoo_busy entry is on its own cache line, 128 bytes on
+       Apple Silicon, to prevent false sharing between render threads. */
     struct {
         int value;
         char pad[128 - sizeof(int)];
     } render_voodoo_busy[4];
-#else
-    int render_voodoo_busy[4];
-#endif
 
     int render_threads;
     int odd_even_mask;
-
-    int pixel_count[4];
-    int texel_count[4];
-    int tri_count;
-    int frame_count;
-    int pixel_count_old[4];
-    int texel_count_old[4];
-    int wr_count;
-    int rd_count;
-    int tex_count;
 
     int      retrace_count;
     int      swap_interval;
@@ -443,23 +424,87 @@ typedef struct voodoo_t {
     int type;
 
     fifo_entry_t fifo[FIFO_SIZE];
-    ATOMIC_INT   fifo_read_idx;
-    ATOMIC_INT   fifo_write_idx;
-    ATOMIC_INT   cmd_read;
-    ATOMIC_INT   cmd_written;
-    ATOMIC_INT   cmd_written_fifo;
-    ATOMIC_INT   cmd_written_fifo_2;
+
+    /* The CPU thread updates the first group below for every command, and the
+       FIFO thread the second. Kept on cache lines of their own, as each would
+       otherwise wait for the other's line at every update. 128 bytes is the
+       longest line of the hosts, Apple Silicon's. */
+    char cpu_thread_pad[128];
+
+    ATOMIC_INT fifo_write_idx;
+    ATOMIC_INT cmd_written;
     /* LFB writes and draw commands queued for each buffer, and how many of
        them have run. The CPU thread alone counts them in and whoever holds
        fifo_mutex counts them out, so no update is lost; queued - done is
        what is still pending. */
-    ATOMIC_UINT  queued_fb_writes_buf[VOODOO_BUF_COUNT];
-    ATOMIC_UINT  done_fb_writes_buf[VOODOO_BUF_COUNT];
-    ATOMIC_UINT  queued_draw_cmds_buf[VOODOO_BUF_COUNT];
-    ATOMIC_UINT  done_draw_cmds_buf[VOODOO_BUF_COUNT];
+    ATOMIC_UINT queued_fb_writes_buf[VOODOO_BUF_COUNT];
+    ATOMIC_UINT queued_draw_cmds_buf[VOODOO_BUF_COUNT];
+    int         cmdfifo_pending; /* Written, but not yet in cmdfifo_depth_wr. */
+    uint32_t    cmdfifo_amin;
+    uint32_t    cmdfifo_amax;
+    int         cmdfifo_holecount;
+    ATOMIC_INT  cmdfifo_depth_wr_2;
+    uint32_t    cmdfifo_amin_2;
+    uint32_t    cmdfifo_amax_2;
+    int         cmdfifo_holecount_2;
+    uint32_t    last_write_addr;
+
+    char cmdfifo_depth_wr_pad[128];
+
+    /* The FIFO thread reads it for every dword, the CPU thread adds to it for
+       many at once (voodoo_cmdfifo_publish()). */
+    ATOMIC_INT cmdfifo_depth_wr;
+
+    char fifo_thread_pad[128];
+
+    ATOMIC_INT  fifo_read_idx;
+    ATOMIC_INT  cmd_read;
+    ATOMIC_INT  cmd_written_fifo;
+    ATOMIC_INT  cmd_written_fifo_2;
+    ATOMIC_UINT done_fb_writes_buf[VOODOO_BUF_COUNT];
+    ATOMIC_UINT done_draw_cmds_buf[VOODOO_BUF_COUNT];
+    int         cmdfifo_rp;
+    int         cmdfifo_ret_addr;
+    int         cmdfifo_in_sub;
+    int         cmdfifo_in_agp;
+    ATOMIC_INT  cmdfifo_depth_rd;
+    int         cmdfifo_rp_2;
+    int         cmdfifo_ret_addr_2;
+    int         cmdfifo_in_sub_2;
+    int         cmdfifo_in_agp_2;
+    ATOMIC_INT  cmdfifo_depth_rd_2;
+    ATOMIC_UINT cmd_status, cmd_status_2;
+    ATOMIC_INT  voodoo_busy;
+
+    char fifo_thread_end_pad[128];
+
+    /* Set up once, then read by both threads for every command. */
+    uint32_t   cmdfifo_base;
+    uint32_t   cmdfifo_end;
+    uint32_t   cmdfifo_size;
+    ATOMIC_INT cmdfifo_enabled;
+
+    uint32_t   cmdfifo_base_2;
+    uint32_t   cmdfifo_end_2;
+    uint32_t   cmdfifo_size_2;
+    ATOMIC_INT cmdfifo_enabled_2;
+
+    char cmdfifo_setup_pad[128];
+
+    /* Each render thread's place in the cache of compiled drawing code (ARM64). */
+    struct {
+        int      last_block;
+        uint64_t generation;
+        char     pad[128 - 2 * sizeof(uint64_t)];
+    } jit[4];
+
+    /* All render threads add to this one, so it needs a real atomic add:
+       ATOMIC_ADD is a plain one on x86. */
+    atomic_uint fbiPixelsIn;
+
+    char render_thread_pad[128];
 
     voodoo_params_t params_buffer[PARAM_SIZE];
-#if (defined __aarch64__ || defined _M_ARM64)
     /* Each params index is on its own 128-byte cache line to prevent false
        sharing between render threads and the FIFO/CPU thread. */
     struct {
@@ -470,40 +515,6 @@ typedef struct voodoo_t {
         ATOMIC_INT value;
         char       pad[128 - sizeof(ATOMIC_INT)];
     } params_write_idx;
-#else
-    ATOMIC_INT      params_read_idx[4];
-    ATOMIC_INT      params_write_idx;
-#endif
-
-    uint32_t   cmdfifo_base;
-    uint32_t   cmdfifo_end;
-    uint32_t   cmdfifo_size;
-    int        cmdfifo_rp;
-    int        cmdfifo_ret_addr;
-    int        cmdfifo_in_sub;
-    int        cmdfifo_in_agp;
-    ATOMIC_INT cmdfifo_depth_rd;
-    ATOMIC_INT cmdfifo_depth_wr;
-    ATOMIC_INT cmdfifo_enabled;
-    uint32_t   cmdfifo_amin;
-    uint32_t   cmdfifo_amax;
-    int        cmdfifo_holecount;
-
-    uint32_t   cmdfifo_base_2;
-    uint32_t   cmdfifo_end_2;
-    uint32_t   cmdfifo_size_2;
-    int        cmdfifo_rp_2;
-    int        cmdfifo_ret_addr_2;
-    int        cmdfifo_in_sub_2;
-    int        cmdfifo_in_agp_2;
-    ATOMIC_INT cmdfifo_depth_rd_2;
-    ATOMIC_INT cmdfifo_depth_wr_2;
-    ATOMIC_INT cmdfifo_enabled_2;
-    uint32_t   cmdfifo_amin_2;
-    uint32_t   cmdfifo_amax_2;
-    int        cmdfifo_holecount_2;
-
-    ATOMIC_UINT cmd_status, cmd_status_2;
 
     uint32_t     sSetupMode;
     vert_t       verts[4];
@@ -519,9 +530,6 @@ typedef struct voodoo_t {
     int scrfilterThreshold;
     int scrfilterThresholdOld;
 
-    uint32_t last_write_addr;
-
-    uint32_t fbiPixelsIn;
     uint32_t fbiChromaFail;
     uint32_t fbiZFuncFail;
     uint32_t fbiAFuncFail;
@@ -732,8 +740,6 @@ typedef struct voodoo_t {
     uint32_t palette_checksum[2];
     int      palette_dirty[2];
 
-    uint64_t time;
-    int      render_time[4];
     uint64_t fifo_full_waits;
     uint64_t fifo_full_wait_ticks;
     uint64_t fifo_full_spin_checks;
@@ -769,9 +775,6 @@ typedef struct voodoo_t {
     int   use_recompiler;
     void *codegen_data;
 
-    /* JIT cache state -- per-instance to avoid races between render threads */
-    int jit_last_block[4];
-    uint64_t jit_generation[4];
     struct voodoo_set_t *set;
 
     uint32_t launch_pending;

@@ -9,6 +9,7 @@
 #include "x86seg_common.h"
 #include "x86seg.h"
 #include "386_common.h"
+#include "x87_sf.h"
 #include "codegen.h"
 #include "codegen_accumulate.h"
 #include "codegen_backend.h"
@@ -354,6 +355,15 @@ codegen_flags_is_rebuild_c(const void *p)
     return 0;
 }
 
+int
+codegen_flags_is_helper(const void *p)
+{
+    return (p == (const void *) jit_flags_rebuild) || (p == (const void *) jit_flags_rebuild_v)
+        || (p == (const void *) jit_flags_rebuild_zpna) || codegen_flags_is_rebuild_zpna(p) || codegen_flags_is_rebuild_c(p)
+        || (p == (const void *) jit_CF_SET) || (p == (const void *) jit_NF_SET) || (p == (const void *) jit_PF_SET)
+        || (p == (const void *) jit_VF_SET) || (p == (const void *) jit_ZF_SET) || (p == (const void *) jit_BE_SET) || codegen_flags_is_read_01(p);
+}
+
 JIT_WRAPPER int
 jit_CF_SET(void)
 {
@@ -382,6 +392,12 @@ JIT_WRAPPER int
 jit_ZF_SET(void)
 {
     return ZF_SET();
+}
+
+JIT_WRAPPER int
+jit_BE_SET(void)
+{
+    return CF_SET() || ZF_SET();
 }
 
 void
@@ -429,7 +445,7 @@ static int                    flags_inline_nr;
 static codegen_flags_read_t flags_read[FLAGS_READ_MAX];
 static int                  flags_read_nr;
 
-/*The last uop of an SAHF of this block: flags_op is FLAGS_UNKNOWN at run
+/*The last uop of an SAHF or FCOMI of this block: flags_op is FLAGS_UNKNOWN at run
   time after it until a uop or a call sets it. -1 when there is none*/
 static int flags_unknown_at;
 
@@ -540,12 +556,12 @@ codegen_flags_known_use(ir_data_t *ir, int cf_kept)
   of an ordered C call that reads no register: room for its record and its
   reads, which are left out of the counts that end the block and limit
   unrolling, and the registers written after it marked as the call's barrier
-  marks them. 0, changing nothing, when there is no room or the backend has
-  no CMP_SET and TEST_SET: the call stays*/
+  marks them. 0, changing nothing, when there is no room or this isn't
+  enabled for the backend: the call stays*/
 static int
 flags_read_begin(int src_a, int src_b)
 {
-#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
+#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64 || defined __loongarch_lp64
     if (flags_read_nr == FLAGS_READ_MAX)
         return 0;
     if (((src_a != IREG_INVALID) && !codegen_reg_read_has_room(src_a)) || ((src_b != IREG_INVALID) && !codegen_reg_read_has_room(src_b)))
@@ -715,7 +731,7 @@ flags_shift_cf(ir_data_t *ir)
     return 1;
 }
 
-/*Whether flags_op is still FLAGS_UNKNOWN from the SAHF recorded in
+/*Whether flags_op is still FLAGS_UNKNOWN from the instruction recorded in
   flags_unknown_at: no jump from before it lands after it, and no uop after
   it writes flags_op or runs C that may set it*/
 static int
@@ -742,17 +758,26 @@ flags_unknown_holds(ir_data_t *ir)
     return 1;
 }
 
-/*CF_SET() (flag C_FLAG) or ZF_SET() (Z_FLAG) for a Jcc whose flags op is not
-  one it tests directly. One uop in place of uop_CALL_FUNC_RESULT_ORDERED(ir,
-  IREG_temp0, jit_CF_SET or jit_ZF_SET) for CF after a shift with a constant
-  count, and for either after an SAHF of this block (the bit in flags, as
-  both read it for FLAGS_UNKNOWN); the call otherwise. Returns the register
-  that is nonzero exactly when the flag is set: the Jcc's CMP_IMM_JZ/JNZ_DEST
-  of it must be the next uop*/
+/*CF_SET() (flag C_FLAG), ZF_SET() (Z_FLAG), PF_SET() (P_FLAG) or either of
+  the first two (C_FLAG | Z_FLAG) for a Jcc, SETcc, CMOVcc or FCMOVcc whose
+  flags op is not one it tests directly. One uop in place of
+  uop_CALL_FUNC_RESULT_ORDERED(ir, IREG_temp0, jit_CF_SET, jit_ZF_SET,
+  jit_PF_SET or jit_BE_SET) for CF after a shift with a constant count, and
+  for any after an SAHF or FCOMI of this block (the bits in flags, as all read
+  them for FLAGS_UNKNOWN); the call otherwise. Returns the register that is
+  nonzero exactly when the flag is set: the uop that tests it against 0 (the
+  Jcc's CMP_IMM_JZ/JNZ_DEST, or a TEST_SET) must be the next one*/
 int
 codegen_flags_jcc_read(ir_data_t *ir, int flag)
 {
-    void *func = (flag == C_FLAG) ? (void *) jit_CF_SET : (void *) jit_ZF_SET;
+    void *func = (void *) jit_ZF_SET;
+
+    if (flag == C_FLAG)
+        func = (void *) jit_CF_SET;
+    else if (flag == P_FLAG)
+        func = (void *) jit_PF_SET;
+    else if (flag == (C_FLAG | Z_FLAG))
+        func = (void *) jit_BE_SET;
 
     if ((flag == C_FLAG) && flags_shift_cf(ir))
         return IREG_temp0;
@@ -802,6 +827,150 @@ flags_op_set_from(ir_data_t *ir, int start, int incdec_too)
     return 0;
 }
 
+#ifdef CODEGEN_BACKEND_HAS_LBT_FLAGS
+/*Hardware LBT fast path for codegen_flags_rebuild_known(): computes the
+  EFLAGS bitmask in a single UOP_FLAGS_REBUILD_LBT and merges it into
+  IREG_flags. Returns 0 (emitting nothing) when LBT is unavailable or the
+  op/mode is better handled by the scalar inline path or C fallback.*/
+static int
+flags_rebuild_lbt(ir_data_t *ir, int op, int carry_only)
+{
+    int      start   = ir->wr_pos;
+    uint32_t imm     = (uint32_t) op;
+    uint32_t count   = 0;
+    uint16_t written = 0x8d5;
+    int      n_srcs  = 0;
+
+    if (!loong64_has_lbt_x86)
+        return 0;
+
+    switch (op) {
+        case FLAGS_INC8:
+        case FLAGS_INC16:
+        case FLAGS_INC32:
+        case FLAGS_DEC8:
+        case FLAGS_DEC16:
+        case FLAGS_DEC32:
+            if (carry_only) {
+                codegen_flags_known_use(ir, 1);
+                return 1;
+            }
+            written = 0x8d5 & ~C_FLAG;
+            n_srcs  = 1;
+            break;
+
+        case FLAGS_ZN8:
+        case FLAGS_ZN16:
+        case FLAGS_ZN32:
+            if (carry_only)
+                return 0;
+            n_srcs = 1;
+            break;
+
+        case FLAGS_ADD8:
+        case FLAGS_ADD16:
+        case FLAGS_ADD32:
+        case FLAGS_SUB8:
+        case FLAGS_SUB16:
+        case FLAGS_SUB32:
+            if (carry_only)
+                return 0;
+            n_srcs = 2;
+            break;
+
+        case FLAGS_ADC8:
+        case FLAGS_ADC16:
+        case FLAGS_ADC32:
+        case FLAGS_SBC8:
+        case FLAGS_SBC16:
+        case FLAGS_SBC32:
+            n_srcs = 3;
+            break;
+
+        case FLAGS_ROL8:
+        case FLAGS_ROL16:
+        case FLAGS_ROL32:
+        case FLAGS_ROR8:
+        case FLAGS_ROR16:
+        case FLAGS_ROR32:
+            written = C_FLAG | V_FLAG;
+            n_srcs  = 1;
+            break;
+
+        case FLAGS_SHL8:
+        case FLAGS_SHL16:
+        case FLAGS_SHL32:
+            if (carry_only)
+                return 0;
+            count = flags_known_count(ir, op);
+            if (count != 1)
+                return 0;
+            n_srcs = (op == FLAGS_SHL8) ? 2 : 3;
+            break;
+
+        case FLAGS_SHR8:
+        case FLAGS_SHR16:
+        case FLAGS_SHR32:
+            if (carry_only)
+                return 0;
+            count = flags_known_count(ir, op);
+            if (!count)
+                return 0;
+            if (count > 1)
+                imm |= LBT_FLAGS_SHIFT_GT1;
+            n_srcs = 2;
+            break;
+
+        case FLAGS_SAR8:
+        case FLAGS_SAR16:
+        case FLAGS_SAR32:
+            if (carry_only)
+                return 0;
+            count = flags_known_count(ir, op);
+            if (!count)
+                return 0;
+            imm |= LBT_FLAGS_SHIFT_GT1;
+            n_srcs = 2;
+            break;
+
+        default:
+            return 0;
+    }
+
+    if ((reg_last_version[IREG_GET_REG(IREG_temp1)] + 1 > REG_VERSION_MAX) ||
+        (reg_last_version[IREG_GET_REG(IREG_flags)] + 2 > REG_VERSION_MAX) ||
+        (!carry_only && (reg_last_version[IREG_GET_REG(IREG_flags_op)] + 1 > REG_VERSION_MAX)))
+        return 0;
+
+    if (!flags_known_record(ir, 0))
+        return 0;
+
+    if (carry_only) {
+        imm |= LBT_FLAGS_CARRY_ONLY;
+        written = C_FLAG;
+    }
+
+    if (n_srcs == 1) {
+        int src = ((op == FLAGS_INC8) || (op == FLAGS_INC16) || (op == FLAGS_INC32) ||
+                   (op == FLAGS_DEC8) || (op == FLAGS_DEC16) || (op == FLAGS_DEC32))
+                      ? IREG_flags_op1
+                      : IREG_flags_res;
+        uop_FLAGS_REBUILD_LBT_1(ir, IREG_temp1, src, imm);
+    } else if (n_srcs == 2) {
+        uop_FLAGS_REBUILD_LBT_2(ir, IREG_temp1, IREG_flags_op1, IREG_flags_op2, imm);
+    } else {
+        uop_FLAGS_REBUILD_LBT_3(ir, IREG_temp1, IREG_flags_op1, IREG_flags_op2, IREG_flags_res, imm);
+    }
+
+    uop_AND_IMM(ir, IREG_flags, IREG_flags, (uint16_t) ~written);
+    uop_OR(ir, IREG_flags, IREG_flags, IREG_temp1_W);
+    if (!carry_only)
+        uop_MOV_IMM(ir, IREG_flags_op, FLAGS_UNKNOWN);
+    flags_inline_record(start, ir->wr_pos, written);
+    return 1;
+}
+#endif
+
 /*flags_rebuild(), or flags_rebuild_c() if carry_only, as uops when the flags
   op is known here and is one whose flags depend only on flags_res,
   flags_op1, flags_op2 and the carry; returns 0, emitting nothing, otherwise.
@@ -812,7 +981,7 @@ flags_op_set_from(ir_data_t *ir, int start, int incdec_too)
 int
 codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
 {
-#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
+#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64 || defined __loongarch_lp64
     int      start = ir->wr_pos;
     int      op    = codegen_flags_changed ? cpu_state.flags_op : FLAGS_UNKNOWN;
     int      is_add;
@@ -825,6 +994,11 @@ codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
     int      cf_bit = -1;
     uint32_t count  = 0;
     uint32_t msb;
+
+#ifdef CODEGEN_BACKEND_HAS_LBT_FLAGS
+    if (flags_rebuild_lbt(ir, op, carry_only))
+        return 1;
+#endif
 
     switch (op) {
         case FLAGS_ZN8:
@@ -1013,7 +1187,7 @@ codegen_flags_rebuild_known(ir_data_t *ir, int carry_only)
     flags_inline_record(start, ir->wr_pos, is_incdec ? (0x8d5 & ~C_FLAG) : 0x8d5);
     return 1;
 #else
-    /*Other backends lack UOP_CMP_SET and UOP_TEST_SET*/
+    /*Not enabled for the other backends*/
     return 0;
 #endif
 }
@@ -1098,6 +1272,9 @@ codegen_can_unroll_full(codeblock_t *block, ir_data_t *ir, UNUSED(uint32_t next_
             return 0;
     }
 
+    /*Nor across one compiled in place of the interpreter's call*/
+    if (codegen_in_place_end > start)
+        return 0;
     /*Not across an instruction the interpreter runs in the loop. One that
       only a hand-over path runs, which leaves the block straight after it,
       never returns into the loop*/
@@ -1124,6 +1301,11 @@ codegen_can_unroll_full(codeblock_t *block, ir_data_t *ir, UNUSED(uint32_t next_
           instruction after a change: a copy after a compiled FLDCW would run
           it under the new word unchecked*/
         if ((ir->uops[c].type & UOP_MASK) == (UOP_FP_CONTROL_SET & UOP_MASK))
+            return 0;
+        /*Nor across FADD of memory under a directed RC, as across the
+          interpreter's call it replaces: the loop still leaves the block on
+          every pass, where interrupts are taken*/
+        if ((ir->uops[c].type & UOP_MASK) == (UOP_FADD_RC_S & UOP_MASK))
             return 0;
         /*Nor across the second page's fetch walk, made where the interpreter
           first fetches from that page: its later passes stay on the page and
@@ -1177,6 +1359,23 @@ codegen_ud(ir_data_t *ir)
     uop_CALL_FUNC(ir, x86illegal);
 
     return -1;
+}
+
+/*An MMX instruction has written MMX register reg: with the softfloat FPU, it
+  sets the sign and exponent of the 80-bit register under it to all ones, as
+  the interpreter's MMX_SETEXP. Called once the write cannot fault*/
+void
+codegen_mmx_written(ir_data_t *ir, int reg)
+{
+#ifdef CODEGEN_BACKEND_HAS_PTR_IDX
+    if (fpu_softfloat) {
+        uop_MOV_IMM(ir, IREG_temp0, 0xffff);
+        uop_STORE_PTR_REG(ir, &fpu_state.st_space[reg].signExp, IREG_temp0, 2);
+    }
+#else
+    (void) ir;
+    (void) reg;
+#endif
 }
 
 /*The largest value the 32-bit addr_reg can hold at this point, from the uop

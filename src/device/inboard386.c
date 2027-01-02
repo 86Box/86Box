@@ -974,18 +974,11 @@ inboard386_init(const device_t *info)
 
     /* Same is286-as-hardware-proxy mistake, this time in dma.c: dma_reset_legacy()
        sets dma_at = is286 on every hard reset (and hardresetx86() explicitly
-       re-asserts it again right before device_reset_all(), per its own "TODO: Hack"
-       comment) - meaning a device-level dma_set_at(0) override loses the race against
-       at least one dma_reset() call site that runs after devices reset. dma_at wrongly
-       true makes dma_xt8237_active() report false, which silently disables the PIT1-
-       driven DMA channel-0 refresh cycle entirely (dma_xt_refresh_try_schedule() bails
-       out every time) - so the DMA status register's channel-0 terminal-count bit
-       (port 0x08 bit 0) never sets. Real 5160 BIOS POST reads exactly that bit right
-       after the PIC IMR/IRQ0 tests (F000:E4DF, "in al,8 / and al,1 / jne ...") to
-       verify DRAM refresh is alive, and hangs (cli;hlt) if it's clear - see
-       INBOARD_86BOX_PORT_PLAN.md for the live-traced discovery. dma_set_force_xt()
-       is a dedicated override flag that dma_reset()/dma_reset_legacy() never touch,
-       so - unlike dma_set_at() - it survives every subsequent hard reset. */
+       re-asserts it again right before device_reset_all()), so a device-level
+       dma_set_at(0) override loses the race against a dma_reset() call that runs
+       after devices reset. dma_set_force_xt() is a dedicated override flag that
+       dma_reset()/dma_reset_legacy() never touch, so - unlike dma_set_at() - it
+       survives every subsequent hard reset. */
     if (dev->is_xt)
         dma_set_force_xt(1);
 

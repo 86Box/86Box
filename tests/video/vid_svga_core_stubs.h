@@ -44,4 +44,8 @@ rng_below(uint64_t *state, uint32_t n)
 /* Fills the colour tables and fonts the renderers read. */
 extern void stubs_init(uint64_t seed);
 
+/* Accesses through the handlers set with io_sethandler(). */
+extern uint8_t stub_inb(uint16_t port);
+extern void    stub_outb(uint16_t port, uint8_t val);
+
 #endif /*VID_SVGA_CORE_STUBS_H*/

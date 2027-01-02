@@ -339,7 +339,7 @@ opF7_w_a16(uint32_t fetchdat)
             PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 0);
             break;
         case 0x20: /*MUL AX,w*/
-            templ = AX * dst;
+            templ = (uint32_t) AX * dst;
             AX    = templ & 0xFFFF;
             DX    = templ >> 16;
             flags_rebuild();
@@ -453,7 +453,7 @@ opF7_w_a32(uint32_t fetchdat)
             PREFETCH_RUN((cpu_mod == 3) ? timing_rr : timing_mm, 2, rmdat, (cpu_mod == 3) ? 0 : 1, 0, (cpu_mod == 3) ? 0 : 1, 0, 1);
             break;
         case 0x20: /*MUL AX,w*/
-            templ = AX * dst;
+            templ = (uint32_t) AX * dst;
             AX    = templ & 0xFFFF;
             DX    = templ >> 16;
             flags_rebuild();
@@ -749,7 +749,9 @@ opLOCK(uint32_t fetchdat)
         return 0;
     cpu_state.pc++;
 
-    legal = is_lock_legal(fetchdat);
+    /* Prefixes after this one test the byte that follows them, too */
+    in_lock = 1;
+    legal   = is_lock_legal(fetchdat);
 
     ILLEGAL_ON(legal == 0);
 
@@ -776,10 +778,26 @@ opLOCK(uint32_t fetchdat)
     uint8_t  opcode;
     int      is_0f = 0;
     int      legal = 0;
+    UNUSED(int lock) = timing_lock; /* the recompiler charges it elsewhere */
 
     fetchdat = fastreadl(cs + cpu_state.pc);
     if (cpu_state.abrt)
         return 0;
+
+    /* The 80286 (here with the interpreter overridden) locks any instruction,
+       but in protected mode only at a CPL no greater than IOPL. */
+    if (!is386) {
+        cpu_state.pc++;
+
+        if ((msw & 1) && (CPL > ((cpu_state.flags >> 12) & 3))) {
+            x86gpf(NULL, 0);
+            return 1;
+        }
+
+        CLOCK_CYCLES(4);
+        PREFETCH_PREFIX();
+        return x86_opcodes[(fetchdat & 0xff) | cpu_state.op32](fetchdat >> 8);
+    }
 
     /* Past any prefixes after the LOCK to the opcode it applies to */
     opcode = fetchdat & 0xff;
@@ -787,6 +805,8 @@ opLOCK(uint32_t fetchdat)
         if ((opcode != 0x26) && (opcode != 0x2e) && (opcode != 0x36) && (opcode != 0x3e) && (opcode != 0x64) &&
             (opcode != 0x65) && (opcode != 0x66) && (opcode != 0x67) && (opcode != 0xf0) && (opcode != 0xf2) && (opcode != 0xf3))
             break;
+        if (opcode == 0xf0)
+            lock = 0; /* The last LOCK charges it */
         opcode = fastreadb(cs + ++pc);
         if (cpu_state.abrt)
             return 0;
@@ -809,7 +829,9 @@ opLOCK(uint32_t fetchdat)
 
     ILLEGAL_ON(!legal);
 
-    CLOCK_CYCLES(4);
+    if (!is_0f && ((opcode & 0xfe) == 0x86))
+        lock = 0; /* XCHG charges it itself */
+    CLOCK_CYCLES(4 + lock);
     PREFETCH_PREFIX();
     return x86_opcodes[(fetchdat & 0xff) | cpu_state.op32](fetchdat >> 8);
 }
@@ -969,12 +991,13 @@ static void
 loadall_load_segment(uint32_t addr, x86seg *s)
 {
     uint32_t segdat2 = readmemw(0, addr) |
-                       (readmemw(0, addr + 2) << 16);
+                       ((uint32_t) readmemw(0, addr + 2) << 16);
     s->base          = segdat2 & 0x00ffffff;
     s->access        = segdat2 >> 24;
     s->ar_high       = 0x00;
     s->limit         = readmemw(0, addr + 4);
     s->checked       = 0;
+    s->null_sel      = 0;
 #ifdef USE_DYNAREC
     if (s == &cpu_state.seg_ds)
         codegen_flat_ds = codegen_wide_ds = 0;
@@ -1058,6 +1081,7 @@ loadall386_load_segment(uint32_t addr, x86seg *s)
     s->base          = readmeml(0, addr + 4);
     s->limit         = readmeml(0, addr + 8);
     s->checked       = 0;
+    s->null_sel      = 0;
 #ifdef USE_DYNAREC
     if (s == &cpu_state.seg_ds)
         codegen_flat_ds = codegen_wide_ds = 0;
@@ -1181,7 +1205,9 @@ opRDMSR(UNUSED(uint32_t fetchdat))
             return 1;
 #endif
         CLOCK_CYCLES(9);
-        return 0;
+        /* A nonzero return takes the #GP of a refused access here, not at the
+           end of the recompiled block */
+        return cpu_state.abrt;
     }
     cpu_state.pc = cpu_state.oldpc;
     x86illegal();
@@ -1194,7 +1220,7 @@ opWRMSR(UNUSED(uint32_t fetchdat))
     if (cpu_has_feature(CPU_FEATURE_MSR)) {
         cpu_WRMSR();
         CLOCK_CYCLES(9);
-        return 0;
+        return cpu_state.abrt;
     }
     cpu_state.pc = cpu_state.oldpc;
     x86illegal();
@@ -1208,6 +1234,7 @@ opRSM(UNUSED(uint32_t fetchdat))
         leave_smm();
         if (smi_latched)
             enter_smm(smm_in_hlt);
+        x86_init_after_rsm();
         CPU_BLOCK_END();
         return 0;
     }

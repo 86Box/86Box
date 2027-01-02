@@ -25,6 +25,7 @@ extern "C" {
 class NetLinkOptions;
 class QComboBox;
 class QTabWidget;
+class SettingsCompleter;
 class QPushButton;
 
 class SettingsPcmcia : public QWidget {
@@ -32,6 +33,7 @@ class SettingsPcmcia : public QWidget {
 
 public:
     explicit SettingsPcmcia(QWidget *parent = nullptr);
+    ~SettingsPcmcia() override;
 
     int  changed();
     void save(int soft);
@@ -68,6 +70,9 @@ private:
     QPushButton *controllerConfigure;
     int          controllerCfgChanged = 0;
     Socket       sock[PCMCIA_SOCKETS];
+
+    SettingsCompleter *scController;
+    SettingsCompleter *scSockets[PCMCIA_SOCKETS];
 };
 
 #endif // QT_SETTINGSPCMCIA_HPP

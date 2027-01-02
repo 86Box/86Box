@@ -118,6 +118,10 @@ add_library(vid OBJECT
     vid_upd7220.c
     vid_ec1834_col.c
     vid_pc98_core.c
+    vid_pc98_cg.c
+    vid_egc.c
+    vid_pegc.c
+    vid_pc98_render.c
     vid_pc98.c
     vid_ga1280a.c
     vid_pc98_wab.c
@@ -212,6 +216,7 @@ add_library(vid OBJECT
     # S3 Graphics
     vid_s3.c 
     vid_s3_virge.c
+    vid_saa7110.c
     vid_s3_scenic_mx2.c
     vid_s3_savage.c
     vid_s3_savage_engine.c
@@ -238,15 +243,12 @@ add_library(vid OBJECT
     # Generic
     vid_bochs_vbe.c
     vid_cyrix_gxm.c
+    char_lcd.c
     vid_hd44780.c
 )
 
 if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
     target_include_directories(vid PRIVATE /usr/local/include)
-endif()
-
-if(G100)
-    target_compile_definitions(vid PRIVATE USE_G100)
 endif()
 
 # PowerVR PCX: chip, revision, interrupt-ack, render-time and debug settings

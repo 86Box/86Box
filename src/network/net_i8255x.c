@@ -35,6 +35,7 @@
 #include <86box/device.h>
 #include <86box/thread.h>
 #include <86box/network.h>
+#include <86box/nmc93cxx.h>
 #include <86box/plat_unused.h>
 #include <86box/bswap.h>
 
@@ -210,22 +211,6 @@ typedef enum {
 } ru_state_t;
 
 typedef struct {
-    uint8_t  tick;
-    uint8_t  address;
-    uint8_t  command;
-    uint8_t  writable;
-
-    uint8_t eecs;
-    uint8_t eesk;
-    uint8_t eedo;
-
-    uint8_t  addrbits;
-    uint16_t size;
-    uint16_t data;
-    uint16_t contents[EEPROM_SIZE];
-} eeprom_t;
-
-typedef struct {
     uint8_t    pci_conf[256];
     uint8_t    pci_slot;
     uint8_t    irq_state;
@@ -248,7 +233,7 @@ typedef struct {
     bool    mdi_int;            /* MDI cycle ended with its interrupt enabled */
     /* region must not be saved. */
     uint16_t mdimem[32];
-    eeprom_t *eeprom;
+    nmc93cxx_eeprom_t *eeprom;
     uint32_t device;            /* device variant */
     /* (cu_base + cu_offset) address the next command block in the command block list. */
     uint32_t cu_base;           /* CU base address */
@@ -656,24 +641,63 @@ static const uint8_t eepro100_config_default[22] = {
 };
 
 static void
-nic_eeprom_init(eepro100_t *s)
+nic_eeprom_checksum(uint16_t *words)
 {
-    size_t   i;
     uint16_t sum = 0;
-    uint16_t *eeprom_contents = s->eeprom->contents;
 
-    memcpy(eeprom_contents, s->bia, 6);
+    for (int i = 0; i < EEPROM_SIZE - 1; i++)
+        sum += words[i];
+    words[EEPROM_SIZE - 1] = 0xbaba - sum;
+}
+
+static bool
+nic_eeprom_init(eepro100_t *s, const device_t *info)
+{
+    uint16_t eeprom_contents[EEPROM_SIZE] = { 0 };
+    char     filename[128];
+
+    for (int i = 0; i < 3; i++)
+        eeprom_contents[i] = le16_to_cpupu((const uint16_t *) &s->bia[i * 2]);
     eeprom_contents[EEPROM_ID] = EEPROM_ID_VALID;
     if (s->device == i82557B || s->device == i82557C)
         eeprom_contents[EEPROM_ID] = 0x0100;
     eeprom_contents[EEPROM_ID] |= 0x0001; /* RJ-45 connector */
     /* Primary PHY record: device type 7 (82555) in bits 13:8, MDI address 1. */
     eeprom_contents[EEPROM_PHY_ID] = 0x0701;
-    for (i = 0; i < EEPROM_SIZE - 1; i++) {
-        sum += eeprom_contents[i];
+    /* Word Ah: a valid EEPROM, with the 1229h device ID (bit 7), whose words
+       Bh and Ch give the subsystem IDs, and Wake on LAN mode (bit 5), which
+       drivers look for before they offer it. The ER part has no Wake on LAN. */
+    if (s->info->power_management) {
+        eeprom_contents[0x0a] = EEPROM_ID_VALID | EEPROM_ID_ALT;
+        if (s->device != i82559ER)
+            eeprom_contents[0x0a] |= EEPROM_ID_WOL;
+        eeprom_contents[0x0b] = s->info->subsystem_id;
+        eeprom_contents[0x0c] = s->info->subsystem_vendor_id;
     }
-    eeprom_contents[EEPROM_SIZE - 1] = 0xbaba - sum;
-    i8255x_log("checksum=0x%04x\n", eeprom_contents[EEPROM_SIZE - 1]);
+    nic_eeprom_checksum(eeprom_contents);
+
+    /* Selectable PRO/100 cards share a device name across chip revisions. */
+    const char *name = (info->local == 0xff) ? s->info->name : info->internal_name;
+    int         inst = device_get_instance();
+    snprintf(filename, sizeof(filename), "nmc93cxx_eeprom_%s_%d.nvr", name, inst);
+    nmc93cxx_eeprom_params_t params = {
+        .type            = NMC_93C46_x16_64,
+        .filename        = filename,
+        .default_content = eeprom_contents
+    };
+    s->eeprom = device_add_inst_params(&nmc93cxx_device, inst + 4, &params);
+    if (!s->eeprom)
+        return false;
+
+    /* A configured MAC takes precedence over the saved address. Keep the
+       other words programmed by the guest and update the checksum only
+       when replacing the address. */
+    uint16_t *words = (uint16_t *) nmc93cxx_eeprom_data(s->eeprom);
+    if (memcmp(words, eeprom_contents, sizeof(s->bia))) {
+        memcpy(words, eeprom_contents, sizeof(s->bia));
+        nic_eeprom_checksum(words);
+    }
+    return true;
 }
 
 /* Port selective reset: the CU and RU go idle. The CU and RU base, the error
@@ -700,10 +724,7 @@ nic_selective_reset(eepro100_t *s)
     s->statsaddr      = 0;
 
     /* EECS drops with the EEPROM control register, ending any EEPROM access. */
-    s->eeprom->tick = 0;
-    s->eeprom->eecs = 0;
-    s->eeprom->eesk = 0;
-    s->eeprom->eedo = 1;
+    nmc93cxx_eeprom_write(s->eeprom, false, false, false);
 }
 
 /* Port software reset: everything except the PCI configuration space and the PHY. */
@@ -714,8 +735,16 @@ nic_reset(void *opaque)
 
     nic_selective_reset(s);
 
-    /* The IA reverts to the broadcast address and the hash table is cleared. */
+    /* The IA reverts to the broadcast address and the hash table is cleared.
+       In Wake on LAN mode (EEPROM word Ah bit 5) it is the EEPROM's until an
+       IA Setup command, so that a Magic Packet wakes the machine without a
+       driver (82559 data sheet, table 1). */
+    const uint16_t *words = nmc93cxx_eeprom_data(s->eeprom);
     memset(s->mac, 0xff, sizeof(s->mac));
+    if (s->info->power_management && ((words[0x0a] & (BITS(15, 14) | EEPROM_ID_WOL)) == (EEPROM_ID_VALID | EEPROM_ID_WOL))) {
+        for (int i = 0; i < 3; i++)
+            cpu_to_le16wu((uint16_t *) &s->mac[i * 2], words[i]);
+    }
     memset(&s->mult[0], 0, sizeof(s->mult));
 
     memcpy(s->configuration, eepro100_config_default, sizeof(s->configuration));
@@ -879,7 +908,7 @@ tx_command(eepro100_t *s)
         uint8_t tbd_count = 0;
         uint32_t tx_buffer_address;
         uint16_t tx_buffer_size;
-        uint16_t tx_buffer_el;
+        uint16_t tx_buffer_el = 0;
 
         if (s->has_extended_tcb_support && !(s->configuration[6] & BIT(4))) {
             for (; (tbd_count < 2) && (tbd_count < s->tx.tbd_count); tbd_count++) {
@@ -899,7 +928,8 @@ tx_command(eepro100_t *s)
             }
         }
         tbd_address = tbd_array;
-        for (; tbd_count < s->tx.tbd_count; tbd_count++) {
+        /* Nothing of the array is read after an end of list in the TCB itself. */
+        for (; !(tx_buffer_el & 0x8000) && (tbd_count < s->tx.tbd_count); tbd_count++) {
             tx_buffer_address = ldl_le_pci_dma(s, tbd_address);
             tx_buffer_el      = lduw_le_pci_dma(s, tbd_address + 4);
             tx_buffer_size    = tx_buffer_el & 0x7fff;
@@ -1266,7 +1296,7 @@ static uint16_t
 eepro100_read_eeprom(eepro100_t *s)
 {
     uint16_t val = e100_read_reg2(s, SCBeeprom);
-    if (s->eeprom->eedo) {
+    if (nmc93cxx_eeprom_read(s->eeprom)) {
         val |= EEPROM_DO;
     } else {
         val &= ~EEPROM_DO;
@@ -1276,129 +1306,9 @@ eepro100_read_eeprom(eepro100_t *s)
 }
 
 static void
-eepro100_write_eeprom(eeprom_t *eeprom, uint8_t val)
+eepro100_write_eeprom(nmc93cxx_eeprom_t *eeprom, uint8_t val)
 {
-    i8255x_log("val=0x%02x\n", val);
-
-    int eecs = ((val & EEPROM_CS) != 0);
-    int eesk = ((val & EEPROM_SK) != 0);
-    int eedi = ((val & EEPROM_DI) != 0);
-    uint8_t tick = eeprom->tick;
-    uint8_t eedo = eeprom->eedo;
-    uint16_t address = eeprom->address;
-    uint8_t command = eeprom->command;
-
-    if (!eeprom->eecs && eecs) {
-        /* Start chip select cycle. */
-        tick = 0;
-        command = 0x0;
-        address = 0x0;
-    } else if (eeprom->eecs && !eecs) {
-        /* End chip select cycle. This triggers write / erase. */
-        if (eeprom->writable) {
-            uint8_t subcommand = address >> (eeprom->addrbits - 2);
-            if (command == 0 && subcommand == 2) {
-                /* Erase all. */
-                for (address = 0; address < eeprom->size; address++) {
-                    eeprom->contents[address] = 0xffff;
-                }
-            } else if (command == 3) {
-                /* Erase word. */
-                eeprom->contents[address] = 0xffff;
-            } else if (tick >= 2 + 2 + eeprom->addrbits + 16) {
-                if (command == 1) {
-                    /* Write word. */
-                    eeprom->contents[address] &= eeprom->data;
-                } else if (command == 0 && subcommand == 1) {
-                    /* Write all. */
-                    for (address = 0; address < eeprom->size; address++) {
-                        eeprom->contents[address] &= eeprom->data;
-                    }
-                }
-            }
-        }
-        /* Output DO is tristate, read results in 1. */
-        eedo = 1;
-    } else if (eecs && !eeprom->eesk && eesk) {
-        /* Raising edge of clock shifts data in. */
-        if (tick == 0) {
-            /* Wait for 1st start bit. */
-            if (eedi == 0) {
-                i8255x_log("Got correct 1st start bit, waiting for 2nd start bit (1)\n");
-                tick++;
-            } else {
-                i8255x_log("wrong 1st start bit (is 1, should be 0)\n");
-                tick = 2;
-            }
-        } else if (tick == 1) {
-            /* Wait for 2nd start bit. */
-            if (eedi != 0) {
-                i8255x_log("Got correct 2nd start bit, getting command + address\n");
-                tick++;
-            } else {
-                i8255x_log("1st start bit is longer than needed\n");
-            }
-        } else if (tick < 2 + 2) {
-            /* Got 2 start bits, transfer 2 opcode bits. */
-            tick++;
-            command <<= 1;
-            if (eedi) {
-                command += 1;
-            }
-        } else if (tick < 2 + 2 + eeprom->addrbits) {
-            /* Got 2 start bits and 2 opcode bits, transfer all address bits. */
-            tick++;
-            address = ((address << 1) | eedi);
-            if (tick == 2 + 2 + eeprom->addrbits) {
-                i8255x_log("command 0x%02x, address = 0x%02x (value 0x%04x)\n",
-                           command, address, eeprom->contents[address]);
-                if (command == 2) {
-                    eedo = 0;
-                }
-                address = address % eeprom->size;
-                if (command == 0) {
-                    /* Command code in upper 2 bits of address. */
-                    switch (address >> (eeprom->addrbits - 2)) {
-                    case 0:
-                        i8255x_log("write disable command\n");
-                        eeprom->writable = 0;
-                        break;
-                    case 1:
-                        i8255x_log("write all command\n");
-                        break;
-                    case 2:
-                        i8255x_log("erase all command\n");
-                        break;
-                    case 3:
-                        i8255x_log("write enable command\n");
-                        eeprom->writable = 1;
-                        break;
-                    }
-                } else {
-                    /* Read, write or erase word. */
-                    eeprom->data = eeprom->contents[address];
-                }
-            }
-        } else if (tick < 2 + 2 + eeprom->addrbits + 16) {
-            /* Transfer 16 data bits. */
-            tick++;
-            if (command == 2) {
-                /* Read word. */
-                eedo = ((eeprom->data & 0x8000) != 0);
-            }
-            eeprom->data <<= 1;
-            eeprom->data += eedi;
-        } else {
-            i8255x_log("additional unneeded tick, not processed\n");
-        }
-    }
-    /* Save status of EEPROM. */
-    eeprom->tick = tick;
-    eeprom->eecs = eecs;
-    eeprom->eesk = eesk;
-    eeprom->eedo = eedo;
-    eeprom->address = address;
-    eeprom->command = command;
+    nmc93cxx_eeprom_write(eeprom, !!(val & EEPROM_CS), !!(val & EEPROM_SK), !!(val & EEPROM_DI));
 }
 
 /*****************************************************************************
@@ -1692,7 +1602,7 @@ eepro100_read4(eepro100_t *s, uint32_t addr)
         i8255x_log("addr=0x%02x val=0x%08x\n", addr, val);
         break;
     case SCBflash:
-        val = eepro100_read_eeprom(s);
+        val = (val & 0xffff) | ((uint32_t) eepro100_read_eeprom(s) << 16);
         i8255x_log("addr=0x%02x val=0x%08x\n", addr, val);
         break;
     case SCBCtrlMDI:
@@ -2435,13 +2345,7 @@ nic_init(const device_t *info)
     s->pci_revision = device_info->revision;
     s->pci_subsystem_id = device_info->subsystem_id;
     s->pci_subsystem_vendor_id = device_info->subsystem_vendor_id;
-
-    s->eeprom = calloc(1, offsetof(eeprom_t, contents) + sizeof(s->eeprom->contents));
-    s->eeprom->size = EEPROM_SIZE;
-    s->eeprom->addrbits = 6;
-    s->eeprom->writable = 1;
-    /* Output DO is tristate, read results in 1. */
-    s->eeprom->eedo = 1;
+    s->info = device_info;
 
     if (info->local >> 16) {
         /* Custom OUI. */
@@ -2473,7 +2377,10 @@ nic_init(const device_t *info)
     }
 
     memcpy(s->bia, mac_bytes, 6);
-    nic_eeprom_init(s);
+    if (!nic_eeprom_init(s, info)) {
+        free(s);
+        return NULL;
+    }
 
     mem_mapping_add(&s->bar_mem, 0, 0,
                     eepro100_mem_readb, eepro100_mem_readw, eepro100_mem_readl,
@@ -2483,7 +2390,6 @@ nic_init(const device_t *info)
 
     timer_add(&s->cu_timer, eepro100_cu_timer, s, 0);
 
-    s->info = device_info;
     nic_init_pci(s);
     e100_pci_reset(s, device_info);
     memcpy(&s->mdimem[0], &eepro100_mdi_default[0], sizeof(s->mdimem));
@@ -2507,7 +2413,6 @@ nic_close(void *priv)
     timer_disable(&s->cu_timer);
     netcard_close(s->nic);
 
-    free(s->eeprom);
     free(s);
 }
 

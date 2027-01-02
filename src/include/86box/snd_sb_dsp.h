@@ -175,10 +175,15 @@ typedef struct sb_dsp_t {
     pc_timer_t irq_timer;
     pc_timer_t irq16_timer;
 
+    /* SB16 DSP timer, commands 4Eh (one-shot) and 4Fh (repeating). */
+    pc_timer_t tmr_timer;
+    uint16_t   tmr_count;
+    int        tmr_repeat;
+    int        sb_irqtmr;
+
     int busy_count;
 
     int     record_pos_read;
-    int     record_pos_write;
     int     record_pos_write_mic;
     int     record_phase_mic;
     int     record_denom_mic;

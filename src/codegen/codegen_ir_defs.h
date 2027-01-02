@@ -90,9 +90,12 @@
 #define UOP_MOVSX (UOP_TYPE_PARAMS_REGS | 0x24)
 /*UOP_MOV_DOUBLE_INT - dest_reg = (double)src_reg_a*/
 #define UOP_MOV_DOUBLE_INT (UOP_TYPE_PARAMS_REGS | 0x25)
-/*UOP_MOV_INT_DOUBLE - dest_reg = (int)src_reg_a. New rounding control in src_reg_b, old rounding control in src_reg_c*/
+/*UOP_MOV_INT_DOUBLE - dest_reg = (int)src_reg_a, rounded as the x87 RC says (new_fp_control). imm_data is the
+  RC the instruction had when compiled: the backend may convert in that mode directly while new_fp_control
+  still says it*/
 #define UOP_MOV_INT_DOUBLE (UOP_TYPE_PARAMS_REGS | 0x26)
-/*UOP_MOV_INT_DOUBLE_64 - dest_reg = (int)src_reg_a. New rounding control in src_reg_b, old rounding control in src_reg_c*/
+/*UOP_MOV_INT_DOUBLE_64 - dest_reg = (int64)src_reg_a, or src_reg_b if tag src_reg_c says TAG_UINT64. Rounded
+  as UOP_MOV_INT_DOUBLE, imm_data the same*/
 #define UOP_MOV_INT_DOUBLE_64 (UOP_TYPE_PARAMS_REGS | 0x27)
 /*UOP_MOV_REG_PTR - dest_reg = *p*/
 #define UOP_MOV_REG_PTR (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_POINTER | 0x28)
@@ -377,12 +380,8 @@
 #define UOP_PFCMPGT (UOP_TYPE_PARAMS_REGS | 0xc1)
 /*UOP_PF2ID - (packed long)dest_reg = (packed float)src_reg_a*/
 #define UOP_PF2ID (UOP_TYPE_PARAMS_REGS | 0xc2)
-/*UOP_PF2IW - dest_reg keeps high 32-bit lane from src_reg_a; low 32 bits get truncated low words from src_reg_b floats*/
-#define UOP_PF2IW (UOP_TYPE_PARAMS_REGS | 0xc9)
 /*UOP_PI2FD - (packed float)dest_reg = (packed long)src_reg_a*/
 #define UOP_PI2FD (UOP_TYPE_PARAMS_REGS | 0xc3)
-/*UOP_PI2FW - (packed float)dest_reg = sign-extended low words from src_reg_a*/
-#define UOP_PI2FW (UOP_TYPE_PARAMS_REGS | 0xca)
 /*UOP_PFRCP - (packed float) dest_reg[0] = dest_reg[1] = 1.0 / src_reg[0]*/
 #define UOP_PFRCP (UOP_TYPE_PARAMS_REGS | 0xc4)
 /*UOP_PFRSQRT - (packed float) dest_reg[0] = dest_reg[1] = 1.0 / sqrt(src_reg[0])*/
@@ -427,8 +426,9 @@
   precision control: PE from the exact remainder, C1 when the result rounded
   up in magnitude (x87_divide_fast). Jump to ptr when the precision is 24 bits
   (imm) and the quotient is a single-precision midpoint or its single is not
-  normal, or when PE is raised and unmasked: those finish as the software
-  divide does. The control word is read from cpu_state: the uop is an order
+  normal, when it is 64 bits (imm) and the exact quotient is too near a
+  rounding boundary of either format to tell, or when PE is raised and
+  unmasked: those finish as the software divide does. The control word is read from cpu_state: the uop is an order
   barrier, so a loaded copy has been written back.*/
 #define UOP_FDIV_FLAGS_JSLOW_DEST (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | UOP_TYPE_PARAMS_POINTER | 0xd2 | UOP_TYPE_ORDER_BARRIER | UOP_TYPE_JUMP)
 /*UOP_FCOM_SIGNED_ZERO - as UOP_FCOM, except that src_reg_a = -0 against
@@ -443,7 +443,97 @@
   UOP_FCOM_SIGNED_ZERO*/
 #define UOP_FCOM_CHKCOP (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | 0xd4)
 
-#define UOP_MAX     0xd7
+/*Host memory at p + src_reg_a (an offset, zero-extended), imm_data bytes
+  wide (1, 2 or 4 into an L register, zero-extended; 8 into a Q or D
+  register): LOAD_PTR_IDX into dest_reg_a, STORE_PTR_IDX from src_reg_b.
+  STORE_PTR_REG stores src_reg_a at p itself. For host state no IR register
+  holds (the softfloat FPU's): not guest memory, and nothing to fault*/
+#define UOP_LOAD_PTR_IDX  (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_POINTER | UOP_TYPE_PARAMS_IMM | 0xd7)
+#define UOP_STORE_PTR_IDX (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_POINTER | UOP_TYPE_PARAMS_IMM | 0xd8)
+#define UOP_STORE_PTR_REG (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_POINTER | UOP_TYPE_PARAMS_IMM | 0xd9)
+
+/*Swaps the 16 bytes at p + src_reg_a with those at p + src_reg_b (offsets,
+  zero-extended): a softfloat register with another, where the backend
+  has it (CODEGEN_BACKEND_HAS_SWAP16)*/
+#define UOP_SWAP_PTR_IDX16 (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_POINTER | 0xda)
+
+/*UOP_FADD_RC_S - dest_reg = (double)(float)(src_reg_a + src_reg_b), the sum
+  rounded to 53 bits as the x87 RC (new_fp_control) says: FADD of memory with
+  RC other than nearest and 24-bit precision (x87_add_rc.h). imm_data = the RC
+  as it is compiled; it may be another one as it runs*/
+#define UOP_FADD_RC_S (UOP_TYPE_PARAMS_REGS | 0xdb)
+
+/*UOP_FLAGS_REBUILD_LBT - dest_reg = EFLAGS bits (subset of 0x8d5) computed via
+  LoongArch LBT instructions for the FLAGS_* op in imm_data[7:0], with
+  modifier bits LBT_FLAGS_SHIFT_GT1 / LBT_FLAGS_CARRY_ONLY
+  (CODEGEN_BACKEND_HAS_LBT_FLAGS)*/
+#define UOP_FLAGS_REBUILD_LBT (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | 0xdc)
+
+#define LBT_FLAGS_OP_MASK    0xffu
+#define LBT_FLAGS_SHIFT_GT1  (1u << 8)
+#define LBT_FLAGS_CARRY_ONLY (1u << 9)
+
+/*UOP_SELECT - dest_reg = src_reg_a ? src_reg_b : src_reg_c. src_reg_a is L and
+  0 or 1, as UOP_CMP_SET and UOP_TEST_SET leave it; the others are all L, all D
+  or all Q*/
+#define UOP_SELECT (UOP_TYPE_PARAMS_REGS | 0xdd)
+
+/*The MMX shifts by a register. The count is the whole of src_reg_b (Q): one
+  past the element's width gives 0, or for UOP_PSRAx all sign bits*/
+/*UOP_PSLLW - (packed word) dest_reg = src_reg_a << src_reg_b*/
+#define UOP_PSLLW (UOP_TYPE_PARAMS_REGS | 0xde)
+/*UOP_PSLLD - (packed long) dest_reg = src_reg_a << src_reg_b*/
+#define UOP_PSLLD (UOP_TYPE_PARAMS_REGS | 0xdf)
+/*UOP_PSLLQ - (quad) dest_reg = src_reg_a << src_reg_b*/
+#define UOP_PSLLQ (UOP_TYPE_PARAMS_REGS | 0xe0)
+/*UOP_PSRAW - (packed signed word) dest_reg = src_reg_a >> src_reg_b*/
+#define UOP_PSRAW (UOP_TYPE_PARAMS_REGS | 0xe1)
+/*UOP_PSRAD - (packed signed long) dest_reg = src_reg_a >> src_reg_b*/
+#define UOP_PSRAD (UOP_TYPE_PARAMS_REGS | 0xe2)
+/*UOP_PSRLW - (packed word) dest_reg = src_reg_a >> src_reg_b*/
+#define UOP_PSRLW (UOP_TYPE_PARAMS_REGS | 0xe3)
+/*UOP_PSRLD - (packed long) dest_reg = src_reg_a >> src_reg_b*/
+#define UOP_PSRLD (UOP_TYPE_PARAMS_REGS | 0xe4)
+/*UOP_PSRLQ - (quad) dest_reg = src_reg_a >> src_reg_b*/
+#define UOP_PSRLQ (UOP_TYPE_PARAMS_REGS | 0xe5)
+
+/*A divide of src_reg_a (the low half) and src_reg_b (the high half) by
+  src_reg_c, all L; imm is the guest's operand size. At 32 the dividend is the
+  64 bits of both halves; at 8 and 16 it is src_reg_a alone, extended to 32
+  bits as src_reg_c is, and src_reg_b is not used*/
+/*UOP_UDIV - dest_reg = the unsigned quotient, which must be known to fit 32
+  bits (so the divisor is not 0)*/
+#define UOP_UDIV (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | 0xe6)
+/*UOP_SDIV - dest_reg = the signed quotient, UOP_SDIV_FITS having said 1*/
+#define UOP_SDIV (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | 0xe7)
+/*UOP_SDIV_FITS - dest_reg = 1 if the signed quotient's magnitude is below
+  2^(imm - 1), else 0: 0 for a divisor of 0, for a quotient that overflows and
+  for the one in range it leaves out, -2^(imm - 1)*/
+#define UOP_SDIV_FITS (UOP_TYPE_PARAMS_REGS | UOP_TYPE_PARAMS_IMM | 0xe8)
+
+/*The 80-bit extended format, its significand in a Q register and its sign and
+  exponent in a W one, and the doubles of the legacy x87 (x87_ops_conv.h)*/
+/*UOP_F80_FITS - dest_reg (L) = 1 if src_reg_a (Q), src_reg_b (W) is a zero, or
+  a normal number with a normal double's exponent, else 0*/
+#define UOP_F80_FITS (UOP_TYPE_PARAMS_REGS | 0xe9)
+/*UOP_F80_TO_DOUBLE - dest_reg (D) = src_reg_a (Q), src_reg_b (W) rounded to
+  nearest even whatever the RC, UOP_F80_FITS having said 1*/
+#define UOP_F80_TO_DOUBLE (UOP_TYPE_PARAMS_REGS | 0xea)
+/*UOP_DOUBLE_NORMAL - dest_reg (L) = 1 if src_reg_a (D) is a zero or a normal
+  number, else 0*/
+#define UOP_DOUBLE_NORMAL (UOP_TYPE_PARAMS_REGS | 0xeb)
+/*UOP_F80_MANT - dest_reg (Q) = the significand of src_reg_a (D) in the 80-bit
+  format, UOP_DOUBLE_NORMAL having said 1*/
+#define UOP_F80_MANT (UOP_TYPE_PARAMS_REGS | 0xec)
+/*UOP_F80_EXP - dest_reg (W) = the sign and exponent that go with it*/
+#define UOP_F80_EXP (UOP_TYPE_PARAMS_REGS | 0xed)
+
+/*UOP_FROUND_RC_S - dest_reg = src_reg_a rounded to single as the x87 RC
+  (new_fp_control) says: UOP_FROUND_S with RC other than nearest
+  (x87_add_rc.h). imm_data as for UOP_FADD_RC_S*/
+#define UOP_FROUND_RC_S (UOP_TYPE_PARAMS_REGS | 0xee)
+
+#define UOP_MAX     0xef
 
 #define UOP_INVALID 0xff
 
@@ -462,6 +552,8 @@ typedef enum uop_cc_t {
     UOP_CC_NBE = 0x7,
     UOP_CC_S   = 0x8,
     UOP_CC_NS  = 0x9,
+    UOP_CC_P   = 0xa,
+    UOP_CC_NP  = 0xb,
     UOP_CC_L   = 0xc,
     UOP_CC_NL  = 0xd,
     UOP_CC_LE  = 0xe,
@@ -486,11 +578,20 @@ typedef struct uop_t {
     ir_host_reg_t dest_reg_a_real;
     ir_host_reg_t src_reg_a_real, src_reg_b_real, src_reg_c_real;
     int           is_a16;
+    /*On a limit test: the parts of it that may move to the slow path of its
+      access. On an access: the parts it makes there (LATE_LIMIT_*,
+      codegen_late_limits_pass)*/
+    int           late_limits;
     int           jump_dest_uop;
     int           jump_list_next;
     void         *jump_dest;
     uint32_t      pc;
 } uop_t;
+
+/*The low limit of a wide0 segment*/
+#define LATE_LIMIT_LOW 1
+/*A push or pop whose end passes 4 GB on a stack with base 0*/
+#define LATE_LIMIT_TOP 2
 
 #define UOP_NR_MAX 4096
 
@@ -577,7 +678,8 @@ uop_alloc(ir_data_t *ir, uint32_t uop_type)
     if (uop_type & UOP_TYPE_JUMP)
         ir->jump_uops[ir->nr_jump_uops++] = ir->wr_pos - 1;
 
-    uop->is_a16     = 0;
+    uop->is_a16      = 0;
+    uop->late_limits = 0;
     if (uop_type_can_fault(uop_type)) {
         uop->imm_data2 = codegen_exit_cycles(EXIT_FAULT_HELD);
         codegen_record_exit(ir->wr_pos - 1, EXIT_FAULT_HELD);
@@ -612,7 +714,8 @@ uop_alloc_unroll(ir_data_t *ir, uint32_t uop_type)
     if (uop_type & UOP_TYPE_JUMP)
         ir->jump_uops[ir->nr_jump_uops++] = ir->wr_pos - 1;
 
-    uop->is_a16     = 0;
+    uop->is_a16      = 0;
+    uop->late_limits = 0;
 
     uop->dest_reg_a = invalid_ir_reg;
     uop->src_reg_a  = invalid_ir_reg;
@@ -939,6 +1042,18 @@ uop_gen_reg_src2_pointer(uint32_t uop_type, ir_data_t *ir, int src_reg_a, int sr
 }
 
 static inline void
+uop_gen_reg_dst_src1_imm_pointer(uint32_t uop_type, ir_data_t *ir, int dest_reg, int src_reg_a, uint32_t imm, void *p)
+{
+    uop_t *uop = uop_alloc(ir, uop_type);
+
+    uop->type       = uop_type;
+    uop->src_reg_a  = codegen_reg_read(src_reg_a);
+    uop->dest_reg_a = codegen_reg_write(dest_reg, ir->wr_pos - 1);
+    uop->imm_data   = imm;
+    uop->p          = p;
+}
+
+static inline void
 uop_gen_reg_src2_imm_pointer(uint32_t uop_type, ir_data_t *ir, int src_reg_a, int src_reg_b, uint32_t imm, void *p)
 {
     uop_t *uop = uop_alloc(ir, uop_type);
@@ -965,7 +1080,6 @@ uop_gen_reg_src3_imm_pointer(uint32_t uop_type, ir_data_t *ir, int src_reg_a, in
 
 extern int codegen_mmx_enter(void);
 extern int codegen_femms(void);
-extern int codegen_mmx_fpu_pending(void);
 extern int codegen_fp_enter(void);
 extern int codegen_fp_pending(void);
 /* A pending exception of the legacy FPU (ES set by an unmasked one) is
@@ -988,7 +1102,13 @@ extern void codegen_fpu_guard_empty(ir_data_t *ir, uint32_t fetchdat, uint32_t o
    has run for a memory one. */
 #define FPU_GUARD_ST(i)  (1 << (i))
 #define FPU_GUARD_PUSH   0x100
+/* The softfloat FPU's instructions compiled beside their handler's call
+   (codegen_ops_fpu_sf.c) */
+extern int  codegen_fpu_sf(codeblock_t *block, ir_data_t *ir, int (*handler)(uint32_t fetchdat), uint32_t fetchdat, x86seg *target_seg, uint32_t pc);
 extern void codegen_fpu_guard_stack(ir_data_t *ir, uint32_t fetchdat, uint32_t op_32, uint32_t interp_pc, x86seg *target_seg, int regs);
+/* Unless fits_reg holds 1, the interpreter's version, which does the whole
+   instruction again, then the block ends */
+extern void codegen_fpu_guard_fits(ir_data_t *ir, uint32_t fetchdat, uint32_t op_32, uint32_t interp_pc, x86seg *target_seg, int fits_reg);
 /* FIST/FISTP of a value that may not fit: the interpreter's version */
 extern void codegen_fpu_guard_int_range(ir_data_t *ir, uint32_t fetchdat, uint32_t op_32, uint32_t interp_pc, x86seg *target_seg, const double *bounds);
 extern void codegen_fpu_guard_int_indefinite(ir_data_t *ir, uint32_t fetchdat, uint32_t op_32, uint32_t interp_pc, x86seg *target_seg, int src_reg, uint32_t indefinite);
@@ -1031,7 +1151,7 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
 #define uop_CALL_FUNC(ir, p)                                     uop_gen_pointer(UOP_CALL_FUNC, ir, p)
 #define uop_CALL_FUNC_RESULT(ir, dst_reg, p)                     uop_gen_reg_dst_pointer(UOP_CALL_FUNC_RESULT, ir, dst_reg, p)
 #define uop_CALL_FUNC_ORDERED(ir, p)                             uop_gen_pointer(UOP_CALL_FUNC_ORDERED, ir, p)
-#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
+#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64 || defined __loongarch_lp64
 #define uop_CALL_FUNC_RESULT_ORDERED(ir, dst_reg, p)             uop_gen_reg_dst_pointer(UOP_CALL_FUNC_RESULT_ORDERED, ir, dst_reg, p)
 #else
 /*Only the arm64 and x86-64 backends keep the cached registers across a C call*/
@@ -1074,6 +1194,7 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
 #define uop_CMP_JZ_DEST(ir, src_reg_a, src_reg_b)                uop_gen_reg_src2(UOP_CMP_JZ_DEST, ir, src_reg_a, src_reg_b)
 
 #define uop_FADD(ir, dst_reg, src_reg_a, src_reg_b)              uop_gen_reg_dst_src2(UOP_FADD, ir, dst_reg, src_reg_a, src_reg_b)
+#define uop_FADD_RC_S(ir, dst_reg, src_reg_a, src_reg_b, rc)     uop_gen_reg_dst_src2_imm(UOP_FADD_RC_S, ir, dst_reg, src_reg_a, src_reg_b, rc)
 #define uop_FCOM(ir, dst_reg, src_reg_a, src_reg_b)              uop_gen_reg_dst_src2(UOP_FCOM, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_FCOM_SIGNED_ZERO(ir, dst_reg, src_reg_a, src_reg_b)  uop_gen_reg_dst_src2(UOP_FCOM_SIGNED_ZERO, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_FCOM_CHKCOP(ir, dst_reg, src_reg_a, src_reg_b, signed_zero) uop_gen_reg_dst_src2_imm(UOP_FCOM_CHKCOP, ir, dst_reg, src_reg_a, src_reg_b, signed_zero)
@@ -1085,6 +1206,7 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
 #define uop_FCHS(ir, dst_reg, src_reg)                           uop_gen_reg_dst_src1(UOP_FCHS, ir, dst_reg, src_reg)
 #define uop_FSQRT(ir, dst_reg, src_reg)                          uop_gen_reg_dst_src1(UOP_FSQRT, ir, dst_reg, src_reg)
 #define uop_FROUND_S(ir, dst_reg, src_reg)                       uop_gen_reg_dst_src1(UOP_FROUND_S, ir, dst_reg, src_reg)
+#define uop_FROUND_RC_S(ir, dst_reg, src_reg, rc)                uop_gen_reg_dst_src_imm(UOP_FROUND_RC_S, ir, dst_reg, src_reg, rc)
 #define uop_FTST(ir, dst_reg, src_reg)                           uop_gen_reg_dst_src1(UOP_FTST, ir, dst_reg, src_reg)
 
 #if defined __ARM_EABI__ || defined _ARM_ || defined _M_ARM || defined __aarch64__ || defined _M_ARM64 || defined __loongarch_lp64
@@ -1092,7 +1214,7 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
   would on the exit path only (codegen_exit_cycles): imm_data2 of the uop, or
   codegen_exit_on_one after a helper. The path that goes on leaves the cycles
   to the next flush.*/
-#if defined __aarch64__ || defined _M_ARM64
+#if defined __aarch64__ || defined _M_ARM64 || defined __loongarch_lp64
 #define uop_FP_ENTER_NOWAIT(ir)                             \
     do {                                                    \
         if (!codegen_fpu_entered) {                         \
@@ -1157,16 +1279,19 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
         codegen_fpu_entered = 1;                            \
         codegen_mmx_entered = 0;                            \
     } while (0)
+/*The softfloat FPU's entry is the interpreter's (MMX_ENTER): UOP_MMX_ENTER
+  sets the double-based FPU's tags and TOP, not fpu_state's*/
 #define uop_MMX_ENTER(ir)                                                    \
     do {                                                                     \
         if (!codegen_mmx_entered) {                                          \
             if (fpu_softfloat) {                                             \
                 uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);                \
-                uop_CALL_FUNC_RESULT(ir, IREG_temp0, codegen_mmx_fpu_pending); \
+                uop_CALL_FUNC_RESULT(ir, IREG_temp0, codegen_mmx_enter);     \
                 codegen_exit_on_one(ir, IREG_temp0);                         \
-            } else                                                           \
+            } else {                                                         \
                 codegen_fp_pending_check(ir);                                \
-            uop_gen_imm2(UOP_MMX_ENTER, ir, cpu_state.oldpc, codegen_exit_cycles(EXIT_FAULT_HELD)); \
+                uop_gen_imm2(UOP_MMX_ENTER, ir, cpu_state.oldpc, codegen_exit_cycles(EXIT_FAULT_HELD)); \
+            }                                                                \
         }                                                                    \
         codegen_mmx_entered = 1;                                             \
         codegen_fpu_entered = 0;                                             \
@@ -1196,14 +1321,18 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
 #define uop_MOV(ir, dst_reg, src_reg)                                    uop_gen_reg_dst_src1(UOP_MOV, ir, dst_reg, src_reg)
 #define uop_MOV_IMM(ir, reg, imm)                                        uop_gen_reg_dst_imm(UOP_MOV_IMM, ir, reg, imm)
 #define uop_MOV_PTR(ir, reg, p)                                          uop_gen_reg_dst_pointer(UOP_MOV_PTR, ir, reg, p)
+#define uop_LOAD_PTR_IDX(ir, dst_reg, p, idx_reg, size)          uop_gen_reg_dst_src1_imm_pointer(UOP_LOAD_PTR_IDX, ir, dst_reg, idx_reg, size, p)
+#define uop_STORE_PTR_IDX(ir, p, idx_reg, src_reg, size)         uop_gen_reg_src2_imm_pointer(UOP_STORE_PTR_IDX, ir, idx_reg, src_reg, size, p)
+#define uop_SWAP_PTR_IDX16(ir, p, idx_a, idx_b)                  uop_gen_reg_src2_pointer(UOP_SWAP_PTR_IDX16, ir, idx_a, idx_b, p)
+#define uop_STORE_PTR_REG(ir, p, src_reg, size)                  uop_gen_reg_src_pointer_imm(UOP_STORE_PTR_REG, ir, src_reg, p, size)
 #define uop_MOV_REG_PTR(ir, reg, p)                                      uop_gen_reg_dst_pointer(UOP_MOV_REG_PTR, ir, reg, p)
 #define uop_MOVZX_REG_PTR_8(ir, reg, p)                                  uop_gen_reg_dst_pointer(UOP_MOVZX_REG_PTR_8, ir, reg, p)
 #define uop_MOVZX_REG_PTR_16(ir, reg, p)                                 uop_gen_reg_dst_pointer(UOP_MOVZX_REG_PTR_16, ir, reg, p)
 #define uop_MOVSX(ir, dst_reg, src_reg)                                  uop_gen_reg_dst_src1(UOP_MOVSX, ir, dst_reg, src_reg)
 #define uop_MOVZX(ir, dst_reg, src_reg)                                  uop_gen_reg_dst_src1(UOP_MOVZX, ir, dst_reg, src_reg)
 #define uop_MOV_DOUBLE_INT(ir, dst_reg, src_reg)                         uop_gen_reg_dst_src1(UOP_MOV_DOUBLE_INT, ir, dst_reg, src_reg)
-#define uop_MOV_INT_DOUBLE(ir, dst_reg, src_reg /*, nrc, orc*/)          uop_gen_reg_dst_src1(UOP_MOV_INT_DOUBLE, ir, dst_reg, src_reg /*, nrc, orc*/)
-#define uop_MOV_INT_DOUBLE_64(ir, dst_reg, src_reg_d, src_reg_q, tag)    uop_gen_reg_dst_src3(UOP_MOV_INT_DOUBLE_64, ir, dst_reg, src_reg_d, src_reg_q, tag)
+#define uop_MOV_INT_DOUBLE(ir, dst_reg, src_reg, rc)                     uop_gen_reg_dst_src1_imm(UOP_MOV_INT_DOUBLE, ir, dst_reg, src_reg, rc)
+#define uop_MOV_INT_DOUBLE_64(ir, dst_reg, src_reg_d, src_reg_q, tag, rc) uop_gen_reg_dst_src3_imm(UOP_MOV_INT_DOUBLE_64, ir, dst_reg, src_reg_d, src_reg_q, tag, rc)
 
 #define uop_NOP_BARRIER(ir)                                              uop_gen(UOP_NOP_BARRIER, ir)
 
@@ -1227,7 +1356,6 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
 #define uop_PCMPGTD(ir, dst_reg, src_reg_a, src_reg_b)                   uop_gen_reg_dst_src2(UOP_PCMPGTD, ir, dst_reg, src_reg_a, src_reg_b)
 
 #define uop_PF2ID(ir, dst_reg, src_reg)                                  uop_gen_reg_dst_src1(UOP_PF2ID, ir, dst_reg, src_reg)
-#define uop_PF2IW(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PF2IW, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_PFADD(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PFADD, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_PFCMPEQ(ir, dst_reg, src_reg_a, src_reg_b)                   uop_gen_reg_dst_src2(UOP_PFCMPEQ, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_PFCMPGE(ir, dst_reg, src_reg_a, src_reg_b)                   uop_gen_reg_dst_src2(UOP_PFCMPGE, ir, dst_reg, src_reg_a, src_reg_b)
@@ -1245,7 +1373,6 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
 #define uop_PAVGUSB(ir, dst_reg, src_reg_a, src_reg_b)                   uop_gen_reg_dst_src2(UOP_PAVGUSB, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_PFSUB(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PFSUB, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_PI2FD(ir, dst_reg, src_reg)                                  uop_gen_reg_dst_src1(UOP_PI2FD, ir, dst_reg, src_reg)
-#define uop_PI2FW(ir, dst_reg, src_reg)                                  uop_gen_reg_dst_src1(UOP_PI2FW, ir, dst_reg, src_reg)
 
 #define uop_PMADDWD(ir, dst_reg, src_reg_a, src_reg_b)                   uop_gen_reg_dst_src2(UOP_PMADDWD, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_PMULHW(ir, dst_reg, src_reg_a, src_reg_b)                    uop_gen_reg_dst_src2(UOP_PMULHW, ir, dst_reg, src_reg_a, src_reg_b)
@@ -1283,6 +1410,26 @@ extern void codegen_fpu_record_pointers(ir_data_t *ir);
 #define uop_TEST_JS_DEST(ir, src_reg)                                    uop_gen_reg_src1(UOP_TEST_JS_DEST, ir, src_reg)
 #define uop_CMP_SET(ir, dst_reg, src_reg_a, src_reg_b, cc)               uop_gen_reg_dst_src2_imm(UOP_CMP_SET, ir, dst_reg, src_reg_a, src_reg_b, cc)
 #define uop_TEST_SET(ir, dst_reg, src_reg, cc)                           uop_gen_reg_dst_src1_imm(UOP_TEST_SET, ir, dst_reg, src_reg, cc)
+#define uop_FLAGS_REBUILD_LBT_1(ir, dst_reg, src_a, imm)                 uop_gen_reg_dst_src1_imm(UOP_FLAGS_REBUILD_LBT, ir, dst_reg, src_a, imm)
+#define uop_FLAGS_REBUILD_LBT_2(ir, dst_reg, src_a, src_b, imm)          uop_gen_reg_dst_src2_imm(UOP_FLAGS_REBUILD_LBT, ir, dst_reg, src_a, src_b, imm)
+#define uop_FLAGS_REBUILD_LBT_3(ir, dst_reg, src_a, src_b, src_c, imm)   uop_gen_reg_dst_src3_imm(UOP_FLAGS_REBUILD_LBT, ir, dst_reg, src_a, src_b, src_c, imm)
+#define uop_SELECT(ir, dst_reg, src_reg_a, src_reg_b, src_reg_c)         uop_gen_reg_dst_src3(UOP_SELECT, ir, dst_reg, src_reg_a, src_reg_b, src_reg_c)
+#define uop_UDIV(ir, dst_reg, lo_reg, hi_reg, den_reg, size)             uop_gen_reg_dst_src3_imm(UOP_UDIV, ir, dst_reg, lo_reg, hi_reg, den_reg, size)
+#define uop_SDIV(ir, dst_reg, lo_reg, hi_reg, den_reg, size)             uop_gen_reg_dst_src3_imm(UOP_SDIV, ir, dst_reg, lo_reg, hi_reg, den_reg, size)
+#define uop_SDIV_FITS(ir, dst_reg, lo_reg, hi_reg, den_reg, size)        uop_gen_reg_dst_src3_imm(UOP_SDIV_FITS, ir, dst_reg, lo_reg, hi_reg, den_reg, size)
+#define uop_F80_FITS(ir, dst_reg, mant_reg, exp_reg)                     uop_gen_reg_dst_src2(UOP_F80_FITS, ir, dst_reg, mant_reg, exp_reg)
+#define uop_F80_TO_DOUBLE(ir, dst_reg, mant_reg, exp_reg)                uop_gen_reg_dst_src2(UOP_F80_TO_DOUBLE, ir, dst_reg, mant_reg, exp_reg)
+#define uop_DOUBLE_NORMAL(ir, dst_reg, src_reg)                          uop_gen_reg_dst_src1(UOP_DOUBLE_NORMAL, ir, dst_reg, src_reg)
+#define uop_F80_MANT(ir, dst_reg, src_reg)                               uop_gen_reg_dst_src1(UOP_F80_MANT, ir, dst_reg, src_reg)
+#define uop_F80_EXP(ir, dst_reg, src_reg)                                uop_gen_reg_dst_src1(UOP_F80_EXP, ir, dst_reg, src_reg)
+#define uop_PSLLW(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PSLLW, ir, dst_reg, src_reg_a, src_reg_b)
+#define uop_PSLLD(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PSLLD, ir, dst_reg, src_reg_a, src_reg_b)
+#define uop_PSLLQ(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PSLLQ, ir, dst_reg, src_reg_a, src_reg_b)
+#define uop_PSRAW(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PSRAW, ir, dst_reg, src_reg_a, src_reg_b)
+#define uop_PSRAD(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PSRAD, ir, dst_reg, src_reg_a, src_reg_b)
+#define uop_PSRLW(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PSRLW, ir, dst_reg, src_reg_a, src_reg_b)
+#define uop_PSRLD(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PSRLD, ir, dst_reg, src_reg_a, src_reg_b)
+#define uop_PSRLQ(ir, dst_reg, src_reg_a, src_reg_b)                     uop_gen_reg_dst_src2(UOP_PSRLQ, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_BSWAP(ir, dst_reg, src_reg)                                  uop_gen_reg_dst_src1(UOP_BSWAP, ir, dst_reg, src_reg)
 #define uop_IMUL(ir, dst_reg, src_reg_a, src_reg_b)                      uop_gen_reg_dst_src2(UOP_IMUL, ir, dst_reg, src_reg_a, src_reg_b)
 #define uop_IMUL_OV(ir, dst_reg, src_reg_a, src_reg_b)                   uop_gen_reg_dst_src2(UOP_IMUL_OV, ir, dst_reg, src_reg_a, src_reg_b)

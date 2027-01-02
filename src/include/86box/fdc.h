@@ -73,6 +73,7 @@
 #define FDC_FLAG_PNP                  0x80000000ULL /* FDC is PnP */
 #define FDC_FLAG_W83977              0x100000000ULL /* FDC is PnP */
 #define FDC_FLAG_DSR_RATE            0x200000000ULL /* Data rate is selected through the DSR */
+#define FDC_FLAG_RESULT_CLEARS_INT   0x400000000ULL /* Reading a result takes INT down */
 
 typedef struct sector_id_fields_t {
     uint8_t c;
@@ -233,6 +234,7 @@ typedef struct fdc_t {
     pc_timer_t ready_poll_timer;
 
     void *fdd[4];
+    void *no_drives; /* Own drives when the drive table was full, else NULL. */
 
     const fdc_host_t *host;
     void             *host_priv;

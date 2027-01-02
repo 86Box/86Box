@@ -1829,12 +1829,12 @@ ega_standalone_init(const device_t *info)
         default:
         case EGA_IBM:
             rom_init(&ega->bios_rom, BIOS_IBM_PATH,
-                     0xc0000, 0x8000, 0x7fff, 0, MEM_MAPPING_EXTERNAL);
+                     0xc0000, 0x4000, 0x3fff, 0, MEM_MAPPING_EXTERNAL);
             break;
         case EGA_COMPAQ:
             ega->ctl_mode = 0x21;
             rom_init(&ega->bios_rom, BIOS_CPQ_PATH,
-                     0xc0000, 0x8000, 0x7fff, 0, MEM_MAPPING_EXTERNAL);
+                     0xc0000, 0x4000, 0x3fff, 0, MEM_MAPPING_EXTERNAL);
             break;
         case EGA_SUPEREGA:
             rom_init(&ega->bios_rom, BIOS_SEGA_PATH,
@@ -1847,7 +1847,7 @@ ega_standalone_init(const device_t *info)
             break;
         case EGA_ISKRA:
             rom_init_interleaved(&ega->bios_rom, BIOS_ISKRA_PATH,
-                                 0xc0000, 0x8000, 0x7fff, 0, MEM_MAPPING_EXTERNAL);
+                                 0xc0000, 0x4000, 0x3fff, 0, MEM_MAPPING_EXTERNAL);
             break;
         case EGA_TSENG:
             rom_init(&ega->bios_rom, BIOS_TSENG_PATH,

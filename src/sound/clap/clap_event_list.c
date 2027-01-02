@@ -116,7 +116,8 @@ ensure_event_offsets(clap_event_list_t *el)
 void
 clap_event_list_add_midi(clap_event_list_t *el,
                          const uint8_t *msg, int msg_len,
-                         uint32_t sample_offset)
+                         uint32_t sample_offset,
+                         uint16_t port_index)
 {
     clap_event_midi_t ev;
     memset(&ev, 0, sizeof(ev));
@@ -126,7 +127,7 @@ clap_event_list_add_midi(clap_event_list_t *el,
     ev.header.time     = sample_offset;
     ev.header.flags    = 0;
     ev.header.size     = sizeof(ev);
-    ev.port_index      = 0;
+    ev.port_index      = port_index;
     ev.data[0]         = msg[0];
     ev.data[1]         = (msg_len >= 2) ? msg[1] : 0;
     ev.data[2]         = (msg_len >= 3) ? msg[2] : 0;
@@ -142,7 +143,8 @@ clap_event_list_add_midi(clap_event_list_t *el,
 void
 clap_event_list_add_sysex(clap_event_list_t *el,
                           const uint8_t *data, uint32_t len,
-                          uint32_t sample_offset)
+                          uint32_t sample_offset,
+                          uint16_t port_index)
 {
     clap_event_midi_sysex_t ev;
     memset(&ev, 0, sizeof(ev));
@@ -152,7 +154,7 @@ clap_event_list_add_sysex(clap_event_list_t *el,
     ev.header.time     = sample_offset;
     ev.header.flags    = 0;
     ev.header.size     = sizeof(ev);
-    ev.port_index      = 0;
+    ev.port_index      = port_index;
 
     /* Append sysex payload into the sysex_data pool */
     if (el->sysex_data_size + len > el->sysex_data_cap) {

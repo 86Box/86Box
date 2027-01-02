@@ -260,7 +260,8 @@ pic_slave_on(pic_t *dev, int channel)
 {
     pic_log("pic_slave_on(%i): %i, %02X, %02X\n", channel, pic_cascade_mode(dev), dev->icw4 & 0x0c, dev->icw3 & (1 << channel));
 
-    return pic_cascade_mode(dev) && (dev->is_master || ((dev->icw4 & 0x0c) == 0x0c)) && (dev->icw3 & (1 << channel));
+    return (channel >= 0) && (channel < 8) && (dev->slaves[channel] != NULL) &&
+           pic_cascade_mode(dev) && (dev->is_master || ((dev->icw4 & 0x0c) == 0x0c)) && (dev->icw3 & (1 << channel));
 }
 
 static __inline int
@@ -377,6 +378,13 @@ pic_update_pending_at(void)
                 pic.irr &= ~(1 << slave->master_irq);
         }
 
+        /* A master that has not been programmed since the reset doesn't
+           hold a timer tick that came in meanwhile: the PIT runs across a
+           soft reset, and the tick would reach the BIOS before it has set
+           the controllers up. */
+        if (pic.icw1 == 0x00)
+            pic.irr &= ~0x01;
+
         pic.int_pending = (find_best_interrupt(&pic) != -1);
         pic_intr_report();
     }
@@ -429,10 +437,11 @@ pic_reset(void)
 {
     int is_at     = IS_AT(machine);
     int is_zenith = !!machine_has_flags_64(machine, MACHINE_ZENITH);
-    is_at         = is_at || (machines[machine].init == machine_xt_xi8088_init);
+    is_at         = is_at || (machines[machine].init == machine_xt_xi8088_init) ||
+                    (machines[machine].init == machine_at_tandy_vis_init); /* no slots, so no AT bus flag */
     const int     is_pc98     = machine_has_bus(machine, MACHINE_BUS_CBUS);
     const int     is_dual     = is_at || is_pc98;
-    const uint8_t board_flags    = pic.flags & PIC_IBM5140;
+    const uint8_t board_flags    = pic.flags & (PIC_IBM5140 | PIC_KEEP_MASKED_EDGE);
     void (*out_cb)(void *, int)  = pic.out_cb;
     void (*out_cb2)(void *, int) = pic2.out_cb;
     void *out_priv               = pic.out_priv;
@@ -955,7 +964,7 @@ static void
 pic_reset_hard(void)
 {
     /* Full machine initialization must not inherit the previous board type. */
-    pic.flags &= ~PIC_IBM5140;
+    pic.flags &= ~(PIC_IBM5140 | PIC_KEEP_MASKED_EDGE);
     ibm5140_wake = NULL;
     pic_reset();
 
@@ -1000,15 +1009,6 @@ pic_clear_output_callback(void)
 {
     pic.out_cb = pic2.out_cb = NULL;
     pic.out_priv = pic2.out_priv = NULL;
-}
-
-uint8_t
-pic_any_pending(void)
-{
-    if (!cascade && i8018x_pcb_cascade)
-        return 0;
-
-    return pic.int_pending || (!cascade && pic2.int_pending);
 }
 
 /* In the PC-98 low I/O window, CPU A4 must be clear for either 8259.
@@ -1056,6 +1056,26 @@ pic_init(void)
     cascade = 1;
     pic_reset_hard();
     io_sethandler(0x0020, 0x0002, pic_read, NULL, NULL, pic_write, NULL, NULL, &pic);
+}
+
+/* Most 8259s follow their input: a request whose line goes inactive before INTA
+   is dropped, so an edge that came and went while its IRQ was masked is gone when
+   it is unmasked (Intel 82371FB/SB manual, 290550-001, 3.8.2: the input must stay
+   active until INTA, else a default IRQ7 results). Boards that hold such an edge
+   in the IRR set this. Only IRQ0 from the PIT looks at it for now. */
+void
+pic_set_keep_masked_edge(int keep)
+{
+    if (keep)
+        pic.flags |= PIC_KEEP_MASKED_EDGE;
+    else
+        pic.flags &= ~PIC_KEEP_MASKED_EDGE;
+}
+
+int
+pic_keeps_masked_edge(void)
+{
+    return !!(pic.flags & PIC_KEEP_MASKED_EDGE);
 }
 
 /* The Convertible implements a single-controller subset and exposes its
@@ -1229,8 +1249,16 @@ picint_lines(uint16_t num, int level, int set, uint8_t *irq_state, int to_ioapic
     if (!slaves && (pic.slaves[pic2.master_irq] == &pic2))
         slaves = 1;
 
-    if (!slaves)
+    if (!slaves) {
         max = 8;
+
+        /* With one controller, slot pin B4 - IRQ 9 on an AT - is IRQ 2. */
+        if (num & (1 << 9)) {
+            num = (num & ~(1 << 9)) | (1 << 2);
+            if (!level)
+                lines = num;
+        }
+    }
 
     if (!num) {
         pic_log("Attempting to %s null IRQ\n", set ? "raise" : "lower");
@@ -1264,8 +1292,11 @@ picint_lines(uint16_t num, int level, int set, uint8_t *irq_state, int to_ioapic
                             apic_lines |= w;
                     }
                 }
-                if (!pic_level_triggered(dev, b) ||
-                    (((!!*irq_state) != !!set) && (dev->lines[b] == (!!set))))
+                /* On an edge-triggered line, a source that does not hold it has
+                   nothing to lower: that would take back another's request. */
+                if (pic_level_triggered(dev, b) ?
+                    (((!!*irq_state) != !!set) && (dev->lines[b] == (!!set))) :
+                    (set || *irq_state))
                     lines |= w;
             }
         }
@@ -1510,8 +1541,8 @@ picinterrupt(void)
                 /* Error correction mechanism: Do a supurious IRQ 15 (spurious IRQ 7 on PIC 2). */
                 pic.slaves[pic.interrupt]->int_pending = 1;
                 pic.slaves[pic.interrupt]->interrupt = 0x07;
-            } else
-                pic.interrupt |= 0x40; /* Mark slave pending. */
+            }
+            pic.interrupt |= 0x40; /* Mark slave pending. */
         }
     } else {
         /* pic.int_pending was somehow cleared despite the fact we made it here,

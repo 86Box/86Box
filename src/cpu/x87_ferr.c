@@ -15,6 +15,7 @@
 #include <86box/86box.h>
 #include "cpu.h"
 #include <86box/pic.h>
+#include "x86_interrupt.h"
 #include "x87_sf.h"
 #include "x87.h"
 
@@ -105,6 +106,22 @@ x87_ferr_assert(void)
     picint(1 << fpu_irq);
 }
 
+/* A waiting instruction with an error pending: FERR# goes up, and the
+   processor freezes before the instruction (SDM vol. 1, D.2.1.1) until an
+   interrupt, a reset or IGNNE#. The caller has put pc back on it, so it is
+   run again until then. IRQ 13, or any interrupt, that can be taken now is
+   taken at no charge. Otherwise time passes as it does in HLT: without that,
+   nothing could end the wait. */
+void
+x87_ferr_wait(void)
+{
+    x87_ferr_assert();
+    if (!((cpu_state.flags & I_FLAG) && x86_external_interrupt_pending())) {
+        cycles -= 100;
+        cpu_block_end = 1;
+    }
+}
+
 /* ES cleared (FNCLEX, FNINIT, FNSAVE, or an environment or control word
    leaving no error): FERR# goes down, and the board's IGNNE# latch, which
    inactive FERR# clears, with it: "IGNNE# can never be active when FERR# is
@@ -178,9 +195,10 @@ x87_ferr_nowait(uint16_t op)
 }
 
 /* A softfloat store's exception, held until its write is done
-   (FPU_exception, FPU_store_done): a faulting write raises nothing */
-static uint16_t x87_ferr_store_unmasked;
-static int      x87_ferr_store_was_es;
+   (FPU_exception, FPU_store_done): a faulting write raises nothing.
+   Not static: FPU_exception clears them inline (x87_ferr_store_clear) */
+uint16_t x87_ferr_store_unmasked;
+int      x87_ferr_store_was_es;
 
 void
 x87_ferr_store_hold(int was_es, uint16_t unmasked)
@@ -195,6 +213,14 @@ x87_ferr_store_done(void)
     if (x87_ferr_store_unmasked)
         x87_ferr_raised(x87_ferr_store_was_es, x87_ferr_store_unmasked, x87_op);
     x87_ferr_store_unmasked = 0;
+}
+
+/* Whether x87_ferr_store_done has anything to do: for the recompiler's
+   compiled stores, which call it only then (codegen_ops_fpu_sf.c) */
+int
+x87_ferr_store_held(void)
+{
+    return x87_ferr_store_unmasked != 0;
 }
 
 /* The legacy FPU's ES and B as the flags its control word leaves unmasked
@@ -226,6 +252,7 @@ x87_sf_status_es(int was_es, uint16_t op)
 
     if (unmasked) {
         fpu_state.swd |= (FPU_SW_Summary | FPU_SW_Backward);
+        sf_jit_guard = 1;
         x87_ferr_raised(was_es, unmasked, op);
     } else {
         fpu_state.swd &= ~(FPU_SW_Summary | FPU_SW_Backward);

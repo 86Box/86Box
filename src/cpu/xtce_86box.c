@@ -755,8 +755,19 @@ xtce_reset(UNUSED(int hard))
         io_extra = machines[machine].cpu_io_cycles - 5;
     else if (!machines[machine].cpu_io_cycles &&
              ((strcmp(machine_get_internal_name(), "ibmps2_m25") == 0) ||
-              (strcmp(machine_get_internal_name(), "ibmps2_m30") == 0)))
+              (strcmp(machine_get_internal_name(), "ibmps2_m30") == 0) ||
+              (strcmp(machine_get_internal_name(), "m240") == 0)))
         io_extra = 3;
+    else if ((strcmp(machine_get_internal_name(), "m19") == 0) && (cpu_s->rspeed >= 7159092))
+        /* Keeps the PIT test of the BIOS from falling into step with the PIT. */
+        io_extra = 4;
+    else if (!machines[machine].cpu_io_cycles && (machines[machine].flags & MACHINE_TURBO_XT_IO)) {
+        /* Turbo XT I/O wait states above 4.77 MHz: 4 at 7.16 MHz, 6 at 9.54 MHz. */
+        if (cpu_s->rspeed >= 9545456)
+            io_extra = 5;
+        else if (cpu_s->rspeed >= 7159092)
+            io_extra = 3;
+    }
 
     dma_state        = D_IDLE;
     dma_req          = false;

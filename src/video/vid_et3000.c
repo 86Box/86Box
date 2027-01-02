@@ -465,8 +465,8 @@ et3000_recalctimings(svga_t *svga)
         case 0:
         case 1:
             break;
-        case 3:
-            svga->clock = (cpuclock * (double) (1ULL << 32)) / 40000000.0;
+        case 2: /* 1024x768 interlaced */
+            svga->clock = (cpuclock * (double) (1ULL << 32)) / 44900000.0;
             break;
         case 5:
             svga->clock = (cpuclock * (double) (1ULL << 32)) / 65000000.0;
@@ -475,6 +475,10 @@ et3000_recalctimings(svga_t *svga)
             svga->clock = (cpuclock * (double) (1ULL << 32)) / 36000000.0;
             break;
     }
+
+    /* A character clock is 16 dots here. */
+    if ((svga->attrregs[0x16] & 0x10) && !(svga->gdcreg[5] & 0x60))
+        svga->clock *= 2.0;
 
     if (svga->render == svga_render_4bpp_highres)
         svga->render = svga_render_4bpp_tseng_highres;

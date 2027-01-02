@@ -165,17 +165,15 @@ uint8_t
 SettingsBusTracking::next_free_ide_channel()
 {
     bus_owner_t owners[IDE_BUS_MAX];
-    const int   channels = Harddrives::idePlan(owners) * 2;
+    const int   owned    = Harddrives::idePlan(owners);
+    const int   channels = owned * 2;
 
-    for (int pass = 0; pass < 2; pass++) {
-        for (int i = 0; i < channels; i++) {
-            const int      element = ((i << 3) >> 6);
-            const uint64_t mask    = 0xffULL << ((uint64_t) ((i << 3) & 0x3f));
-            const bool     owned   = owners[i >> 1].onboard || (owners[i >> 1].device != nullptr);
+    for (int i = 0; i < channels; i++) {
+        const int      element = ((i << 3) >> 6);
+        const uint64_t mask    = 0xffULL << ((uint64_t) ((i << 3) & 0x3f));
 
-            if (((pass == 1) || owned) && !(ide_tracking[element] & mask))
-                return (uint8_t) i;
-        }
+        if (ide_channel_usable(owners, owned, i) && !(ide_tracking[element] & mask))
+            return (uint8_t) i;
     }
 
     return CHANNEL_NONE;

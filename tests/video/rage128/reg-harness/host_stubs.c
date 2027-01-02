@@ -921,7 +921,28 @@ video_force_resize_get_monitor(monitor_t *monitor)
 void
 svga_out(uint16_t addr, uint8_t val, void *priv)
 {
-    (void) addr; (void) val; (void) priv;
+    svga_t *svga = (svga_t *) priv;
+
+    /* Port 3C0 takes the attribute index and the data in turn, as in the
+       core. No other port is modeled here. */
+    if (addr != 0x3c0)
+        return;
+    if (!svga->attrff) {
+        svga->attraddr            = val & 0x1f;
+        svga->attr_palette_enable = val & 0x20;
+    } else {
+        const uint8_t old = svga->attrregs[svga->attraddr];
+
+        svga->attrregs[svga->attraddr] = val;
+        /* As in the core: every ATTR11 write loads the border color,
+           whatever the mode, and only a changed value recalculates. */
+        if (svga->attraddr == 0x11) {
+            svga->overscan_color = svga->pallook[val];
+            if (old != val)
+                svga_recalctimings(svga);
+        }
+    }
+    svga->attrff ^= 1;
 }
 
 uint8_t
@@ -942,6 +963,32 @@ svga_set_ramdac_type(svga_t *svga, int type)
 {
     (void) svga; (void) type;
     harness_svga_call(&harness_svga_ramdac_calls);
+}
+
+/* As in the core. */
+void
+svga_vert_int_crtc_write(svga_t *svga)
+{
+    if (!svga->vert_int_update)
+        return;
+
+    if (!(svga->crtc[0x11] & 0x10))
+        svga->vert_int = 0;
+
+    svga->vert_int_update(svga);
+}
+
+int
+svga_vert_int_active(const svga_t *svga)
+{
+    return svga->vert_int && !(svga->crtc[0x11] & 0x20);
+}
+
+uint8_t
+svga_vga_bits(const svga_t *svga, uint16_t addr)
+{
+    (void) svga; (void) addr;
+    return 0xff;
 }
 
 /* Banked A0000 access: raw vram bytes only (no plane logic). */

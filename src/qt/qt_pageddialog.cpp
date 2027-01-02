@@ -20,6 +20,7 @@
 
 #include <QAbstractListModel>
 #include <QApplication>
+#include <QComboBox>
 #include <QFontMetrics>
 #include <QIcon>
 #include <QLayout>
@@ -201,12 +202,38 @@ PagedDialog::aboutToShowPage(int, int)
     return {};
 }
 
+/* Hidden pages do not report a change of size, and a combo box takes the
+   width of its items only when first shown. Bring all of it up to date, from
+   the innermost widgets out. */
+void
+PagedDialog::updatePageSizes()
+{
+    for (auto *box : ui->stackedWidget->findChildren<QComboBox *>()) {
+        if (box->sizeAdjustPolicy() == QComboBox::AdjustToContentsOnFirstShow) {
+            box->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+            box->setSizeAdjustPolicy(QComboBox::AdjustToContentsOnFirstShow);
+        }
+    }
+
+    const auto widgets = findChildren<QWidget *>();
+    for (auto it = widgets.crbegin(); it != widgets.crend(); ++it) {
+        if ((*it)->layout() != nullptr) {
+            (*it)->layout()->invalidate();
+            (*it)->layout()->activate();
+        }
+        (*it)->updateGeometry();
+    }
+    layout()->invalidate();
+    layout()->activate();
+}
+
 /* Take the initial size on the first show, when the pages are in place,
    using the stack's sizing policy and the text of the language in use. */
 void
 PagedDialog::showEvent(QShowEvent *event)
 {
     if (!sized) {
+        updatePageSizes();
         sized = true;
         growToFitPages(defaultSize);
     }

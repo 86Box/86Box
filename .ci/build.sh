@@ -183,6 +183,19 @@ mac_signidentity() {
 	echo [!] $err, falling back to ad-hoc signing >&2
 	echo "-s -"
 }
+mac_sign() {
+	# Every binary in the bundle is timestamped by a separate request to Apple's server,
+	# and losing any of them fails the whole signing process, so retry if that happens.
+	local sign_identity=$(mac_signidentity)
+	local retry
+	for retry in 0 5 10 20 40
+	do
+		[ $retry -ne 0 ] && echo [!] App bundle signing failed, retrying in $retry seconds
+		sleep $retry
+		arch -"$(uname -m)" codesign --force --deep $sign_identity -o runtime --entitlements src/mac/entitlements.plist --timestamp "$1" && return 0
+	done
+	return 1
+}
 mac_notarize() {
 	is_mac || return 0
 	if keychain_name=$(mac_keychain)
@@ -599,7 +612,7 @@ then
 		mv "archive_tmp_universal/$merge_src.app" "$app_bundle_name"
 
 		# Sign final app bundle.
-		if ! arch -"$(uname -m)" codesign --force --deep $(mac_signidentity) -o runtime --entitlements src/mac/entitlements.plist --timestamp "$app_bundle_name" ||
+		if ! mac_sign "$app_bundle_name" ||
 		   ! codesign --verify --deep --strict --verbose=2 "$app_bundle_name"
 		then
 			echo [!] App bundle signing or verification failed
@@ -994,9 +1007,11 @@ then
 	fi
 fi
 
-# Build mdsx library.
+# Build mdsx from the official repository, including on forks.
+mdsx_repo="https://github.com/86Box/mdsx.git"
 prefix="$cache_dir/mdsx"
-if [ -e "$prefix/src/Makefile" ]
+if [ -e "$prefix/src/Makefile" ] &&
+   [ "$(git -C "$prefix" config --local --get remote.origin.url 2>/dev/null)" = "$mdsx_repo" ]
 then
 	if ! check_buildtag mdsx
 	then
@@ -1014,7 +1029,7 @@ else
 	for retry in 0 5 10 20 40
 	do
 		sleep $retry
-		git clone --depth 1 "$(dirname "$git_repo")/mdsx.git" "$prefix" && break
+		git clone --depth 1 "$mdsx_repo" "$prefix" && break
 	done
 fi
 [ "$cmake_build_type" = "Debug" ] && debug_args=DEBUG=y || debug_args=
@@ -1120,7 +1135,7 @@ then
 		done
 
 		# Sign app bundle, unless we're in an universal build.
-		[ $skip_archive -eq 0 ] && codesign --force --deep $(mac_signidentity) -o runtime --entitlements src/mac/entitlements.plist --timestamp "archive_tmp/"*".app"
+		[ $skip_archive -eq 0 ] && mac_sign "archive_tmp/"*".app"
 	elif [ "$BUILD_TAG" = "precondition" ]
 	then
 		# Continue with no app bundle on a dry build.

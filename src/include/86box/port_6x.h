@@ -29,5 +29,6 @@ extern const device_t port_6x_device;
 extern const device_t port_6x_xi8088_device;
 extern const device_t port_6x_ps2_device;
 extern const device_t port_6x_olivetti_device;
+extern const device_t port_6x_compaq_device;
 
 #endif /*EMU_PORT_6X_H*/

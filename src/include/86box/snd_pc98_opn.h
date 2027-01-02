@@ -69,6 +69,9 @@ void pc98_opn_set_output_enabled(pc98_opn_t *chip, int enabled);
 void pc98_opn_set_output_gain(pc98_opn_t *chip, int32_t gain);
 /* Scale the SSG against the FM, from now on (YM2608-family chips only). */
 void pc98_opn_set_ssg_gain(pc98_opn_t *chip, int32_t gain);
+/* Replace the SSG's amplitude at each of its 32 levels (volume v is level
+ * 2v + 1), from now on (YM2608 only). The table must outlive the chip. */
+void pc98_opn_set_ssg_levels(pc98_opn_t *chip, const int16_t *levels);
 int  pc98_opn_set_adpcm_ram(pc98_opn_t *chip, int enabled);
 
 /* Add `frames` stereo frames at the host rate into buf, which is interleaved. */

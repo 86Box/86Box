@@ -15,6 +15,7 @@
  */
 #include <stdint.h>
 #include <string.h>
+#include <86box/char_lcd.h>
 #include <86box/midi_lcd.h>
 #include "midi_lcd_mt32_font.h"
 
@@ -152,16 +153,20 @@ lcd_glyph(unsigned char c)
     return midi_lcd_mt32_font[c - 0x20];
 }
 
+/* The glass shows through the unlit dots. */
 static void
-lcd_draw_dot(uint32_t *buf, int stride, int x0, int y0, int lit)
+lcd_draw_unlit(uint32_t *buf, int stride)
 {
-    for (int y = y0; y < y0 + LCD_DOT_SIZE; y++) {
-        uint32_t *p = &buf[y * stride + x0];
+    for (int y = 0; y < LCD_TEXT_H; y++) {
+        uint32_t *p = &buf[(LCD_TEXT_Y + y) * stride + LCD_TEXT_X];
 
-        for (int x = 0; x < LCD_DOT_SIZE; x++) {
-            if (lit)
-                p[x] = 0xff000000 | LCD_LIT;
-            else
+        if ((y % LCD_DOT_PITCH) >= LCD_DOT_SIZE)
+            continue;
+
+        for (int x = 0; x < LCD_TEXT_W; x++) {
+            int cell_x = x % LCD_CELL_PITCH;
+
+            if ((cell_x < (LCD_DOT_COLS * LCD_DOT_PITCH)) && ((cell_x % LCD_DOT_PITCH) < LCD_DOT_SIZE))
                 p[x] = lcd_blend(p[x], LCD_UNLIT, LCD_UNLIT_ALPHA);
         }
     }
@@ -182,17 +187,29 @@ midi_lcd_mt32_render_glass(uint32_t *buf, int stride, int on)
                 p[x] = lcd_glass(x, y, on);
         }
     }
+
+    if (on)
+        lcd_draw_unlit(buf, stride);
 }
 
-/* Draws the dots of the text on a lit panel from midi_lcd_mt32_render_glass(). */
+/* Draws the lit dots of the text on a lit panel from midi_lcd_mt32_render_glass(). */
 void
 midi_lcd_mt32_render_text(uint32_t *buf, int stride, const char *text)
 {
+    static const char_lcd_cell_t cell = {
+        .cols     = LCD_DOT_COLS,
+        .rows     = LCD_DOT_ROWS,
+        .dot_w    = LCD_DOT_SIZE,
+        .dot_h    = LCD_DOT_SIZE,
+        .pitch_x  = LCD_DOT_PITCH,
+        .pitch_y  = LCD_DOT_PITCH,
+        .lit_only = 1,
+        .lit      = 0xff000000 | LCD_LIT
+    };
     int ended = (text == NULL);
 
     for (int i = 0; i < LCD_CHARS; i++) {
-        const uint8_t *glyph;
-        unsigned char  c = ' ';
+        unsigned char c = ' ';
 
         if (!ended) {
             c = (unsigned char) text[i];
@@ -201,16 +218,7 @@ midi_lcd_mt32_render_text(uint32_t *buf, int stride, const char *text)
                 c     = ' ';
             }
         }
-        glyph = lcd_glyph(c);
 
-        for (int row = 0; row < LCD_DOT_ROWS; row++) {
-            for (int col = 0; col < LCD_DOT_COLS; col++) {
-                int lit = (glyph[row] >> (LCD_DOT_COLS - 1 - col)) & 1;
-
-                lcd_draw_dot(buf, stride,
-                             LCD_TEXT_X + i * LCD_CELL_PITCH + col * LCD_DOT_PITCH,
-                             LCD_TEXT_Y + row * LCD_DOT_PITCH, lit);
-            }
-        }
+        char_lcd_draw(buf, stride, LCD_TEXT_X + i * LCD_CELL_PITCH, LCD_TEXT_Y, lcd_glyph(c), &cell);
     }
 }

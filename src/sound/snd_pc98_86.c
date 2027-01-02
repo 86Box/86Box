@@ -87,8 +87,8 @@ static const char *const pc98_86_rom_adpcm[] = {
  * The boards differ by up to 0.3 dB through step 8 and 2.7 dB at
  * step E. Select 101 (the PCM) and select 000 (the whole OPNA output: FM,
  * SSG, rhythm and ADPCM-B) follow the same law. Bit 4 is ignored, and the
- * other selects change nothing on this board. (MiSTer_PC9821
- * docs/probes, PCMVOL, PCMVOL2, PCMVOL3 and ADPCMB2.)
+ * other selects change neither of them. (MiSTer_PC9821 docs/probes, PCMVOL,
+ * PCMVOL2, PCMVOL3 and ADPCMB2.)
  */
 static const int32_t pc98_86_atten_gain[16] = {
     32768, 29499, 25837, 21900, 17842, 14017, 10700, 7936,
@@ -96,20 +96,37 @@ static const int32_t pc98_86_atten_gain[16] = {
 };
 
 /*
- * The board's analog summing, against the FM: a TL-0 sine against SSG
- * channel A at level 15 is -8.79 dB (RMS against RMS), and the PCM's
- * full-scale sine at step 0 is +15.31 dB (amplitudes). In 86Box's default
- * YM2608 mix these are -12.53 and +18.09 dB, so the SSG is raised by
- * 3.74 dB and the PCM lowered by 2.78 dB. The rhythm (-5.76 against
- * -5.88 dB) and ADPCM-B (+5.92 against +5.76 dB) are summed inside the
- * chip and already agree. (MiSTer_PC9821 docs/probes, SNDTEST-balance,
- * PCMVOL3 and ADPCMB2.)
+ * The board's analog summing, against the FM. The fundamental of SSG channel
+ * A at volume 15 is -10.08 dB against a TL-0 sine, on Spaztron64's 1995
+ * PC-9801-86 (Valley Bell's OPN-Measurement v2). The PCM's full-scale sine
+ * at step 0 is +15.31 dB (amplitudes). In 86Box's default YM2608 mix these
+ * are -13.44 and +18.09 dB, so the SSG is raised by 3.36 dB and the PCM
+ * lowered by 2.78 dB. The rhythm (-5.76 against -5.88 dB) and ADPCM-B
+ * (+5.92 against +5.76 dB) are summed inside the chip and already agree.
+ * (MiSTer_PC9821 docs/probes, SNDTEST-balance, PCMVOL3 and ADPCMB2.)
  */
-#define PC98_86_SSG_GAIN 50402
+#define PC98_86_SSG_GAIN 48257
 #define PC98_86_PCM_GAIN 23798
+
+/*
+ * The SSG's amplitude at each envelope level; volume v plays at level 2v + 1.
+ * Volumes 15 to 1 are the mean of two recordings of the same board, in dB:
+ *   0.00 -2.54 -5.73 -8.26 -11.36 -13.88 -17.03 -19.57
+ *   -22.73 -25.11 -28.42 -31.31 -34.51 -37.46 -43.05
+ * The recordings do not play the levels between, so those are placed between
+ * their neighbours as MiSTer_PC9821's envelope probes have them (docs/probes,
+ * XAUTO*-AUDENV-ssgsteps). Level 1 is silent there.
+ */
+static const int16_t pc98_86_ssg_levels[32] = {
+        0,     0,    71,   115,   165,   220,   265,   308,
+      369,   446,   533,   622,   755,   909,  1053,  1196,
+     1423,  1721,  2011,  2306,  2758,  3314,  3878,  4432,
+     5256,  6326,  7396,  8467, 10132, 12223, 14305, 16382
+};
 
 /* A466h selects, bits 7-5. */
 #define PC98_86_SEL_OPNA 0u
+#define PC98_86_SEL_LINE 2u /* line-in to line-out */
 #define PC98_86_SEL_PCM  5u
 
 /* PCM control register, A468h. */
@@ -131,6 +148,7 @@ typedef struct pc98_86_t {
     rom_t      *bios;
     int         has_rom;
     int         enabled;
+    int         cd_line_in; /* the CD drive is cabled to the line-in */
 
     uint8_t *adpcm_rom;
 
@@ -256,6 +274,18 @@ pc98_86_pcm_update(pc98_86_t *dev, uint32_t position)
         dev->pcm_buffer[dev->pcm_buffer_pos * 2]     = left;
         dev->pcm_buffer[dev->pcm_buffer_pos * 2 + 1] = right;
     }
+}
+
+/* With the CD drive's headphone output cabled to the line-in, the line-in
+ * volume sets the CD audio's level. The mixer's CD audio slider still works
+ * on top of this, and does the job of the volume knob on the drive. */
+static void
+pc98_86_filter_cd_audio(UNUSED(int channel), double *buffer, void *priv)
+{
+    const pc98_86_t *dev = (const pc98_86_t *) priv;
+
+    /* TODO: Replace with the line-in's own curve; this one is the PCM's. */
+    *buffer *= (double) pc98_86_atten_gain[dev->atten[PC98_86_SEL_LINE]] / PC98_OPN_GAIN_UNITY;
 }
 
 static uint8_t
@@ -517,12 +547,23 @@ pc98_86_joystick_alias_out(uint16_t port, uint8_t val, void *priv)
     }
 }
 
+static int
+pc98_86_opna_enabled(const pc98_86_t *dev)
+{
+    /* A460h bit 1 cuts the OPNA's ports off. With its built-in sound on, the
+     * Xe10's firmware sets it by writing 73h to A460h, and a real one then
+     * reads FFh from the board's ports; that the bit is the cause is inferred.
+     * The chip runs on: FM and SSG play at the same level on a real Xe10 with
+     * the bit set. The timers and the interrupt are assumed to do the same. */
+    return dev->enabled && !(dev->id_mask & 2u);
+}
+
 static uint8_t
 pc98_86_opna_in(uint16_t port, void *priv)
 {
     pc98_86_t     *dev   = (pc98_86_t *) priv;
     uint8_t        val   = 0xFF;
-    if (!dev->enabled)
+    if (!pc98_86_opna_enabled(dev))
         return 0xffu;
     const uint32_t index = (uint32_t) ((port - dev->base) >> 1);
     if (port & 1u)
@@ -551,7 +592,7 @@ pc98_86_opna_out(uint16_t port, uint8_t val, void *priv)
 {
     pc98_86_t     *dev   = (pc98_86_t *) priv;
     const uint32_t index = (uint32_t) ((port - dev->base) >> 1);
-    if (!dev->enabled)
+    if (!pc98_86_opna_enabled(dev))
         return;
     if (port & 1u)
         return;
@@ -629,8 +670,6 @@ pc98_86_pcm_out(uint16_t port, uint8_t val, void *priv)
         case 0xa460u:
             if ((dev->id_mask ^ val) & 1u)
                 pc98_opn_set_extended(dev->opn, val & 1u);
-            if ((dev->id_mask ^ val) & 2u)
-                pc98_opn_set_output_enabled(dev->opn, !(val & 2u));
             dev->id_mask = (uint8_t) (val & 3u);
             break;
 
@@ -877,6 +916,7 @@ pc98_86_init(const device_t *info)
     sound_source_set_label(dev->src_fm, "FM");
     pc98_opn_set_clock(dev->opn, sound_source_get_pos_ptr(dev->src_fm));
     pc98_opn_set_ssg_gain(dev->opn, PC98_86_SSG_GAIN);
+    pc98_opn_set_ssg_levels(dev->opn, pc98_86_ssg_levels);
     dev->src_pcm = sound_source_add_stream(I_NORMAL, pc98_86_get_pcm_buffer, dev);
     sound_source_set_label(dev->src_pcm, "PCM");
     dev->clock_pcm = sound_source_get_pos_ptr(dev->src_pcm);
@@ -889,6 +929,10 @@ pc98_86_init(const device_t *info)
     pc98_86_load_adpcm_rom(dev);
     if (onboard)
         pc98_86_internal = dev;
+
+    dev->cd_line_in = device_get_config_int("cd_line_in");
+    if (dev->cd_line_in)
+        sound_set_cd_audio_filter(pc98_86_filter_cd_audio, dev);
 
     if (!onboard && device_get_config_int("rom")) {
         char bios_path[PC98_ROM_PATH_MAX];
@@ -950,6 +994,8 @@ pc98_86_close(void *priv)
         pc98_86_internal         = NULL;
         pc98_86_internal_enabled = 1;
     }
+    if (dev->cd_line_in)
+        sound_set_cd_audio_filter(NULL, NULL);
 
     timer_disable(&dev->dac_timer);
 
@@ -1045,6 +1091,35 @@ static const device_config_t pc98_86_config[] = {
         .selection      = { { 0 } },
         .bios           = { { 0 } }
     },
+    {
+        .name           = "cd_line_in",
+        .description    = "CD audio cabled to line-in",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+/* The A-Mates' CD drives are generally cabled to the line-in. */
+static const device_config_t pc98_86_internal_config[] = {
+    // clang-format off
+    {
+        .name           = "cd_line_in",
+        .description    = "CD audio cabled to line-in",
+        .type           = CONFIG_BINARY,
+        .default_string = NULL,
+        .default_int    = 1,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = { { 0 } }
+    },
     { .name = "", .description = "", .type = CONFIG_END }
     // clang-format on
 };
@@ -1071,5 +1146,5 @@ const device_t pc98_86_internal_device = {
     .init          = pc98_86_init,
     .close         = pc98_86_close,
     .reset         = pc98_86_reset,
-    .config        = NULL
+    .config        = pc98_86_internal_config
 };

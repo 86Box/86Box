@@ -391,7 +391,7 @@ mm67_time_set(nvr_t *nvr, struct tm *tm)
         else
             regs[dev->year] = year % 100;
 
-        if (!(dev->flags & FLAG_YEAR80)) {
+        if ((dev->century != -1) && !(dev->flags & FLAG_YEAR80)) {
             if (dev->flags & FLAG_YEARBCD)
                 regs[dev->century] = RTC_BCD((year + 1900) / 100);
             else
@@ -1190,8 +1190,9 @@ static const device_config_t mplus2_config[] = {
         .selection      = {
             { "Disabled", -1 },
             { "IRQ2",      2 },
-            { "IRQ3",      3 },
+            { "IRQ4",      4 },
             { "IRQ5",      5 },
+            { "IRQ7",      7 },
             { ""             }
         },
     },
@@ -1374,7 +1375,7 @@ enum RTC_REGS {
     RTC_MINUTE10,
     RTC_HOUR1,				/* BCD */
     RTC_HOUR10,
-    RTC_WEEKDAY,			/* BCD, 1-base */
+    RTC_WEEKDAY,			/* 0-base, 0 is Monday */
     RTC_DAY1,				/* BCD, 1-base */
     RTC_DAY10,
     RTC_MONTH1,				/* BCD, 1-base */
@@ -1396,7 +1397,7 @@ rtc_time_set(uint8_t *regs, const intclk_t *clk)
     set_nibbles(RTC_SECOND, clk->tm_sec);
     set_nibbles(RTC_MINUTE, clk->tm_min);
     set_nibbles(RTC_HOUR, clk->tm_hour);
-    regs[RTC_WEEKDAY] = (clk->tm_wday - 1);
+    regs[RTC_WEEKDAY] = ((clk->tm_wday + 6) % 7);
     set_nibbles(RTC_DAY, clk->tm_mday);
     set_nibbles(RTC_MONTH, clk->tm_mon + 1);
     set_nibbles(RTC_YEAR, (clk->tm_year % 100));
@@ -1416,7 +1417,7 @@ rtc_time_get(const uint8_t *regs, intclk_t *clk)
     clk->tm_sec = get_nibbles(RTC_SECOND);
     clk->tm_min = get_nibbles(RTC_MINUTE);
     clk->tm_hour = get_nibbles(RTC_HOUR);
-    clk->tm_wday = regs[RTC_WEEKDAY] + 1;
+    clk->tm_wday = (regs[RTC_WEEKDAY] + 1) % 7;
     clk->tm_mday = get_nibbles(RTC_DAY);
     clk->tm_mon = get_nibbles(RTC_MONTH) - 1;
     const int cent = regs[RTC_WEEKDAY | 0x30] & 0x01;

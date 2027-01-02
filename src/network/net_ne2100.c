@@ -211,14 +211,9 @@ ne2100_init(const device_t *info)
 static void
 ne2100_close(void *priv)
 {
-    ne2100_t *dev = (ne2100_t *) priv;
-
-    if (dev == NULL)
-        return;
-
-    device_close(&lance_device);
-
-    free(dev);
+    /* The LANCE is a device of its own, and is closed as one. Closing it by
+       its type here could close that of another NE2100. */
+    free(priv);
 }
 
 // clang-format off

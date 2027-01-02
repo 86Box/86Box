@@ -55,7 +55,7 @@
 //#define IAB_5170_HACK 1
 
 #ifdef ENABLE_ISAMEM_IAB_LOG
-int isamem_iab_do_log = ENABLE_ISAMEM_IAB_LOG;
+uint8_t isamem_iab_do_log = ENABLE_ISAMEM_IAB_LOG;
 
 static void
 iab_log(void *priv, const char *fmt, ...)
@@ -251,7 +251,7 @@ iab_in(uint16_t port, void *priv)
     int     hit;
     uint8_t ret = iab_io_read(&dev->core, port, &hit);
 
-    iab_log(dev->log, "IAB: in  %04X = %02X%s\n", port, ret, hit ? "" : " (not decoded)");
+    iab_log(dev->log, "[%04X:%08X] IAB: read(%04X) = %02X%s\n", CS, cpu_state.pc, port, ret, hit ? "" : " (not decoded)");
 
     return hit ? ret : 0xff;
 }
@@ -263,7 +263,7 @@ iab_out(uint16_t port, uint8_t val, void *priv)
     int    hit;
 
     iab_io_write(&dev->core, port, val, &hit);
-    iab_log(dev->log, "IAB: out %04X, %02X%s\n", port, val, hit ? "" : " (not decoded)");
+    iab_log(dev->log, "[%04X:%08X] IAB: write(%04X, %02X)%s\n", CS, cpu_state.pc, port, val, hit ? "" : " (not decoded)");
 }
 
 static void
@@ -292,15 +292,28 @@ iab_event(void *ctx, int ev)
 /* ---------------------------------------------------------------- */
 /* EEPROM persistence                                               */
 /* ---------------------------------------------------------------- */
+/* The EEPROM is only seeded from the configuration options, so the image
+   carries a signature of them: changing an option starts a fresh EEPROM,
+   while whatever SETBOARD stores is kept as long as they stay the same. */
+static uint32_t
+iab_eep_signature(const iab_t *dev)
+{
+    const iab_core_t *c = &dev->core;
+
+    return (uint32_t) c->def_iobase ^ ((uint32_t) c->def_conv << 16) ^
+           (c->def_ext_start_kb * 2654435761u) ^ (c->def_ext_end_kb * 40503u) ^ 0x49414230u;
+}
+
 static void
 iab_eep_load(iab_t *dev)
 {
     FILE *fp = nvr_fopen(dev->nvr_name, "rb");
 
     if (fp != NULL) {
-        uint8_t buf[128];
+        uint8_t buf[132];
 
-        if (fread(buf, 1, sizeof(buf), fp) == sizeof(buf)) {
+        if ((fread(buf, 1, sizeof(buf), fp) == sizeof(buf)) &&
+            ((uint32_t) (buf[128] | (buf[129] << 8) | (buf[130] << 16) | ((uint32_t) buf[131] << 24)) == iab_eep_signature(dev))) {
             for (int i = 0; i < 64; i++)
                 dev->core.eep[i] = buf[i * 2] | (buf[i * 2 + 1] << 8);
         }
@@ -312,7 +325,8 @@ static void
 iab_eep_save(iab_t *dev)
 {
     FILE   *fp;
-    uint8_t buf[128];
+    uint8_t  buf[132];
+    uint32_t sig = iab_eep_signature(dev);
 
     if (!dev->core.has_eeprom)
         return;
@@ -320,6 +334,8 @@ iab_eep_save(iab_t *dev)
         buf[i * 2]     = dev->core.eep[i] & 0xff;
         buf[i * 2 + 1] = dev->core.eep[i] >> 8;
     }
+    for (int i = 0; i < 4; i++)
+        buf[128 + i] = (uint8_t) (sig >> (i * 8));
     fp = nvr_fopen(dev->nvr_name, "wb");
     if (fp != NULL) {
         (void) fwrite(buf, 1, sizeof(buf), fp);
@@ -494,7 +510,7 @@ iab_close(void *priv)
 #define IAB_CFG_SWITCH_BASE                             \
     {                                                   \
         .name           = "base",                       \
-        .description    = "I/O address",                \
+        .description    = "I/O base",                   \
         .type           = CONFIG_HEX16,                 \
         .default_string = NULL,                         \
         .default_int    = 0x0258,                       \
@@ -516,7 +532,7 @@ iab_close(void *priv)
 #define IAB_CFG_EEPROM_BASE                             \
     {                                                   \
         .name           = "base",                       \
-        .description    = "I/O address",                \
+        .description    = "I/O base",                   \
         .type           = CONFIG_HEX16,                 \
         .default_string = NULL,                         \
         .default_int    = 0x0268,                       \
@@ -565,7 +581,7 @@ iab_close(void *priv)
 #define IAB_CFG_AT_MEMORY                                           \
     {                                                               \
         .name           = "conv_start",                             \
-        .description    = "Conventional memory",                    \
+        .description    = "Conventional Memory",                    \
         .type           = CONFIG_SELECTION,                         \
         .default_int    = 0,                                        \
         .selection      = {                                         \
@@ -576,14 +592,14 @@ iab_close(void *priv)
     },                                                              \
     {                                                               \
         .name           = "ext_start",                              \
-        .description    = "Extended memory start KB",               \
+        .description    = "Extended memory start (KB)",             \
         .type           = CONFIG_SPINNER,                           \
         .default_int    = 1024,                                     \
         .spinner        = { .min = 1024, .max = 7168, .step = 512 } \
     },                                                              \
     {                                                               \
         .name           = "ext_size",                               \
-        .description    = "Extended memory size KB",                \
+        .description    = "Extended memory size (KB)",              \
         .type           = CONFIG_SPINNER,                           \
         .default_int    = 0,                                        \
         .spinner        = { .min = 0, .max = 4096, .step = 512 }    \
@@ -609,7 +625,7 @@ iab_close(void *priv)
     },                                                    \
     {                                                     \
         .name           = "ext_start",                    \
-        .description    = "Extended memory start KB",     \
+        .description    = "Extended memory start (KB)",   \
         .type           = CONFIG_SPINNER,                 \
         .default_string = NULL,                           \
         .default_int    = 0,                              \
@@ -620,7 +636,7 @@ iab_close(void *priv)
     },                                                    \
     {                                                     \
         .name           = "ext_size",                     \
-        .description    = "Extended memory size KB",      \
+        .description    = "Extended memory size (KB)",    \
         .type           = CONFIG_SPINNER,                 \
         .default_string = NULL,                           \
         .default_int    = 512,                            \

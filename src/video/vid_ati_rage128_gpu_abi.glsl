@@ -92,8 +92,8 @@ struct seg_span_t {
    and draw indexes the triangle's seg_draw_t.
    The 64-bit fields are uvec2, low word first. e0dxi, e1dxi and e2dxi
    are the per-pixel x steps of the edge values and dZdx the per-pixel
-   step of the fixed-point depth (r128_zfx in vid_ati_rage128.h:
-   normalized depth times 2^39). e0o, e1o, e2o and zo are the values at
+   step of the fixed-point depth (R128_ZFX_BITS in vid_ati_rage128.h:
+   normalized depth times 2^59). e0o, e1o, e2o and zo are the values at
    pixel (0, 0) and e0dyi, e1dyi, e2dyi and dzy the per-row steps, so
    the edge value at pixel (x, y) is e0o + y * e0dyi + x * e0dxi, and
    the depth zo + y * dzy + x * dZdx, in wrapping 64-bit arithmetic:
@@ -148,7 +148,7 @@ struct seg_tri_t {
    combine's fmsb bit, and bits [7:5] ALPHA_LIGHT_FN (SDK: Texture
    Mapping, p. 6-47 / PDF 159, Table 6-16). */
 struct seg_draw_t {
-    float    lod_bias;
+    int      lod_bias;
     float    texw0, texh0, texw1, texh1;
     uint     zfn, z_wr;
     uint     atest_en, atest_fn, atest_ref;
@@ -180,8 +180,8 @@ struct seg_draw_t {
        (RRG: DP_DATATYPE, p. 3-168 / PDF 186). wmask is PLANE_3D_MASK_C
        (RRG: PLANE_3D_MASK_C, p. 3-260 / PDF 278), applied to the packed
        pixel after dithering, as the interpreter applies it. dither turns
-       on the 4x4 ordered dither; the host sets it only for the 16-bit
-       formats. Bit 0 of persp is clear when PRIM_TEX_CNTL_C sets the
+       on the 4x4 ordered dither; the host sets it only for ARGB1555 and
+       RGB565. Bit 0 of persp is clear when PRIM_TEX_CNTL_C sets the
        perspective disable bit (xf86-video-r128 macro
        R128_TEX_PERSPECTIVE_DISABLE):
        texture coordinates are then interpolated without the divide by
@@ -222,43 +222,44 @@ struct seg_draw_t {
        is set when fog_en is on and
        MISC_3D_STATE_CNTL_REG.FOG_TABLE_EN, bit 14, selects the fog
        table (RRG: MISC_3D_STATE_CNTL_REG, p. 3-257 / PDF 275); f then
-       comes from fog_table. The kernel splits the pixel's depth,
-       clamped to 0..1 and times 255, into a table index and a 32-bit
-       fraction (r128_zfx_fogpos in vid_ati_rage128.h), and interpolates
-       between the table entries at that index and the next one by the
-       fraction. The depth comes from the span's fixed-point plane, not
-       from a depth cell, so table fog also runs with depth and stencil
-       off. */
+       comes from fog_table. The kernel takes the pixel's depth,
+       limited to its range and times 256 with four fraction bits
+       (r128_zfx_fogpos in vid_ati_rage128.h), as a table index and a
+       number of sixteenths, and blends the entry at that index with the
+       next one to a whole 8-bit factor (r128_fog_level). The depth comes
+       from the span's fixed-point plane, not from a depth cell, so table
+       fog also runs with depth and stencil off. */
     float fogr, fogg, fogb;
     uint  fog_en, ftab_en;
     /* Stage 0 chroma key. The kernel takes the nearest texel before
        filtering, masks it and compares it with a masked key; a rejected
-       fragment is dropped before the combine. There are two independent
-       paths. The first is set by CLR_CMP_FCN_3D (RRG:
-       MISC_3D_STATE_CNTL_REG, p. 3-260 / PDF 278), with key ck3d_clr
-       and mask ck3d_msk. The second is enabled by the TEX_CNTL_C bit
-       xf86-video-r128 names R128_TEX_CHROMA_KEY_ENABLE, with key ckc_clr
-       and mask ckc_msk from R128_TEXTURE_CLR_CMP_CLR_C and
-       R128_TEXTURE_CLR_CMP_MSK_C, and rejects a texel that matches. The
-       host converts each key and mask to the ARGB layout of the
-       converted texel (r3d_ck_to_argb) before storing it.
-       ck_ctl: bit 0 first path on, bit 1 second path on, bit 2 the first
-       path rejects a match (CLR_CMP_FCN_3D = 3); with bit 2 clear it
+       fragment is dropped before the combine. There are two compares.
+       The first is the chip's key, whose function is CLR_CMP_FCN_3D
+       (RRG: MISC_3D_STATE_CNTL_REG, p. 3-260 / PDF 278), with key
+       ck3d_clr and mask ck3d_msk. The second, with key ckc_clr and mask
+       ckc_msk, rejects a texel that matches; the draw state leaves it
+       off, since the chip has one key. The host converts each key and
+       mask to the ARGB layout of the converted texel (r3d_ck_to_argb)
+       before storing it.
+       ck_ctl: bit 0 first compare on, bit 1 second on, bit 2 the first
+       rejects a match (CLR_CMP_FCN_3D = 3); with bit 2 clear it
        rejects a mismatch (code 2). Code 1, "True" in the RRG, is modeled
        as rejecting every texel: it arrives as code 3 with key and mask
        0, which every texel matches.
        ck_ctl 0 means no keying. */
     uint  ck3d_clr, ck3d_msk, ckc_clr, ckc_msk;
     /* pal_base is the word index of this draw's palette in the palette
-       buffer (binding 8), which holds 256 ARGB words per copy. A draw
-       with a CI4 or CI8 texture stage gets a copy of the palette taken
+       buffer (binding 8). A copy holds 256 ARGB words for stage 0, then
+       256 for stage 1, which may read the entries in another format. A
+       draw with a CI4 or CI8 texture stage gets a copy taken
        when the draw is captured; later draws reuse that copy while the
        palette is unchanged. 0 for a draw with no CI stage. */
     uint  ck_ctl, pal_base;
     /* The fog table, copied when the draw is captured: 256 one-byte
-       entries, four per word, entry 0 in the low byte of word 0. Read
-       only when ftab_en is set. */
-    uint  fog_table[64];
+       entries, four per word, entry 0 in the low byte of word 0. The low
+       byte of word 64 is the value entry 255 is blended with, which
+       depends on the chip. Read only when ftab_en is set. */
+    uint  fog_table[65];
     /* The modeled pattern is captured per draw so a segment can mix
        patterns. Row y & 31 selects a word; bit 31 is the tile's left edge. */
     uint  stipple[32];

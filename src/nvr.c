@@ -65,6 +65,11 @@ static int8_t    days_in_month[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 3
 static struct tm intclk;
 static nvr_t    *saved_nvr = NULL;
 
+/* The time before a sync with the host moved the clock, until the RTC has
+   looked for alarms in between (nvr_time_skipped()). */
+static struct tm skip_from;
+static int       skip_pending = 0;
+
 #ifdef ENABLE_NVR_LOG
 int nvr_do_log = ENABLE_NVR_LOG;
 
@@ -111,6 +116,20 @@ nvr_get_days(int month, int year)
     return ret;
 }
 
+static void
+clock_next_day(void)
+{
+    intclk.tm_wday = (intclk.tm_wday + 1) % 7;
+
+    if (++intclk.tm_mday == (nvr_get_days(intclk.tm_mon, intclk.tm_year) + 1)) {
+        intclk.tm_mday = 1;
+        if (++intclk.tm_mon == 13) {
+            intclk.tm_mon = 1;
+            intclk.tm_year++;
+        }
+    }
+}
+
 /* One more second has passed, update the internal clock. */
 void
 rtc_tick(void)
@@ -122,13 +141,7 @@ rtc_tick(void)
             intclk.tm_min = 0;
             if (++intclk.tm_hour == 24) {
                 intclk.tm_hour = 0;
-                if (++intclk.tm_mday == (nvr_get_days(intclk.tm_mon, intclk.tm_year) + 1)) {
-                    intclk.tm_mday = 1;
-                    if (++intclk.tm_mon == 13) {
-                        intclk.tm_mon = 1;
-                        intclk.tm_year++;
-                    }
-                }
+                clock_next_day();
             }
         }
     }
@@ -175,8 +188,10 @@ nvr_init(nvr_t *nvr)
     intclk.tm_mday = 1;
     intclk.tm_mon  = 1;
     intclk.tm_year = 1980;
+    intclk.tm_wday = 2; /* Tuesday */
     if (time_sync & TIME_SYNC_ENABLED)
         nvr_time_sync();
+    skip_pending = 0; /* nothing was running before */
 
     /* Set up our timer. */
     timer_add(&nvr->onesec_time, onesec_timer, nvr, 1);
@@ -196,19 +211,15 @@ char *
 nvr_path(char *str)
 {
     static char temp[1024];
+    char        dir[sizeof(usr_path) + sizeof(NVR_PATH) + 1];
 
-    /* Get the full prefix in place. */
-    memset(temp, 0x00, sizeof(temp));
-    strcpy(temp, usr_path);
-    strcat(temp, NVR_PATH);
+    if (!path_join(dir, sizeof(dir), usr_path, NVR_PATH) || !path_join(temp, sizeof(temp), dir, str)) {
+        temp[0] = '\0';
+        return temp;
+    }
 
-    /* Create the directory if needed. */
-    if (!plat_dir_check(temp))
-        plat_dir_create(temp);
-
-    /* Now append the actual filename. */
-    path_slash(temp);
-    strcat(temp, str);
+    if (!plat_dir_check(dir))
+        plat_dir_create(dir);
 
     return temp;
 }
@@ -276,7 +287,7 @@ nvr_set_ven_save(void (*ven_save)(void))
 /*
    For a machine whose BIOS does not set up a blank NVR the way the board
    ships: if there was no saved NVR, load the contents from fn in the ROM set
-   instead, as if they had been saved. Returns whether it did.
+   instead. It is still a new NVR, as is_new says. Returns whether it did.
  */
 int
 nvr_load_default(nvr_t *nvr, const char *fn)
@@ -301,8 +312,9 @@ nvr_load_default(nvr_t *nvr, const char *fn)
 
     nvr_log("NVR: loading the default from '%s'\n", fn);
     memcpy(nvr->regs, regs, nvr->size);
-    nvr->is_new = 0;
 
+    /* This is still a new NVR, so start() seeds the century with the rest of
+       the time: the image's is from whenever the image was made. */
     if (nvr->start != NULL)
         nvr->start(nvr);
 
@@ -346,11 +358,63 @@ nvr_close(void)
     saved_nvr = NULL;
 }
 
+/* Seconds since 1970, for differences between two clock times. */
+static int64_t
+clock_seconds(const struct tm *t)
+{
+    /* Days before the first of the month, the year starting in March. */
+    const int     y    = t->tm_year - (t->tm_mon <= 2);
+    const int     m    = (t->tm_mon + 9) % 12;
+    const int64_t days = 365LL * y + (y / 4) - (y / 100) + (y / 400) + (((153 * m) + 2) / 5) + t->tm_mday - 719469;
+
+    return (((days * 24) + t->tm_hour) * 60 + t->tm_min) * 60 + t->tm_sec;
+}
+
+/*
+   The last sync with the host may have moved the clock forward, past the
+   time of an armed alarm. An RTC with alarms calls this at its next update:
+   matches() is called with the internal clock at each second the sync left
+   out (and the one it moved to), until it returns nonzero. Returns whether
+   it did. A clock that ran through those seconds would have given the
+   alarm; a clock moved back gives none.
+ */
+int
+nvr_time_skipped(int (*matches)(void *priv), void *priv)
+{
+    const struct tm now = intclk;
+    int64_t         left;
+    int             ret = 0;
+
+    if (!skip_pending)
+        return 0;
+    skip_pending = 0;
+
+    left = clock_seconds(&now) - clock_seconds(&skip_from);
+    if (left <= 0)
+        return 0;
+
+    intclk = skip_from;
+    /* An alarm on a day of the month comes within 31 days, any other within
+       one: looking further back would only take host time. */
+    if (left > (31 * 86400)) {
+        for (; left > (31 * 86400); left -= 86400)
+            clock_next_day();
+    }
+    for (; (left > 0) && !ret; left--) {
+        rtc_tick();
+        ret = matches(priv);
+    }
+    intclk = now;
+
+    return ret;
+}
+
 void
 nvr_time_sync(void)
 {
-    struct tm tm;
-    time_t    now;
+    const struct tm from = skip_pending ? skip_from : intclk;
+    struct tm       tm;
+    time_t          now;
 
     /* Get the current time of day, and convert to local time. */
     (void) time(&now);
@@ -387,30 +451,25 @@ nvr_time_sync(void)
     }
 
     nvr_time_set(&tm);
+
+    /* Another year has other weekdays (1 January 1970 was a Thursday). */
+    if (!time_keep_date && ((time_fixed_year != 0) || (time_offset_years != 0)))
+        intclk.tm_wday = (int) ((((clock_seconds(&intclk) / 86400) % 7) + 11) % 7);
+
+    skip_from    = from;
+    skip_pending = 1;
 }
 
 /* Get current time from internal clock. */
 void
 nvr_time_get(void *priv)
 {
-    struct tm *tm   = (struct tm *) priv;
-    uint8_t    dom;
-    uint8_t    mon;
-    uint8_t    sum;
-    uint8_t    wd;
-    uint16_t   cent;
-    uint16_t   yr;
+    struct tm *tm = (struct tm *) priv;
 
     tm->tm_sec  = intclk.tm_sec;
     tm->tm_min  = intclk.tm_min;
     tm->tm_hour = intclk.tm_hour;
-    dom         = intclk.tm_mday;
-    mon         = intclk.tm_mon;
-    yr          = (intclk.tm_year % 100);
-    cent        = ((intclk.tm_year - yr) / 100) % 4;
-    sum         = dom + mon + yr + cent;
-    wd          = ((sum + 6) % 7);
-    tm->tm_wday = wd;
+    tm->tm_wday = intclk.tm_wday;
     tm->tm_mday = intclk.tm_mday;
     tm->tm_mon  = (intclk.tm_mon - 1);
     tm->tm_year = (intclk.tm_year - 1900);
@@ -429,6 +488,8 @@ nvr_time_set(void *priv)
     intclk.tm_mday = tm->tm_mday;
     intclk.tm_mon  = (tm->tm_mon + 1);
     intclk.tm_year = (tm->tm_year + 1900);
+
+    skip_pending = 0; /* a clock that is set gives no alarm for the time in between */
 }
 
 /* Set only the internal clock's date, keeping its time of day. Used when time

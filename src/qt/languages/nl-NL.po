@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-20 11:47+0000\n"
+"PO-Revision-Date: 2027-01-02 09:50+0000\n"
 "Last-Translator: sharkbyte16 <mjacobs74@protonmail.com>\n"
 "Language-Team: Dutch <https://weblate.86box.net/projects/86box/86box/nl/>\n"
 "Language: nl-NL\n"
@@ -157,7 +157,7 @@ msgid "RGB Color"
 msgstr "RGB kleur"
 
 msgid "RGB (no brown)"
-msgstr "RGN (geen bruin)"
+msgstr "RGB (geen bruin)"
 
 msgid "RGB Grayscale"
 msgstr "RGB grijstinten"
@@ -336,7 +336,7 @@ msgid "&Media"
 msgstr "&Media"
 
 msgid "&Tools"
-msgstr "&Tools"
+msgstr "&Extra"
 
 msgid "&Settings…"
 msgstr "&Instellingen…"
@@ -567,7 +567,7 @@ msgid "CPU:"
 msgstr "CPU:"
 
 msgid "CPU type:"
-msgstr "CPU type:"
+msgstr "CPU-type:"
 
 msgid "Frequency:"
 msgstr "Frequentie:"
@@ -875,7 +875,7 @@ msgid "Floppy disk controller:"
 msgstr "Diskettecontroller:"
 
 msgid "CD-ROM controller:"
-msgstr "Cd-rom controller:"
+msgstr "Cd-rom-controller:"
 
 msgid "Mitsumi interface"
 msgstr "Mitsumi-interface"
@@ -1266,16 +1266,22 @@ msgid "Receive IPv4 and ARP as 802.3 LLC/SNAP"
 msgstr "IPv4 en ARP ontvangen als 802.3 LLC/SNAP-frames"
 
 msgid "Subnet:"
-msgstr ""
+msgstr "Subnet:"
 
 msgid "Custom /24 subnet for this SLiRP adapter, only the first three octets are specified here. Leave empty for the default."
 msgstr ""
+"Aangepast /24-subnet voor deze SLiRP-adapter. Geef hier alleen de eerste "
+"drie octetten op. Laat leeg om de standaardinstelling te gebruiken."
 
 msgid "Loopback (127.0.0.0/8), class D/E (224.0.0.0/3), and this network (0.0.0.0/24) prefixes are not permitted."
 msgstr ""
+"De prefixen voor loopback (127.0.0.0/8), klasse D/E (224.0.0.0/3) en dit "
+"netwerk (0.0.0.0/24) zijn niet toegestaan."
 
 msgid "This prefix is outside the private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16).  Internet access may be impaired."
 msgstr ""
+"Deze prefix valt buiten de privéadresbereiken (10.0.0.0/8, 172.16.0.0/12, "
+"192.168.0.0/16).  Internettoegang werkt mogelijk niet goed."
 
 msgid "Ports (COM & LPT)"
 msgstr "Poorten (COM & LPT)"
@@ -1441,7 +1447,7 @@ msgid "Geometry"
 msgstr "Geometrie"
 
 msgid "KB"
-msgstr "KB"
+msgstr "kB"
 
 msgid "Default"
 msgstr "Standaard"
@@ -1868,7 +1874,7 @@ msgid "1 MB (2HD)"
 msgstr "1 MB (2HD)"
 
 msgid "640 KB (2DD)"
-msgstr "640 KB (2DD)"
+msgstr "640 kB (2DD)"
 
 msgid "Skip BIOS timer checks (CPU upgrades)"
 msgstr "BIOS-timercontroles overslaan (CPU-upgrades)"
@@ -2505,7 +2511,7 @@ msgid "Large blocks (2 MB)"
 msgstr "Grote blokken (2 MB)"
 
 msgid "Small blocks (512 KB)"
-msgstr "Kleine blokken (512 KB)"
+msgstr "Kleine blokken (512 kB)"
 
 msgid "VHD files"
 msgstr "VHD-bestanden"
@@ -2538,22 +2544,22 @@ msgid "&CD-ROM %1 (%2): %3"
 msgstr "&Cd-rom %1 (%2): %3"
 
 msgid "160 KB"
-msgstr "160 KB"
+msgstr "160 kB"
 
 msgid "180 KB"
-msgstr "180 KB"
+msgstr "180 kB"
 
 msgid "320 KB"
-msgstr "320 KB"
+msgstr "320 kB"
 
 msgid "360 KB"
-msgstr "360 KB"
+msgstr "360 kB"
 
 msgid "640 KB"
-msgstr "640 KB"
+msgstr "640 kB"
 
 msgid "720 KB"
-msgstr "720 KB"
+msgstr "720 kB"
 
 msgid "1.2 MB"
 msgstr "1,2 MB"
@@ -2860,7 +2866,7 @@ msgid "86Box Unit Tester"
 msgstr "86Box Apparaattester"
 
 msgid "Novell NetWare 2.x Key Card"
-msgstr "Novell NetWare 2.x Key Card"
+msgstr "Novell NetWare 2.x-sleutelkaart"
 
 msgid "Renderer &options…"
 msgstr "Renderer-&opties…"
@@ -3082,7 +3088,7 @@ msgid "Map E8000-EFFFF as UMB"
 msgstr "Geheugenadres E8000-EFFFF toewijzen aan UMB"
 
 msgid "JS9 Jumper (JIM)"
-msgstr "JS9 Jumper (JIM)"
+msgstr "JS9-jumper (JIM)"
 
 msgid "MIDI Output Device"
 msgstr "MIDI-uitgangsapparaat"
@@ -3121,7 +3127,7 @@ msgid "Chorus Waveform"
 msgstr "Chorus-golfvorm"
 
 msgid "Reverb"
-msgstr "Reverb"
+msgstr "Nagalm"
 
 msgid "Reverb Room Size"
 msgstr "Reverbkamer afmetingen"
@@ -3160,7 +3166,7 @@ msgid "Serial Port"
 msgstr "Seriële poort"
 
 msgid "RTS toggle"
-msgstr "RTS toggle"
+msgstr "RTS schakelen"
 
 msgid "Revision"
 msgstr "Revisie"
@@ -3352,7 +3358,7 @@ msgid "XGA type"
 msgstr "XGA-type"
 
 msgid "RAMDAC type"
-msgstr "RAMDAC type"
+msgstr "RAMDAC-type"
 
 msgid "Blend"
 msgstr "Mengen"
@@ -3364,7 +3370,7 @@ msgid "Bilinear filtering"
 msgstr "Bilineaire filtering"
 
 msgid "Video chroma-keying"
-msgstr "Video chroma-keying"
+msgstr "Videochromakeying"
 
 msgid "Dithering"
 msgstr "Dithering"
@@ -3430,16 +3436,16 @@ msgid "EMS 2 Memory Size"
 msgstr "EMS 3 geheugengrootte"
 
 msgid "Range 1 start address (KB)"
-msgstr "Bereik 1 beginadres (KB)"
+msgstr "Bereik 1 beginadres (kB)"
 
 msgid "Range 1 size (KB, 0 = none)"
-msgstr "Bereik 1 grootte (KB, 0 = none)"
+msgstr "Bereik 1 grootte (kB, 0 = geen)"
 
 msgid "Range 2 start address (KB)"
-msgstr "Bereik 2 beginadres (KB)"
+msgstr "Bereik 2 beginadres (kB)"
 
 msgid "Range 2 size (KB, 0 = none)"
-msgstr "Bereik 2 grootte (KB, 0 = none)"
+msgstr "Bereik 2 grootte (kB, 0 = geen)"
 
 msgid "EMS Fast Mode (16-bit EMS)"
 msgstr "EMS snelle modus (16-bit EMS)"
@@ -3583,10 +3589,10 @@ msgid "BIOS setting + Hotkeys (off during POST)"
 msgstr "BIOS-instelling + sneltoetsen (niet actief tijdens POST)"
 
 msgid "64 KB starting from F0000"
-msgstr "64 KB vanaf F0000"
+msgstr "64 kB vanaf F0000"
 
 msgid "128 KB starting from E0000 (address MSB inverted, last 64 KB first)"
-msgstr "128 KB vanaf E0000 (geïnverteerd MSB adres, laatste 64 KB eerst)"
+msgstr "128 kB vanaf E0000 (geïnverteerd MSB-adres, laatste 64 kB eerst)"
 
 msgid "Sine"
 msgstr "Sinus"
@@ -3631,22 +3637,22 @@ msgid "Q1 - SMT3(R) Serial"
 msgstr "Q1 - SMT3(R) serieel"
 
 msgid "8 KB"
-msgstr "8 KB"
+msgstr "8 kB"
 
 msgid "32 KB"
-msgstr "32 KB"
+msgstr "32 kB"
 
 msgid "16 KB"
-msgstr "16 KB"
+msgstr "16 kB"
 
 msgid "64 KB"
-msgstr "64 KB"
+msgstr "64 kB"
 
 msgid "Disable BIOS"
 msgstr "BIOS uitschakelen"
 
 msgid "512 KB"
-msgstr "512 KB"
+msgstr "512 kB"
 
 msgid "2 MB"
 msgstr "2 MB"
@@ -3679,7 +3685,7 @@ msgid "SigmaTel STAC9721T (stereo)"
 msgstr "SigmaTel STAC9721T (stereo)"
 
 msgid "256 KB"
-msgstr "256 KB"
+msgstr "256 kB"
 
 msgid "Composite"
 msgstr "Composite"
@@ -3730,7 +3736,7 @@ msgid "Alternate monochrome contrast"
 msgstr "Alternatief monochroom contrast"
 
 msgid "128 KB"
-msgstr "128 KB"
+msgstr "128 kB"
 
 msgid "Monochrome (5151/MDA) (white)"
 msgstr "Monochroom (5151/MDA) (wit)"
@@ -4251,7 +4257,7 @@ msgid "version"
 msgstr "versie"
 
 msgid "build"
-msgstr "build"
+msgstr "buildnummer"
 
 msgid "You are currently running version <b>%1</b>."
 msgstr "Je gebruikt versie <b>%1</b>."
@@ -4707,7 +4713,7 @@ msgid "Unlimited capacity"
 msgstr "Ongelimiteerde capaciteit"
 
 msgid "CD speed:"
-msgstr "Cdsnelheid:"
+msgstr "CD-snelheid:"
 
 msgid "DVD speed:"
 msgstr "Dvdsnelheid:"
@@ -5223,10 +5229,10 @@ msgid "Telephone Tone Region"
 msgstr "Telefoontoonregio"
 
 msgid "Automatic (system language)"
-msgstr ""
+msgstr "Automatisch (systeemtaal)"
 
 msgid "Automatic (emulator language)"
-msgstr ""
+msgstr "Automatisch (emulatortaal)"
 
 msgid "North America"
 msgstr "Noord America"
@@ -5238,40 +5244,40 @@ msgid "Continental Europe"
 msgstr "Continentaal Europa"
 
 msgid "Italy"
-msgstr ""
+msgstr "Italië"
 
 msgid "Greece / former Yugoslavia"
-msgstr ""
+msgstr "Griekenland / voormalig Joegoslavië"
 
 msgid "Czech Republic / Slovakia"
-msgstr ""
+msgstr "Tsjechië / Slowakije"
 
 msgid "Nordic / Latin America"
-msgstr ""
+msgstr "Scandinavië / Latijns-Amerika"
 
 msgid "France / francophone Africa"
-msgstr ""
+msgstr "Frankrijk / Franstalig Afrika"
 
 msgid "Russia / CIS"
-msgstr ""
+msgstr "Rusland / GOS"
 
 msgid "China"
-msgstr ""
+msgstr "China"
 
 msgid "Hong Kong"
-msgstr ""
+msgstr "Hong Kong"
 
 msgid "Korea"
-msgstr ""
+msgstr "Korea"
 
 msgid "Australia / Southeast Asia"
-msgstr ""
+msgstr "Australië / Zuidoost-Azië"
 
 msgid "New Zealand / Pacific"
-msgstr ""
+msgstr "Nieuw Zeeland / Stille Oceaan"
 
 msgid "Southern Africa / India"
-msgstr ""
+msgstr "Zuidelijk Afrika / India"
 
 msgid "Japan"
 msgstr "Japan"
@@ -5866,7 +5872,7 @@ msgid "No Drive / Other (720KB, 8 inch)"
 msgstr "Geen station / Overig (720 kB, 8 inch)"
 
 msgid "360KB or 1.2MB"
-msgstr "360KB of 1.2MB"
+msgstr "360 kB of 1.2 MB"
 
 msgid "Drive Position 1 Type"
 msgstr "Type station op positie 1"
@@ -6792,7 +6798,7 @@ msgid "No free channels"
 msgstr "Geen vrije kanalen"
 
 msgid "Parallel port"
-msgstr "Parellelle poort"
+msgstr "Parallelaansluiting"
 
 msgid "Mitsumi interface (hosted)"
 msgstr "Mitsumi-interface (via hostsysteem)"
@@ -6858,7 +6864,7 @@ msgid "PC-9801 (Classic / Katakana)"
 msgstr "PC-9801 (Classic / Katakana)"
 
 msgid "PC-9801-119 (Extended / Hiragana)"
-msgstr "PC-9801-119 (Extended / Hiragana)"
+msgstr "PC-9801-119 (Uitgebreid / Hiragana)"
 
 msgid "Plug and Play (SW1)"
 msgstr "Plug and Play (SW1)"
@@ -6963,13 +6969,13 @@ msgstr ""
 "De bovenliggende schijfkopie van deze schijfkopie kan niet worden gelezen."
 
 msgid "SB IRQ"
-msgstr ""
+msgstr "SB IRQ"
 
 msgid "SCSI address"
-msgstr ""
+msgstr "SCSI-adres"
 
 msgid "SCSI IRQ"
-msgstr ""
+msgstr "SCSI-IRQ"
 
 #. %1 is the bus name and %2 is the device name.
 msgid "[%1] %2"
@@ -7119,6 +7125,8 @@ msgstr ""
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
+"Intel 82365SL-compatibele PC Card-controllers, zoals die in laptops en op PC "
+"Card-adapterkaarten worden aangetroffen."
 
 #. %1 is the built-in controller name.
 msgid "Internal device (%1)"
@@ -7213,3 +7221,411 @@ msgstr ""
 
 msgid "Adaptec APA-1460 SlimSCSI"
 msgstr ""
+
+msgid "%1 (%L2 MHz)"
+msgstr "%1 (%L2 MHz)"
+
+msgid "%1 dB"
+msgstr "%1 dB"
+
+msgid "Floppy disk controller"
+msgstr "Diskettecontroller"
+
+msgid "U 8272 D C08 (4 and 8 MHz)"
+msgstr "U 8272 D C08 (4 en 8 MHz)"
+
+msgid "CD-ROM interface"
+msgstr "Cd-rom-interface"
+
+msgid "CD-ROM interface address"
+msgstr "Adres van de cd-rom-interface"
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr "Creative cd-rom-interface (MKE) inschakelen"
+
+msgid "80-conductor cable"
+msgstr "80-conductor-kabel"
+
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr "Geïntegreerde S3 86C928 (1 MB, An/U8W)"
+
+msgid "Onboard Cirrus Logic GD5430 window accelerator"
+msgstr "Geïntegreerde Cirrus Logic GD5430 Window Accelerator"
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr "WSN-V MPEG-kaart (MELCO MBO-D, S3 Scenic/MX2)"
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr "WSN-V FM geluidskaart (MELCO SRO-F, YMF288)"
+
+msgid "Sector size:"
+msgstr "Sectorgrootte:"
+
+msgid "Sector size in bytes"
+msgstr "Sectorgrootte in bytes"
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+"Schijfkopieën met 256-byte sectoren worden alleen aangeboden op PC-98 "
+"machines"
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr "PC-9801-27 gebruikt sectoren van 256 bytes voor SASI harde schijven"
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nConvert this image to a %u MB SASI disk with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr "De PC-9801-27 kan deze schijfindeling niet rechtstreeks gebruiken.\n%s\n\nDit image omzetten naar een SASI-schijf van %u MB met sectoren van 256 bytes?\n%s\n\n86Box slaat het pad van de kopie op in de VM-configuratie en gebruikt deze voor alle schrijfacties en toekomstige opstartbeurten. Het origineel blijft ongewijzigd. Kies Nee om deze schijf losgekoppeld te laten."
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nUse the existing %u MB SASI copy with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr "De PC-9801-27 kan deze schijfindeling niet rechtstreeks gebruiken.\n%s\n\nDe bestaande SASI-kopie van %u MB met sectoren van 256 bytes gebruiken?\n%s\n\n86Box slaat het pad van de kopie op in de VM-configuratie en gebruikt deze voor alle schrijfacties en toekomstige opstartbeurten. Het origineel blijft ongewijzigd. Kies Nee om deze schijf losgekoppeld te laten."
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
+"Bij het aanmaken van schijfkopieën gebruikt deze interface sectoren van 512 "
+"bytes"
+
+msgid "MD DATA:"
+msgstr "MD DATA:"
+
+msgid "Drive model"
+msgstr "Stationmodel"
+
+msgid "Cartridge image"
+msgstr "Cartridge-schijfkopie"
+
+msgid "Cartridge capacity"
+msgstr "Cartridge-capaciteit"
+
+msgid "Write protect"
+msgstr "Beveilig tegen schrijven"
+
+msgid "Adapters"
+msgstr "Adapters"
+
+msgid "Primary (COM1, COM2)"
+msgstr "Primair (COM1, COM2)"
+
+msgid "Secondary (COM3, COM4)"
+msgstr "Secondair (COM3, COM4)"
+
+msgid "Both"
+msgstr "Beide"
+
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
+
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CHS: %2, %3, %4)"
+
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr "<html><head/><body><h1>Welkom bij 86Box!</h1><p>Om te beginnen, <a href=\"#newmachine\">maak een nieuwe machine aan</a>.</p></body></html>"
+
+msgid "CPU mode"
+msgstr "CPU-modus"
+
+msgid "V (V30-8 MHz equivalent)"
+msgstr "V (equivalent aan V30 op 8 MHz)"
+
+msgid "CD audio cabled to line-in"
+msgstr "CD-audiokabel naar lijn in"
+
+msgid "I/O address jumper value (2C2)"
+msgstr "I/O-adres-jumperwaarde (2C2)"
+
+msgid "Interrupt level (1L1)"
+msgstr "Interruptniveau (1L1)"
+
+msgid "16-foot stop"
+msgstr "16-voetstop"
+
+msgid "8-foot stop"
+msgstr "8-voetstop"
+
+msgid "4-foot stop"
+msgstr "4-voetstop"
+
+msgid "2-foot stop"
+msgstr "2-voetstop"
+
+msgid "Channels 1–2 left trim"
+msgstr "Linker trim voor kanalen 1–2"
+
+msgid "Channels 1–2 right trim"
+msgstr "Rechter trim voor kanalen 1–2"
+
+msgid "Use onboard mono speaker"
+msgstr "Geïntegreerde monoluidspreker gebruiken"
+
+msgid "Onboard speaker volume"
+msgstr "Volume van de geïntegreerde luidspreker"
+
+msgid "Cartridge %1 (%2): %3"
+msgstr "Cartridge %1 (%2): %3"
+
+msgid "Car&tridge %1 (%2): %3"
+msgstr "Car&tridge %1 (%2): %3"
+
+msgid "Select cartridge image"
+msgstr "Cartridge-schijfkopie selecteren"
+
+msgid "Hard Disk ROM"
+msgstr "Hardeschijf-ROM"
+
+msgid "Video Titler ROM"
+msgstr "Ondertitelings-ROM"
+
+msgid "Unable to load cartridge"
+msgstr "Kan cartridge niet laden"
+
+msgid "The cartridge image could not be loaded. Check the file format, ROM checksum, or the matching ROM files are in the same folder."
+msgstr ""
+"De cartridge-schijkopie kon niet geladen worden. Controleer het "
+"bestandsformaat, de ROM-controlesom en dat de overeenkomende ROM-bestanden "
+"in de zelfde map staan."
+
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
+msgstr "Gedetecteerd blokapparaat: %1\nGrootte: %2 MB\nGeometrie (CHS): %3, %4, %5"
+
+msgid "Triggers (combined)"
+msgstr "Triggers (gecombineerd)"
+
+msgid "%1 KiB"
+msgstr "%1 KiB"
+
+msgid "%1 MiB"
+msgstr "%1 MiB"
+
+msgid "Tekram DC-390F BIOS 3.23 (incl. 0 sec delay option)"
+msgstr "Tekram DC-390F BIOS 3.23 (incl. optie voor 0 seonde vertraging)"
+
+msgid "Add loopback noise for diagnostics"
+msgstr "Voeg voor diagnose loopback-ruis toe"
+
+msgid "GLaTICK BIOS extension"
+msgstr "GLaTICK BIOS-extensie"
+
+msgid "Delay memory size"
+msgstr "Grootte van het vertragingsgeheugen"
+
+msgid "64K x 4 (16K words)"
+msgstr "64 kB x 4 (16 kB woorden)"
+
+msgid "256K x 4 (64K words)"
+msgstr "256 kB x 4 (64 kB woorden)"
+
+msgid "Composite (TV)"
+msgstr "Composiet (TV)"
+
+msgid "RGB (Monitor)"
+msgstr "RGB (Monitor)"
+
+msgid "Full Page Pivot (48 kHz)"
+msgstr "Volledige paginawisseling (48 kHz)"
+
+msgid "PrecisionColor Pivot (Multi-frequency)"
+msgstr "PrecisionColor-paginawisseling (meerdere frequenties)"
+
+msgid "Landscape-only (Multi-frequency)"
+msgstr "Alleen liggend (meerdere frequenties)"
+
+msgid "Pivot orientation"
+msgstr "Draaioriëntatie"
+
+msgid "Landscape"
+msgstr "Liggend"
+
+msgid "Portrait"
+msgstr "Staand"
+
+msgid "Fill base memory from (KB)"
+msgstr "Basisgeheugen vullen vanaf (kB)"
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr "Start van het conventionele geheugen (kB, 640 = geen)"
+
+msgid "Conventional fill"
+msgstr "Conventioneel vullen"
+
+msgid "Draft font"
+msgstr "Conceptlettertype"
+
+msgid "Font files"
+msgstr "Lettertypebestanden"
+
+msgid "Show or hide debugger commands (%1)"
+msgstr "Toon of verberg debuggeropdrachten (%1)"
+
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
+msgstr ""
+"%1 voor focus op dit veld; Enter of F3 voor de volgende "
+"zoekovereenkomst, %2 voor de vorige."
+
+msgid "Search upwards from the selection (%1)"
+msgstr "Vooruit zoeken vanaf de selectie (%1)"
+
+msgid "Modem Standard"
+msgstr "Modemstandaard"
+
+msgid "V.8bis negotiation"
+msgstr "V.8bis-onderhandeling"
+
+msgid "Hub 1:"
+msgstr "Hub 1:"
+
+msgid "Hub 2:"
+msgstr "Hub 2:"
+
+msgid "USB Hub"
+msgstr "USB-hub"
+
+msgid "Expose BIOS MP tables"
+msgstr "BIOS-MP-tabellen beschikbaar stellen"
+
+msgid "Enable uniprocessor APIC probe mode"
+msgstr "Uniprocessor-APIC-detectiemodus inschakelen"
+
+msgid "Oscillator crystal"
+msgstr "Kristaloscillator"
+
+msgid "16 MHz (stock)"
+msgstr "16 MHz (standaard)"
+
+msgid "20 MHz (stock)"
+msgstr "20 MHz (standaard)"
+
+msgid "Custom/modified"
+msgstr "Aangepast/gewijzigd"
+
+msgid "Drive busy time after a command"
+msgstr "Bezettingsduur van het station na een opdracht"
+
+msgid "Instant (not faithful)"
+msgstr "Direct (niet hardwaregetrouw)"
+
+msgid "750 ms (measured)"
+msgstr "750 ms (gemeten)"
+
+msgid "Drive settle time after SRST"
+msgstr "Wachttijd van het station na SRST"
+
+msgid "2.5 s (measured)"
+msgstr "2,5 s (gemeten)"
+
+msgid "Unit 7"
+msgstr "Eenheid 7"
+
+msgid "7Fh (PC Convertible default)"
+msgstr "7Fh (PC-Convertible standaard)"
+
+msgid "Enable Autoboot"
+msgstr "Autoboot inschakelen"
+
+msgid "Async adapter (COM1)"
+msgstr "Asynchrone adapter (COM1)"
+
+msgid "Async adapter (COM2)"
+msgstr "Asynchrone adapter (COM2)"
+
+msgid "AHA-274xT (twin channel)"
+msgstr "AHA-274xT (tweekanaals)"
+
+msgid "AHA-2744W (Wide, differential)"
+msgstr "AHA-2744W (Wide, differentieel)"
+
+msgid "AHA-3950U2B (Channel B Narrow SE)"
+msgstr "AHA-3950U2B (kanaal B, Narrow SE)"
+
+msgid "AHA-3950U2D (Dual Wide LVD)"
+msgstr "AHA-3950U2D (dubbel Wide LVD)"
+
+msgid "CD audio input level"
+msgstr "CD-audio-ingangsniveau"
+
+msgid "Port 1 Address"
+msgstr "Adres van poort 1"
+
+msgid "Port 2 Address"
+msgstr "Adres van poort 2"
+
+msgid "Video capture:"
+msgstr "Video-opname:"
+
+msgid "Graphics card and timing"
+msgstr "Grafische kaart en timing"
+
+msgid "Enable RISC dynamic recompiler"
+msgstr "Schakel dynamische RISC-recompiler in"
+
+msgid "Mathematical perspective correction"
+msgstr "Wiskundige perspectiefcorrectie"
+
+msgid "Allow unaligned DMA data addresses"
+msgstr "Niet-uitgelijnde DMA-gegevensadressen toestaan"
+
+msgid "Accept legacy zero DMA list terminator"
+msgstr "Oude nulterminator voor DMA-lijsten accepteren"
+
+msgid "Allow STEP Z clear in triangle mode"
+msgstr "STEP Z wissen in driehoeksmodus toestaan"
+
+msgid "Allow unaligned native control register access"
+msgstr "Niet-uitgelijnde toegang tot native controlregisters toestaan"
+
+msgid "Allow one depth step in read-only multiplicative passes"
+msgstr "Eén dieptestap toestaan in alleen-lezen vermenigvuldigingspasses"
+
+msgid "Drive type"
+msgstr "Stationstype"
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
+msgstr ""
+"SASI-schijf %u kon niet worden gekoppeld:\n"
+"%s\n"
+"\n"
+"De Mindset vereist een schijfkopie met sectoren van 512 bytes."
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
+msgstr ""
+"SASI-schijf %u kon niet worden gekoppeld:\n"
+"%s\n"
+"\n"
+"De geselecteerde instelling voor het stationstype is ongeldig. De schijf is "
+"niet geïnstalleerd."
+
+msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
+msgstr ""
+"SASI-schijf %u kon niet worden gekoppeld:\n"
+"%s\n"
+"\n"
+"Alle stations delen dezelfde jumpers en moeten daarom dezelfde "
+"cartridgegeometrie gebruiken. Deze schijf heeft de geometrie %u/%u/%u, maar "
+"%s heeft de geometrie %u/%u/%u. Er zijn geen stations geïnstalleerd."
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
+msgstr ""
+"SASI-schijf %u kon niet worden gekoppeld:\n"
+"%s\n"
+"\n"
+"De geconfigureerde geometrie %u/%u/%u komt niet overeen met de instelling "
+"voor het stationstype (%u/%u/%u). De schijf is niet geïnstalleerd."
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
+msgstr ""
+"SASI-schijf %u kon niet worden gekoppeld:\n"
+"%s\n"
+"\n"
+"De geconfigureerde geometrie %u/%u/%u komt niet overeen met een van de "
+"ondersteunde stationstypen. De schijf is niet geïnstalleerd."
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
+msgstr ""
+"SASI-schijf %u kon niet worden gekoppeld:\n"
+"%s\n"
+"\n"
+"De geconfigureerde geometrie %u/%u/%u komt niet overeen met stationstype %u "
+"(%u/%u/%u). De schijf is niet geïnstalleerd."
+
+msgid "Tuner"
+msgstr "Tuner"
+
+msgid "Targets disconnect before data"
+msgstr "Doelen verbreken de verbinding vóór de data"

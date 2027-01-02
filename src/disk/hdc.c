@@ -21,13 +21,13 @@
 #include <wchar.h>
 #define HAVE_STDARG_H
 #include <86box/86box.h>
-#include <86box/machine.h>
 #include <86box/timer.h>
 #include <86box/device.h>
+#include <86box/machine.h>
+#include <86box/lpt.h>
+#include <86box/hdd.h>
 #include <86box/hdc.h>
 #include <86box/hdc_ide.h>
-#include <86box/hdd.h>
-#include <86box/lpt.h>
 #include <86box/pc98_sasi.h>
 
 int hdc_current[HDC_MAX] = { 0, 0 };
@@ -90,8 +90,10 @@ static const struct {
     { &ide_qua_device                       },
     { &st506_at_wd1003_device,            HDD_BUS_MFM  },
     { &esdi_at_wd1007vse1_device,         HDD_BUS_ESDI },
+#ifdef USE_PC9801_27
     /* C-BUS */
     { &pc98_sasi_device,                  HDD_BUS_SASI },
+#endif
     /* MCA */
     { &esdi_ps2_device,                   HDD_BUS_ESDI },
     { &st506_ps2_device,                  HDD_BUS_MFM  },  
@@ -184,6 +186,13 @@ hdc_get_from_internal_name(const char *s)
 const device_t *
 hdc_get_device(int hdc)
 {
+    if (hdc == HDC_INTERNAL) {
+        const device_t *dev = machine_get_hdc_device(machine);
+
+        if (dev != NULL)
+            return dev;
+    }
+
     return (controllers[hdc].device);
 }
 

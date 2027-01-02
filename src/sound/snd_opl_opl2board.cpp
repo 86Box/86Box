@@ -327,11 +327,14 @@ oplboard_log(const char *fmt, ...)
 
 struct sp_port *port;
 
-void opl2board_init() {
-    device_add(&opl2board_device);
-    const char* port_name = device_get_config_string("host_serial_path");
-    device_context_restore();
+static char port_name[1024];
 
+/* The card's setting, from its init: the port is opened later, outside of it. */
+void opl2board_set_port_name(const char *name) {
+    snprintf(port_name, sizeof(port_name), "%s", (name != NULL) ? name : "");
+}
+
+void opl2board_init() {
     enum sp_return result;
 
     result = sp_get_port_by_name(port_name, &port);

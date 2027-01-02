@@ -840,7 +840,7 @@ pe3_init(const device_t *info)
         .default_content = dev->eeprom_data,
         .filename        = filename
     };
-    dev->eeprom = device_add_inst_params(&nmc93cxx_device, inst, &params);
+    dev->eeprom = device_add_inst_params(&nmc93cxx_device, inst + 4, &params);
 
     dev->card = network_attach(dev, dev->mac, pe3_rx, NULL);
 
@@ -868,7 +868,7 @@ pe3_close(void *priv)
 static const device_config_t pe3_config[] = {
     {
         .name           = "port",
-        .description    = "Parallel Port",
+        .description    = "Parallel port",
         .type           = CONFIG_SELECTION,
         .default_string = NULL,
         .default_int    = 0,

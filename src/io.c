@@ -24,10 +24,12 @@
 #include <stdatomic.h>
 #define HAVE_STDARG_H
 #include <86box/86box.h>
+#include <86box/automation.h>
 #include <86box/io.h>
 #include <86box/device.h>
 #include <86box/timer.h>
 #include <86box/machine.h>
+#include <86box/mem.h>
 #include "cpu.h"
 #include "x86.h"
 #include <86box/m_amstrad.h>
@@ -82,9 +84,8 @@ typedef struct io_claim_t {
 static io_claim_t io_claims[IO_CLAIMS];
 static uint8_t    io_claimed[NPORTS / 8];
 
-/* The value of machine for which inb_slow() last found a board that takes
-   no I/O delay on a served port, or -2. machines[].init never changes for
-   an index, so an equal machine needs no second look. */
+/* The last machine eligible for fast byte reads, or -2. The board's
+   init function and bus flags are fixed for a given machine index. */
 static int io_fast_machine = -2;
 
 #ifdef ENABLE_IO_LOG
@@ -187,6 +188,22 @@ io_claim_byte(uint16_t port, uint8_t write, uint8_t val)
     return 0;
 }
 
+static int
+io_is_handler(const io_t *p,
+              uint8_t (*inb)(uint16_t port, void *priv),
+              uint16_t (*inw)(uint16_t port, void *priv),
+              uint32_t (*inl)(uint16_t port, void *priv),
+              void (*outb)(uint16_t port, uint8_t val, void *priv),
+              void (*outw)(uint16_t port, uint16_t val, void *priv),
+              void (*outl)(uint16_t port, uint32_t val, void *priv),
+              const void *priv)
+{
+    return (p->inb == inb) && (p->inw == inw) && (p->inl == inl) && (p->outb == outb) && (p->outw == outw) && (p->outl == outl) && (p->priv == priv);
+}
+
+/* A handler is on a port once: setting it again leaves the one there in its
+   place, so that one removal always takes it off. With two, every access
+   reached it twice, and the one left after a removal could outlive its device. */
 void
 io_sethandler_common(uint16_t base, uint16_t size,
                      uint8_t (*inb)(uint16_t port, void *priv),
@@ -201,6 +218,13 @@ io_sethandler_common(uint16_t base, uint16_t size,
     io_t *q = NULL;
 
     for (uint32_t c = 0; c < size; c += step) {
+        for (p = io[base + c]; p; p = p->next) {
+            if (io_is_handler(p, inb, inw, inl, outb, outw, outl, priv))
+                break;
+        }
+        if (p)
+            continue;
+
         p = io_last[base + c];
         q = (io_t *) calloc(1, sizeof(io_t));
 
@@ -254,7 +278,7 @@ io_removehandler_common(uint16_t base, uint16_t size,
             continue;
         while (p) {
             q = p->next;
-            if ((p->inb == inb) && (p->inw == inw) && (p->inl == inl) && (p->outb == outb) && (p->outw == outw) && (p->outl == outl) && (p->priv == priv)) {
+            if (io_is_handler(p, inb, inw, inl, outb, outw, outl, priv)) {
                 if (p->prev)
                     p->prev->next = p->next;
                 else
@@ -486,7 +510,8 @@ inb_slow(uint16_t port)
     delay = (machines[m].init == machine_xt_ibm5550_init) ||
             (machines[m].init == machine_xt_ibm5550m_init) ||
             (machines[m].init == machine_xt_ibm5535_init);
-    io_fast_machine = delay ? -2 : m;
+    /* PC-98 reads need cpu_pc98_io_wait() even on ports with one handler. */
+    io_fast_machine = (delay || IS_ARCH(m, MACHINE_PC98)) ? -2 : m;
     if (!cpu_pc98_vx_bus_active() && (!found || delay))
         cycles -= io_delay;
 
@@ -497,6 +522,10 @@ inb_slow(uint16_t port)
 #endif
 
     io_cycle = 0;
+#ifdef USE_AUTOMATION
+    if (automation_io_read_logged(port))
+        automation_io_log(port, 1, ret, 0, found);
+#endif
     io_log("[%04X:%08X] (%i, %i, %04i) in b(%04X) = %02X\n", CS, cpu_state.pc, in_smm, found, qfound, port, ret);
 
     if ((port & 0xfff8) == 0x0200)
@@ -513,6 +542,7 @@ inb(uint16_t port)
     io_t   *p;
 #endif
 
+    vga_window_drop();
     io_port = port;
     io_cycle = 1;
     io_cycle_smi = 0;
@@ -532,6 +562,10 @@ inb(uint16_t port)
         if (p && p->fast_in && !p->next) {
             ret      = p->inb(port, p->priv);
             io_cycle = 0;
+#ifdef USE_AUTOMATION
+            if (automation_io_read_logged(port))
+                automation_io_log(port, 1, ret, 0, 1);
+#endif
             return ret;
         }
     }
@@ -550,6 +584,7 @@ outb(uint16_t port, uint8_t val)
     uint8_t qfound = 0;
 #endif
 
+    vga_window_drop();
     cpu_pc98_io_wait(port, 1);
     io_port = port;
     io_cycle = 1;
@@ -599,6 +634,10 @@ outb(uint16_t port, uint8_t val)
     }
 
     io_cycle = 0;
+#ifdef USE_AUTOMATION
+    if (automation_io_logged(port))
+        automation_io_log(port, 1, val, 1, found);
+#endif
     io_log("[%04X:%08X] (%i, %i, %04i) outb(%04X, %02X)\n", CS, cpu_state.pc, in_smm, found, qfound, port, val);
 
     if ((port & 0xfff8) == 0x0200)
@@ -617,6 +656,7 @@ inw(uint16_t port)
 #endif
     uint8_t  ret8[2];
 
+    vga_window_drop();
     cpu_pc98_io_wait(port, 2);
     io_port = port;
     io_cycle = 1;
@@ -697,6 +737,10 @@ inw(uint16_t port)
     }
 
     io_cycle = 0;
+#ifdef USE_AUTOMATION
+    if (automation_io_read_logged_range(port, 2))
+        automation_io_log(port, 2, ret, 0, found);
+#endif
     io_log("[%04X:%08X] (%i, %i, %04i) in w(%04X) = %04X\n", CS, cpu_state.pc, in_smm, found, qfound, port, ret);
 
     if ((port & 0xfff8) == 0x0200)
@@ -715,6 +759,7 @@ outw(uint16_t port, uint16_t val)
     uint8_t qfound = 0;
 #endif
 
+    vga_window_drop();
     cpu_pc98_io_wait(port, 2);
     io_port = port;
     io_cycle = 1;
@@ -781,6 +826,10 @@ outw(uint16_t port, uint16_t val)
     }
 
     io_cycle = 0;
+#ifdef USE_AUTOMATION
+    if (automation_io_logged_range(port, 2))
+        automation_io_log(port, 2, val, 1, found);
+#endif
     io_log("[%04X:%08X] (%i, %i, %04i) outw(%04X, %04X)\n", CS, cpu_state.pc, in_smm, found, qfound, port, val);
 
     if ((port & 0xfff8) == 0x0200)
@@ -800,6 +849,7 @@ inl(uint16_t port)
     uint8_t  qfound = 0;
 #endif
 
+    vga_window_drop();
     cpu_pc98_io_wait(port, 4);
     io_port = port;
     io_cycle = 1;
@@ -906,6 +956,10 @@ inl(uint16_t port)
         cycles -= (io_delay * (io_delay_multi ? 4 : 1));
 
     io_cycle = 0;
+#ifdef USE_AUTOMATION
+    if (automation_io_read_logged_range(port, 4))
+        automation_io_log(port, 4, ret, 0, found);
+#endif
     io_log("[%04X:%08X] (%i, %i, %04i) in l(%04X) = %08X\n", CS, cpu_state.pc, in_smm, found, qfound, port, ret);
 
     if ((port & 0xfff8) == 0x0200)
@@ -924,6 +978,7 @@ outl(uint16_t port, uint32_t val)
     uint8_t qfound = 0;
 #endif
 
+    vga_window_drop();
     cpu_pc98_io_wait(port, 4);
     io_port = port;
     io_cycle = 1;
@@ -1007,6 +1062,10 @@ outl(uint16_t port, uint32_t val)
     }
 
     io_cycle = 0;
+#ifdef USE_AUTOMATION
+    if (automation_io_logged_range(port, 4))
+        automation_io_log(port, 4, val, 1, found);
+#endif
     io_log("[%04X:%08X] (%i, %i, %04i) outl(%04X, %08X)\n", CS, cpu_state.pc, in_smm, found, qfound, port, val);
 
     if ((port & 0xfff8) == 0x0200)

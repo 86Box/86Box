@@ -62,6 +62,12 @@ static uint32_t xga_readl(uint32_t addr, void *priv);
 
 int xga_active = 0;
 
+/* Interrupt Status register events, set whatever the Interrupt Enable register says. */
+#define XGA_INT_BLANK  0x01 /* start of blanking, the end of the picture */
+#define XGA_INT_PIC    0x02 /* start of the picture */
+#define XGA_INT_SPRITE 0x04 /* the sprite's last line was shown */
+#define XGA_INT_COPROC 0x80 /* coprocessor operation complete */
+
 #ifdef ENABLE_XGA_LOG
 int xga_do_log = ENABLE_XGA_LOG;
 
@@ -687,7 +693,7 @@ xga_ext_outb(uint16_t addr, uint8_t val, void *priv)
             break;
         case 5:
             xga_log("[%04X:%08X]: EXT OUTB = %02x, val = %02x\n", CS, cpu_state.pc, addr, val);
-            xga->int_stat = val;
+            xga->int_stat &= ~val; /* Writing a 1 clears the bit */
             break;
         case 6:
             xga_log("[%04X:%08X]: EXT OUTB = %02x, val = %02x\n", CS, cpu_state.pc, addr, val);
@@ -2051,7 +2057,10 @@ xga_mem_write(uint32_t addr, uint32_t val, xga_t *xga, svga_t *svga, int len)
     if (mmio_addr_enable) {
         switch (addr & 0x7f) {
             case 0x11:
-                xga->accel.control = val;
+                xga->accel.control = val & ~0x20;
+                /* Terminate Operation (bit 5) ends with the operation-complete event and goes back to 0. */
+                if (val & 0x20)
+                    xga->int_stat |= XGA_INT_COPROC;
                 xga_log("Control=%02x.\n", val);
                 break;
 
@@ -2529,6 +2538,7 @@ exec_command:
                         default:
                             break;
                     }
+                    xga->int_stat |= XGA_INT_COPROC;
                 } else if (len == 2) {
                     xga->accel.command = (xga->accel.command & 0xffff0000) | val;
                 } else
@@ -3411,6 +3421,8 @@ xga_poll(void *priv)
                         xga->hwcursor_on--;
                         if (xga->hwcursor_on && xga->interlace)
                             xga->hwcursor_on--;
+                        if (!xga->hwcursor_on)
+                            xga->int_stat |= XGA_INT_SPRITE;
                     }
 
                     if (xga->lastline < xga->displine)
@@ -3467,6 +3479,11 @@ xga_poll(void *priv)
                 if (xga->vc == xga->dispend) {
                     xga->dispon = 0;
 
+                    /* A sprite cut off by the bottom edge has shown its last line too. */
+                    if (xga->hwcursor_on)
+                        xga->int_stat |= XGA_INT_SPRITE;
+                    xga->int_stat |= XGA_INT_BLANK;
+
                     for (x = 0; x < ((xga->vram_mask + 1) >> 12); x++) {
                         if (xga->changedvram[x])
                             xga->changedvram[x]--;
@@ -3511,6 +3528,7 @@ xga_poll(void *priv)
                     xga->vc       = 0;
                     xga->scanline = 0;
                     xga->dispon   = 1;
+                    xga->int_stat |= XGA_INT_PIC;
                     xga->displine = (xga->interlace && xga->oddeven) ? 1 : 0;
 
                     svga->x_add = svga->left_overscan;

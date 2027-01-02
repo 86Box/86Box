@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-01 11:20+0000\n"
+"PO-Revision-Date: 2026-12-27 10:02+0000\n"
 "Last-Translator: toshineon <pettersson.mk11@gmail.com>\n"
 "Language-Team: Swedish <https://weblate.86box.net/projects/86box/86box/sv/>\n"
 "Language: sv-SE\n"
@@ -8,7 +8,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
-"X-Generator: Weblate 5.12.2\n"
+"X-Generator: Weblate 2026.12.2\n"
 "X-Language: sv_SE\n"
 "X-Source-Language: en_US\n"
 
@@ -25,10 +25,12 @@ msgid "&Hard reset"
 msgstr "&Hård omstart"
 
 msgid "Hard reset into &Setup (hold HELP)"
-msgstr ""
+msgstr "Hård omstart till &inställningar (håll ner HELP)"
 
 msgid "Hard reset holding the HELP key, to enter the setup menu"
 msgstr ""
+"Hård omstart medans HELP-tangenten hålls ner, för att öppna menyn för "
+"inställningar"
 
 msgid "&Ctrl+Alt+Del"
 msgstr "&Ctrl+Alt+Del"
@@ -190,130 +192,140 @@ msgid "Disable pixel and line doubling"
 msgstr "Avaktivera pixel- och linjefördubbling"
 
 msgid "Video capture card:"
-msgstr ""
+msgstr "Videoupptagningskort:"
 
 msgid "Video input"
-msgstr ""
+msgstr "Videoingång"
 
 msgid "Source:"
-msgstr ""
+msgstr "Källa:"
 
 msgid "Field standard:"
-msgstr ""
+msgstr "Standard för delbild:"
 
 msgid "RF channel:"
-msgstr ""
+msgstr "RF-kanal:"
 
 msgid "The channel TV tuners receive the video input on, as an RF modulator of the standard's region would output it, when no TV stations are set up."
 msgstr ""
+"Kanalen som TV-mottagare tar emot video-indata på, så som en RF-modulator av "
+"standardens region hade matat ut den när inga TV-stationer är inställda."
 
 msgid "Aspect ratio:"
-msgstr ""
+msgstr "Bildformat:"
 
 msgid "How pictures from images, video files and streams are fitted into the 4:3 video frame."
 msgstr ""
+"Hur bilder från bildfiler, videofiler och strömmar passar in i bildrutan i "
+"4:3."
 
 msgid "Letterbox"
-msgstr ""
+msgstr "Letterbox"
 
 msgid "Stretch to 4:3"
-msgstr ""
+msgstr "Sträck till 4:3"
 
 msgid "Stretch to 16:9 with letterbox"
-msgstr ""
+msgstr "Sträck till 16:9 med letterbox"
 
 msgid "Image file:"
-msgstr ""
+msgstr "Bildfil:"
 
 msgid "Video file:"
-msgstr ""
+msgstr "Videofil:"
 
 msgid "Stream URL:"
-msgstr ""
+msgstr "URL till ström:"
 
 msgid "TV stations:"
-msgstr ""
+msgstr "TV-kanaler:"
 
 msgid "TV Stations…"
-msgstr ""
+msgstr "TV-kanaler…"
 
 msgid "Test pattern"
-msgstr ""
+msgstr "Testbild"
 
 msgid "Image"
-msgstr ""
+msgstr "Bild"
 
 msgid "Local video"
-msgstr ""
+msgstr "Lokal video"
 
 msgid "Raw YUYV file"
-msgstr ""
+msgstr "Rå YUYV-fil"
 
 msgid "NTSC-Japan (NTSC-M-JP)"
-msgstr ""
+msgstr "NTSC-Japan (NTSC-M-JP)"
 
 msgid "%1 (%L2 fields/s)"
-msgstr ""
+msgstr "%1 (%L2 delbilder/s)"
 
 msgid "Images"
-msgstr ""
+msgstr "Bilder"
 
 msgid "Virtual TV stations received by emulated TV tuners,\nsuch as the ones on the 3dfx Voodoo3 3500 TV and Bt848 cards."
 msgstr ""
+"Virtuella TV-kanaler mottagna av emulerade TV-mottagare,\n"
+"så som de som finns på 3dfx Voodoo3 3500 TV och Bt848-kort."
 
 msgid "Raw YUYV video"
-msgstr ""
+msgstr "Rå YUYV-video"
 
 msgid "Video files"
-msgstr ""
+msgstr "Videofiler"
 
 msgid "Channel %1"
-msgstr ""
+msgstr "Kanal %1"
 
 msgid "Cable %1"
-msgstr ""
+msgstr "Kabel %1"
 
 msgid "TV Stations"
-msgstr ""
+msgstr "TV-kanaler"
 
 msgid "Stations broadcast to the emulated TV tuners of this machine, on the channels of the video standard set in the video input settings. Video files and network streams are decoded with FFmpeg. With no stations, the video input is broadcast on its RF channel."
 msgstr ""
+"Kanaler sänder till de emulerade TV-mottagarna på denna maskin, på kanalerna "
+"av den videostandard inställd i inställningarna för videoindata. Videofiler "
+"och nätverksströmmar avkodas med FFmpeg. Utan kanaler så sänds videoindatan "
+"på sin RF-kanal."
 
 msgid "%1 (not in this standard)"
-msgstr ""
+msgstr "%1 (ej i denna standard)"
 
 msgid "Video file"
-msgstr ""
+msgstr "Videofil"
 
 msgid "Image file"
-msgstr ""
+msgstr "Bildfil"
 
 msgid "Color bars, or #RRGGBB for a plain color"
-msgstr ""
+msgstr "Färgband, eller #RRGGBB för en enkel färg"
 
 msgid "The video input set in the display settings"
-msgstr ""
+msgstr "Videoindatan inställd i bildinställningar"
 
 msgid "Select image"
-msgstr ""
+msgstr "Välj bild"
 
 msgid "Select video file"
-msgstr ""
+msgstr "Välj videofil"
 
 msgid "Two stations are on %1. Give each station its own channel."
-msgstr ""
+msgstr "Två kanaler finns på %1. Ge varje TV-kanal sin egen kanal."
 
 msgid "%1 and %2 are on the same frequency. Give each station its own frequency."
-msgstr ""
+msgstr "%1 och %2 finns på samma frekvens. Ge varje kanal sin egen frekvens."
 
 msgid "The station on %1 has nothing to broadcast. Choose its file, stream or image."
-msgstr ""
+msgstr "Kanalen på %1 har inget att sända. Välj dens fil, ström eller bild."
 
 msgid "The test pattern on %1 takes a color as #RRGGBB, or nothing for color bars."
-msgstr ""
+msgstr "Testbilden på %1 tar en färg som #RRGGBB, eller inget till färgband."
 
 msgid "The station on %1: %2"
-msgstr ""
+msgstr "Kanalen på %1: %2"
 
 msgid "&Media"
 msgstr "&Media"
@@ -445,16 +457,16 @@ msgid "E&xport to 86F…"
 msgstr "E&xportera till 86F…"
 
 msgid "Nex&t disk"
-msgstr ""
+msgstr "Näst&a disk"
 
 msgid "Nex&t disc"
-msgstr ""
+msgstr "Näst&a disk"
 
 msgid "Pre&vious disk"
-msgstr ""
+msgstr "Före&gående disk"
 
 msgid "Pre&vious disc"
-msgstr ""
+msgstr "Före&gående disk"
 
 msgid "&Mute"
 msgstr "&Tysta"
@@ -466,10 +478,10 @@ msgid "Mount &folder…"
 msgstr "Montera &mapp…"
 
 msgid "Mount folder (&High Sierra)…"
-msgstr ""
+msgstr "Montera mapp (&High Sierra)…"
 
 msgid "Mount folder (&UDF only)…"
-msgstr ""
+msgstr "Montera mapp (&Endast UDF)…"
 
 msgid "Preferences"
 msgstr "Preferenser"
@@ -556,13 +568,13 @@ msgid "Frequency:"
 msgstr "Frekvens:"
 
 msgid "Underclocked"
-msgstr ""
+msgstr "Underklockad"
 
 msgid "Overclocked"
-msgstr ""
+msgstr "Överklockad"
 
 msgid "Engineering Sample"
-msgstr ""
+msgstr "Tekniskt provexemplar"
 
 msgid "%1 MHz"
 msgstr "%1 MHz"
@@ -683,13 +695,16 @@ msgid "Keyboard:"
 msgstr "Tangentbord:"
 
 msgid "Key repeat:"
-msgstr ""
+msgstr "Repetera tangent:"
 
 msgid "Whether held keys repeat as the emulated keyboard repeats them, on emulated time, or as the host's key repeat sends them."
 msgstr ""
+"Hurvida nedhållna tangenter repeterar så som det emulerade tangentbordet "
+"repeterar dem, på emulerad tid, eller så som värdens tangentrepetering "
+"skickar dem."
 
 msgid "Emulated keyboard"
-msgstr ""
+msgstr "Emulerat tangentbord"
 
 msgid "Keyboard"
 msgstr "Tangentbord"
@@ -761,7 +776,7 @@ msgid "FM synth driver:"
 msgstr "Drivrutin för FM-synt:"
 
 msgid "C/MS synth driver:"
-msgstr ""
+msgstr "Drivrutin för C/MS synth:"
 
 msgid "Nuked (more accurate)"
 msgstr "Nuked (mer exakt)"
@@ -770,19 +785,22 @@ msgid "YMFM (faster)"
 msgstr "YMFM (snabbare)"
 
 msgid "SAASound (more accurate)"
-msgstr ""
+msgstr "SAASound (mer exakt)"
 
 msgid "Legacy"
-msgstr ""
+msgstr "Äldre"
 
 msgid "FM Radio Stations"
-msgstr ""
+msgstr "FM-radiokanal"
 
 msgid "Stations broadcast to the emulated FM tuners of this machine. Audio files and network streams are decoded with FFmpeg (set in the video input settings)."
 msgstr ""
+"Kanaler sända till de emulerade FM-mottagarna på denna maskin. Ljudfiler och "
+"nätverksströmmar avkodas med FFmpeg (inställd i inställningarna för "
+"videoindata)."
 
 msgid "Frequency (MHz)"
-msgstr ""
+msgstr "Frekvens (MHz)"
 
 msgid "Program"
 msgstr ""
@@ -4615,7 +4633,7 @@ msgstr ""
 
 msgid "VFIO %s: IOMMU group %d also contains %s, which the host needs. The group will not be bound to vfio-pci."
 msgstr ""
-"VFIO %s: IOMMU-grupp &d innehåller också %s, vilket värden behöver. Gruppen "
+"VFIO %s: IOMMU-grupp %d innehåller också %s, vilket värden behöver. Gruppen "
 "kommer inte att bindas till vfio-pci."
 
 msgid "VFIO: Could not prepare the devices for passthrough:\n%s"
@@ -6639,7 +6657,7 @@ msgid "No free channels"
 msgstr ""
 
 msgid "Parallel port"
-msgstr ""
+msgstr "Parallellport"
 
 msgid "Mitsumi interface (hosted)"
 msgstr ""
@@ -7047,4 +7065,378 @@ msgid "3Com EtherLink III LAN PC Card (3C589D)"
 msgstr ""
 
 msgid "Adaptec APA-1460 SlimSCSI"
+msgstr ""
+
+msgid "%1 (%L2 MHz)"
+msgstr ""
+
+msgid "%1 dB"
+msgstr ""
+
+msgid "Floppy disk controller"
+msgstr ""
+
+msgid "U 8272 D C08 (4 and 8 MHz)"
+msgstr ""
+
+msgid "CD-ROM interface"
+msgstr ""
+
+msgid "CD-ROM interface address"
+msgstr ""
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr ""
+
+msgid "80-conductor cable"
+msgstr ""
+
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr ""
+
+msgid "Onboard Cirrus Logic GD5430 window accelerator"
+msgstr ""
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr ""
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr ""
+
+msgid "Sector size:"
+msgstr ""
+
+msgid "Sector size in bytes"
+msgstr ""
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr ""
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr ""
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nConvert this image to a %u MB SASI disk with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr ""
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nUse the existing %u MB SASI copy with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr ""
+
+msgid "MD DATA:"
+msgstr "MD DATA:"
+
+msgid "Drive model"
+msgstr ""
+
+msgid "Cartridge image"
+msgstr ""
+
+msgid "Cartridge capacity"
+msgstr ""
+
+msgid "Write protect"
+msgstr ""
+
+msgid "Adapters"
+msgstr ""
+
+msgid "Primary (COM1, COM2)"
+msgstr ""
+
+msgid "Secondary (COM3, COM4)"
+msgstr ""
+
+msgid "Both"
+msgstr ""
+
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
+
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CHS: %2, %3, %4)"
+
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr ""
+
+msgid "CPU mode"
+msgstr ""
+
+msgid "V (V30-8 MHz equivalent)"
+msgstr ""
+
+msgid "CD audio cabled to line-in"
+msgstr ""
+
+msgid "I/O address jumper value (2C2)"
+msgstr ""
+
+msgid "Interrupt level (1L1)"
+msgstr ""
+
+msgid "16-foot stop"
+msgstr ""
+
+msgid "8-foot stop"
+msgstr ""
+
+msgid "4-foot stop"
+msgstr ""
+
+msgid "2-foot stop"
+msgstr ""
+
+msgid "Channels 1–2 left trim"
+msgstr ""
+
+msgid "Channels 1–2 right trim"
+msgstr ""
+
+msgid "Use onboard mono speaker"
+msgstr ""
+
+msgid "Onboard speaker volume"
+msgstr ""
+
+msgid "Cartridge %1 (%2): %3"
+msgstr ""
+
+msgid "Car&tridge %1 (%2): %3"
+msgstr ""
+
+msgid "Select cartridge image"
+msgstr ""
+
+msgid "Hard Disk ROM"
+msgstr ""
+
+msgid "Video Titler ROM"
+msgstr ""
+
+msgid "Unable to load cartridge"
+msgstr ""
+
+msgid "The cartridge image could not be loaded. Check the file format, ROM checksum, or the matching ROM files are in the same folder."
+msgstr ""
+
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
+msgstr ""
+"Upptäckt blockenhet: %1\n"
+"Storlek: %2 MB\n"
+"Geometri (CHS): %3, %4, %5"
+
+msgid "Triggers (combined)"
+msgstr ""
+
+msgid "%1 KiB"
+msgstr ""
+
+msgid "%1 MiB"
+msgstr ""
+
+msgid "Tekram DC-390F BIOS 3.23 (incl. 0 sec delay option)"
+msgstr ""
+
+msgid "Add loopback noise for diagnostics"
+msgstr ""
+
+msgid "GLaTICK BIOS extension"
+msgstr ""
+
+msgid "Delay memory size"
+msgstr ""
+
+msgid "64K x 4 (16K words)"
+msgstr ""
+
+msgid "256K x 4 (64K words)"
+msgstr ""
+
+msgid "Composite (TV)"
+msgstr ""
+
+msgid "RGB (Monitor)"
+msgstr ""
+
+msgid "Full Page Pivot (48 kHz)"
+msgstr ""
+
+msgid "PrecisionColor Pivot (Multi-frequency)"
+msgstr ""
+
+msgid "Landscape-only (Multi-frequency)"
+msgstr ""
+
+msgid "Pivot orientation"
+msgstr ""
+
+msgid "Landscape"
+msgstr ""
+
+msgid "Portrait"
+msgstr ""
+
+msgid "Fill base memory from (KB)"
+msgstr ""
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr ""
+
+msgid "Conventional fill"
+msgstr ""
+
+msgid "Draft font"
+msgstr ""
+
+msgid "Font files"
+msgstr ""
+
+msgid "Show or hide debugger commands (%1)"
+msgstr "Visa eller dölj felsökningskommandon (%1)"
+
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
+msgstr ""
+"%1 sätter denna ruta i fokus, Enter eller F3 hittar nästa matchning, "
+"%2 den föregående."
+
+msgid "Search upwards from the selection (%1)"
+msgstr "Leta uppåt från utvalet (%1)"
+
+msgid "Modem Standard"
+msgstr ""
+
+msgid "V.8bis negotiation"
+msgstr ""
+
+msgid "Hub 1:"
+msgstr ""
+
+msgid "Hub 2:"
+msgstr ""
+
+msgid "USB Hub"
+msgstr ""
+
+msgid "Expose BIOS MP tables"
+msgstr ""
+
+msgid "Enable uniprocessor APIC probe mode"
+msgstr ""
+
+msgid "Oscillator crystal"
+msgstr ""
+
+msgid "16 MHz (stock)"
+msgstr ""
+
+msgid "20 MHz (stock)"
+msgstr ""
+
+msgid "Custom/modified"
+msgstr ""
+
+msgid "Drive busy time after a command"
+msgstr ""
+
+msgid "Instant (not faithful)"
+msgstr ""
+
+msgid "750 ms (measured)"
+msgstr ""
+
+msgid "Drive settle time after SRST"
+msgstr ""
+
+msgid "2.5 s (measured)"
+msgstr ""
+
+msgid "Unit 7"
+msgstr ""
+
+msgid "7Fh (PC Convertible default)"
+msgstr ""
+
+msgid "Enable Autoboot"
+msgstr ""
+
+msgid "Async adapter (COM1)"
+msgstr ""
+
+msgid "Async adapter (COM2)"
+msgstr ""
+
+msgid "AHA-274xT (twin channel)"
+msgstr ""
+
+msgid "AHA-2744W (Wide, differential)"
+msgstr ""
+
+msgid "AHA-3950U2B (Channel B Narrow SE)"
+msgstr ""
+
+msgid "AHA-3950U2D (Dual Wide LVD)"
+msgstr ""
+
+msgid "CD audio input level"
+msgstr ""
+
+msgid "Port 1 Address"
+msgstr ""
+
+msgid "Port 2 Address"
+msgstr ""
+
+msgid "Video capture:"
+msgstr ""
+
+msgid "Graphics card and timing"
+msgstr ""
+
+msgid "Enable RISC dynamic recompiler"
+msgstr ""
+
+msgid "Mathematical perspective correction"
+msgstr ""
+
+msgid "Allow unaligned DMA data addresses"
+msgstr ""
+
+msgid "Accept legacy zero DMA list terminator"
+msgstr ""
+
+msgid "Allow STEP Z clear in triangle mode"
+msgstr ""
+
+msgid "Allow unaligned native control register access"
+msgstr ""
+
+msgid "Allow one depth step in read-only multiplicative passes"
+msgstr ""
+
+msgid "Drive type"
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
+msgstr ""
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
+msgstr ""
+
+msgid "Tuner"
+msgstr ""
+
+msgid "Targets disconnect before data"
 msgstr ""

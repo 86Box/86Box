@@ -4450,7 +4450,7 @@ ql_register_eeprom_device(const device_t *info, ql_t *dev)
     params.type = nvram_type;
     params.default_content = nvr;
     params.filename = filename;
-    dev->eeprom_device = device_add_inst_params(&nmc93cxx_device, inst, &params);
+    dev->eeprom_device = device_add_inst_params(&nmc93cxx_device, inst + 8, &params);
 
     free(nvr);
 }

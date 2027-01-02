@@ -608,11 +608,6 @@ m21a_cpld_init(UNUSED(const device_t *info))
     m21a_cpld_t *dev = (m21a_cpld_t *) calloc(1, sizeof(m21a_cpld_t));
 
     memset(dev->regs, 0xff, sizeof(dev->regs));
-    /* Upper nibble 0xF0 is not in the BIOS multiplier table, so a fresh power-on
-       always triggers the BIOS's intended 0x0CF9 reset after loading A!10 CMOS
-       defaults; that hard reset re-runs F000:70E0 to set CMOS 0x55 bit 0 (ECC
-       present) before POST A2, preventing a first-boot "RAM Parity Error". */
-    dev->regs[0x00] = 0xf0;
 
     FILE *fp = nvr_fopen("acerm21a_eeprom.bin", "rb");
     if (fp != NULL) {

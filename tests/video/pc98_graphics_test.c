@@ -1,6 +1,4 @@
-/* Capture-driven regressions for the standalone PC-98 graphics cores.
- * These exercise host commands/VRAM accesses, including their ordering.
- * They do not substitute for rerunning the DOS suite or physical hardware. */
+/* PC-98 graphics controller and VRAM access tests. */
 #include <86box/vid_pc98.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,15 +44,21 @@ drq(void *p, int level)
     ((fixture_t *) p)->drq = level;
 }
 static void
-init_gdc(void)
+init_gdc_model(upd7220_model_t model)
 {
     memset(&f, 0, sizeof(f));
-    upd7220_init(&f.g, &f, rd, wr);
+    upd7220_init(&f.g, model, &f, rd, wr);
     f.g.drq_changed = drq;
     f.g.mode        = 2;
     f.g.pitch       = 40;
     f.g.ra[8] = f.g.ra[9] = 0xff;
     f.g.pattern           = 0xffff;
+}
+
+static void
+init_gdc(void)
+{
+    init_gdc_model(upd7220a);
 }
 
 static uint8_t
@@ -99,7 +103,7 @@ partial_figs(unsigned same_p1, unsigned fields)
     cmd(&f.g, 0x4c, p, fields ? 3 : 1);
     CHECK(f.g.figs.dc == (fields ? 6 : 0));
     CHECK(f.g.figs.d == 8 && f.g.figs.d2 == 8);
-    CHECK(f.g.figs.d1 == 0xffff && f.g.figs.dm == 0xffff);
+    CHECK(f.g.figs.d1 == 0x3fff && f.g.figs.dm == 0x3fff);
     CHECK(f.g.figs.gd == 0 && f.g.pattern == 0xa55a);
     cmd(&f.g, 0x6c, NULL, 0);
     CHECK(f.writes == (fields ? 7 : 1));
@@ -125,7 +129,7 @@ reset_display_state(void)
 static void
 egc_setup(void)
 {
-    pc98_video_init(&v);
+    pc98_video_init(&v, PC98_MODEL_VX);
     pc98_video_out8(&v, 0x7c, 0x80);
     pc98_video_out8(&v, 0x6a, 7);
     pc98_video_out8(&v, 0x6a, 5);
@@ -346,8 +350,9 @@ rdat_refill_and_abort(void)
             f.ram[i] = (uint16_t) (0xb000 + i);
         figs(&f.g, 0, 2, 19, 8, 8, 0x3fff, 0x3fff);
         cmd(&f.g, (uint8_t) (0xa0 | (type << 3)), NULL, 0);
-        CHECK(f.g.fifo_count == (type ? 16 : 15) && (gdc_status() & UPD7220_SR_DRDY));
-        if (type == 0) {
+        /* A8h uses the same two-byte FIFO refill as A0h. */
+        CHECK(f.g.fifo_count == (type < 2 ? 15 : 16) && (gdc_status() & UPD7220_SR_DRDY));
+        if (type < 2) {
             CHECK(upd7220_read(&f.g, 1) == 0);
             CHECK(!(gdc_status() & UPD7220_SR_DRDY));
             upd7220_advance(&f.g, 3);
@@ -560,8 +565,10 @@ nec_unsigned_vector_d1(void)
 {
     const uint8_t sync[] = { 2, 62, 0x43, 12, 0x42, 7, 0x90, 0x65 };
     const uint8_t cursor[] = { 0, 0, 0 };
+    const uint8_t pitch = 64;
     init_gdc();
     cmd(&f.g, 0x0f, sync, sizeof(sync));
+    cmd(&f.g, 0x47, &pitch, 1); /* PH from SYNC plus 64 words. */
     cmd(&f.g, 0x49, cursor, sizeof(cursor));
     CHECK(f.g.pitch == 320);
     figs(&f.g, 1, 0, 5500, 2900, 0x3fff + 1 - 2600, 8400, 0x3fff);
@@ -575,6 +582,96 @@ nec_unsigned_vector_d1(void)
 }
 
 static void
+nec_vector_wrap(void)
+{
+    /* CURD masks measured on a uPD72020. With DIR=0 each diagonal step
+     * rotates the mask left once, including the step after the last dot. */
+    static const struct {
+        uint16_t dc, d, d2, d1, mask;
+    } cases[] = {
+        { 4, 0x3fff, 0,             0x3fff, 0x0001 },
+        { 4, 0x2000, 0,             0x3fff, 0x0010 },
+        { 4, 0x3ffe, 0,             0x2000, 0x0010 },
+        { 4, 0x3ffe, 0,             0x2002, 0x0008 },
+        { 4, 1679,   0x4000 - 5042, 8400,   0x0004 },
+        { 5, 1679,   0x4000 - 5042, 8400,   0x0008 }
+    };
+    const uint8_t cursor[]  = { 0, 0x90, 0 };
+    const uint8_t partial[] = { 0x08, 4, 0, 0xff, 0x3f, 0, 0 };
+
+    upd7220_init(&f.g, upd72020, &f, rd, wr);
+    f.g.mode  = 2;
+    f.g.pitch = 40;
+    cmd(&f.g, 0x49, cursor, sizeof(cursor));
+    cmd(&f.g, 0x4c, partial, sizeof(partial)); /* Omit D1. */
+    cmd(&f.g, 0x6c, NULL, 0);
+    CHECK(f.g.mask == 0x0001);
+
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        cmd(&f.g, 0x49, cursor, sizeof(cursor));
+        figs(&f.g, 1, 0, cases[i].dc, cases[i].d, cases[i].d2, cases[i].d1, 0x3fff);
+        cmd(&f.g, 0x6c, NULL, 0);
+        CHECK(f.g.mask == cases[i].mask);
+    }
+}
+
+static void
+nec_arc_steps(void)
+{
+    /* CURD masks measured on a uPD72020 with DIR=0 and DM=0. */
+    static const struct {
+        uint16_t dc, d, d2, d1, mask;
+    } cases[] = {
+        {  3, 15,     30, 0x3fff, 0x0002 }, /* 14, 11, 6, -1: first diagonal */
+        {  8, 15,     30, 0x3fff, 0x0008 },
+        {  8, 15,     30, 0x3ffb, 0x0010 },
+        { 10, 15,     18, 0x3fff, 0x0040 },
+        {  1, 0x3fff,  4, 0x3fff, 0x0004 },
+        {  1, 0x3fff,  5, 0x3fff, 0x0002 }, /* Second sum is zero. */
+        {  1, 0x1fff,  0,      1, 0x0002 }, /* Wrap to -8192 and back. */
+        {  1, 0x1fff,  0,      2, 0x0004 }
+    };
+    const uint8_t cursor[] = { 0, 0x50, 0 };
+
+    upd7220_init(&f.g, upd72020, &f, rd, wr);
+    f.g.mode  = 2;
+    f.g.pitch = 40;
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        cmd(&f.g, 0x49, cursor, sizeof(cursor));
+        figs(&f.g, 4, 0, cases[i].dc, cases[i].d, cases[i].d2, cases[i].d1, 0);
+        cmd(&f.g, 0x6c, NULL, 0);
+        CHECK(f.g.ead == 0x5000u + 40u * (cases[i].dc + 1u));
+        CHECK(f.g.mask == cases[i].mask);
+    }
+}
+
+static void
+nec_arc_default_dm(void)
+{
+    /* With DM omitted, only the last dot of a full-length arc is drawn. */
+    const uint8_t cursor[]  = { 0, 0x50, 0 };
+    uint8_t       partial[] = { 0x20, 0xfe, 0x3f, 15, 0, 30, 0, 0xff, 0x3f };
+
+    upd7220_init(&f.g, upd72020, &f, rd, wr);
+    f.g.mode  = 2;
+    f.g.pitch = 2;
+    f.writes  = 0;
+    cmd(&f.g, 0x49, cursor, sizeof(cursor));
+    cmd(&f.g, 0x4c, partial, sizeof(partial));
+    cmd(&f.g, 0x6c, NULL, 0);
+    CHECK(f.writes == 0 && f.g.ead == 0xd1e5 && f.g.mask == 0x0004);
+
+    partial[1]    = 0xff; /* DC = 0x3fff. */
+    f.g.pattern   = 0xffff;
+    f.ram[0xd1e5] = 0;
+    cmd(&f.g, 0x49, cursor, sizeof(cursor));
+    cmd(&f.g, 0x4c, partial, sizeof(partial));
+    cmd(&f.g, 0x6c, NULL, 0);
+    CHECK(f.writes == 1 && f.ram[0xd1e5] == 0x0004);
+    CHECK(f.g.ead == 0xd1e7 && f.g.mask == 0x0004);
+}
+
+static void
 long_parameter_stream(void)
 {
     init_gdc();
@@ -584,24 +681,104 @@ long_parameter_stream(void)
         settle(&f.g);
     }
     CHECK(f.g.param_ptr == sizeof(f.g.pr));
-    CHECK(f.g.ra[8] == 0 && f.g.ra[15] == 7);
+    /* The parser saturates but the four-bit PRAM pointer keeps wrapping.
+     * Writes 284..299 are the last complete window, starting at RA4. */
+    CHECK(f.g.ra_addr == 4);
+    for (unsigned i = 284; i < 300; i++)
+        CHECK(f.g.ra[(8 + i) & 15] == (uint8_t) i);
+    CHECK(f.g.pattern == 0xffff);
+    cmd(&f.g, 0x6c, NULL, 0);
+    CHECK(f.g.pattern == 0x2120);
     uint8_t p = 17;
     cmd(&f.g, 0x47, &p, 1);
     CHECK(f.g.pitch == 17);
 }
 
 static void
-rectangle_character_and_empty_work(void)
+rectangle_counters(void)
+{
+    /* PC-9821V200 graphics GDC, RDAT98 1.4 and 1.6. Start at 7FC0h,
+     * dAD=4, DIR=2. The last four words are rows 0, -1, -2 and -3. */
+    static const struct {
+        uint16_t dc, d, d2, d1, dm, ead, mask, rows[4];
+    } cases[] = {
+        { 0, 5, 3, 0x3fff, 5, 0x7fc0, 0x0200, { 0x01f0 } },
+        { 1, 5, 3, 0x3fff, 5, 0x7f48, 0x0200, { 0x03f0, 0x0200, 0x0200 } },
+        { 2, 5, 3, 0x3fff, 1, 0x7f98, 0x0040, { 0x03f0, 0x0380 } },
+        { 3, 5, 3, 0x3fff, 5, 0x7fc0, 0x0010, { 0x03f0, 0x0210, 0x0210, 0x03f0 } },
+        { 4, 5, 3, 0x3fff, 2, 0x7fc0, 0x0200, { 0x03f0, 0x0240, 0x03c0 } },
+        { 3, 6, 4, 0x3ffe, 2, 0x7fc0, 0x0040, { 0x00f0, 0x00c0, 0x00c0 } }
+    };
+    const uint8_t cursor[] = { 0xc0, 0x7f, 0x40 };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        init_gdc_model(upd72020);
+        cmd(&f.g, 0x49, cursor, sizeof(cursor));
+        figs(&f.g, 8, 2, cases[i].dc, cases[i].d, cases[i].d2, cases[i].d1, cases[i].dm);
+        cmd(&f.g, 0x6c, NULL, 0);
+        CHECK(!(gdc_status() & UPD7220_SR_DRAW));
+        CHECK(f.g.ead == cases[i].ead && f.g.mask == cases[i].mask);
+        for (unsigned row = 0; row < 4; row++)
+            CHECK(f.ram[0x7fc0 - row * 40] == cases[i].rows[row]);
+    }
+}
+
+static void
+rectangle_wrap(void)
+{
+    /* RDAT98 1.7 on the uPD72020. D=5, D1=-3 passes through negative
+     * values before reaching zero. A zero in D, D2 or DM takes a full
+     * counter period, including when the value is loaded at a corner. */
+    static const struct {
+        uint16_t dir, dc, d, d2, d1, dm, writes, ead, mask;
+    } cases[] = {
+        { 2, 0, 5, 0, 0x3ffd, 0,  5463, 0x7fd5, 0x0800 },
+        { 2, 0, 0, 0, 0x3ffc, 0,  4096, 0x7f80, 0x0010 },
+        { 0, 1, 4, 0, 0x3ffc, 4,  4097, 0x7fa8, 0x0010 },
+        { 0, 2, 4, 4, 0x3ffc, 0,  4098, 0x7f80, 0x0010 },
+        { 2, 0, 4, 0, 0x0004, 0,  4095, 0x7f80, 0x0008 },
+        { 2, 0, 0, 0, 0x3fff, 0, 16384, 0x8280, 0x0010 }
+    };
+    const uint8_t cursor[] = { 0x80, 0x7e, 0x40 };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        init_gdc_model(upd72020);
+        cmd(&f.g, 0x49, cursor, sizeof(cursor));
+        figs(&f.g, 8, cases[i].dir, cases[i].dc, cases[i].d, cases[i].d2, cases[i].d1, cases[i].dm);
+        cmd(&f.g, 0x6c, NULL, 0);
+        CHECK(!(gdc_status() & UPD7220_SR_DRAW));
+        CHECK(f.writes == cases[i].writes);
+        CHECK(f.g.ead == cases[i].ead && f.g.mask == cases[i].mask);
+    }
+}
+
+static void
+rectangle_busy(void)
+{
+    /* RDAT98 1.7 cases N and P still had DRAW set at the polling limit.
+     * Neither counter can reach zero. RESET must still interrupt drawing. */
+    const uint8_t cursor[] = { 0x80, 0x7e, 0x40 };
+    for (unsigned i = 0; i < 2; i++) {
+        init_gdc_model(upd72020);
+        cmd(&f.g, 0x49, cursor, sizeof(cursor));
+        figs(&f.g, 8, 2, 0, i ? 4 : 5, 0, i ? 0 : 0x3ffe, 0);
+        upd7220_write(&f.g, 1, 0x6c);
+        upd7220_advance(&f.g, 18 + 4 * 16384);
+        CHECK(f.writes == 16384 && (gdc_status() & UPD7220_SR_DRAW));
+        upd7220_advance(&f.g, 4);
+        CHECK(f.writes == 16385);
+        cmd(&f.g, 0x00, NULL, 0);
+        CHECK(f.writes == 16385 && !(gdc_status() & UPD7220_SR_DRAW));
+    }
+}
+
+static void
+rectangle_and_character_timing(void)
 {
     init_gdc();
-    figs(&f.g, 8, 2, 0, 11, 9, 0x3fff, 0x3fff);
+    figs(&f.g, 8, 2, 3, 11, 9, 0x3fff, 11);
     upd7220_write(&f.g, 1, 0x6c);
     upd7220_advance(&f.g, 18 + 4 * 40 - 1);
     CHECK(f.writes == 39 && (gdc_status() & UPD7220_SR_DRAW));
     upd7220_advance(&f.g, 1);
-    CHECK(f.writes == 40 && !(gdc_status() & UPD7220_SR_DRAW));
-    figs(&f.g, 8, 2, 0, 0, 0, 0x3fff, 0x3fff);
-    cmd(&f.g, 0x6c, NULL, 0);
     CHECK(f.writes == 40 && !(gdc_status() & UPD7220_SR_DRAW));
 
     uint8_t zoom = 2;
@@ -651,11 +828,11 @@ nec_sync_counts(void)
 
     init_gdc();
     cmd(&f.g, 0x0f, sync, sizeof(sync));
-    CHECK(f.g.aw == 80 && f.g.pitch == 80);
+    CHECK(f.g.aw == 80 && f.g.pitch == 0x4e);
     CHECK(f.g.al == 400 && f.g.vfp == 7 && f.g.vbp == 25 && f.g.vs == 2);
 
     cmd(&f.g, 0x00, reset, sizeof(reset));
-    CHECK(f.g.aw == 256 && f.g.pitch == 256);
+    CHECK(f.g.aw == 256 && f.g.pitch == 0x1ff);
     CHECK(f.g.al == 1024 && f.g.vfp == 64 && f.g.vbp == 64 && f.g.vs == 32);
     CHECK(f.g.vh == 1);
 }
@@ -867,10 +1044,12 @@ rendering_characterization(void)
      * Hashes include the whole VRAM, final EAD/mask/direction and write count.
      * The GCHRD snapshot was retaken once its rows were aligned and drawn
      * from RA15; graphics_character_geometry checks that picture directly.
-     * nec_figure_patterns verifies the rectangle's continuous pattern phase. */
+     * The rectangle snapshot uses a closed 11 by 9 step path. See
+     * rectangle_counters for cursor positions and nec_figure_patterns for phase.
+     * The arc snapshot uses the D1 and D2 updates checked by nec_arc_steps. */
     const uint64_t expected[] = {
         UINT64_C(0xdb749d3f831dc543), UINT64_C(0x5ed936d4dfdfeee9),
-        UINT64_C(0xddd9ca32d6efb672), UINT64_C(0xa0f8a6e7832fc33d),
+        UINT64_C(0x87895f1202e6d158), UINT64_C(0x44488e087a519fed),
         UINT64_C(0xd1c9e4aabd76b0ad)
     };
     const unsigned types[] = { 0, 1, 4, 8, 2 };
@@ -891,9 +1070,11 @@ rendering_characterization(void)
                     uint8_t z   = (uint8_t) zoom;
                     cmd(&f.g, 0x46, &z, 1);
                     cmd(&f.g, (uint8_t) (0x20 | mod), NULL, 0);
-                    unsigned d = kind == 2 ? 23 : (kind == 3 ? 11 : 8);
-                    figs(&f.g, types[kind], dir, kind == 4 ? 5 : 17, d, 9, 0x3ff9,
-                         kind == 2 ? 3 : 0x3fff);
+                    if (types[kind] == 8)
+                        figs(&f.g, 8, dir, 3, 11, 9, 0x3fff, 11);
+                    else
+                        figs(&f.g, types[kind], dir, kind == 4 ? 5 : 17, kind == 2 ? 23 : 8,
+                             9, 0x3ff9, kind == 2 ? 3 : 0x3fff);
                     cmd(&f.g, kind == 4 ? 0x68 : 0x6c, NULL, 0);
                     uint64_t hash = UINT64_C(14695981039346656037);
                     for (unsigned a = 0; a < 0x40000; a++) {
@@ -1023,7 +1204,7 @@ external_memory_ownership(void)
 static void
 cg_window_halves(void)
 {
-    pc98_video_init(&v);
+    pc98_video_init(&v, PC98_MODEL_VX);
     v.font_rom = font;
     /* Blackthorne reads both halves of its border through the odd lane. */
     pc98_video_out8(&v, 0xa1, 0x27);
@@ -1051,9 +1232,79 @@ cg_window_halves(void)
 }
 
 static void
+pc9821_cg_window(void)
+{
+    pc98_video_init(&v, PC98_MODEL_AP2);
+    v.font_rom = font;
+    font[0x0821 * 32] = font[0x0821 * 32 + 1] = 0;
+    pc98_video_out8(&v, 0xa1, 0x21);
+    pc98_video_out8(&v, 0xa3, 0x08);
+    pc98_video_out8(&v, 0xa5, 0);
+    CHECK(pc98_cg_window_read(&v, 0) == 0xff);
+    CHECK(pc98_cg_window_read(&v, 1) == 0);
+    CHECK(pc98_video_in8(&v, 0xa9) == 0);
+
+    /* CGDUMP reads both halves at odd addresses through A5h.
+     * A9h takes its line from A5h, the memory window from the address. */
+    const unsigned rows[] = { 0x09, 0x0a, 0x0b, 0x0d, 0x56, 0x57, 0x59, 0x5a, 0x5b, 0x5c };
+    for (unsigned i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        const unsigned off = ((rows[i] << 8) | 0x21) * 32;
+        font[off + 2] = 0x11;
+        font[off + 3] = 0x22;
+        font[off + 6] = 0x33;
+        font[off + 7] = 0x44;
+        pc98_video_out8(&v, 0xa3, rows[i]);
+        pc98_video_out8(&v, 0xa5, 0x21);
+        CHECK(pc98_cg_window_read(&v, 7) == 0x33);
+        CHECK(pc98_video_in8(&v, 0xa9) == 0x11);
+        pc98_video_out8(&v, 0xa5, 0x01);
+        CHECK(pc98_cg_window_read(&v, 7) == 0x44);
+        CHECK(pc98_video_in8(&v, 0xa9) == 0x22);
+        CHECK(pc98_cg_window_read(&v, 6) == ((rows[i] == 0x56 || rows[i] == 0x57) ? 0xcf : 0xff));
+    }
+
+    /* JIS98 W: no display fetch yet. Row zero must not alias ANK. */
+    pc98_video_out8(&v, 0xa3, 0x58);
+    CHECK(pc98_cg_window_read(&v, 6) == 0xcf);
+    CHECK(pc98_cg_window_read(&v, 7) == 0);
+    CHECK(pc98_video_in8(&v, 0xa9) == 0);
+    pc98_video_out8(&v, 0xa3, 0);
+    font[0x21 * 32 + 3] = 0x42;
+    CHECK(pc98_video_in8(&v, 0xa9) == 0);
+
+    /* Ordinary kanji use byte lanes. A3h=08h also selects ANK code 08h
+     * when A1h is zero. */
+    pc98_video_out8(&v, 0xa3, 0x10);
+    font[0x1021 * 32]     = 0x55;
+    font[0x1021 * 32 + 1] = 0xaa;
+    CHECK(pc98_cg_window_read(&v, 0) == 0x55);
+    pc98_video_out8(&v, 0xa5, 0x20);
+    CHECK(pc98_cg_window_read(&v, 1) == 0xaa);
+    v.font_dump_size = PC98_FONT_DUMP_SIZE;
+    pc98_video_out8(&v, 0xa1, 0);
+    pc98_video_out8(&v, 0xa3, 8);
+    font[8 * 8] = 0x5a;
+    CHECK(pc98_cg_window_read(&v, 0) == 0x5a);
+
+    /* The VX mirrors the left half of row 09h and uses byte lanes at 59h. */
+    pc98_video_destroy(&v);
+    pc98_video_init(&v, PC98_MODEL_VX);
+    v.font_rom = font;
+    pc98_video_out8(&v, 0xa1, 0x21);
+    pc98_video_out8(&v, 0xa3, 0x09);
+    pc98_video_out8(&v, 0xa5, 0x01);
+    CHECK(pc98_cg_window_read(&v, 7) == 0x33);
+    CHECK(pc98_video_in8(&v, 0xa9) == 0x11);
+    pc98_video_out8(&v, 0xa3, 0x59);
+    pc98_video_out8(&v, 0xa5, 0x21);
+    CHECK(pc98_cg_window_read(&v, 7) == 0x44);
+    pc98_video_destroy(&v);
+}
+
+static void
 text_glyph_rows(void)
 {
-    pc98_video_init(&v);
+    pc98_video_init(&v, PC98_MODEL_VX);
     v.font_rom = font;
     /* FMP Music Disk Vol. 7 erases a falling star with 2100h/A100h.
      * Poison both ANK banks so even an accidental blank glyph is detected. */
@@ -1083,7 +1334,7 @@ digital_palette_lookup(void)
 {
     static const uint8_t expected[8] = { 3, 4, 5, 2, 1, 6, 7, 0 };
 
-    pc98_video_init(&v);
+    pc98_video_init(&v, PC98_MODEL_VX);
     /* Each nibble has a distinct color and its unused bit set. */
     pc98_video_out8(&v, 0xa8, 0xa8);
     pc98_video_out8(&v, 0xaa, 0xce);
@@ -1102,8 +1353,9 @@ digital_palette_lookup(void)
 static void
 init_pegc(void)
 {
-    pc98_video_init(&v);
-    v.has_pegc = true;
+    pc98_video_init(&v, PC98_MODEL_VX);
+    v.has_pegc        = true;
+    v.has_pegc_planar = true;
 }
 
 static void
@@ -1146,7 +1398,7 @@ pegc_palette_isolation(void)
 static void
 odd_raster_flip_flop(void)
 {
-    pc98_video_init(&v);
+    pc98_video_init(&v, PC98_MODEL_VX);
     /* A 200-line BIOS mode set followed by the game's direct override. */
     pc98_video_out8(&v, 0x68, 0x02);
     pc98_video_out8(&v, 0x68, 0x09);
@@ -1255,11 +1507,60 @@ pegc_mmio_and_vram(void)
     pc98_video_destroy(&v);
 }
 
+/* The PC-9821Xe10's PEGC, as MiSTer_PC9821 docs/probes/XAUTO2-XE10-PEGCR.TXT
+ * measured it: E0100h and E0104h-E019Fh read 0 after every write. */
+static void
+pegc_packed_only(void)
+{
+    static const uint8_t values[] = { 0x00, 0x01, 0xff, 0x80 };
+
+    init_pegc();
+    v.has_pegc_planar = false;
+    pc98_video_out8(&v, 0x6a, 0x21);
+
+    for (unsigned i = 0; i < sizeof(values); i++) {
+        pc98_pegc_mmio_write8(&v, 0x0100u, values[i]);
+        CHECK(pc98_pegc_mmio_read8(&v, 0x0100u) == 0u);
+        CHECK(pc98_pegc_mmio_read16(&v, 0x0100u) == 0u);
+        CHECK(pc98_pegc_mmio_read32(&v, 0x0100u) == 0u);
+        pc98_pegc_mmio_write8(&v, 0x0102u, values[i]);
+        CHECK(pc98_pegc_mmio_read8(&v, 0x0102u) == (values[i] & 1u));
+        pc98_pegc_mmio_write8(&v, 0x0102u, 0u);
+    }
+
+    /* The probe's passes: bytes 5A, A5 and the offset, then words and dwords. */
+    for (unsigned pass = 0; pass < 5; pass++) {
+        const unsigned step = (pass < 3) ? 1u : ((pass == 3) ? 2u : 4u);
+        for (uint32_t off = 0x0104u; off < 0x01a0u; off += step) {
+            if (pass < 3)
+                pc98_pegc_mmio_write8(&v, off, (pass == 0) ? 0x5au : ((pass == 1) ? 0xa5u : (uint8_t) off));
+            else if (pass == 3)
+                pc98_pegc_mmio_write16(&v, off, (uint16_t) (0x1234u ^ off));
+            else
+                pc98_pegc_mmio_write32(&v, off, 0x89abcdefu ^ off);
+        }
+        for (uint32_t off = 0x0104u; off < 0x01a0u; off++)
+            CHECK(pc98_pegc_mmio_read8(&v, off) == 0u);
+    }
+
+    /* Asking for planar mode leaves VRAM packed. */
+    pc98_pegc_mmio_write16(&v, 0x0100u, 1u);
+    pc98_pegc_mmio_write8(&v, 0x0004u, 0x03u);
+    pc98_pegc_vram_write16(&v, 0x00000u, 0x5678u);
+    CHECK(v.ext_gvram[0x18000u] == 0x78u && v.ext_gvram[0x18001u] == 0x56u);
+    CHECK(pc98_pegc_vram_read16(&v, 0x00000u) == 0x5678u);
+    pc98_pegc_vram_write32(&v, 0x00004u, 0x12345678u);
+    CHECK(v.ext_gvram[0x18004u] == 0x78u && v.ext_gvram[0x18007u] == 0x12u);
+    CHECK(pc98_pegc_vram_read32(&v, 0x00004u) == 0x12345678u);
+
+    pc98_video_destroy(&v);
+}
+
 static void
 undocumented_display_ports(void)
 {
     /* Non-PEGC (VX/DA): readback is FFh, 006Eh latches bit 0, 006Ah uses CLOCK-1 & CLOCK-2 AND. */
-    pc98_video_init(&v);
+    pc98_video_init(&v, PC98_MODEL_VX);
     v.has_pegc = false;
     CHECK(pc98_video_in8(&v, 0x0068) == 0xffu);
     CHECK(pc98_video_in8(&v, 0x006a) == 0xffu);
@@ -1317,9 +1618,51 @@ undocumented_display_ports(void)
     pc98_video_destroy(&v);
 }
 
+static void
+gdc_models(void)
+{
+    static const struct {
+        pc98_model_t    board;
+        upd7220_model_t chip;
+    } models[] = {
+        { PC98_MODEL_VX,   upd7220a },
+        { PC98_MODEL_DA,   upd7220a },
+        { PC98_MODEL_AP2,  upd72020 },
+        { PC98_MODEL_BX4,  upd72020 },
+        { PC98_MODEL_XE10, upd72020 },
+        { PC98_MODEL_AN,   upd72020 }
+    };
+    for (unsigned i = 0; i < sizeof(models) / sizeof(models[0]); i++) {
+        int enhanced = models[i].chip == upd72020;
+        pc98_video_init(&v, models[i].board);
+        CHECK(v.text_gdc.model == models[i].chip && v.graph_gdc.model == models[i].chip);
+        pc98_video_out8(&v, 0xa2, 0x5a);
+        pc98_video_out8(&v, 0xa0, 0x34);
+        pc98_video_out8(&v, 0xa0, 0x12);
+        pc98_video_out8(&v, 0xa0, 0x80);
+        upd7220_advance(&v.graph_gdc, 64);
+        CHECK(v.graph_gdc.wmask == (enhanced ? 0x1234 : 0xffff));
+        CHECK(v.text_gdc.wmask == 0xffff && !v.text_gdc.wmask_control);
+        pc98_video_out8(&v, 0x62, 0x5a);
+        pc98_video_out8(&v, 0x60, 0xcd);
+        pc98_video_out8(&v, 0x60, 0xab);
+        pc98_video_out8(&v, 0x60, 0);
+        upd7220_advance(&v.text_gdc, 64);
+        CHECK(v.text_gdc.wmask == (enhanced ? 0xabcd : 0xffff));
+        CHECK(v.graph_gdc.wmask == (enhanced ? 0x1234 : 0xffff));
+        pc98_video_reset(&v);
+        CHECK(v.text_gdc.model == models[i].chip && v.graph_gdc.model == models[i].chip);
+        CHECK(v.text_gdc.wmask == 0xffff && v.graph_gdc.wmask == 0xffff);
+        CHECK(!!(v.graph_gdc.options & UPD7220_OPT_CURD_HIGH) == enhanced);
+        CHECK(!(v.text_gdc.options & UPD7220_OPT_CURD_HIGH));
+        pc98_video_destroy(&v);
+    }
+}
+
 int
 main(void)
 {
+    gdc_models();
     partial_figs(0, 0);
     partial_figs(0, 1);
     partial_figs(1, 0);
@@ -1342,8 +1685,14 @@ main(void)
     nec_draw_wait();
     nec_figure_patterns();
     nec_unsigned_vector_d1();
+    nec_vector_wrap();
+    nec_arc_steps();
+    nec_arc_default_dm();
     long_parameter_stream();
-    rectangle_character_and_empty_work();
+    rectangle_counters();
+    rectangle_wrap();
+    rectangle_busy();
+    rectangle_and_character_timing();
     rendering_characterization();
     graphics_character_geometry();
     nec_sync_counts();
@@ -1356,12 +1705,14 @@ main(void)
     dma_ack_preserves_command_clocks();
     external_memory_ownership();
     cg_window_halves();
+    pc9821_cg_window();
     text_glyph_rows();
     digital_palette_lookup();
     pegc_palette_isolation();
     odd_raster_flip_flop();
     pegc_mmio_and_vram();
     pegc_planar_shifts();
+    pegc_packed_only();
     undocumented_display_ports();
     printf("PC-98 graphics: %u checks, %u failures\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;

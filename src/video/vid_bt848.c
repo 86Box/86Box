@@ -22,9 +22,9 @@
  *          field's colour format (RGB32/24/16/15, YUY2, BtYUV, Y8, RGB8,
  *          planar 4:2:2 / 4:1:1, raw 8x), byte/word swapped, and put into
  *          the FIFO as lines bounded by the FIFO status codes (FM1/FM3 at
- *          the start, SOL..EOL per line, VRO/VRE at the end) -- a whole
- *          field at a time, at the end of its active video; FIELD changes
- *          a vertical blanking interval later. VBI line capture
+ *          the start, SOL..EOL per line) -- a whole field at a time, at
+ *          the end of its active video; VRO/VRE follow a vertical
+ *          blanking interval later, as FIELD changes. VBI line capture
  *          gives blank raw lines. Temporal decimation drops fields or
  *          frames.
  *
@@ -43,7 +43,10 @@
  *          878A reads its subsystem IDs from at reset, and a Philips
  *          tuner wired to IFORM MUXSEL 2. The 24-bit GPIO port has output
  *          enables; its inputs carry the Pinnacle boards' tuner ID strap
- *          (GPIO[15:10]) and otherwise read zero.
+ *          (GPIO[15:10]) and otherwise read zero. The "Tuner" option selects
+ *          an explicit Philips model, or Automatic for the generic tuner. An
+ *          explicit model determines FM radio support; the "FM radio" option
+ *          only applies to Automatic.
  *
  *          The 878A's "Board" option: Generic leaves the EEPROM blank
  *          (subsystem 0000:0000, so AVerMedia's INF installs its no-tuner
@@ -215,6 +218,7 @@ typedef struct bt_risc_t {
     int line_open;  /* a line taken by SOL, not yet ended by EOL */
     int line_short; /* the line ran out: instructions skipped up to its EOL */
     int abort_sync; /* the field ended early: instructions skipped up to a SYNC */
+    int field_open; /* a field is in the FIFO, without its VRO/VRE yet */
 
     bt_tok_t q[BT_QUEUE];
     int      qhead;
@@ -354,6 +358,7 @@ bt_q_flush(bt_risc_t *r)
         bt_q_pop(r);
     r->line_open  = 0;
     r->line_short = 0;
+    r->field_open = 0;
 }
 
 static void
@@ -1034,21 +1039,8 @@ bt_noise_rng(bt848_t *dev)
 static void
 bt_fill_snow_line(bt848_t *dev, uint8_t *dst, unsigned line_y, unsigned field_h)
 {
-    const unsigned bar_dist = (line_y + field_h - dev->snow_bar_y) % field_h;
-    const int      hum_bias = (bar_dist < 9u) ? -28 : 0;
-
-    for (unsigned p = 0; p < (VIDEO_INPUT_RAW_WIDTH / 2u); p++) {
-        const uint32_t r  = bt_noise_rng(dev);
-        const int      y0 = 36 + (int) (r & 0xbfu) + hum_bias;
-        const int      y1 = 36 + (int) ((r >> 8) & 0xbfu) + hum_bias;
-        const int      u  = 128 + (((int) ((r >> 16) & 0x1fu)) - 16);
-        const int      v  = 128 + (((int) ((r >> 24) & 0x1fu)) - 16);
-
-        dst[p * 4u + 0] = (uint8_t) bt_clamp(y0, 16, 235);
-        dst[p * 4u + 1] = (uint8_t) u;
-        dst[p * 4u + 2] = (uint8_t) bt_clamp(y1, 16, 235);
-        dst[p * 4u + 3] = (uint8_t) v;
-    }
+    video_input_fill_snow_line(&dev->noise_rng, dst, VIDEO_INPUT_RAW_WIDTH,
+                               line_y, field_h, dev->snow_bar_y, 9u, true);
 }
 
 /* Lock-in disturbance on a live YUYV line: sync bar, horizontal AFC jitter,
@@ -1273,7 +1265,7 @@ bt_capture_field(bt848_t *dev, int odd)
             dev->trouble_fields--;
     }
 
-    bt_q_mark(r, odd ? ST_VRO : ST_VRE);
+    r->field_open = 1;
     bt_risc_feed(r);
 }
 
@@ -1287,7 +1279,11 @@ bt_vblank_period(const bt848_t *dev)
 
 /* Two phases a field: at the end of its active video the field goes into the
    FIFO and to the program (FIELD still says this field, as the ISR reading
-   it then would see); a blanking interval later the next field begins. */
+   it then would see); a blanking interval later the next field begins, and
+   VRO/VRE go into the FIFO with FIELD's edge (Table 9). Until then the
+   program waits at its SYNC: Linux's bttv takes the interrupt at the end of
+   a frame and links the next buffer in that time, and drops the frame if the
+   program is already in a buffer again. */
 static void
 bt_field_timer(void *priv)
 {
@@ -1312,6 +1308,11 @@ bt_field_timer(void *priv)
     dev->blanking = 0;
     timer_on_auto(&dev->field_timer, bt_field_period(dev) - bt_vblank_period(dev));
     dev->field = !dev->field;
+    if (dev->video.field_open) {
+        dev->video.field_open = 0;
+        bt_q_mark(&dev->video, odd ? ST_VRO : ST_VRE);
+        bt_risc_feed(&dev->video);
+    }
     if (R8(0x0dc) & 0x0f)
         R8(0x0e8)++;
     dev->video.int_stat |= INT_VSYNC | INT_HSYNC;
@@ -2061,6 +2062,10 @@ static void *
 bt_init(const device_t *info)
 {
     bt848_t *dev = calloc(1, sizeof(bt848_t));
+    int      tuner_model = device_get_config_int("tuner");
+
+    if (tuner_model < PHILIPS_TUNER_AUTO || tuner_model > PHILIPS_TUNER_FM1216)
+        tuner_model = PHILIPS_TUNER_AUTO;
 
     dev->pci_slot   = PCI_CARD_INVALID;
     dev->type       = info->local;
@@ -2082,6 +2087,8 @@ bt_init(const device_t *info)
     memset(dev->eeprom_data, 0x00, sizeof(dev->eeprom_data));
     dev->board    = bt_is878(dev) ? device_get_config_int("board") : BT_BOARD_GENERIC;
     dev->fm_radio = !!device_get_config_int("fm_radio");
+    if ((philips_tuner_model_t) tuner_model != PHILIPS_TUNER_AUTO)
+        dev->fm_radio = philips_tuner_model_has_fm((philips_tuner_model_t) tuner_model);
     if (dev->board == BT_BOARD_AVERTV) {
         /* AVerTV GO with FM (1461:0007) or without (1461:0008); the
            subsystem IDs at FCh-FFh are uploaded at reset. The tuner bytes:
@@ -2107,7 +2114,8 @@ bt_init(const device_t *info)
         dev->eeprom_data[0xff] = 0xbd;
     }
     dev->eeprom = i2c_eeprom_init(bus, BT_EEPROM_ADDR, dev->eeprom_data, sizeof(dev->eeprom_data), 1);
-    dev->tuner  = philips_tuner_init(bus, BT_TUNER_ADDR, PHILIPS_TUNER_AUTO, dev->input.consumer, dev->fm_radio);
+    dev->tuner  = philips_tuner_init(bus, BT_TUNER_ADDR, (philips_tuner_model_t) tuner_model,
+                                     dev->input.consumer, dev->fm_radio);
 
     mem_mapping_add(&dev->mmio[0], 0, 0, bt_mmio0_readb, bt_mmio0_readw, bt_mmio0_readl,
                     bt_mmio0_writeb, bt_mmio0_writew, bt_mmio0_writel, NULL, MEM_MAPPING_EXTERNAL, dev);
@@ -2152,6 +2160,24 @@ bt_close(void *priv)
 static const device_config_t bt_config[] = {
     // clang-format off
     {
+        .name           = "tuner",
+        .description    = "Tuner",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = PHILIPS_TUNER_AUTO,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Automatic",                    .value = PHILIPS_TUNER_AUTO   },
+            { .description = "Philips FI1216 (TV only)",     .value = PHILIPS_TUNER_FI1216 },
+            { .description = "Philips FM1216 (TV + FM)",     .value = PHILIPS_TUNER_FM1216 },
+            { .description = "Philips FM1236 (TV + FM)",     .value = PHILIPS_TUNER_FM1236 },
+            { .description = "Philips FI1236 (TV only)",     .value = PHILIPS_TUNER_FI1236 },
+            { .description = ""                                                           }
+        },
+        .bios           = { { 0 } }
+    },
+    {
         .name           = "fm_radio",
         .description    = "FM radio",
         .type           = CONFIG_BINARY,
@@ -2181,6 +2207,24 @@ static const device_config_t bt878_config[] = {
             { .description = "AVerMedia AVerTV GO", .value = BT_BOARD_AVERTV  },
             { .description = "Pinnacle PCTV",       .value = BT_BOARD_PINNACLE },
             { .description = ""                                               }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "tuner",
+        .description    = "Tuner",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = PHILIPS_TUNER_AUTO,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Automatic",                    .value = PHILIPS_TUNER_AUTO   },
+            { .description = "Philips FI1216 (TV only)",     .value = PHILIPS_TUNER_FI1216 },
+            { .description = "Philips FM1216 (TV + FM)",     .value = PHILIPS_TUNER_FM1216 },
+            { .description = "Philips FM1236 (TV + FM)",     .value = PHILIPS_TUNER_FM1236 },
+            { .description = "Philips FI1236 (TV only)",     .value = PHILIPS_TUNER_FI1236 },
+            { .description = ""                                                           }
         },
         .bios           = { { 0 } }
     },

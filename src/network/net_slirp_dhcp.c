@@ -15,12 +15,15 @@
 #define IP_PROTOCOL_UDP 17
 #define DHCP_SERVER_PORT 67
 #define DHCP_CLIENT_PORT 68
+#define DHCP_BOOTREQUEST 1
 #define DHCP_BOOTREPLY 2
+#define BOOTP_CHADDR_OFFSET 28
 #define DHCP_OPTION_PAD 0
 #define DHCP_OPTION_END 255
 #define DHCP_OPTION_MESSAGE_TYPE 53
 #define DHCP_OPTION_WINS 44
 #define DHCP_OPTION_NODE_TYPE 46
+#define DHCP_OPTION_CLIENT_ID 61
 #define DHCP_OFFER 2
 #define DHCP_ACK 5
 #define DHCP_H_NODE 8
@@ -299,4 +302,111 @@ net_slirp_dhcp_prepare_bootp_request(uint8_t *frame, size_t *frame_length, size_
     dhcp_put_be16(udp + 4, (uint16_t) udp_length);
     dhcp_update_checksums(ip, ip_header_length, udp, (uint16_t) udp_length, old_udp_checksum);
     return true;
+}
+
+/* Find the BOOTP message in a DHCP request or reply frame. */
+static uint8_t *
+dhcp_find_bootp(uint8_t *frame, size_t frame_length, uint8_t op, size_t *bootp_length)
+{
+    uint8_t *ip = frame + ETHERNET_HEADER_LENGTH;
+    uint8_t *udp;
+    size_t   ip_header_length;
+    size_t   udp_length;
+
+    if (frame_length < ETHERNET_HEADER_LENGTH + IPV4_MIN_HEADER_LENGTH
+        || dhcp_get_be16(frame + 12) != ETHERTYPE_IPV4 || (ip[0] >> 4) != 4)
+        return NULL;
+    ip_header_length = (size_t) (ip[0] & 0x0F) * 4;
+    if (ip_header_length < IPV4_MIN_HEADER_LENGTH || ip[9] != IP_PROTOCOL_UDP || (dhcp_get_be16(ip + 6) & 0x3FFF)
+        || frame_length < ETHERNET_HEADER_LENGTH + ip_header_length + UDP_HEADER_LENGTH + DHCP_OPTIONS_OFFSET)
+        return NULL;
+
+    udp        = ip + ip_header_length;
+    udp_length = dhcp_get_be16(udp + 4);
+    if (dhcp_get_be16(udp) != ((op == DHCP_BOOTREQUEST) ? DHCP_CLIENT_PORT : DHCP_SERVER_PORT)
+        || dhcp_get_be16(udp + 2) != ((op == DHCP_BOOTREQUEST) ? DHCP_SERVER_PORT : DHCP_CLIENT_PORT)
+        || udp_length < UDP_HEADER_LENGTH + DHCP_OPTIONS_OFFSET
+        || udp_length > frame_length - ETHERNET_HEADER_LENGTH - ip_header_length
+        || udp[UDP_HEADER_LENGTH] != op
+        || memcmp(udp + UDP_HEADER_LENGTH + BOOTP_FIXED_LENGTH, "\x63\x82\x53\x63", DHCP_COOKIE_LENGTH))
+        return NULL;
+
+    *bootp_length = udp_length - UDP_HEADER_LENGTH;
+    return udp + UDP_HEADER_LENGTH;
+}
+
+static void
+dhcp_set_chaddr(uint8_t *frame, uint8_t *bootp, size_t bootp_length, const uint8_t mac[6])
+{
+    uint8_t *ip  = frame + ETHERNET_HEADER_LENGTH;
+    uint8_t *udp = bootp - UDP_HEADER_LENGTH;
+
+    memcpy(bootp + BOOTP_CHADDR_OFFSET, mac, 6);
+    dhcp_update_checksums(ip, (size_t) (ip[0] & 0x0F) * 4, udp, (uint16_t) (bootp_length + UDP_HEADER_LENGTH),
+                          dhcp_get_be16(udp + 6));
+}
+
+bool
+net_slirp_dhcp_alias_ras_client(uint8_t *frame, size_t frame_length, uint8_t alias[6], uint8_t mac[6])
+{
+    size_t   bootp_length;
+    uint8_t *bootp = dhcp_find_bootp(frame, frame_length, DHCP_BOOTREQUEST, &bootp_length);
+
+    if (!bootp)
+        return false;
+
+    for (size_t i = DHCP_OPTIONS_OFFSET; i < bootp_length && bootp[i] != DHCP_OPTION_END;) {
+        const uint8_t *id = bootp + i + 2;
+        size_t         length;
+
+        if (bootp[i] == DHCP_OPTION_PAD) {
+            i++;
+            continue;
+        }
+        if (i + 2 > bootp_length || i + 2 + bootp[i + 1] > bootp_length)
+            return false;
+        length = bootp[i + 1];
+
+        /* Hardware type, "RAS ", MAC address and index. */
+        if (bootp[i] == DHCP_OPTION_CLIENT_ID && length > 5 && !memcmp(id + 1, "RAS ", 4)) {
+            uint32_t hash = 2166136261U;
+
+            /* The same identifier always gets the same alias, and with it the same address. */
+            for (size_t j = 0; j < length; j++)
+                hash = (hash ^ id[j]) * 16777619U;
+            memcpy(mac, bootp + BOOTP_CHADDR_OFFSET, 6);
+            alias[0] = 0x02; /* locally administered */
+            alias[1] = 'R';
+            alias[2] = (uint8_t) (hash >> 24);
+            alias[3] = (uint8_t) (hash >> 16);
+            alias[4] = (uint8_t) (hash >> 8);
+            alias[5] = (uint8_t) hash;
+            dhcp_set_chaddr(frame, bootp, bootp_length, alias);
+            return true;
+        }
+        i += 2 + length;
+    }
+    return false;
+}
+
+bool
+net_slirp_dhcp_restore_ras_client(uint8_t *frame, size_t frame_length, const uint8_t alias[6], const uint8_t mac[6])
+{
+    size_t   bootp_length;
+    uint8_t *bootp;
+    bool     restored = false;
+
+    if (frame_length < ETHERNET_HEADER_LENGTH)
+        return false;
+
+    if (!memcmp(frame, alias, 6)) {
+        memcpy(frame, mac, 6);
+        restored = true;
+    }
+    bootp = dhcp_find_bootp(frame, frame_length, DHCP_BOOTREPLY, &bootp_length);
+    if (bootp && !memcmp(bootp + BOOTP_CHADDR_OFFSET, alias, 6)) {
+        dhcp_set_chaddr(frame, bootp, bootp_length, mac);
+        restored = true;
+    }
+    return restored;
 }

@@ -43,7 +43,7 @@ call_flags_rebuild(ir_data_t *ir, void (*rebuild)(void))
 {
     if ((rebuild == jit_flags_rebuild) && codegen_flags_rebuild_known(ir, 0))
         return;
-#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
+#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64 || defined __loongarch_lp64
     uop_CALL_FUNC_ORDERED(ir, rebuild);
     uop_MOVZX_REG_PTR_16(ir, IREG_flags, &cpu_state.flags);
     uop_MOV_IMM(ir, IREG_flags_op, FLAGS_UNKNOWN);
@@ -59,5 +59,7 @@ int jit_NF_SET(void);
 int jit_PF_SET(void);
 int jit_VF_SET(void);
 int jit_ZF_SET(void);
+/*CF or ZF, the condition of JBE*/
+int jit_BE_SET(void);
 
 #endif /* CODEGEN_OPS_JIT_WRAPPERS_H */

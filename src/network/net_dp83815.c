@@ -942,11 +942,7 @@ static int
 dp83815_set_link_status(void *priv, uint32_t link_state)
 {
     dp83815_t *dev = (dp83815_t *) priv;
-#ifdef NET_LINK_DOWN
-    bool up = !(link_state & NET_LINK_DOWN);
-#else
-    bool up = (link_state != 0);
-#endif
+    bool       up  = !(link_state & NET_LINK_DOWN);
 
     dp83815_log("DP83815: set_link_status(%08X) -> %s\n", link_state, up ? "up" : "down");
 
@@ -1460,7 +1456,7 @@ dp83815_init(UNUSED(const device_t *info))
     eeprom_params.default_content = dev->eeprom_words;
 
     dev->eeprom = device_add_inst_params(&nmc93cxx_device,
-                                         dev->inst,
+                                         dev->inst + 4,
                                          &eeprom_params);
 
     if (!dev->eeprom) {
@@ -1537,6 +1533,7 @@ dp83815_close(void *priv)
                          dp83815_io_writeb, dp83815_io_writew, dp83815_io_writel,
                          dev);
     mem_mapping_disable(&dev->mmio_mapping);
+    netcard_close(dev->nic);
     free(dev);
 }
 

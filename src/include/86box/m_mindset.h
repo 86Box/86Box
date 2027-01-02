@@ -24,25 +24,31 @@ typedef struct {
     void (*kbd_poll)(void);
     int  (*fdc_done)(void);
     void (*fdc_ack)(void);
+    int  (*gcp_irq)(void);
     void (*irq_out)(int level);
-    void (*display_device)(int tv);
+    void (*display_bw)(int bw);
     void (*module_window_id)(int on);
+    void (*front_leds)(int red, int yellow, int green);
+    void (*beeper)(int on);
 } kbc_mindset_hooks_t;
 
 extern int  kbd_mindset_t0(void);
 extern void kbd_mindset_keyboard_init(void);
 extern void kbd_mindset_keyboard_poll(void);
 extern void kbd_mindset_advance(uint32_t count);
-extern void mindset_sound_window_id_mode(int on);
-extern void mindset_video_set_display_device(int tv);
-extern void mindset_video_set_irq(void (*cb)(void *priv, int line, int level), void *priv);
-extern void mindset_module_irq(int level);
-extern void mindset_sasi_window_id_mode(int on);
-extern int  mindset_sasi_available(void);
 extern void kbc_mindset_sys_set_hooks(kbc_mindset_t *dev, const kbc_mindset_hooks_t *hooks);
+extern void mindset_video_set_irq(void (*cb)(void *priv, int line, int level), void *priv);
+extern void mindset_video_set_bw(int bw);
 
-#ifdef EMU_DEVICE_H
-extern const device_t mindset_sasi_device;
-#endif
+typedef struct mindset_module mindset_module_t;
+typedef struct {
+    uint8_t id;
+    uint8_t (*read)(void *priv, uint8_t offset);
+    void (*write)(void *priv, uint8_t offset, uint8_t val);
+} mindset_module_ops_t;
+
+extern mindset_module_t *mindset_module_register(uint8_t slot, const mindset_module_ops_t *ops, void *priv);
+extern void              mindset_module_set_irq(mindset_module_t *module, int level);
+extern void              mindset_module_unregister(mindset_module_t *module);
 
 #endif /* EMU_M_MINDSET_H */

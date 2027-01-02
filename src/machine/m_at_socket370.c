@@ -213,7 +213,7 @@ machine_at_bp6_init(const machine_t *model)
     device_add(&i440bx_device);
     device_add(&piix4e_device);
     device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR));
-    device_add(machine_get_ide_device(machine));
+    device_add_inst(machine_get_hdc_device(machine), 1);
     device_add(&winbond_flash_w29c020_device);
     spd_register(SPD_TYPE_SDRAM, 0x7, 256);
 
@@ -345,7 +345,7 @@ machine_at_cubx_init(const machine_t *model)
        the DSDT has the keyboard and mouse wake on GPE 0Bh; the BIOS sets
        LID_POL for the active low pulse. */
     device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR | W83977_PANSWOUT_LID));
-    device_add(machine_get_ide_device(machine));
+    device_add_inst(machine_get_hdc_device(machine), 1);
     device_add(ics9xxx_get(ICS9250_08));
     device_add(&sst_flash_39sf020_device);
     spd_register(SPD_TYPE_SDRAM, 0xF, 256);

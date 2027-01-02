@@ -53,9 +53,7 @@ int         device_get_config_int(UNUSED(const char *n)) { return paper; }
 const char *device_get_config_string(UNUSED(const char *n)) { return use_rom ? NULL : getenv("KPRT_TEST_FONT"); }
 int         device_get_instance(void) { return 1; }
 int         rom_present(UNUSED(const char *fn)) { return 0; }
-void        rom_get_full_path(char *d, UNUSED(const char *fn)) { d[0] = 0; }
-void        path_append_filename(char *d, UNUSED(const char *a), const char *b) { strcpy(d, b); }
-void        path_slash(UNUSED(char *p)) { }
+void        rom_get_full_path(char *d, UNUSED(size_t size), UNUSED(const char *fn)) { d[0] = 0; }
 int         plat_dir_check(UNUSED(char *p)) { return 1; }
 int         plat_dir_create(UNUSED(char *p)) { return 0; }
 void        plat_tempfile(char *d, UNUSED(char *p), char *s) { strcpy(d, s); }

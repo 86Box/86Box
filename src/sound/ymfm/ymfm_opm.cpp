@@ -43,6 +43,7 @@ namespace ymfm
 //-------------------------------------------------
 
 opm_registers::opm_registers() :
+	m_is_ym2164(false),
 	m_lfo_counter(0),
 	m_noise_lfsr(1),
 	m_noise_counter(0),
@@ -403,6 +404,7 @@ ym2151::ym2151(ymfm_interface &intf, opm_variant variant) :
 	m_address(0),
 	m_fm(intf)
 {
+	m_fm.regs().set_ym2164(m_variant == VARIANT_YM2164);
 }
 
 

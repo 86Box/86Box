@@ -50,7 +50,7 @@ xi8088_turbo_set(uint8_t value)
         return;
 
     xi8088.turbo = value;
-    cpu_set_turbo(value);
+    cpu_set_input_clock(value ? 0 : CPU_CLOCK_XT);
 }
 
 int

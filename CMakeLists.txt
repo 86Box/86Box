@@ -91,6 +91,9 @@ if(WIN32)
     # Default value for the `WIN32` target property, which specifies whether
     # to build the application for the Windows GUI or console subsystem
     option(CMAKE_WIN32_EXECUTABLE "Build a Windows GUI executable" ON)
+
+    # Install the binary and runtime dependencies directly into the install prefix
+    option(WINDOWS_PORTABLE_INSTALL "Install 86Box and runtime dependencies into a standalone directory" ON)
 else()
     # Prefer dynamic builds everywhere else
     set(PREFER_STATIC OFF)
@@ -249,7 +252,6 @@ endif()
 #
 #                      Option         Description                                Def.  Condition     Otherwise
 #                      ------         -----------                                ----  ------------  ---------
-cmake_dependent_option(G100           "Matrox Productiva G100"                   ON    "DEV_BRANCH"  OFF)
 cmake_dependent_option(SIO_DETECT     "Super I/O Detection Helper"               ON    "DEV_BRANCH"  OFF)
 cmake_dependent_option(VFIO           "Virtual Function I/O"                     ON    "DEV_BRANCH"  OFF)
 cmake_dependent_option(SOFTMODEM      "AC'97 Softmodem"                          ON    "DEV_BRANCH"  OFF)

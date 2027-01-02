@@ -134,6 +134,8 @@ SettingsMachine::SettingsMachine(QWidget *parent)
             [this](int index) { preferredWaitStates = index; });
     connect(ui->checkBoxFPUSoftfloat, &QCheckBox::clicked, this,
             [this](bool checked) { preferSoftFloat = checked; });
+    connect(ui->checkBoxOverrideInterpreter, &QCheckBox::toggled, this,
+            &SettingsMachine::updateDebugRegisterControl);
 
     preferEcc = mem_ecc != 0;
     ui->spinBoxECCRate->setSuffix(tr(" per hour"));
@@ -383,7 +385,8 @@ SettingsMachine::updateProcessorOptions()
     else
         ui->checkBoxOverrideInterpreter->setEnabled(true);
 
-    bool  noFpuSocket = machine_has_flags(machineId, MACHINE_NO_FPU_SOCKET);
+    updateDebugRegisterControl();
+    bool noFpuSocket = machine_has_flags(machineId, MACHINE_NO_FPU_SOCKET);
     ui->checkBoxWeitek->setEnabled((!noFpuSocket && weitek_cpu_family_ok(cpuFamily)) || weitek_4167_supported(cpuFamily, machineId));
 }
 
@@ -458,7 +461,7 @@ SettingsMachine::on_pushButtonConfigure_clicked()
         originalMachineConfig.insert(device, original);
     if (unit != expansionUnit())
         emit expansionUnitChanged();
-    if (skipTimerChecks != (config_get_int(device->name, "skip_timer_checks", 0) != 0))
+    if (cpu_follows_board(machineId) || skipTimerChecks != (config_get_int(device->name, "skip_timer_checks", 0) != 0))
         selector->refreshProcessors();
 
     /* The PB810 BIOS choice affects video and the IBM 5140's optional
@@ -468,10 +471,26 @@ SettingsMachine::on_pushButtonConfigure_clicked()
 }
 
 void
+SettingsMachine::updateDebugRegisterControl()
+{
+    const auto &family = cpu_families[ui->comboBoxCPU->currentData().toInt()];
+    const auto  type   = family.cpus[ui->comboBoxSpeed->currentData().toInt()].cpu_type;
+
+    /* The 386 interpreter always checks debug registers. Only the 486
+       interpreter and the recompiler make these checks optional. */
+    bool use486 = !ui->checkBoxOverrideInterpreter->isEnabledTo(this) || ui->checkBoxOverrideInterpreter->isChecked();
+#if defined(USE_DYNAREC) && !defined(USE_GDBSTUB)
+    use486 = use486 || ui->checkBoxDynamicRecompiler->isChecked();
+#endif
+    ui->checkBoxDebugRegs486->setEnabled(type >= CPU_386SX && use486);
+}
+
+void
 SettingsMachine::on_checkBoxDynamicRecompiler_stateChanged(int state)
 {
 #ifdef USE_DYNAREC
     ui->checkBoxAccurateFPUEnvironment->setEnabled(state);
+    updateDebugRegisterControl();
 #endif
 }
 

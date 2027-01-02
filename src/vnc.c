@@ -20,6 +20,7 @@
 #include <string.h>
 #include <wchar.h>
 #include <rfb/rfb.h>
+#include <rfb/rfbregion.h>
 #define HAVE_STDARG_H
 #include <86box/86box.h>
 #include <86box/device.h>
@@ -39,9 +40,6 @@
 
 static rfbScreenInfoPtr rfb = NULL;
 static int              clients;
-static int              updatingSize;
-static int              allowedX;
-static int              allowedY;
 static int              ptr_x;
 static int              ptr_y;
 static int              ptr_but;
@@ -99,8 +97,8 @@ vnc_ptrevent(int but, int x, int y, rfbClientPtr cl)
     ptr_x = x;
     ptr_y = y;
 
-    mouse_x_abs = (double)ptr_x / (double)allowedX;
-    mouse_y_abs = (double)ptr_y / (double)allowedY;
+    mouse_x_abs = (double)ptr_x / (double)rfb->width;
+    mouse_y_abs = (double)ptr_y / (double)rfb->height;
 
     if (mouse_x_abs > 1.0) mouse_x_abs = 1.0;
     if (mouse_y_abs > 1.0) mouse_y_abs = 1.0;
@@ -139,8 +137,8 @@ vnc_newclient(rfbClientPtr cl)
     vnc_log("VNC: new client: %s\n", cl->host);
     if (++clients == 1) {
         /* Reset the mouse. */
-        ptr_x   = allowedX / 2;
-        ptr_y   = allowedY / 2;
+        ptr_x   = rfb->width / 2;
+        ptr_y   = rfb->height / 2;
         mouse_clear_coords();
         mouse_clear_buttons();
 
@@ -159,18 +157,38 @@ vnc_newclient(rfbClientPtr cl)
     return RFB_CLIENT_ACCEPT;
 }
 
+/* Follow the size of the picture. The frame buffer is always large enough, only
+   the part of it that clients see changes. */
 static void
-vnc_display(rfbClientPtr cl)
+vnc_resize(int w, int h)
 {
-    /* Avoid race condition between resize and update. */
-    if (!updatingSize && cl->newFBSizePending) {
-        updatingSize = 1;
-    } else if (updatingSize && !cl->newFBSizePending) {
-        updatingSize = 0;
+    rfbClientIteratorPtr iterator;
+    rfbClientPtr         cl;
 
-        allowedX = rfb->width;
-        allowedY = rfb->height;
+    vnc_log("VNC: updating resolution: %dx%d\n", w, h);
+
+    LOCK(rfb->cursorMutex);
+    rfb->width  = w;
+    rfb->height = h;
+    if (rfb->cursorX >= w)
+        rfb->cursorX = w - 1;
+    if (rfb->cursorY >= h)
+        rfb->cursorY = h - 1;
+    UNLOCK(rfb->cursorMutex);
+
+    iterator = rfbGetClientIterator(rfb);
+    while ((cl = rfbClientIteratorNext(iterator)) != NULL) {
+        LOCK(cl->updateMutex);
+        /* Nothing outside the new size may be sent after the new size. */
+        sraRgnDestroy(cl->modifiedRegion);
+        cl->modifiedRegion = sraRgnCreateRect(0, 0, w, h);
+        sraRgnMakeEmpty(cl->copyRegion);
+        if (cl->useNewFBSize)
+            cl->newFBSizePending = TRUE;
+        TSIGNAL(cl->updateCond);
+        UNLOCK(cl->updateMutex);
     }
+    rfbReleaseClientIterator(iterator);
 }
 
 static void
@@ -181,6 +199,9 @@ vnc_blit(int x, int y, int w, int h, monitor_t *monitor)
         return;
     }
 
+    if (w != rfb->width || h != rfb->height)
+        vnc_resize(w, h);
+
     for (int row = 0; row < h; ++row)
         video_copy(&(((uint8_t *) rfb->frameBuffer)[row * 2048 * sizeof(uint32_t)]), &(monitor->target_buffer->line[y + row][x]), w * sizeof(uint32_t));
 
@@ -189,8 +210,7 @@ vnc_blit(int x, int y, int w, int h, monitor_t *monitor)
 
     video_blit_complete_monitor(monitor);
 
-    if (!updatingSize)
-        rfbMarkRectAsModified(rfb, 0, 0, allowedX, allowedY);
+    rfbMarkRectAsModified(rfb, 0, 0, w, h);
 }
 
 /* Initialize VNC for operation. */
@@ -216,24 +236,19 @@ vnc_init(UNUSED(void *arg))
 
     if (rfb == NULL) {
         snprintf(title, sizeof(title), "%s - " EMU_NAME " " EMU_VERSION_FULL, vm_name);
-        updatingSize = 0;
-        allowedX     = video_primary_monitor->mon_scrnsz_x;
-        allowedY     = video_primary_monitor->mon_scrnsz_y;
-
         rfb              = rfbGetScreen(0, NULL, VNC_MAX_X, VNC_MAX_Y, 8, 3, 4);
         rfb->desktopName = title;
         rfb->frameBuffer = (char *) calloc(VNC_MAX_X * VNC_MAX_Y, 4);
 
         rfb->serverFormat  = rpf;
         rfb->alwaysShared  = TRUE;
-        rfb->displayHook   = vnc_display;
         rfb->ptrAddEvent   = vnc_ptrevent;
         rfb->kbdAddEvent   = vnc_kbdevent;
         rfb->newClientHook = vnc_newclient;
 
-        /* Set up our current resolution. */
-        rfb->width  = allowedX;
-        rfb->height = allowedY;
+        /* The first picture sets the real size. */
+        rfb->width  = 640;
+        rfb->height = 480;
 
         rfbInitServer(rfb);
 
@@ -266,39 +281,6 @@ vnc_close(void)
     /* With the VNC renderer gone, nothing waits for a client any more.
        Done after the cleanup, whose client-gone hooks pause again. */
     runctl_resume(RUN_PAUSE_REMOTE);
-}
-
-void
-vnc_resize(int x, int y)
-{
-    rfbClientIteratorPtr iterator;
-    rfbClientPtr         cl;
-
-    if (rfb == NULL)
-        return;
-
-    /* TightVNC doesn't like certain sizes.. */
-    if ((x < VNC_MIN_X) || (x > VNC_MAX_X) || (y < VNC_MIN_Y) || (y > VNC_MAX_Y)) {
-        vnc_log("VNC: invalid resoltion %dx%d requested!\n", x, y);
-        return;
-    }
-
-    if ((x != rfb->width || y != rfb->height) && x > 160 && y > 0) {
-        vnc_log("VNC: updating resolution: %dx%d\n", x, y);
-
-        allowedX = (rfb->width < x) ? rfb->width : x;
-        allowedY = (rfb->width < y) ? rfb->width : y;
-
-        rfb->width  = x;
-        rfb->height = y;
-
-        iterator = rfbGetClientIterator(rfb);
-        while ((cl = rfbClientIteratorNext(iterator)) != NULL) {
-            LOCK(cl->updateMutex);
-            cl->newFBSizePending = 1;
-            UNLOCK(cl->updateMutex);
-        }
-    }
 }
 
 /* Tell them to pause if we have no clients. */

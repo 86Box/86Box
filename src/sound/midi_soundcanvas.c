@@ -346,7 +346,7 @@ soundcanvas_msg(uint8_t *msg)
     }
 
     thread_wait_mutex(data->midi_mutex);
-    clap_event_list_add_midi(&data->events, midi, len, 0);
+    clap_event_list_add_midi(&data->events, midi, len, 0, 0);
     thread_release_mutex(data->midi_mutex);
 }
 
@@ -356,7 +356,7 @@ soundcanvas_sysex(uint8_t *buf, unsigned int len)
     soundcanvas_t *data = &scdev;
 
     thread_wait_mutex(data->midi_mutex);
-    clap_event_list_add_sysex(&data->events, buf, len, 0);
+    clap_event_list_add_sysex(&data->events, buf, len, 0, 0);
     thread_release_mutex(data->midi_mutex);
 }
 

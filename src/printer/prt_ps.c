@@ -43,6 +43,10 @@
 
 #define POSTSCRIPT_BUFFER_LENGTH 65536
 
+/* Universal exit language sequence */
+#define UEL        "\x1b%-12345X"
+#define UEL_LENGTH (sizeof(UEL) - 1)
+
 enum {
     LANG_RAW    = 0,
     LANG_PS,
@@ -65,16 +69,21 @@ typedef struct ps_t {
     bool        pending;
     bool        pjl;
     bool        pjl_command;
+    bool        ctrl_a;
+    bool        tbcp;
+
+    bool        interpreter_ref;
 
     uint8_t     data;
 
-    char        printer_path[260];
+    char        printer_path[sizeof(usr_path) + sizeof("printer/")];
     char        filename[260];
 
     uint8_t     buffer[POSTSCRIPT_BUFFER_LENGTH];
 
     uint8_t     ctrl;
     uint8_t     pcl_escape;
+    uint8_t     uel_pos;
 
     uint16_t    pjl_command_start;
 
@@ -91,26 +100,48 @@ typedef struct gsapi_revision_s {
     long        revisiondate;
 } gsapi_revision_t;
 
-static int(GSDLLAPI *gsapi_revision)(gsapi_revision_t *pr, int len);
-static int(GSDLLAPI *gsapi_new_instance)(void **pinstance, void *caller_handle);
-static void(GSDLLAPI *gsapi_delete_instance)(void *instance);
-static int(GSDLLAPI *gsapi_set_arg_encoding)(void *instance, int encoding);
-static int(GSDLLAPI *gsapi_init_with_args)(void *instance, int argc, char **argv);
-static int(GSDLLAPI *gsapi_exit)(void *instance);
+typedef struct gsapi_api_s {
+    int(GSDLLAPI *revision)(gsapi_revision_t *pr, int len);
+    int(GSDLLAPI *new_instance)(void **pinstance, void *caller_handle);
+    void(GSDLLAPI *delete_instance)(void *instance);
+    int(GSDLLAPI *set_arg_encoding)(void *instance, int encoding);
+    int(GSDLLAPI *init_with_args)(void *instance, int argc, char **argv);
+    int(GSDLLAPI *exit)(void *instance);
+} gsapi_api_t;
+
+/* Ghostscript and GhostPCL have similarly named APIs but are separate modules.
+   Keep their function tables and module lifetimes independent. */
+static gsapi_api_t ghostscript_api;
+static gsapi_api_t ghostpcl_api;
 
 static dllimp_t ghostscript_imports[] = {
   // clang-format off
-    { "gsapi_revision",         &gsapi_revision         },
-    { "gsapi_new_instance",     &gsapi_new_instance     },
-    { "gsapi_delete_instance",  &gsapi_delete_instance  },
-    { "gsapi_set_arg_encoding", &gsapi_set_arg_encoding },
-    { "gsapi_init_with_args",   &gsapi_init_with_args   },
-    { "gsapi_exit",             &gsapi_exit             },
-    { NULL,                     NULL                    }
+    { "gsapi_revision",         &ghostscript_api.revision         },
+    { "gsapi_new_instance",     &ghostscript_api.new_instance     },
+    { "gsapi_delete_instance",  &ghostscript_api.delete_instance  },
+    { "gsapi_set_arg_encoding", &ghostscript_api.set_arg_encoding },
+    { "gsapi_init_with_args",   &ghostscript_api.init_with_args   },
+    { "gsapi_exit",             &ghostscript_api.exit             },
+    { NULL,                      NULL                             }
+  // clang-format on
+};
+
+static dllimp_t ghostpcl_imports[] = {
+  // clang-format off
+    { "gsapi_revision",         &ghostpcl_api.revision         },
+    { "gsapi_new_instance",     &ghostpcl_api.new_instance     },
+    { "gsapi_delete_instance",  &ghostpcl_api.delete_instance  },
+    { "gsapi_set_arg_encoding", &ghostpcl_api.set_arg_encoding },
+    { "gsapi_init_with_args",   &ghostpcl_api.init_with_args   },
+    { "gsapi_exit",             &ghostpcl_api.exit             },
+    { NULL,                      NULL                          }
   // clang-format on
 };
 
 static void *ghostscript_handle = NULL;
+static void *ghostpcl_handle    = NULL;
+static unsigned ghostscript_refs = 0;
+static unsigned ghostpcl_refs    = 0;
 
 static void
 pulse_timer(void *priv)
@@ -130,21 +161,24 @@ convert_to_pdf(ps_t *dev)
 {
     volatile int code, arg = 0;
     void        *instance = NULL;
-    char         input_fn[1024];
-    char         output_fn[1024];
+    char         input_fn[sizeof(dev->printer_path) + sizeof(dev->filename)];
+    char         output_fn[sizeof(input_fn) + 1];
     char        *gsargv[13];
+    gsapi_api_t *api = dev->pcl ? &ghostpcl_api : &ghostscript_api;
 #ifdef __APPLE__ // adds the macOS-specific GhostScript variables for loading the gsbase, includes and ICC profiles
     char         gs_base[2048];
     char         gs_inc[8192];
     char         gs_icc[2200];
 #endif
 
-    strcpy(input_fn, dev->printer_path);
-    path_slash(input_fn);
-    strcat(input_fn, dev->filename);
+    const size_t ext_len = dev->pcl ? 4 : 3;
+    if ((strlen(dev->filename) < ext_len) ||
+        !path_join(input_fn, sizeof(input_fn), dev->printer_path, dev->filename))
+        return -1;
 
-    strcpy(output_fn, input_fn);
-    strcpy(output_fn + strlen(output_fn) - (dev->pcl ? 4 : 3), ".pdf");
+    const size_t stem_len = strlen(input_fn) - ext_len;
+    memcpy(output_fn, input_fn, stem_len);
+    memcpy(output_fn + stem_len, ".pdf", sizeof(".pdf"));
 
     gsargv[arg++] = "";
     gsargv[arg++] = "-dNOPAUSE";
@@ -194,21 +228,21 @@ convert_to_pdf(ps_t *dev)
     gsargv[arg++] = output_fn;
     gsargv[arg++] = input_fn;
 
-    code = gsapi_new_instance(&instance, dev);
+    code = api->new_instance(&instance, dev);
     if (code < 0)
         return code;
 
-    code = gsapi_set_arg_encoding(instance, GS_ARG_ENCODING_UTF8);
+    code = api->set_arg_encoding(instance, GS_ARG_ENCODING_UTF8);
 
     if (code == 0)
-        code = gsapi_init_with_args(instance, arg, gsargv);
+        code = api->init_with_args(instance, arg, gsargv);
 
     if (code == 0 || code == gs_error_Quit)
-        code = gsapi_exit(instance);
+        code = api->exit(instance);
     else
-        gsapi_exit(instance);
+        api->exit(instance);
 
-    gsapi_delete_instance(instance);
+    api->delete_instance(instance);
 
     if (code == 0)
         plat_remove(input_fn);
@@ -218,13 +252,131 @@ convert_to_pdf(ps_t *dev)
     return code;
 }
 
+static bool
+interpreter_available(const ps_t *dev)
+{
+    return dev->pcl ? (ghostpcl_handle != NULL) : (ghostscript_handle != NULL);
+}
+
+static bool
+load_interpreter(ps_t *dev)
+{
+    static const char *ghostscript_libs[] = {
+#ifdef _WIN32
+        "gsdll64.dll", "libgs-10.dll", "libgs-9.dll"
+#elif defined(__APPLE__)
+        "libgs.dylib",
+        "/opt/homebrew/lib/libgs.dylib",   /* Homebrew, Apple Silicon */
+        "/usr/local/lib/libgs.dylib",      /* Homebrew (Intel), MacPorts, manual install */
+        "/opt/local/lib/libgs.dylib"       /* MacPorts */
+#else
+        "libgs.so.10", "libgs.so.9", "libgs.so"
+#endif
+    };
+    static const char *ghostpcl_libs[] = {
+#ifdef _WIN32
+        "gpcl6dll64.dll", "libgpcl6-10.dll", "libgpcl6-9.dll"
+#elif defined(__APPLE__)
+        "libgpcl6.dylib",
+        "libgpcl6.9.dylib",
+        "libgpcl6.9.54.dylib",
+        "/opt/homebrew/lib/libgpcl6.dylib",        /* Homebrew, Apple Silicon */
+        "/opt/homebrew/lib/libgpcl6.9.dylib",      /* Homebrew, Apple Silicon */
+        "/opt/homebrew/lib/libgpcl6.9.54.dylib",   /* Homebrew, Apple Silicon */
+        "/usr/local/lib/libgpcl6.dylib",           /* Homebrew (Intel), MacPorts, manual install */
+        "/usr/local/lib/libgpcl6.9.dylib",         /* Homebrew (Intel), MacPorts, manual install */
+        "/usr/local/lib/libgpcl6.9.54.dylib",      /* Homebrew (Intel), MacPorts, manual install */
+        "/opt/local/lib/libgpcl6.dylib",           /* MacPorts */
+        "/opt/local/lib/libgpcl6.9.dylib",         /* MacPorts */
+        "/opt/local/lib/libgpcl6.9.54.dylib"       /* MacPorts */
+#else
+        "libgpcl6.so.10", "libgpcl6.so.9", "libgpcl6.so"
+#endif
+    };
+    const char *const *libs = dev->pcl ? ghostpcl_libs : ghostscript_libs;
+    size_t             lib_count = dev->pcl ? (sizeof(ghostpcl_libs) / sizeof(ghostpcl_libs[0]))
+                                             : (sizeof(ghostscript_libs) / sizeof(ghostscript_libs[0]));
+    dllimp_t          *imports = dev->pcl ? ghostpcl_imports : ghostscript_imports;
+    gsapi_api_t       *api = dev->pcl ? &ghostpcl_api : &ghostscript_api;
+    void             **handle = dev->pcl ? &ghostpcl_handle : &ghostscript_handle;
+    unsigned          *refs = dev->pcl ? &ghostpcl_refs : &ghostscript_refs;
+    gsapi_revision_t   rev;
+
+    if (*handle == NULL) {
+        for (size_t i = 0; i < lib_count; i++) {
+            *handle = dynld_module(libs[i], imports);
+            if (*handle != NULL)
+                break;
+        }
+    }
+
+    if (*handle == NULL) {
+        ui_msgbox(MBX_WARNING, plat_get_string(dev->pcl ? STRING_GHOSTPCL_ERROR : STRING_GHOSTSCRIPT_ERROR));
+        return false;
+    }
+
+    if ((api->revision == NULL) || (api->revision(&rev, sizeof(rev)) != 0)) {
+        if (*refs == 0) {
+            dynld_close(*handle);
+            *handle = NULL;
+            memset(api, 0, sizeof(*api));
+        }
+        return false;
+    }
+
+    (*refs)++;
+    dev->interpreter_ref = true;
+    pclog("Loaded %s, rev %ld (%ld)\n", rev.product, rev.revision, rev.revisiondate);
+    return true;
+}
+
+static void
+release_interpreter(ps_t *dev)
+{
+    void     **handle;
+    unsigned  *refs;
+    gsapi_api_t *api;
+
+    if (!dev->interpreter_ref)
+        return;
+
+    if (dev->pcl) {
+        handle = &ghostpcl_handle;
+        refs   = &ghostpcl_refs;
+        api    = &ghostpcl_api;
+    } else {
+        handle = &ghostscript_handle;
+        refs   = &ghostscript_refs;
+        api    = &ghostscript_api;
+    }
+
+    if (*refs > 0)
+        (*refs)--;
+
+    if ((*refs == 0) && (*handle != NULL)) {
+        dynld_close(*handle);
+        *handle = NULL;
+        memset(api, 0, sizeof(*api));
+    }
+
+    dev->interpreter_ref = false;
+}
+
+static void
+reset_tbcp(ps_t *dev)
+{
+    dev->ctrl_a  = false;
+    dev->tbcp    = false;
+    dev->uel_pos = 0;
+}
+
 static void
 reset_ps(ps_t *dev)
 {
     dev->ack = false;
 
     if (dev->pending) {
-        if ((dev->lang != LANG_RAW) && (ghostscript_handle != NULL))
+        if ((dev->lang != LANG_RAW) && interpreter_available(dev))
             convert_to_pdf(dev);
 
         dev->filename[0] = 0;
@@ -232,8 +384,13 @@ reset_ps(ps_t *dev)
         dev->pending     = false;
     }
 
-    dev->buffer[0]  = 0;
-    dev->buffer_pos = 0;
+    dev->buffer[0]         = 0;
+    dev->buffer_pos        = 0;
+    dev->pcl_escape        = 0;
+    dev->pjl               = false;
+    dev->pjl_command       = false;
+    dev->pjl_command_start = 0;
+    reset_tbcp(dev);
 
     timer_disable(&dev->pulse_timer);
     timer_stop(&dev->timeout_timer);
@@ -242,7 +399,7 @@ reset_ps(ps_t *dev)
 static void
 write_buffer(ps_t *dev, bool finish)
 {
-    char  path[1024];
+    char  path[sizeof(dev->printer_path) + sizeof(dev->filename)];
     FILE *fp;
 
     if (dev->buffer_pos == 0)
@@ -257,28 +414,28 @@ write_buffer(ps_t *dev, bool finish)
             plat_tempfile(dev->filename, NULL, ".ps");
     }
 
-    strcpy(path, dev->printer_path);
-    path_slash(path);
-    strcat(path, dev->filename);
-
-    fp = plat_fopen(path, dev->pcl ? "ab" : "a");
-    if (fp == NULL)
+    fp = path_join(path, sizeof(path), dev->printer_path, dev->filename) ? plat_fopen(path, "ab") : NULL;
+    if (fp == NULL) {
+        dev->buffer[0]         = 0;
+        dev->buffer_pos        = 0;
+        dev->pjl_command       = false;
+        dev->pjl_command_start = 0;
         return;
+    }
 
     fseek(fp, 0, SEEK_END);
 
-    if (dev->pcl)
-        fwrite(dev->buffer, 1, dev->buffer_pos, fp);
-    else
-        fprintf(fp, "%.*s", POSTSCRIPT_BUFFER_LENGTH, (const char *) dev->buffer);
+    fwrite(dev->buffer, 1, dev->buffer_pos, fp);
 
     fclose(fp);
 
-    dev->buffer[0]  = 0;
-    dev->buffer_pos = 0;
+    dev->buffer[0]         = 0;
+    dev->buffer_pos        = 0;
+    dev->pjl_command       = false;
+    dev->pjl_command_start = 0;
 
     if (finish) {
-        if ((dev->lang != LANG_RAW) && (ghostscript_handle != NULL))
+        if ((dev->lang != LANG_RAW) && interpreter_available(dev))
             convert_to_pdf(dev);
 
         dev->filename[0] = 0;
@@ -296,13 +453,15 @@ timeout_timer(void *priv)
     if (dev->buffer_pos != 0)
         write_buffer(dev, true);
     else if (dev->pending) {
-        if ((dev->lang != LANG_RAW) && (ghostscript_handle != NULL))
+        if ((dev->lang != LANG_RAW) && interpreter_available(dev))
             convert_to_pdf(dev);
 
         dev->filename[0] = 0;
 
         dev->pending     = false;
     }
+
+    reset_tbcp(dev);
 
     timer_stop(&dev->timeout_timer);
 }
@@ -316,6 +475,19 @@ ps_write_data(uint8_t val, void *priv)
         return;
 
     dev->data = val;
+}
+
+static void
+append_buffer(ps_t *dev, uint8_t val)
+{
+    /* Flush the buffer if we have run to its end. */
+    if (dev->buffer_pos >= POSTSCRIPT_BUFFER_LENGTH - 1)
+        write_buffer(dev, false);
+
+    if (dev->buffer_pos < POSTSCRIPT_BUFFER_LENGTH - 1) {
+        dev->buffer[dev->buffer_pos++] = val;
+        dev->buffer[dev->buffer_pos]   = 0;
+    }
 }
 
 static int
@@ -355,8 +527,7 @@ process_escape(ps_t *dev, int do_pjl)
                 if (do_pjl)
                     dev->pjl = true;
 
-                dev->buffer[dev->buffer_pos++] = dev->data;
-                dev->buffer[dev->buffer_pos]   = 0;
+                append_buffer(dev, dev->data);
 
                 /* Wipe the slate clean so that there won't be a bogus empty page output to PDF. */
                 dev->pending  = false;
@@ -366,6 +537,61 @@ process_escape(ps_t *dev, int do_pjl)
     }
 
     return ret;
+}
+
+static void
+process_tbcp(ps_t *dev)
+{
+    /* The universal exit code ends the document and leaves TBCP. */
+    if (dev->data == UEL[dev->uel_pos]) {
+        if (++dev->uel_pos == UEL_LENGTH) {
+            write_buffer(dev, true);
+            reset_tbcp(dev);
+        }
+        return;
+    }
+
+    /* Not the universal exit code after all, output what was held back. */
+    for (uint8_t i = 0; i < dev->uel_pos; i++)
+        append_buffer(dev, UEL[i]);
+    dev->uel_pos = 0;
+
+    if (dev->ctrl_a) {
+        /* Quoted characters have bit 6 inverted. */
+        dev->ctrl_a = false;
+        append_buffer(dev, dev->data ^ 0x40);
+        return;
+    }
+
+    switch (dev->data) {
+        /* Ctrl+A (0x01) quotes the next character */
+        case 0x01:
+            dev->ctrl_a = true;
+            break;
+
+        /* Ctrl+D (0x04) marks the end of the document */
+        case 0x04:
+            write_buffer(dev, true);
+            reset_tbcp(dev);
+            break;
+
+        /* The other control characters of the protocol are not data */
+        case 0x03:
+        case 0x05:
+        case 0x11:
+        case 0x13:
+        case 0x14:
+        case 0x1c:
+            break;
+
+        case 0x1b:
+            dev->uel_pos = 1;
+            break;
+
+        default:
+            append_buffer(dev, dev->data);
+            break;
+    }
 }
 
 static void
@@ -380,31 +606,56 @@ process_data(ps_t *dev)
         /* On PCL, check for escape sequences. */
         if (dev->pcl) {
             if (dev->pjl) {
-                dev->buffer[dev->buffer_pos++] = dev->data;
-
                 /* Filter out any PJL commands. */
-                if (dev->pjl_command && (dev->data == '\n')) {
-                    dev->pjl_command = false;
-                    if (!memcmp(&(dev->buffer[dev->pjl_command_start]), "@PJL ENTER LANGUAGE=PCL", 0x17))
-                        dev->pjl = false;
-                    else if (!memcmp(&(dev->buffer[dev->pjl_command_start]), "@PJL ENTER LANGUAGE=POSTSCRIPT", 0x1e))
-                        fatal("Printing PostScript using the PCL printer is not (yet) supported!\n");
-                    dev->buffer[dev->buffer_pos] = 0x00;
-                    dev->buffer_pos = dev->pjl_command_start;
-                } else if (!dev->pjl_command && (dev->buffer_pos >= 0x05) && !memcmp(&(dev->buffer[dev->buffer_pos - 0x5]), "@PJL ", 0x05)) {
-                    dev->pjl_command = true;
+                if (dev->pjl_command) {
+                    if (dev->data == '\n') {
+                        size_t cmd_len = (dev->buffer_pos >= dev->pjl_command_start)
+                            ? (dev->buffer_pos - dev->pjl_command_start)
+                            : 0;
+
+                        dev->pjl_command = false;
+                        if ((cmd_len >= 0x17) &&
+                            !memcmp(&(dev->buffer[dev->pjl_command_start]), "@PJL ENTER LANGUAGE=PCL", 0x17))
+                            dev->pjl = false;
+                        else if ((cmd_len >= 0x1e) &&
+                                 !memcmp(&(dev->buffer[dev->pjl_command_start]), "@PJL ENTER LANGUAGE=POSTSCRIPT", 0x1e))
+                            fatal("Printing PostScript using the PCL printer is not (yet) supported!\n");
+
+                        dev->buffer_pos              = dev->pjl_command_start;
+                        dev->buffer[dev->buffer_pos] = 0x00;
+                    } else if (dev->buffer_pos < POSTSCRIPT_BUFFER_LENGTH - 1) {
+                        dev->buffer[dev->buffer_pos++] = dev->data;
+                        dev->buffer[dev->buffer_pos]   = 0x00;
+                    }
+                    return;
+                }
+
+                append_buffer(dev, dev->data);
+
+                if ((dev->buffer_pos >= 0x05) &&
+                    !memcmp(&(dev->buffer[dev->buffer_pos - 0x05]), "@PJL ", 0x05)) {
+                    dev->pjl_command       = true;
                     dev->pjl_command_start = dev->buffer_pos - 0x05;
-                } else if (!dev->pjl_command && (dev->data == 0x1b))
+                } else if (dev->data == 0x1b)
                     /* The universal exit code is also valid in PJL. */
                     dev->pcl_escape = 1;
 
-                dev->buffer[dev->buffer_pos]   = 0;
                 return;
             } else if ((dev->data == 0x1b) || (dev->pcl_escape > 0)) {
                 if (process_escape(dev, 1))
                     return;
             }
+        } else if (dev->tbcp) {
+            process_tbcp(dev);
+            return;
+        } else if (dev->ctrl_a && (dev->data == 'M')) {
+            /* Ctrl+A M enters the Tagged Binary Communications Protocol. */
+            dev->ctrl_a = false;
+            dev->tbcp   = true;
+            return;
         } else if ((dev->data < 0x20) || (dev->data == 0x7f)) {
+            dev->ctrl_a = (dev->data == 0x01);
+
             /* On PostScript, check for non-printable characters. */
             switch (dev->data) {
                 /* The following characters are considered white-space
@@ -429,15 +680,11 @@ process_data(ps_t *dev)
                 default:
                     return;
             }
-        }
+        } else
+            dev->ctrl_a = false;
     }
 
-    /* Flush the buffer if we have run to its end */
-    if (dev->buffer_pos == POSTSCRIPT_BUFFER_LENGTH - 1)
-        write_buffer(dev, false);
-
-    dev->buffer[dev->buffer_pos++] = dev->data;
-    dev->buffer[dev->buffer_pos]   = 0;
+    append_buffer(dev, dev->data);
 }
 
 static void
@@ -521,8 +768,10 @@ ps_read_status(void *priv)
 static void *
 ps_init(const device_t *info)
 {
-    ps_t            *dev = (ps_t *) calloc(1, sizeof(ps_t));
-    gsapi_revision_t rev;
+    ps_t *dev = (ps_t *) calloc(1, sizeof(ps_t));
+
+    if (dev == NULL)
+        return NULL;
 
     dev->ctrl = 0x04;
     dev->pcl  = false;
@@ -530,43 +779,13 @@ ps_init(const device_t *info)
     dev->lpt  = lpt_attach(ps_write_data, ps_write_ctrl, ps_strobe, ps_read_status, NULL, NULL, NULL, dev);
     dev->lang = device_get_config_int("language");
 
-    if (dev->lang != LANG_RAW) {
-        /* Try loading the DLL. */
-        static const char *ghostscript_libs[] = {
-#ifdef _WIN32
-            "gsdll64.dll", "libgs-10.dll", "libgs-9.dll"
-#elif defined(__APPLE__)
-            "libgs.dylib",
-            "/opt/homebrew/lib/libgs.dylib",   /* Homebrew, Apple Silicon */
-            "/usr/local/lib/libgs.dylib",      /* Homebrew (Intel), MacPorts, manual install */
-            "/opt/local/lib/libgs.dylib"       /* MacPorts */
-#else
-            "libgs.so.10", "libgs.so.9", "libgs.so"
-#endif
-        };
-        for (int i = 0; i < (sizeof(ghostscript_libs) / sizeof(ghostscript_libs[0])); i++) {
-            if ((ghostscript_handle = dynld_module(ghostscript_libs[i], ghostscript_imports)))
-                break;
-        }
-
-        if (ghostscript_handle == NULL) {
-            ui_msgbox(MBX_WARNING, plat_get_string(STRING_GHOSTSCRIPT_ERROR));
-        } else {
-            if (gsapi_revision(&rev, sizeof(rev)) == 0) {
-                pclog("Loaded %s, rev %ld (%ld)\n", rev.product, rev.revision, rev.revisiondate);
-            } else {
-                dynld_close(ghostscript_handle);
-                ghostscript_handle = NULL;
-            }
-        }
-    }
+    if (dev->lang != LANG_RAW)
+        load_interpreter(dev);
 
     /* Cache print folder path. */
-    memset(dev->printer_path, 0x00, sizeof(dev->printer_path));
-    path_append_filename(dev->printer_path, usr_path, "printer");
+    path_join(dev->printer_path, sizeof(dev->printer_path), usr_path, "printer");
     if (!plat_dir_check(dev->printer_path))
         plat_dir_create(dev->printer_path);
-    path_slash(dev->printer_path);
 
     timer_add(&dev->pulse_timer, pulse_timer, dev, 0);
     timer_add(&dev->timeout_timer, timeout_timer, dev, 0);
@@ -579,8 +798,10 @@ ps_init(const device_t *info)
 static void *
 pcl_init(const device_t *info)
 {
-    ps_t            *dev = (ps_t *) calloc(1, sizeof(ps_t));
-    gsapi_revision_t rev;
+    ps_t *dev = (ps_t *) calloc(1, sizeof(ps_t));
+
+    if (dev == NULL)
+        return NULL;
 
     dev->ctrl = 0x04;
     dev->pcl  = true;
@@ -588,51 +809,13 @@ pcl_init(const device_t *info)
     dev->lpt  = lpt_attach(ps_write_data, ps_write_ctrl, ps_strobe, ps_read_status, NULL, NULL, NULL, dev);
     dev->lang = device_get_config_int("language");
 
-    if (dev->lang != LANG_RAW) {
-        /* Try loading the DLL. */
-        static const char *ghostpcl_libs[] = {
-#ifdef _WIN32
-            "gpcl6dll64.dll", "libgpcl6-10.dll", "libgpcl6-9.dll"
-#elif defined(__APPLE__)
-            "libgpcl6.dylib",
-            "libgpcl6.9.dylib",
-            "libgpcl6.9.54.dylib",
-            "/opt/homebrew/lib/libgpcl6.dylib",        /* Homebrew, Apple Silicon */
-            "/opt/homebrew/lib/libgpcl6.9.dylib",      /* Homebrew, Apple Silicon */
-            "/opt/homebrew/lib/libgpcl6.9.54.dylib",   /* Homebrew, Apple Silicon */
-            "/usr/local/lib/libgpcl6.dylib",           /* Homebrew (Intel), MacPorts, manual install */
-            "/usr/local/lib/libgpcl6.9.dylib",         /* Homebrew (Intel), MacPorts, manual install */
-            "/usr/local/lib/libgpcl6.9.54.dylib",      /* Homebrew (Intel), MacPorts, manual install */
-            "/opt/local/lib/libgpcl6.dylib",           /* MacPorts */
-            "/opt/local/lib/libgpcl6.9.dylib",         /* MacPorts */
-            "/opt/local/lib/libgpcl6.9.54.dylib"       /* MacPorts */
-#else
-            "libgpcl6.so.10", "libgpcl6.so.9", "libgpcl6.so"
-#endif
-        };
-        for (int i = 0; i < (sizeof(ghostpcl_libs) / sizeof(ghostpcl_libs[0])); i++) {
-            if ((ghostscript_handle = dynld_module(ghostpcl_libs[i], ghostscript_imports)))
-                break;
-        }
-
-        if (ghostscript_handle == NULL) {
-            ui_msgbox(MBX_WARNING, plat_get_string(STRING_GHOSTPCL_ERROR));
-        } else {
-            if (gsapi_revision(&rev, sizeof(rev)) == 0) {
-                pclog("Loaded %s, rev %ld (%ld)\n", rev.product, rev.revision, rev.revisiondate);
-            } else {
-                dynld_close(ghostscript_handle);
-                ghostscript_handle = NULL;
-            }
-        }
-    }
+    if (dev->lang != LANG_RAW)
+        load_interpreter(dev);
 
     /* Cache print folder path. */
-    memset(dev->printer_path, 0x00, sizeof(dev->printer_path));
-    path_append_filename(dev->printer_path, usr_path, "printer");
+    path_join(dev->printer_path, sizeof(dev->printer_path), usr_path, "printer");
     if (!plat_dir_check(dev->printer_path))
         plat_dir_create(dev->printer_path);
-    path_slash(dev->printer_path);
 
     timer_add(&dev->pulse_timer, pulse_timer, dev, 0);
     timer_add(&dev->timeout_timer, timeout_timer, dev, 0);
@@ -650,13 +833,10 @@ ps_close(void *priv)
     if (dev == NULL)
         return;
 
-    if (dev->buffer[0] != 0)
+    if (dev->buffer_pos != 0)
         write_buffer(dev, true);
 
-    if (ghostscript_handle != NULL) {
-        dynld_close(ghostscript_handle);
-        ghostscript_handle = NULL;
-    }
+    release_interpreter(dev);
 
     timer_disable(&dev->pulse_timer);
     timer_disable(&dev->timeout_timer);

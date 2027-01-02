@@ -26,6 +26,10 @@
 /* the other backends' conversions saturate: range checked first */
 #    define FIST_INDEFINITE_GUARD 0
 #endif
+/* The RC FIST(P) converts in when compiled (the blocks are compiled as the
+   interpreter runs them), most likely the one it runs with: chop in _ftol's
+   FLDCW, FISTP, FLDCW. The backend's fast path for it checks it at run time. */
+#define FIST_RC ((cpu_state.npxc >> 10) & 3)
 static const double fist16_bounds[2] = { -32768.0, 32767.0 };
 static const double fist32_bounds[2] = { -2147483648.0, 2147483647.0 };
 static const double fist64_bounds[2] = { -9223372036854775808.0, 9223372036854775808.0 };
@@ -63,6 +67,54 @@ ropFLDd(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetc
     uop_MEM_LOAD_DOUBLE(ir, IREG_ST(-1), ireg_seg_base(target_seg), IREG_eaaddr);
     uop_MOV_IMM(ir, IREG_tag(-1), TAG_VALID);
     fpu_PUSH(block, ir);
+
+    return op_pc + 1;
+}
+/* FLD m80 and FSTP m80: the value converted in the block when the double has
+   it as a normal number or a zero, the interpreter's for the rest. */
+uint32_t
+ropFLDe(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
+{
+    x86seg *target_seg;
+
+    uop_FP_ENTER(ir);
+    uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
+    op_pc--;
+    target_seg = codegen_generate_ea(ir, op_ea_seg, fetchdat, op_ssegs, &op_pc, op_32, 0);
+    codegen_fpu_guard_stack(ir, fetchdat, op_32, op_pc, target_seg, FPU_GUARD_PUSH);
+    codegen_check_seg_read(block, ir, target_seg);
+    CHECK_SEG_LIMITS(block, ir, target_seg, IREG_eaaddr, 9);
+    uop_MEM_LOAD_REG(ir, IREG_temp0_Q, ireg_seg_base(target_seg), IREG_eaaddr);
+    uop_MEM_LOAD_REG_OFFSET(ir, IREG_temp1_W, ireg_seg_base(target_seg), IREG_eaaddr, 8);
+    uop_F80_FITS(ir, IREG_temp2, IREG_temp0_Q, IREG_temp1_W);
+    codegen_fpu_guard_fits(ir, fetchdat, op_32, op_pc, target_seg, IREG_temp2);
+    uop_F80_TO_DOUBLE(ir, IREG_ST(-1), IREG_temp0_Q, IREG_temp1_W);
+    uop_MOV_IMM(ir, IREG_tag(-1), TAG_VALID);
+    fpu_PUSH(block, ir);
+
+    return op_pc + 1;
+}
+uint32_t
+ropFSTPe(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fetchdat, uint32_t op_32, uint32_t op_pc)
+{
+    x86seg *target_seg;
+
+    uop_FP_ENTER(ir);
+    uop_MOV_IMM(ir, IREG_oldpc, cpu_state.oldpc);
+    op_pc--;
+    target_seg = codegen_generate_ea(ir, op_ea_seg, fetchdat, op_ssegs, &op_pc, op_32, 0);
+    codegen_fpu_guard_empty(ir, fetchdat, op_32, op_pc, target_seg); /* an empty ST(0) */
+    uop_DOUBLE_NORMAL(ir, IREG_temp2, IREG_ST(0));
+    codegen_fpu_guard_fits(ir, fetchdat, op_32, op_pc, target_seg, IREG_temp2);
+    codegen_check_seg_write(block, ir, target_seg);
+    CHECK_SEG_LIMITS(block, ir, target_seg, IREG_eaaddr, 9);
+    uop_F80_MANT(ir, IREG_temp0_Q, IREG_ST(0));
+    uop_F80_EXP(ir, IREG_temp1_W, IREG_ST(0));
+    uop_MEM_STORE_REG(ir, ireg_seg_base(target_seg), IREG_eaaddr, IREG_temp0_Q);
+    uop_MEM_STORE_REG_OFFSET(ir, ireg_seg_base(target_seg), IREG_eaaddr, 8, IREG_temp1_W);
+    uop_AND_IMM(ir, IREG_NPXS, IREG_NPXS, ~FPU_SW_C1); /*no rounding to report*/
+    uop_MOV_IMM(ir, IREG_tag(0), TAG_EMPTY);
+    fpu_POP(block, ir);
 
     return op_pc + 1;
 }
@@ -220,7 +272,7 @@ ropFISTw(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
     codegen_fpu_guard_empty(ir, fetchdat, op_32, op_pc, target_seg); /* an empty ST(0) */
     if (!FIST_INDEFINITE_GUARD)
         codegen_fpu_guard_int_range(ir, fetchdat, op_32, op_pc, target_seg, fist16_bounds); /* out of range or a NaN */
-    uop_MOV_INT_DOUBLE(ir, IREG_temp0_W, IREG_ST(0));
+    uop_MOV_INT_DOUBLE(ir, IREG_temp0_W, IREG_ST(0), FIST_RC);
     if (FIST_INDEFINITE_GUARD)
         codegen_fpu_guard_int_indefinite(ir, fetchdat, op_32, op_pc, target_seg, IREG_temp0_W, 0x8000); /* out of range or a NaN */
     codegen_check_seg_write(block, ir, target_seg);
@@ -243,7 +295,7 @@ ropFISTPw(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fe
     codegen_fpu_guard_empty(ir, fetchdat, op_32, op_pc, target_seg); /* an empty ST(0) */
     if (!FIST_INDEFINITE_GUARD)
         codegen_fpu_guard_int_range(ir, fetchdat, op_32, op_pc, target_seg, fist16_bounds); /* out of range or a NaN */
-    uop_MOV_INT_DOUBLE(ir, IREG_temp0_W, IREG_ST(0));
+    uop_MOV_INT_DOUBLE(ir, IREG_temp0_W, IREG_ST(0), FIST_RC);
     if (FIST_INDEFINITE_GUARD)
         codegen_fpu_guard_int_indefinite(ir, fetchdat, op_32, op_pc, target_seg, IREG_temp0_W, 0x8000); /* out of range or a NaN */
     codegen_check_seg_write(block, ir, target_seg);
@@ -267,7 +319,7 @@ ropFISTl(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fet
     codegen_fpu_guard_empty(ir, fetchdat, op_32, op_pc, target_seg); /* an empty ST(0) */
     if (!FIST_INDEFINITE_GUARD)
         codegen_fpu_guard_int_range(ir, fetchdat, op_32, op_pc, target_seg, fist32_bounds); /* out of range or a NaN */
-    uop_MOV_INT_DOUBLE(ir, IREG_temp0, IREG_ST(0));
+    uop_MOV_INT_DOUBLE(ir, IREG_temp0, IREG_ST(0), FIST_RC);
     if (FIST_INDEFINITE_GUARD)
         codegen_fpu_guard_int_indefinite(ir, fetchdat, op_32, op_pc, target_seg, IREG_temp0, 0x80000000); /* out of range or a NaN */
     codegen_check_seg_write(block, ir, target_seg);
@@ -290,7 +342,7 @@ ropFISTPl(codeblock_t *block, ir_data_t *ir, UNUSED(uint8_t opcode), uint32_t fe
     codegen_fpu_guard_empty(ir, fetchdat, op_32, op_pc, target_seg); /* an empty ST(0) */
     if (!FIST_INDEFINITE_GUARD)
         codegen_fpu_guard_int_range(ir, fetchdat, op_32, op_pc, target_seg, fist32_bounds); /* out of range or a NaN */
-    uop_MOV_INT_DOUBLE(ir, IREG_temp0, IREG_ST(0));
+    uop_MOV_INT_DOUBLE(ir, IREG_temp0, IREG_ST(0), FIST_RC);
     if (FIST_INDEFINITE_GUARD)
         codegen_fpu_guard_int_indefinite(ir, fetchdat, op_32, op_pc, target_seg, IREG_temp0, 0x80000000); /* out of range or a NaN */
     codegen_check_seg_write(block, ir, target_seg);
@@ -315,7 +367,7 @@ ropFISTPq(codeblock_t *block, ir_data_t *ir, uint8_t opcode, uint32_t fetchdat, 
     codegen_fpu_guard_int_range(ir, fetchdat, op_32, op_pc, target_seg, fist64_bounds); /* out of range or a NaN */
     codegen_check_seg_write(block, ir, target_seg);
     CHECK_SEG_LIMITS(block, ir, target_seg, IREG_eaaddr, 7);
-    uop_MOV_INT_DOUBLE_64(ir, IREG_temp0_Q, IREG_ST(0), IREG_ST_i64(0), IREG_tag(0));
+    uop_MOV_INT_DOUBLE_64(ir, IREG_temp0_Q, IREG_ST(0), IREG_ST_i64(0), IREG_tag(0), FIST_RC);
     uop_MEM_STORE_REG(ir, ireg_seg_base(target_seg), IREG_eaaddr, IREG_temp0_Q);
     uop_AND_IMM(ir, IREG_NPXS, IREG_NPXS, ~FPU_SW_C1); /*no rounding to report*/
     uop_MOV_IMM(ir, IREG_tag(0), TAG_EMPTY);

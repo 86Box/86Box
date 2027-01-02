@@ -30,6 +30,7 @@ if(DYNAREC)
         codegen_ops_fpu_constant.c
         codegen_ops_fpu_loadstore.c
         codegen_ops_fpu_misc.c
+        codegen_ops_fpu_sf.c
         codegen_ops_helpers.c
         codegen_ops_jump.c
         codegen_ops_logic.c
@@ -46,6 +47,12 @@ if(DYNAREC)
         codegen_ops_stack.c
         codegen_reg.c
     )
+    # As the cpu target: the x87 helpers here round each operation on its own
+    if(NOT MSVC)
+        target_compile_options(dynarec PRIVATE -ffp-contract=off)
+    elseif(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+        target_compile_options(dynarec PRIVATE /clang:-ffp-contract=off)
+    endif()
 
     if(ARCH STREQUAL "x86_64")
         target_sources(dynarec PRIVATE

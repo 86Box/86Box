@@ -504,40 +504,55 @@ tablet_timer_poll(UNUSED(void *priv))
 #endif
 }
 
-#if !defined(__x86_64__) && !defined(_M_X64) && !defined(__i386__) && !defined(_M_IX86)
+/* A flood of movement piles up faster than the reports can carry it, and the
+   guest's pointer then stays in a corner, deaf to later movement, until all of
+   it has gone out.  So what waits is limited to MOUSE_COORD_MAX, or to the
+   movement itself when that is bigger. */
+#define MOUSE_COORD_MAX 4096.0
+
 static void
-atomic_double_add(ATOMIC_DOUBLE *var, double val)
+mouse_add_coord(ATOMIC_DOUBLE *coord, double delta)
 {
-    double temp = atomic_load(var);
+    double old = ATOMIC_LOAD(*coord);
+    double sum = old + delta;
+    double max = MOUSE_COORD_MAX;
 
-    temp += val;
+    if (fabs(delta) > max)
+        max = fabs(delta);
+    /* A small movement after a big one must not cut the big one short. */
+    if (fabs(old) > max)
+        max = fabs(old);
 
-    atomic_store(var, temp);
+    if (sum > max)
+        sum = max;
+    else if (sum < -max)
+        sum = -max;
+
+    ATOMIC_STORE(*coord, sum);
 }
-#endif
 
 void
 mouse_scale_fx(double x)
 {
-    ATOMIC_DOUBLE_ADD(mouse_x, ((double) x) * mouse_sensitivity);
+    mouse_add_coord(&mouse_x, ((double) x) * mouse_sensitivity);
 }
 
 void
 mouse_scale_fy(double y)
 {
-    ATOMIC_DOUBLE_ADD(mouse_y, ((double) y) * mouse_sensitivity);
+    mouse_add_coord(&mouse_y, ((double) y) * mouse_sensitivity);
 }
 
 void
 mouse_scale_x(int x)
 {
-    ATOMIC_DOUBLE_ADD(mouse_x, ((double) x) * mouse_sensitivity);
+    mouse_add_coord(&mouse_x, ((double) x) * mouse_sensitivity);
 }
 
 void
 mouse_scale_y(int y)
 {
-    ATOMIC_DOUBLE_ADD(mouse_y, ((double) y) * mouse_sensitivity);
+    mouse_add_coord(&mouse_y, ((double) y) * mouse_sensitivity);
 }
 
 void

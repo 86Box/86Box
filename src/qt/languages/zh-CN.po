@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-22 16:05+0000\n"
-"Last-Translator: Mika Zhang <3404433734@qq.com>\n"
+"PO-Revision-Date: 2027-01-02 06:32+0000\n"
+"Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
 "Language: zh-CN\n"
@@ -3687,7 +3687,7 @@ msgid "Has Quadcolor II daughter board"
 msgstr "Quadcolor II 子卡"
 
 msgid "Alternate monochrome contrast"
-msgstr "翻转单色对比度"
+msgstr "切换单色对比度"
 
 msgid "128 KB"
 msgstr "128 KB"
@@ -4817,7 +4817,7 @@ msgid "Find next"
 msgstr "查找下一个"
 
 msgid "Search downwards from the selection (F3)"
-msgstr "从选块向下搜索(F3)"
+msgstr "从选块向下搜索 (F3)"
 
 msgid "Range…"
 msgstr "范围…"
@@ -6659,7 +6659,7 @@ msgid "No free channels"
 msgstr "无空闲通道"
 
 msgid "Parallel port"
-msgstr "并口"
+msgstr "并行端口"
 
 msgid "Mitsumi interface (hosted)"
 msgstr "三美 (Mitsumi) 接口 (转接式)"
@@ -6979,7 +6979,7 @@ msgid "Choose this connection in the properties of the card."
 msgstr ""
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
-msgstr ""
+msgstr "兼容 Intel 82365SL 的 PC 卡控制器，常见于笔记本电脑和 PC 卡转接卡。"
 
 #. %1 is the built-in controller name.
 msgid "Internal device (%1)"
@@ -7073,3 +7073,402 @@ msgstr ""
 
 msgid "Adaptec APA-1460 SlimSCSI"
 msgstr ""
+
+msgid "%1 (%L2 MHz)"
+msgstr "%1 (%L2 MHz)"
+
+msgid "%1 dB"
+msgstr "%1 dB"
+
+msgid "Floppy disk controller"
+msgstr "软盘控制器"
+
+msgid "U 8272 D C08 (4 and 8 MHz)"
+msgstr "U 8272 D C08 (4 和 8 MHz)"
+
+msgid "CD-ROM interface"
+msgstr "CD-ROM 接口"
+
+msgid "CD-ROM interface address"
+msgstr "CD-ROM 接口地址"
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr "启用 Creative CD-ROM 接口 (MKE)"
+
+msgid "80-conductor cable"
+msgstr "80 芯排线"
+
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr "板载 S3 86C928 (1 MB, An/U8W)"
+
+msgid "Onboard Cirrus Logic GD5430 window accelerator"
+msgstr "板载 Cirrus Logic GD5430 窗口加速器"
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr "WSN-V MPEG 解码板 (MELCO MBO-D, S3 Scenic/MX2)"
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr "WSN-V FM 音源板 (MELCO SRO-F, YMF288)"
+
+msgid "Sector size:"
+msgstr "扇区大小:"
+
+msgid "Sector size in bytes"
+msgstr "扇区大小（字节）:"
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr "仅在 PC-98 系列机型上提供扇区大小为 256 字节的镜像选项"
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr "PC-9801-27 内置硬盘使用 256 字节的扇区"
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nConvert this image to a %u MB SASI disk with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr "PC-9801-27 无法直接使用以下镜像的磁盘布局。\n%s\n\n是否将其转换为 %u MB 的 SASI 硬盘镜像 (每扇区 256 字节)？\n%s\n\n86Box 会将副本路径保存到虚拟机配置中，以后每次启动都直接加载副本。所有写入只影响副本，原镜像保持不变。选择“否”将跳过此硬盘。"
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nUse the existing %u MB SASI copy with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr "PC-9801-27 无法直接使用以下镜像的磁盘布局。\n%s\n\n是否使用已有的 %u MB SASI 硬盘镜像副本 (每扇区 256 字节)？\n%s\n\n86Box 会将副本路径保存到虚拟机配置中，以后每次启动都直接加载副本。所有写入只影响副本，原镜像保持不变。选择“否”将跳过此硬盘。"
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr "在此界面创建的镜像文件将使用 512 字节的扇区"
+
+msgid "MD DATA:"
+msgstr "MD DATA:"
+
+msgid "Drive model"
+msgstr "驱动器型号"
+
+msgid "Cartridge image"
+msgstr "磁带盒镜像"
+
+msgid "Cartridge capacity"
+msgstr "磁带盒容量"
+
+msgid "Write protect"
+msgstr "写保护"
+
+msgid "Adapters"
+msgstr "适配器"
+
+msgid "Primary (COM1, COM2)"
+msgstr "主适配器 (COM1, COM2)"
+
+msgid "Secondary (COM3, COM4)"
+msgstr "次适配器 (COM3, COM4)"
+
+msgid "Both"
+msgstr "两者均启用"
+
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
+
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 MB, CHS: %2, %3, %4)"
+
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr ""
+"<html><head/><body><h1>欢迎使用 86Box！</h1><p>请先<a href=\"#newmachine\">新"
+"建虚拟机</a>。</p></body></html>"
+
+msgid "CPU mode"
+msgstr "CPU 模式"
+
+msgid "V (V30-8 MHz equivalent)"
+msgstr "V (相当于 8 MHz 的 V30)"
+
+msgid "CD audio cabled to line-in"
+msgstr "将 CD 音频线接至线路输入"
+
+msgid "I/O address jumper value (2C2)"
+msgstr "I/O 地址跳线值 (2C2)"
+
+msgid "Interrupt level (1L1)"
+msgstr "中断级别 (1L1)"
+
+msgid "16-foot stop"
+msgstr "16 英尺音栓"
+
+msgid "8-foot stop"
+msgstr "8 英尺音栓"
+
+msgid "4-foot stop"
+msgstr "4 英尺音栓"
+
+msgid "2-foot stop"
+msgstr "2 英尺音栓"
+
+msgid "Channels 1–2 left trim"
+msgstr "通道 1–2 左声道微调"
+
+msgid "Channels 1–2 right trim"
+msgstr "通道 1–2 右声道微调"
+
+msgid "Use onboard mono speaker"
+msgstr "使用板载单声道扬声器"
+
+msgid "Onboard speaker volume"
+msgstr "板载扬声器音量"
+
+msgid "Cartridge %1 (%2): %3"
+msgstr "卡带 %1 (%2): %3"
+
+msgid "Car&tridge %1 (%2): %3"
+msgstr "卡带(&T) %1 (%2): %3"
+
+msgid "Select cartridge image"
+msgstr "选择卡带镜像"
+
+msgid "Hard Disk ROM"
+msgstr "硬盘 ROM"
+
+msgid "Video Titler ROM"
+msgstr "视频字幕机 ROM"
+
+msgid "Unable to load cartridge"
+msgstr "无法加载卡带"
+
+msgid "The cartridge image could not be loaded. Check the file format, ROM checksum, or the matching ROM files are in the same folder."
+msgstr "无法加载卡带镜像。请检查文件格式和 ROM 校验和，并确认配套的 ROM 文件位于同一文件夹中。"
+
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
+msgstr ""
+"检测到块设备: %1\n"
+"大小: %2 MB\n"
+"几何结构 (CHS): %3, %4, %5"
+
+msgid "Triggers (combined)"
+msgstr "左右扳机 (合并轴)"
+
+msgid "%1 KiB"
+msgstr "%1 KiB"
+
+msgid "%1 MiB"
+msgstr "%1 MiB"
+
+msgid "Tekram DC-390F BIOS 3.23 (incl. 0 sec delay option)"
+msgstr "Tekram DC-390F BIOS 3.23 (含 0 秒延迟选项)"
+
+msgid "Add loopback noise for diagnostics"
+msgstr "为诊断添加环回噪声"
+
+msgid "GLaTICK BIOS extension"
+msgstr "GLaTICK BIOS 扩展"
+
+msgid "Delay memory size"
+msgstr "延迟存储器容量"
+
+msgid "64K x 4 (16K words)"
+msgstr "64K × 4 (16K 字)"
+
+msgid "256K x 4 (64K words)"
+msgstr "256K × 4 (64K 字)"
+
+msgid "Composite (TV)"
+msgstr "复合视频 (电视机)"
+
+msgid "RGB (Monitor)"
+msgstr "RGB (显示器)"
+
+msgid "Full Page Pivot (48 kHz)"
+msgstr "Full Page Pivot (48 kHz)"
+
+msgid "PrecisionColor Pivot (Multi-frequency)"
+msgstr "PrecisionColor Pivot (多频)"
+
+msgid "Landscape-only (Multi-frequency)"
+msgstr "仅横向 (多频)"
+
+msgid "Pivot orientation"
+msgstr "屏幕旋转方向"
+
+msgid "Landscape"
+msgstr "横向"
+
+msgid "Portrait"
+msgstr "纵向"
+
+msgid "Fill base memory from (KB)"
+msgstr "基本内存填充起始地址 (KB)"
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr "常规内存起始地址 (KB，640 表示禁用)"
+
+msgid "Conventional fill"
+msgstr "常规内存填充"
+
+msgid "Draft font"
+msgstr "草稿模式字体"
+
+msgid "Font files"
+msgstr "字体文件"
+
+msgid "Show or hide debugger commands (%1)"
+msgstr "显示或隐藏调试器命令 (%1)"
+
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
+msgstr "%1 聚焦此框， Enter 或 F3 查找下一个匹配，%2 查找上一个。"
+
+msgid "Search upwards from the selection (%1)"
+msgstr "从选块向上搜索 (%1)"
+
+msgid "Modem Standard"
+msgstr "调制解调器标准"
+
+msgid "V.8bis negotiation"
+msgstr "V.8bis 协商"
+
+msgid "Hub 1:"
+msgstr "集线器 1:"
+
+msgid "Hub 2:"
+msgstr "集线器 2:"
+
+msgid "USB Hub"
+msgstr "USB 集线器"
+
+msgid "Expose BIOS MP tables"
+msgstr "向客户机提供 BIOS 多处理器 (MP) 表"
+
+msgid "Enable uniprocessor APIC probe mode"
+msgstr "启用单处理器 APIC 探测模式"
+
+msgid "Oscillator crystal"
+msgstr "振荡器晶体"
+
+msgid "16 MHz (stock)"
+msgstr "16 MHz (原厂)"
+
+msgid "20 MHz (stock)"
+msgstr "20 MHz (原厂)"
+
+msgid "Custom/modified"
+msgstr "自定义/改装"
+
+msgid "Drive busy time after a command"
+msgstr "收到命令后驱动器的忙碌时间"
+
+msgid "Instant (not faithful)"
+msgstr "立即完成 (与实机不符)"
+
+msgid "750 ms (measured)"
+msgstr "750 毫秒 (实测)"
+
+msgid "Drive settle time after SRST"
+msgstr "软件复位 (SRST) 后驱动器的稳定时间"
+
+msgid "2.5 s (measured)"
+msgstr "2.5 秒 (实测)"
+
+msgid "Unit 7"
+msgstr "单元 7"
+
+msgid "7Fh (PC Convertible default)"
+msgstr "7Fh (PC Convertible 默认值)"
+
+msgid "Enable Autoboot"
+msgstr "启用自动引导"
+
+msgid "Async adapter (COM1)"
+msgstr "异步通信适配器 (COM1)"
+
+msgid "Async adapter (COM2)"
+msgstr "异步通信适配器 (COM2)"
+
+msgid "AHA-274xT (twin channel)"
+msgstr "AHA-274xT (双通道)"
+
+msgid "AHA-2744W (Wide, differential)"
+msgstr "AHA-2744W (Wide，差分)"
+
+msgid "AHA-3950U2B (Channel B Narrow SE)"
+msgstr "AHA-3950U2B (通道 B，Narrow SE)"
+
+msgid "AHA-3950U2D (Dual Wide LVD)"
+msgstr "AHA-3950U2D (双通道 Wide LVD)"
+
+msgid "CD audio input level"
+msgstr "CD 音频输入电平"
+
+msgid "Port 1 Address"
+msgstr "端口 1 地址"
+
+msgid "Port 2 Address"
+msgstr "端口 2 地址"
+
+msgid "Video capture:"
+msgstr "视频采集:"
+
+msgid "Graphics card and timing"
+msgstr "显卡与时序"
+
+msgid "Enable RISC dynamic recompiler"
+msgstr "启用 RISC 动态重编译器"
+
+msgid "Mathematical perspective correction"
+msgstr "使用数学计算校正透视"
+
+msgid "Allow unaligned DMA data addresses"
+msgstr "允许未对齐的 DMA 数据地址"
+
+msgid "Accept legacy zero DMA list terminator"
+msgstr "兼容使用零值终止 DMA 列表的旧格式"
+
+msgid "Allow STEP Z clear in triangle mode"
+msgstr "允许在三角形模式下清除 STEP Z"
+
+msgid "Allow unaligned native control register access"
+msgstr "允许对原生控制寄存器进行非对齐访问"
+
+msgid "Allow one depth step in read-only multiplicative passes"
+msgstr "在深度缓冲只读的乘法混合阶段允许一个深度步长的误差"
+
+msgid "Drive type"
+msgstr "硬盘类型"
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
+msgstr ""
+"无法挂载 SASI 硬盘 %u:\n"
+"%s\n"
+"\n"
+"Mindset 需要 512 字节扇区的镜像。"
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
+msgstr ""
+"无法挂载 SASI 硬盘 %u:\n"
+"%s\n"
+"\n"
+"选定的硬盘类型无效。未安装硬盘。"
+
+msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
+msgstr ""
+"无法挂载 SASI 硬盘 %u:\n"
+"%s\n"
+"\n"
+"所有硬盘共用了相同的跳线，其必须匹配相同的盘盒几何参数。此硬盘匹配 %u/%u/%u，"
+"但 %s 匹配 %u/%u/%u。未安装硬盘。"
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
+msgstr ""
+"无法挂载 SASI 硬盘 %u:\n"
+"%s\n"
+"\n"
+"配置的几何参数 %u/%u/%u 与硬盘类型设置 (%u/%u/%u) 不匹配。未安装硬盘。"
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
+msgstr ""
+"无法挂载 SASI 硬盘 %u:\n"
+"%s\n"
+"\n"
+"配置的几何参数 %u/%u/%u 不匹配任何受支持的硬盘类型。未安装硬盘。"
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
+msgstr ""
+"无法挂载 SASI 硬盘 %u:\n"
+"%s\n"
+"\n"
+"配置的几何参数 %u/%u/%u 与硬盘类型 %u (%u/%u/%u) 不匹配。未安装硬盘。"
+
+msgid "Tuner"
+msgstr "调谐器"
+
+msgid "Targets disconnect before data"
+msgstr "允许目标设备在数据传输前断开连接"

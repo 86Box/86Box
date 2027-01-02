@@ -30,6 +30,8 @@
 #include <86box/86box.h>
 #include <86box/device.h>
 #include <86box/keyboard.h>
+#include <86box/gameport.h>
+#include <86box/mouse.h>
 #include <86box/timer.h>
 #include <86box/mem.h>
 #include <86box/rom.h>
@@ -51,6 +53,13 @@
 
 /* The released state of a row: no column and no T1 switch pulled low. */
 #define KBD_MINDSET_ROW_IDLE 0x1ff
+
+/* External device ports on the keyboard: J1 on the left is selected by
+   pulling P2.5 low, J2 on the right by pulling P2.7 low. J1 is modeled as
+   a digital joystick and J2 as an Alps quadrature mouse. On both connectors
+   Q0..Q3 come back on BUS bits 0..3 and SW1/SW2 on BUS bits 4 and 5, all
+   active low. */
+#define KBD_MINDSET_JOY_DEADZONE 16384
 
 /* The five keys beyond the XT set, on the matrix rows reserved for them. */
 #define KBD_MINDSET_KEY_PAUSE ((1 << 8) | 0x008)
@@ -155,6 +164,16 @@ typedef struct {
     uint16_t matrix[KBD_MINDSET_ROWS];
     uint64_t acc;  /* fractional U5 cycles owed by the clock ratio */
     int64_t  owed; /* whole U5 cycles not executed yet */
+
+    /* Mouse quadrature counters on J2: live counters accumulate between
+       reads and are latched into lat_x/lat_y and cleared when the port is
+       selected, so movement during a scan is kept for the next one. */
+    uint8_t mouse_cnt_x;
+    uint8_t mouse_cnt_y;
+    uint8_t mouse_lat_x;
+    uint8_t mouse_lat_y;
+    uint8_t mouse_btn; /* SW1 in bit 4, SW2 in bit 5, active low */
+    int     mouse_sel;
 } kbd_mindset_t;
 
 static kbd_mindset_t *kbd_mindset;
@@ -184,7 +203,7 @@ static kbd_mindset_special_key_t kbd_mindset_reset_key  = { KBD_MINDSET_KEY_RESE
 static kbd_mindset_special_key_t kbd_mindset_delete_key = { KBD_MINDSET_KEY_DEL, 0, 0, 0, 0 };
 
 static uint16_t
-kbd_mindset_scan(kbd_mindset_t *dev)
+kbd_mindset_scan(const kbd_mindset_t *dev)
 {
     uint16_t src = ((uint16_t) dev->p2 << 8) | dev->p1;
     uint16_t res = KBD_MINDSET_ROW_IDLE;
@@ -194,12 +213,67 @@ kbd_mindset_scan(kbd_mindset_t *dev)
             res &= dev->matrix[row];
     }
 
-    /* P2.7 selects the mouse: its quadrature counter is idle here, so the
-       low nibble reads back as no movement and the buttons stay released. */
-    if (!(src & 0x8000))
-        res &= 0x1f0;
-
     return res;
+}
+
+/* Digital joystick on J1 (left, P2.5 low): U5 sees the four direction
+   switches on BUS bits 0..3 and the two buttons on bits 4..5 on every
+   read of that port. BIOS INT EEh/AH=1Fh returns them in AL bits 0..5. */
+static uint8_t
+kbd_mindset_joystick_byte(const kbd_mindset_t *dev)
+{
+    uint8_t sw = 0x3f;
+
+    if ((joystick_type[0] != JS_TYPE_NONE) && JOYSTICK_PRESENT(0, 0)) {
+        const int ax = joystick_state[0][0].axis[0];
+        const int ay = joystick_state[0][0].axis[1];
+
+        if (ay < -KBD_MINDSET_JOY_DEADZONE)
+            sw &= ~0x01; /* Up */
+        if (ay > KBD_MINDSET_JOY_DEADZONE)
+            sw &= ~0x02; /* Down */
+        if (ax < -KBD_MINDSET_JOY_DEADZONE)
+            sw &= ~0x04; /* Left */
+        if (ax > KBD_MINDSET_JOY_DEADZONE)
+            sw &= ~0x08; /* Right */
+        if (joystick_state[0][0].button[0])
+            sw &= ~0x10; /* Button 1 (SW1) */
+        if (joystick_state[0][0].button[1])
+            sw &= ~0x20; /* Button 2 (SW2) */
+    }
+
+    return (uint8_t) (0xc0 | sw);
+}
+
+/* Quadrature mouse on J2 (right, P2.7 low): firmware reads four nibbles at
+   the P2.3/P2.4 combinations (1,1), (0,1), (0,0), (1,0) and packs them into
+   two signed bytes; BIOS adds those to DX and SI. So P2.4 picks X (1) or Y
+   (0), P2.3 picks the low nibble (1) or the high nibble (0), and the
+   buttons stay on BUS bits 4..5 for all five reads. */
+static uint8_t
+kbd_mindset_mouse_byte(const kbd_mindset_t *dev)
+{
+    uint8_t nib;
+
+    if (dev->p2 & 0x10)
+        nib = (dev->p2 & 0x08) ? (dev->mouse_lat_x & 0x0f) : ((dev->mouse_lat_x >> 4) & 0x0f);
+    else
+        nib = (dev->p2 & 0x08) ? (dev->mouse_lat_y & 0x0f) : ((dev->mouse_lat_y >> 4) & 0x0f);
+
+    return (uint8_t) (0xc0 | (dev->mouse_btn & 0x30) | nib);
+}
+
+static uint8_t
+kbd_mindset_bus_byte(const kbd_mindset_t *dev)
+{
+    const int joy_sel   = !(dev->p2 & 0x20) && !!(dev->p2 & 0x80);
+    const int mouse_sel = !(dev->p2 & 0x80) && !!(dev->p2 & 0x20);
+
+    if (joy_sel)
+        return kbd_mindset_joystick_byte(dev);
+    if (mouse_sel)
+        return kbd_mindset_mouse_byte(dev);
+    return (uint8_t) kbd_mindset_scan(dev);
 }
 
 /* The firmware reads the columns through the bus port, so its input has to
@@ -208,7 +282,17 @@ kbd_mindset_scan(kbd_mindset_t *dev)
 static void
 kbd_mindset_update_bus(kbd_mindset_t *dev)
 {
-    upi42_port_write(dev->mcu, 0, (uint8_t) kbd_mindset_scan(dev));
+    const int mouse_sel = !(dev->p2 & 0x80) && !!(dev->p2 & 0x20);
+
+    if (mouse_sel && !dev->mouse_sel) {
+        dev->mouse_lat_x = dev->mouse_cnt_x;
+        dev->mouse_lat_y = dev->mouse_cnt_y;
+        dev->mouse_cnt_x = 0;
+        dev->mouse_cnt_y = 0;
+    }
+    dev->mouse_sel = mouse_sel;
+
+    upi42_port_write(dev->mcu, 0, kbd_mindset_bus_byte(dev));
 }
 
 static int
@@ -304,6 +388,12 @@ kbd_mindset_advance(uint32_t cycles)
     dev->owed += count;
 
     while (dev->owed > 0) {
+        /* Refresh BUS right before an INS A,BUS (08h) so joystick and button
+           changes since the last port write are seen on this read. */
+        const uint16_t pc = upi42_get_pc(dev->mcu) & 0x7ff;
+        if (dev->rom[pc] == 0x08)
+            kbd_mindset_update_bus(dev);
+
         int cost = upi42_step(dev->mcu);
 
         /* A suspended core consumes no time. */
@@ -553,6 +643,30 @@ kbd_mindset_keyboard_init(void)
     keyboard_set_input_handler(kbd_mindset_host_input, NULL);
 }
 
+/* Host mouse callback registered with the generic mouse driver when the
+   internal mouse is selected. Updates the keyboard's local counters;
+   the CPU thread reads them when refreshing BUS. */
+static int
+kbd_mindset_mouse_poll(void *priv)
+{
+    kbd_mindset_t *dev = (kbd_mindset_t *) priv;
+    uint8_t        btn = 0x30;
+    int            dx, dy, b;
+
+    mouse_subtract_coords(&dx, &dy, NULL, NULL, -32768, 32767, 0, 0);
+    dev->mouse_cnt_x = (uint8_t) (dev->mouse_cnt_x + dx);
+    dev->mouse_cnt_y = (uint8_t) (dev->mouse_cnt_y + dy);
+
+    b = mouse_get_buttons_ex();
+    if (b & 1)
+        btn &= ~0x10; /* left button -> SW1 */
+    if (b & 2)
+        btn &= ~0x20; /* right button -> SW2 */
+    dev->mouse_btn = btn;
+
+    return 0;
+}
+
 static void *
 kbd_mindset_init(UNUSED(const device_t *info))
 {
@@ -597,6 +711,7 @@ kbd_mindset_init(UNUSED(const device_t *info))
 
     dev->p1 = 0xff;
     dev->p2 = 0xff;
+    dev->mouse_btn = 0x30;
 
     for (int row = 0; row < KBD_MINDSET_ROWS; row++)
         dev->matrix[row] = KBD_MINDSET_ROW_IDLE;
@@ -604,6 +719,13 @@ kbd_mindset_init(UNUSED(const device_t *info))
     kbd_mindset_update_bus(dev);
 
     kbd_mindset = dev;
+
+    if (mouse_type == MOUSE_TYPE_INTERNAL) {
+        mouse_reset();
+        mouse_set_buttons(2);
+        mouse_set_sample_rate(100.0);
+        mouse_set_poll(kbd_mindset_mouse_poll, dev);
+    }
 
     return dev;
 }
@@ -619,6 +741,7 @@ kbd_mindset_close(void *priv)
     if (kbd_mindset == dev)
         kbd_mindset = NULL;
 
+    mouse_set_poll(NULL, NULL);
     upi42_close(dev->mcu);
     free(dev->rom);
     free(dev);

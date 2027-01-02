@@ -650,8 +650,11 @@ ExpansionTreeBinding::addUsb(QVector<TreeEntry> &entries)
     /* Add on either offers the USB devices. */
     for (const int node : { controller, hub })
         addOpens.insert({ entries[node].board, entries[node].row }, usbPlug);
-    if (auto *combo = window->findChild<QComboBox *>("comboBoxUsbHub"); combo && combo->currentData().toInt() > 0)
-        usbEntry(hub, "usb_hub_4port", tr("Hub"), combo->currentText(), onUsb(usbPage, combo->objectName()));
+    for (int i = 1; i <= USB_HUB_MAX; ++i) {
+        auto *combo = window->findChild<QComboBox *>(QStringLiteral("comboBoxUsbHub%1").arg(i));
+        if (combo && combo->currentData().toInt() > 0)
+            usbEntry(hub, "usb_hub_4port", tr("Hub %1").arg(i), combo->currentText(), onUsb(usbPage, combo->objectName()));
+    }
     if (auto *combo = window->findChild<QComboBox *>("comboBoxUsbMsd"); combo && combo->currentData().toInt() > 0) {
         const int msd = usbEntry(hub, "usb_msd", tr("Mass storage"), combo->currentText(), onUsb(usbPage, combo->objectName()));
         /* Its drives hang under it. */

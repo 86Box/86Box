@@ -298,6 +298,10 @@ void me_set_v8bis(bool enabled);
  * ME_V8_NO_CI=1 turns it off regardless. */
 void me_set_v8_ci(bool enabled);
 
+/* Whether we may change the rate of a V.34 call in data mode ourselves (default true).
+ * A peer which ignores the V.34 11.6 request turns each one into a retrain. */
+void me_set_v34_fall_forward(bool enabled);
+
 /* Select V.90/V.92 analogue (true) vs digital (false) role (reset by me_init()).
  * Overridden if the ME_V90_ROLE environment variable is explicitly set. */
 void me_set_v90_analogue_role(bool analogue);

@@ -79,6 +79,15 @@ int codegen_addr_bound(ir_data_t *ir, int addr_reg, uint32_t *bound, int *is_con
 
 int call_far_rm(codeblock_t *block, ir_data_t *ir, int is32, int sel_reg, uint16_t sel, uint32_t ret_pc);
 void *call_far_func(codeblock_t *block, int is32);
+void  jmp_far(ir_data_t *ir, int sel_reg, uint16_t sel, uint32_t old_pc);
+
+/*A wide0 DS or SS (CPU_STATUS_NOTWIDE0DS), now and in every run of the block*/
+static inline int
+codegen_seg_is_wide0(const x86seg *seg)
+{
+    return ((seg == &cpu_state.seg_ds) && (codegen_wide_ds == 2) && !(cpu_cur_status & CPU_STATUS_NOTWIDE0DS)) ||
+           ((seg == &cpu_state.seg_ss) && (codegen_wide_ss == 2) && !(cpu_cur_status & CPU_STATUS_NOTWIDE0SS));
+}
 
 static inline void
 CHECK_SEG_LIMITS(UNUSED(codeblock_t *block), ir_data_t *ir, x86seg *seg, int addr_reg, int end_offset)
@@ -93,6 +102,8 @@ CHECK_SEG_LIMITS(UNUSED(codeblock_t *block), ir_data_t *ir, x86seg *seg, int add
       access can't exceed: only the low bound is tested*/
     if ((seg == &cpu_state.seg_ds && codegen_wide_ds && !(cpu_cur_status & CPU_STATUS_NOTWIDEDS)) || (seg == &cpu_state.seg_ss && codegen_wide_ss && !(cpu_cur_status & CPU_STATUS_NOTWIDESS))) {
         uop_CMP_JB(ir, addr_reg, ireg_seg_limit_low(seg), rout);
+        if (codegen_seg_is_wide0(seg))
+            ir->uops[ir->wr_pos - 1].late_limits = LATE_LIMIT_LOW;
         return;
     }
 
@@ -117,7 +128,7 @@ CHECK_SEG_LIMITS(UNUSED(codeblock_t *block), ir_data_t *ir, x86seg *seg, int add
     }
 #endif
 
-#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64
+#if defined __aarch64__ || defined _M_ARM64 || defined __amd64__ || defined _M_X64 || defined __loongarch_lp64
     uop_CMP_JNWITHIN(ir, addr_reg, ireg_seg_limit_low(seg), ireg_seg_limit_high(seg), end_offset, rout);
 #else
     /*Only the arm64 and x86-64 backends implement UOP_CMP_JNWITHIN*/
@@ -147,11 +158,14 @@ CHECK_STACK_LIMITS(codeblock_t *block, ir_data_t *ir, int addr_reg, int n, int t
     }
 #ifdef CODEGEN_BACKEND_HAS_STACK_LIMIT_UOPS
     (void) temp_reg;
-    if (codegen_flat_ss && !(cpu_cur_status & CPU_STATUS_NOTFLATSS))
+    if (codegen_flat_ss && !(cpu_cur_status & CPU_STATUS_NOTFLATSS)) {
         uop_CMN_IMM_JC(ir, addr_reg, n - 1, codegen_ss_rout);
-    else if (codegen_wide_ss && !(cpu_cur_status & CPU_STATUS_NOTWIDESS))
+        ir->uops[ir->wr_pos - 1].late_limits = LATE_LIMIT_TOP;
+    } else if (codegen_wide_ss && !(cpu_cur_status & CPU_STATUS_NOTWIDESS)) {
         uop_CMP_JNWITHIN_TOP(ir, addr_reg, ireg_seg_limit_low(&cpu_state.seg_ss), n - 1, codegen_ss_rout);
-    else {
+        if (codegen_seg_is_wide0(&cpu_state.seg_ss))
+            ir->uops[ir->wr_pos - 1].late_limits = LATE_LIMIT_LOW | LATE_LIMIT_TOP;
+    } else {
         /*A 32-bit end that wrapped passes the high limit test*/
         CHECK_SEG_LIMITS(block, ir, &cpu_state.seg_ss, addr_reg, n - 1);
         uop_CMN_IMM_JC(ir, addr_reg, n - 1, codegen_ss_rout);
@@ -224,12 +238,18 @@ int codegen_flags_rebuild_known(ir_data_t *ir, int carry_only);
 void codegen_flags_known_use(ir_data_t *ir, int cf_kept);
 int  codegen_flags_cf_known(ir_data_t *ir, int dest_reg);
 int  codegen_flags_zn_known(ir_data_t *ir, int dest_reg, int flag, void *func);
-/*After SAHF's last uop: flags_op is FLAGS_UNKNOWN from here at run time*/
+/*After the last uop of SAHF or FCOMI: flags_op is FLAGS_UNKNOWN from here at run time*/
 void codegen_flags_unknown_from(ir_data_t *ir);
 int  codegen_flags_jcc_read(ir_data_t *ir, int flag);
+/*Condition cc, the low nibble of a Jcc or SETcc opcode, into IREG_temp0 as 0
+  or 1. Uses temp1 to temp3 as well*/
+void codegen_cond_value(ir_data_t *ir, int cc);
 
 /*The instruction is #UD; returns the handler's -1*/
 uint32_t codegen_ud(ir_data_t *ir);
+
+/*MMX register reg written: its sign and exponent for the softfloat FPU*/
+void codegen_mmx_written(ir_data_t *ir, int reg);
 
 int codegen_can_unroll_full(codeblock_t *block, ir_data_t *ir, uint32_t next_pc, uint32_t dest_addr);
 static inline int

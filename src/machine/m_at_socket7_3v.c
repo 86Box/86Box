@@ -534,7 +534,7 @@ machine_at_ibm_pc700_init(const machine_t *model)
     params.type            = NMC_93C46_x16_64;
     params.filename        = "ibm_pc700_93c46.nvr";
     params.default_content = ibm_pc700_eeprom_default;
-    ibm_pc700_eeprom       = device_add_params(&nmc93cxx_device, &params);
+    ibm_pc700_eeprom       = device_add_inst_params(&nmc93cxx_device, 16, &params);
 
     /*
      * The BIOS routes INTA of device 06h to PIRQ C, of 07h to PIRQ B and of
@@ -630,7 +630,7 @@ machine_at_atlantis_init(const machine_t *model)
 
     device_add(&i430fx_device);
     device_add(&piix_device);
-    device_add_params(&pc87306_device, (void *) PCX730X_AMI);
+    device_add_params(&pc87306_device, (void *) (PCX730X_AMI | PC87306_CS1_POWER_OFF));
     device_add(&intel_flash_bxt_ami_device);
 
     return ret;
@@ -784,7 +784,7 @@ machine_at_thor_init(const machine_t *model)
 
     device_add(&i430fx_device);
     device_add(&piix_device);
-    device_add_params(&pc87306_device, (void *) PCX730X_AMI);
+    device_add_params(&pc87306_device, (void *) (PCX730X_AMI | PC87306_CS1_POWER_OFF));
     device_add(&intel_flash_bxt_ami_device);
 
     return ret;
@@ -910,7 +910,7 @@ machine_at_endeavor_init(const machine_t *model)
 
     device_add(&i430fx_device);
     device_add(&piix_device);
-    device_add_params(&pc87306_device, (void *) PCX730X_AMI);
+    device_add_params(&pc87306_device, (void *) (PCX730X_AMI | PC87306_CS1_POWER_OFF));
     device_add(&intel_flash_bxt_ami_device);
 
     return ret;
@@ -1019,7 +1019,7 @@ machine_at_monaco_init(const machine_t *model)
 
     device_add(&i430fx_device);
     device_add(&piix_device);
-    device_add_params(&pc87306_device, (void *) PCX730X_AMI);
+    device_add_params(&pc87306_device, (void *) (PCX730X_AMI | PC87306_CS1_POWER_OFF));
     device_add(&intel_flash_bxt_ami_device);
 
     return ret;
@@ -1103,7 +1103,7 @@ machine_at_ms5119_init(const machine_t *model)
     device_add(&i430fx_device);
     device_add(&piix_device);
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
-    device_add_params(&w837x7_device, (void *) (W83787F | W837X7_KEY_89));
+    device_add_params(&w837x7_device, (void *) (W83787F | W837X7_KEY_88));
     device_add(&sst_flash_29ee010_device);
 
     return ret;
@@ -1320,16 +1320,80 @@ machine_at_sjptm_init(const machine_t *model)
     return ret;
 }
 
+static const device_config_t acerv35n_config[] = {
+    // clang-format off
+    {
+        .name           = "bios",
+        .description    = "BIOS Version",
+        .type           = CONFIG_BIOS,
+        .default_string = "acerv35n",
+        .default_int    = 0,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = { { 0 } },
+        .bios           = {
+            {
+                .name          = "Acer BIOS 2.1 - Release 1.0 C0 R1",
+                .internal_name = "acerv35n_c0r1",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 131072,
+                .files         = { "roms/machines/acerv35n/r01-c0.bin", "" }
+            },
+            {
+                .name          = "Acer BIOS 2.1 - Release 1.0 D1",
+                .internal_name = "acerv35n_d1",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 131072,
+                .files         = { "roms/machines/acerv35n/v35n_d1.bin", "" }
+            },
+            {
+                .name          = "Acer BIOS 2.1 - Release 1.0 D1 Service BIOS 1",
+                .internal_name = "acerv35n",
+                .bios_type     = BIOS_NORMAL,
+                .files_no      = 1,
+                .local         = 0,
+                .size          = 131072,
+                .files         = { "roms/machines/acerv35n/v35nd1s1.bin", "" }
+            },
+            { .files_no = 0 }
+        }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t acerv35n_device = {
+    .name          = "Acer V35N",
+    .internal_name = "acerv35n",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = acerv35n_config
+};
+
 int
 machine_at_acerv35n_init(const machine_t *model)
 {
-    int ret;
+    int         ret = 0;
+    const char *fn;
 
-    ret = bios_load_linear("roms/machines/acerv35n/v35nd1s1.bin",
-                           0x000e0000, 131072, 0);
-
-    if (bios_only || !ret)
+    /* No ROMs available */
+    if (!device_available(model->device))
         return ret;
+
+    device_context(model->device);
+    fn  = device_get_bios_file(machine_get_device(machine), device_get_config_bios("bios"), 0);
+    ret = bios_load_linear(fn, 0x000e0000, 131072, 0);
+    device_context_restore();
 
     machine_at_common_init(model);
 
@@ -2165,7 +2229,7 @@ machine_at_zeoswildcat_init(const machine_t *model)
     device_add(&intel_flash_bxt_device);
     device_add_params(machine_get_kbc_device(machine), (void *) model->kbc_params);
     device_add_params(&fdc37c6xx_device, (void *) FDC37C665);
-    device_add(machine_get_ide_device(machine));
+    device_add_inst(machine_get_hdc_device(machine), 1);
 
     return ret;
 }

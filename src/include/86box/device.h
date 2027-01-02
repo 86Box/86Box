@@ -82,7 +82,7 @@
 #define CONFIG_TYPE_MASK    (CONFIG_DEP - 1)
 #define CONFIG_WARN_PERFORMANCE (32 << CONFIG_SHIFT)    /* UI warning on a performance-sensitive checkbox. */
 
-// #define CONFIG_ONBOARD    256      /* only avaialble on the on-board variant */
+// #define CONFIG_ONBOARD    256      /* only available on the on-board variant */
 // #define CONFIG_STANDALONE 257      /* not available on the on-board variant */
 
 enum {
@@ -198,6 +198,8 @@ typedef struct _device_ {
     const char *short_name;                           /* Short label, as on an IDE channel; name if NULL. */
     uint32_t  (*ide_boards)(const struct _device_ *); /* The IDE boards the device claims, with its
                                                          configuration as the current context. */
+    uint32_t  (*ide_channels)(const struct _device_ *); /* Usable IDE channels mask (bit (board << 1) | dev);
+                                                           NULL means both channels on every claimed board. */
     uint32_t  (*scsi_buses)(const struct _device_ *); /* How many SCSI buses it takes, the same way;
                                                          one for a SCSI card without it. */
 } device_t;

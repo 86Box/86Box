@@ -34,6 +34,7 @@ msp3405d_sound_if(int standard)
         case VIDEO_INPUT_PAL_I:
             return MSP3405D_SIF_6_0;
         case VIDEO_INPUT_PAL_D:
+        case VIDEO_INPUT_PAL_DK:
         case VIDEO_INPUT_SECAM_D:
         case VIDEO_INPUT_SECAM_K:
         case VIDEO_INPUT_SECAM_L:

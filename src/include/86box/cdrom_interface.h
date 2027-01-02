@@ -19,6 +19,7 @@ extern int cdrom_interface_current;
 
 extern void cdrom_interface_reset(void);
 
+#define CDROM_INTERFACE_NONE 0
 const  char           *cdrom_interface_get_internal_name(const int cdinterface);
 extern int             cdrom_interface_get_from_internal_name(const char *s);
 #ifdef EMU_DEVICE_H

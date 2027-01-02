@@ -95,7 +95,10 @@ typedef struct {
     uint16_t seg;
     uint32_t limit_low;
     uint32_t limit_high;
-    int      checked; /*Non-zero if selector is known to be valid*/
+    int      checked;  /*Non-zero if selector is known to be valid*/
+    uint32_t null_sel; /*Loaded with a null selector: every access is #GP(0).
+                         The base is then 0xffffffff, which the recompiled
+                         code compares first: a descriptor can hold it too*/
 } x86seg;
 
 typedef union {
@@ -326,7 +329,28 @@ typedef struct {
        part is what the displacement's bytes on that page add to eaaddr */
     uint32_t handover_walk;
     uint32_t handover_walk_part;
+
+#    if defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64) || defined(__loongarch_lp64)
+    /* For the block link routines (codegen_link.h). link_short is 0 once C
+       may have run since they last made every check, else the state they
+       found, and link_floor then is how many cycles must be left for no
+       timer to be due. link_epoch is moved by codegen_link_epoch_move(),
+       and compared with link_short as one 64-bit word. */
+    uint32_t link_short;
+    uint32_t link_epoch;
+    int32_t  link_floor;
+#    endif
 #endif
+
+    /* The start of the block that runs: the cycles left there, and the TSC
+       at which they run out (the TSC there plus them), which a linked block
+       does not change. */
+    int32_t  block_cycles;
+    uint64_t tsc_end;
+
+#    if defined __amd64__ || defined _M_X64
+    uint64_t round_rc_mask; /*the bits a value keeps at first (codegen_round_rc_s())*/
+#    endif
 } cpu_state_t;
 
 #define in_smm   cpu_state._in_smm
@@ -339,18 +363,19 @@ typedef struct {
 #define CPU_STATUS_USE32   (1 << 0)
 #define CPU_STATUS_STACK32 (1 << 1)
 #define CPU_STATUS_PMODE   (1 << 2)
-/* EFLAGS.VM, whatever CR0.PE is (a real-mode IRETD, RSM or LOADALL can
-   set VM with PE clear, and the interpreter's ops that test VM alone then
-   act on it); V86 mode is PMODE and V86 together */
+/* EFLAGS.VM, whatever CR0.PE is (RSM or LOADALL can set VM with PE clear,
+   and the interpreter's ops that test VM alone then act on it); V86 mode is
+   PMODE and V86 together */
 #define CPU_STATUS_V86     (1 << 3)
 #define CPU_STATUS_SMM     (1 << 4)
 /* x87 precision control = 24-bit: the double-based FPU must round
    ADD/SUB/MUL/DIV/SQRT results to single, so such blocks are compiled
    with a round-to-single uop after each of those ops. */
 #define CPU_STATUS_FPU_PC24 (1 << 5)
-/* x87 rounding control != nearest: only FADD's memory-operand form
-   bails to the interpreter for it (other FPU arith always rounds to
-   nearest); such blocks must not be reused once RC changes. */
+/* x87 rounding control != nearest: at 24-bit precision all arithmetic
+   compiles differently for it, at the others FADD's memory-operand form
+   and the FDIV family; such blocks must not be reused once RC is
+   nearest. */
 #define CPU_STATUS_FPU_RC_NZ (1 << 6)
 #define CPU_STATUS_FLAGS 0xff
 
@@ -373,6 +398,12 @@ typedef struct {
    interrupt's stack switch undone after a faulting frame push puts back
    the value from before the switch. */
 #define CPU_STATUS_NOT64K    (1 << 13)
+/* DS (SS) not "wide0": wide, with base 0 and a limit_low of at most
+   CPU_WIDE0_LOW_MAX. An offset below the low limit is then on one of the
+   pages readlookup2_hi and writelookup2_hi never hold (mem.h), so an access
+   through those tests it on its slow path only. */
+#define CPU_STATUS_NOTWIDE0DS (1 << 14)
+#define CPU_STATUS_NOTWIDE0SS (1 << 15)
 #define CPU_STATUS_MASK      0xff00
 
 
@@ -529,23 +560,26 @@ extern int cpu_soft_reset_keeps_fpu(void);
 
 extern uint16_t cpu_cur_status;
 
-/* The NOTWIDEDS/NOTWIDESS bit of a segment just loaded, set wherever its
-   NOTFLAT bit is: status with that bit updated */
+#define CPU_WIDE0_LOW_MAX 0x10000
+
+/* The NOTWIDEDS/NOTWIDESS and NOTWIDE0DS/NOTWIDE0SS bits of a segment just
+   loaded, set wherever its NOTFLAT bit is: status with those bits updated */
 __attribute__((always_inline)) static inline uint16_t
 cpu_wide_status(const x86seg *s, uint16_t status)
 {
+    const int is_wide0 = (s->base == 0) && (s->limit_low <= CPU_WIDE0_LOW_MAX);
+
     if (s == &cpu_state.seg_ds) {
-        /*A base of 0xffffffff is the null selector's mark, faulted on
-          every access (SEG_CHECK_READ/WRITE) whatever the descriptor*/
+        status |= CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDE0DS;
+        /*A null selector (access 80h) is never wide. A descriptor with the
+          base a null selector also has, 0xffffffff, is left on the checked
+          paths*/
         if ((s->limit_high == 0xffffffff) && ((s->access & 0x0a) == 0x02) && (s->base != 0xffffffff))
-            status &= ~CPU_STATUS_NOTWIDEDS;
-        else
-            status |= CPU_STATUS_NOTWIDEDS;
+            status &= is_wide0 ? ~(CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDE0DS) : ~CPU_STATUS_NOTWIDEDS;
     } else if (s == &cpu_state.seg_ss) {
+        status |= CPU_STATUS_NOTWIDESS | CPU_STATUS_NOTWIDE0SS;
         if (s->limit_high == 0xffffffff)
-            status &= ~CPU_STATUS_NOTWIDESS;
-        else
-            status |= CPU_STATUS_NOTWIDESS;
+            status &= is_wide0 ? ~(CPU_STATUS_NOTWIDESS | CPU_STATUS_NOTWIDE0SS) : ~CPU_STATUS_NOTWIDESS;
     }
     return status;
 }
@@ -639,6 +673,21 @@ extern uint32_t _tr[8];
 extern int  cpu_dr_io_armed;
 extern void cpu_dr7_update(void);
 
+/* DR7 as the CPU holds it. From the Pentium on bit 10 reads 1, and bits 11,
+   12, 14 and 15 read 0. On the 386 (230985, Figure 12-1), the 486
+   (273021, Table 9-8: 0 after RESET) and the Am486 (Hardware Reference
+   Manual, Table 6-2: the same) bit 10 is not fixed. It is 1 on the Cyrix
+   CPUs (Cx486SLC/e data sheet, Table 2-1: 400h after RESET) and on the
+   Enhanced Am486 and Am5x86 (19225 and 19751, Table 11: 400h on entry to
+   SMM). */
+static __inline uint32_t
+cpu_dr7_value(uint32_t val)
+{
+    if (is586)
+        return (val | 0x00000400) & ~0x0000d800;
+    return (cpu_iscyrix || is_am486) ? (val | 0x00000400) : val;
+}
+
 /* For the Cyrix 6x86(MX) */
 extern uint8_t ccr0;
 extern uint8_t ccr1;
@@ -724,8 +773,15 @@ extern int timing_retf_pm_outer;
 extern int timing_jmp_rm;
 extern int timing_jmp_pm;
 extern int timing_jmp_pm_gate;
+extern int timing_pf;
+extern int timing_gpf;
+extern int timing_task_switch;
+extern int timing_mov_cr0;
+extern int timing_mov_cr3;
+extern int timing_mov_cr3_paging;
 extern int timing_misaligned;
 extern int timing_misaligned_x87_state;
+extern int timing_lock;
 
 extern int      in_sys;
 extern int      unmask_a20_in_smm;
@@ -843,6 +899,8 @@ extern void refreshread_vx0(void);
 extern void resetreadlookup(void);
 extern void softresetx86(void);
 extern void softresetx86_from(int src);
+extern void x86_init_after_rsm(void);
+extern void x86_smm_event(void);
 extern void x86_reset_deferred(void);
 extern void hardresetx86(void);
 extern void x86_int(int num);
@@ -856,13 +914,14 @@ extern void x87_dumpregs(void);
 extern void x87_reset(void);
 #endif
 
-extern int  cpu_effective;
 extern int  cpu_alt_reset;
-extern void cpu_dynamic_switch(int new_cpu);
 
-extern void cpu_reset_clock(void);
-extern void cpu_set_turbo(int turbo);
-extern void cpu_set_clock_divider(int divider);
+/* The clock of the IBM PC and XT, and of the turbo boards' slow mode, in Hz. */
+#define CPU_CLOCK_XT 4772728
+
+extern void   cpu_reset_clock(void);
+extern double cpu_get_normal_clock(void);
+extern void   cpu_set_input_clock(double clock);
 
 extern int  cpu_turbo_button_available(void);
 extern int  cpu_turbo_button_get(void);
@@ -923,6 +982,8 @@ extern int soft_reset_pci;
 #define SOFT_RESET_KBC      0x01 /* the 8042's reset pulse */
 #define SOFT_RESET_SHUTDOWN 0x02 /* a shutdown (triple fault) */
 #define SOFT_RESET_PORT92   0x04 /* port 92h's fast reset */
+/* Not a source: the board has SMBASE put back with the reset. */
+#define SOFT_RESET_SMBASE   0x08
 extern int soft_reset_387;
 
 extern int reset_on_hlt;

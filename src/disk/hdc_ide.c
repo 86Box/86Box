@@ -156,10 +156,12 @@
 #define SMART_LCYL_KEY                 0x4f
 #define SMART_HCYL_KEY                 0xc2
 
+#define FEATURE_ENABLE_WRITE_CACHE     0x02
 #define FEATURE_SET_TRANSFER_MODE      0x03
 #define FEATURE_ENABLE_IRQ_OVERLAPPED  0x5d
 #define FEATURE_ENABLE_IRQ_SERVICE     0x5e
 #define FEATURE_DISABLE_REVERT         0x66
+#define FEATURE_DISABLE_WRITE_CACHE    0x82
 #define FEATURE_ENABLE_REVERT          0xcc
 #define FEATURE_DISABLE_IRQ_OVERLAPPED 0xdd
 #define FEATURE_DISABLE_IRQ_SERVICE    0xde
@@ -194,6 +196,7 @@ typedef struct ide_board_t {
     int        force_ata3;
     int        pdc20262_quirk;
     int        turbo_mapped;
+    uint32_t   hdd_load_flags;
 
     /* Optional controller-local PIO data-port wait, in nanoseconds per 16-bit word. */
     double     pio_wait_ns;
@@ -556,8 +559,9 @@ ide_wait_for_async_reads(void)
     }
 }
 
-static void ide_atapi_callback(ide_t *ide);
 static void ide_callback(void *priv);
+static void ide_irq_timer(void *priv);
+static void ide_atapi_callback(ide_t *ide);
 static void ide_board_callback(void *priv);
 static void ide_drive_setup(ide_t *dev);
 
@@ -772,8 +776,15 @@ ide_irq_update(ide_board_t *dev, UNUSED(int log))
         picint_common(1 << dev->irq, PIC_IRQ_EDGE, set, NULL);
 }
 
-void
-ide_irq(ide_t *ide, int set, int log)
+/* A command or data phase that the model finishes in no time at all should
+   still keep the device busy for a while: real hardware sets BSY, prepares
+   the block, and only then clears BSY, sets DRQ and asserts INTRQ (ATA-6
+   9.5, Figure 26). Without the window, the host's status poll clears the
+   request before the CPU can take it. */
+#define IDE_COMPLETION_DELAY_US 10
+
+static void
+ide_irq_do(ide_t *ide, int set, int log, int set_service)
 {
     ide_board_t *board = ide_drive_board(ide);
 
@@ -786,11 +797,60 @@ ide_irq(ide_t *ide, int set, int log)
 
     ide->irqstat = set;
 
-    if (set)
+    if (set && set_service)
         ide->service = 1;
 
     if (ide->selected)
         ide_irq_update(board, log);
+}
+
+static void
+ide_irq_timer(void *priv)
+{
+    ide_t *ide = (ide_t *) priv;
+
+    if (!ide->irq_pending)
+        return;
+
+    /* The device has finished preparing the block: publish the status
+       that was held back (DRQ, error bits) and interrupt. */
+    ide->tf->atastat = ide->irq_status;
+    ide->irq_pending = 0;
+    ide_irq_do(ide, 1, 1, 0);
+}
+
+void
+ide_irq(ide_t *ide, int set, int log)
+{
+    ide_board_t *board = ide_drive_board(ide);
+
+    if (board == NULL)
+        return;
+
+    if (set) {
+        if (!ide->irq_pending && !(ide->tf->atastat & BSY_STAT)) {
+            /* Keep the immediate service side effect of raising the IRQ so a
+               caller can still override it before the deferred signal. */
+            ide->service = 1;
+
+            /* Hold the completion: busy, no data available yet, no interrupt. */
+            ide->irq_status  = ide->tf->atastat;
+            ide->irq_pending = 1;
+            ide->tf->atastat = (ide->irq_status & ~DRQ_STAT) | BSY_STAT;
+            timer_set_delay_u64(&ide->irq_timer, IDE_COMPLETION_DELAY_US * TIMER_USEC);
+            return;
+        }
+
+        ide_irq_do(ide, set, log, 1);
+        return;
+    }
+
+    /* A Status read while this device is still busy must not cancel the
+       completion that has not been published yet. */
+    if (ide->irq_pending)
+        return;
+
+    ide_irq_do(ide, set, log, 0);
 }
 
 /**
@@ -1086,14 +1146,23 @@ ide_hdd_sectors(const ide_t *ide)
 
 /* The 48-bit Address feature set (ATA-6). A drive claims it with the rest of
    ATA-6, on a bus mastering controller, and always when it is too big for
-   28-bit addressing, since 28-bit commands cannot reach the rest of it. */
+   28-bit addressing, since 28-bit commands cannot reach the rest of it.
+
+   Virtual PC's disks never claim it (they stop at 127 GB, the 28-bit limit),
+   and its AMIBIOS 8.00.02 gets INT 13h AH=48h wrong for a drive that does: the
+   48-bit branch stores EAX as the low dword of the sector count, but the count
+   is in DX:AX from a 16-bit MUL, so a 4 GB disk came out as 0000007C0000FC20h
+   and DOS FDISK saw 32 MB. */
 static int
 ide_lba48_supported(const ide_t *ide)
 {
     if (!ide_is_fixed_hdd(ide))
         return 0;
 
-    return ide_is_ata4(ide_drive_board(ide)) || (ide_hdd_sectors(ide) > 0x0fffffffULL);
+    if (ide_hdd_sectors(ide) > 0x0fffffffULL)
+        return 1;
+
+    return ide_is_ata4(ide_drive_board(ide)) && !is_vpc;
 }
 
 /* The 28-bit command a 48-bit one runs as, or -1 if val is not a 48-bit command. */
@@ -1510,15 +1579,20 @@ ide_hd_identify(const ide_t *ide)
             d_tracks = 16383;
     }
 
+    /* A disk too big for CHS reports 16383 cylinders, 63 sectors and 16 heads,
+       or 15 on some real drives (IBM IC25N020ATDA04), so keep a configured 15. */
+    const uint32_t big_hpc = ((ide->hpc == 15) && (ide->spt == 63)) ? 15 : 16;
+    const uint32_t big_chs = 16383 * big_hpc * 63;
+
     /* Specify default CHS translation */
     if (full_size <= 16514064) {
         ide->buffer[1] = d_tracks; /* Tracks in default CHS translation. */
         ide->buffer[3] = d_hpc;    /* Heads in default CHS translation. */
         ide->buffer[6] = d_spt;    /* Heads in default CHS translation. */
     } else {
-        ide->buffer[1] = 16383; /* Tracks in default CHS translation. */
-        ide->buffer[3] = 16;    /* Heads in default CHS translation. */
-        ide->buffer[6] = 63;    /* Heads in default CHS translation. */
+        ide->buffer[1] = 16383;   /* Tracks in default CHS translation. */
+        ide->buffer[3] = big_hpc; /* Heads in default CHS translation. */
+        ide->buffer[6] = 63;      /* Sectors in default CHS translation. */
     }
     ide_log("Default CHS translation: %i, %i, %i\n", ide->buffer[1], ide->buffer[3], ide->buffer[6]);
 
@@ -1582,7 +1656,7 @@ ide_hd_identify(const ide_t *ide)
             if (full_size <= 16514064)
                 ide->buffer[54] = (full_size / ide->cfg_hpc) / ide->cfg_spt;
             else
-                ide->buffer[54] = (16514064 / ide->cfg_hpc) / ide->cfg_spt;
+                ide->buffer[54] = (big_chs / ide->cfg_hpc) / ide->cfg_spt;
             ide->buffer[55] = ide->cfg_hpc;
             ide->buffer[56] = ide->cfg_spt;
         } else {
@@ -1963,7 +2037,10 @@ ide_next_sector(ide_t *ide)
 static void
 loadhd(ide_t *ide, int d, UNUSED(const char *fn))
 {
-    if (!hdd_image_load(d)) {
+    const ide_board_t *board      = ide_drive_board(ide);
+    const uint32_t     load_flags = board ? board->hdd_load_flags : 0;
+
+    if (!hdd_image_load_ex(d, load_flags)) {
         ide->type = IDE_NONE;
         return;
     }
@@ -2083,6 +2160,13 @@ ide_set_features(ide_t *ide)
             }
             break;
 
+        case FEATURE_ENABLE_WRITE_CACHE:
+        case FEATURE_DISABLE_WRITE_CACHE:
+            /* The disk images are written through, so there is no cache to toggle. */
+            ide_log("IDE %02X: Write cache %s\n", ide->channel,
+                    (features == FEATURE_ENABLE_WRITE_CACHE) ? "enabled" : "disabled");
+            return 1;
+
         case FEATURE_ENABLE_IRQ_OVERLAPPED:
         case FEATURE_ENABLE_IRQ_SERVICE:
         case FEATURE_DISABLE_IRQ_OVERLAPPED:
@@ -2143,6 +2227,7 @@ ide_zero(int d)
     dev->selected                      = !(d & 1);
     ide_boards[dev->board]->ide[d & 1] = dev;
     timer_add(&dev->timer, ide_callback, dev, 0);
+    timer_add(&dev->irq_timer, ide_irq_timer, dev, 0);
 }
 
 void
@@ -2891,6 +2976,11 @@ ide_reset_registers(ide_t *ide)
 {
     uint16_t ide_signatures[4] = { 0x7f7f, 0x0000, 0xeb14, 0x7f7f };
 
+    /* A reset drops a command that was still running. */
+    timer_stop(&ide->irq_timer);
+    ide->irq_pending = 0;
+    ide->irq_status  = 0;
+
     ide->tf->atastat  = DRDY_STAT | DSC_STAT;
     ide->tf->error    = 1;
     ide->tf->secount  = 1;
@@ -3175,6 +3265,9 @@ ide_write_register(ide_board_t *dev, int ch, uint16_t addr, uint8_t val)
                 ide->tf->pos      = 0;
             }
 
+            /* A write while the device is busy is dropped: ATA-6 7.4.3 leaves
+               the result indeterminate, and dropping the command leaves the
+               completion that is still being deferred untouched. */
             if ((ide->tf->atastat & (BSY_STAT | DRQ_STAT)) &&
                 ((val != WIN_SRST) || (ide->type != IDE_ATAPI)) &&
                 ((val != WIN_VERIFY) || (prev != WIN_IDENTIFY)))
@@ -3611,10 +3704,11 @@ ide_read_data_width(ide_t *ide, unsigned width)
                 /* A legacy drive treats IDENTIFY PACKET DEVICE as a packet command:
                    a second interrupt signals completion. */
                 if ((ide->type == IDE_ATAPI) && ide->legacy_atapi && (ide->command == WIN_PIDENTIFY)) {
+                    ide->command   = WIN_INVALID;
                     ide->tf->phase = 0;
                     ide_irq_raise(ide);
-                }
-                ide->command = WIN_INVALID;
+                } else
+                    ide->command = WIN_INVALID;
             }
         }
     }
@@ -4199,7 +4293,6 @@ ide_callback(void *priv)
             else {
                 ide_disk_activity(ide, 1, 1);
                 ret = ide_write_sectors(ide, ide_get_sector(ide), 1, (uint8_t *) ide->buffer);
-                ide_irq_raise(ide);
                 if (ide_sector_count_dec(ide)) {
                     ide->tf->atastat = DRQ_STAT | DRDY_STAT | DSC_STAT;
                     ide->tf->pos     = 0;
@@ -4211,6 +4304,8 @@ ide_callback(void *priv)
                 }
                 if (ret < 0)
                     err = UNC_ERR;
+                if (!err)
+                    ide_irq_raise(ide);
             }
             ide_log("Write: %02X, %i, %08X, %" PRIi64 "\n", err, ide->hdd_num, ide->lba_addr, sector);
             break;
@@ -4286,11 +4381,13 @@ ide_callback(void *priv)
             else if (ide_sector_range_invalid(ide))
                 err = IDNF_ERR;
             else {
+                int raise_irq = 0;
+
                 ret = ide_write_sectors(ide, ide_get_sector(ide), 1, (uint8_t *) ide->buffer);
                 ide->blockcount++;
                 if (ide->blockcount >= ide->blocksize || ide_sector_count(ide) == 1) {
                     ide->blockcount = 0;
-                    ide_irq_raise(ide);
+                    raise_irq       = 1;
                 }
                 if (ide_sector_count_dec(ide)) {
                     ide->tf->atastat = DRQ_STAT | DRDY_STAT | DSC_STAT;
@@ -4303,6 +4400,8 @@ ide_callback(void *priv)
                 }
                 if (ret < 0)
                     err = UNC_ERR;
+                if (raise_irq && !err)
+                    ide_irq_raise(ide);
             }
             break;
 
@@ -4370,9 +4469,10 @@ ide_callback(void *priv)
             break;
 
         case WIN_SET_MULTIPLE_MODE:
+            /* A sector count of 0 disables READ/WRITE MULTIPLE (ATA-2). */
             if (ide->cf ? (ide->tf->secount > IDE_CF_MAX_MULTIPLE ||
                           (ide->tf->secount & (ide->tf->secount - 1))) :
-                         ((ide->type == IDE_ATAPI) || (ide->tf->secount < 2) ||
+                         ((ide->type == IDE_ATAPI) || (ide->tf->secount == 1) ||
                           (ide->tf->secount > hdd[ide->hdd_num].max_multiple_block)))
                 err = ABRT_ERR;
             else {
@@ -4692,6 +4792,9 @@ ide_board_close(int board)
 
     ide_log("IDE: Closing board %i...\n", board);
 
+    /* The ports must not reach the board after it is freed. */
+    ide_handlers(board, 0);
+
     if (ide_boards[board]->inited) {
         timer_stop(&ide_boards[board]->timer);
 
@@ -4948,6 +5051,7 @@ ide_cf_open(const char *fn, int wp, void (*irq)(int, void *), void *priv)
         ide->channel = i;
         ide->hdd_num = -1;
         timer_add(&ide->timer, ide_callback, ide, 0);
+        timer_add(&ide->irq_timer, ide_irq_timer, ide, 0);
     }
 
     ide_t *ide = &cf->drive[0];
@@ -5104,7 +5208,7 @@ ide_board_setup(const int board)
 }
 
 static void
-ide_board_init(int board, int irq, int base_main, int side_main, int type, int bus)
+ide_board_init_ex(int board, int irq, int base_main, int side_main, int type, int bus, uint32_t hdd_load_flags)
 {
     ide_log("ide_board_init(%i, %i, %04X, %04X, %i, %i)\n", board, irq, base_main, side_main, type, bus);
 
@@ -5116,8 +5220,9 @@ ide_board_init(int board, int irq, int base_main, int side_main, int type, int b
     if (ide_boards[board] == NULL)
         ide_boards[board] = (ide_board_t *) calloc(1, sizeof(ide_board_t));
 
-    ide_boards[board]->irq     = irq;
-    ide_boards[board]->cur_dev = board << 1;
+    ide_boards[board]->irq            = irq;
+    ide_boards[board]->cur_dev        = board << 1;
+    ide_boards[board]->hdd_load_flags = hdd_load_flags;
     if (type & 6)
         ide_boards[board]->bit32 = 1;
     ide_boards[board]->base[0] = base_main;
@@ -5131,6 +5236,12 @@ ide_board_init(int board, int irq, int base_main, int side_main, int type, int b
     ide_board_setup(board);
 
     ide_boards[board]->inited = 1;
+}
+
+static void
+ide_board_init(int board, int irq, int base_main, int side_main, int type, int bus)
+{
+    ide_board_init_ex(board, irq, base_main, side_main, type, bus, 0);
 }
 
 /* Needed for ESS ES1688/968 PnP. */
@@ -5342,25 +5453,27 @@ ide_xtide_close(void)
     ide_board_close(0);
 }
 
-/* A board of the NEC PC-98 onboard IDE interface (hdc_ide_pc9821ap.c): no I/O
+/* A board of the NEC PC-98 onboard IDE interface (hdc_ide_pc98.c): no I/O
    ports of its own (the interface decodes its banked task file and calls
    ide_readb() and the others) and no IRQ of its own (both banks share one
    line, which the interface drives from ide_board_set_intrq_callback()). The
    interface is PIO only, so force_ata3 only makes sure nothing reports DMA. */
 void *
-ide_pc98_init(int board)
+ide_pc98_init(int board, uint32_t flags)
 {
     if ((board < 0) || (board >= 2) || ide_board_claimed(board))
         return NULL;
 
-    ide_board_init(board, -1, 0, 0, 0, 0);
+    const uint32_t hdd_load_flags = (flags & IDE_PC98_256B_MODE) ? HDD_LOAD_PC98_IDE_256B : 0;
+
+    ide_board_init_ex(board, -1, 0, 0, 0, 0, hdd_load_flags);
     ide_board_set_force_ata3(board, 1);
 
     return ide_boards[board];
 }
 
 /* A hardware reset of a PC-98 onboard IDE bank's drives, at power-on or on a
-   restart (hdc_ide_pc9821ap.c): beyond ide_board_reset(), the drives post the
+   restart (hdc_ide_pc98.c): beyond ide_board_reset(), the drives post the
    power-on diagnostic code (error register 01h), which the IDE BIOS checks
    before it takes a drive, and drop the geometry and READ/WRITE MULTIPLE
    block size the last program set. */
@@ -5825,7 +5938,7 @@ ide_plan(ide_owner_t owners[IDE_BUS_MAX], int mach, const int hdc[], const int s
        channels end up wired to the onboard drives. */
     if ((m->flags & MACHINE_IDE_QUAD) &&
         (!(m->flags & MACHINE_IDE_INTERNAL) || (hdc[0] == HDC_INTERNAL))) {
-        ide_plan_claim(&plan, ide_plan_boards(m->ide_device, 1), m->ide_device, 1, 1);
+        ide_plan_claim(&plan, ide_plan_boards(m->hdc_device, 1), m->hdc_device, 1, 1);
         for (int board = 0; board < 4; board++) {
             if (m->flags & (MACHINE_IDE_PRI << board))
                 ide_plan_claim(&plan, 1 << board, NULL, 0, 1);
@@ -5900,6 +6013,31 @@ ide_plan(ide_owner_t owners[IDE_BUS_MAX], int mach, const int hdc[], const int s
     }
 
     return shown;
+}
+
+/* Whether an IDE channel (board << 1 | dev) is usable on the controller that
+   owns its board. Unowned boards are not usable; a device without
+   ide_channels() allows both channels on every board it owns. */
+int
+ide_channel_usable(const ide_owner_t owners[IDE_BUS_MAX], int count, int channel)
+{
+    const int board = channel >> 1;
+
+    if ((channel < 0) || (board >= count) || (board >= IDE_BUS_MAX))
+        return 0;
+
+    const ide_owner_t *owner = &owners[board];
+    if (!owner->onboard && (owner->device == NULL))
+        return 0;
+
+    if ((owner->device != NULL) && (owner->device->ide_channels != NULL)) {
+        device_context_inst(owner->device, owner->instance);
+        const uint32_t mask = owner->device->ide_channels(owner->device);
+        device_context_restore();
+        return (mask & (1u << channel)) != 0;
+    }
+
+    return 1;
 }
 
 /* Whether the boards the machine brought up are the ones the plan gives,

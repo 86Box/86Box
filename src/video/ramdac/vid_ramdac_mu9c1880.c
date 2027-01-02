@@ -74,15 +74,12 @@ mu9c1880_ramdac_out(uint16_t addr, int rs2, uint8_t val, void *priv, svga_t *svg
             ramdac->state = 0;
             break;
         case 0x02:
-            switch (ramdac->state) {
-                case 6:
-                    mu9c1880_ramdac_control(val, ramdac, svga);
-                    ramdac->state = 0;
-                    break;
-                default:
-                    svga_out(addr, val, svga);
-                    break;
-            }
+            /* After the key the write goes to the command register; any write ends the key. */
+            if (ramdac->state >= 4)
+                mu9c1880_ramdac_control(val, ramdac, svga);
+            else
+                svga_out(addr, val, svga);
+            ramdac->state = 0;
             break;
         case 0x06:
             mu9c1880_ramdac_control(val, ramdac, svga);
@@ -112,23 +109,13 @@ mu9c1880_ramdac_in(uint16_t addr, int rs2, void *priv, svga_t *svga)
             ramdac->state = 0;
             break;
         case 0x02:
-            switch (ramdac->state) {
-                case 4:
-                    temp = ramdac->ctrl;
-                    ramdac->state++;
-                    break;
-                case 5:
-                    temp = 0x8e;
-                    ramdac->state++;
-                    break;
-                case 6:
-                    temp = svga_in(addr, svga);
-                    ramdac->state = 0;
-                    break;
-                default:
-                    temp = svga_in(addr, svga);
-                    ramdac->state++;
-                    break;
+            /* The key: four reads of the mask in a row, the fourth giving the ID. The command
+               register from then on, until a write or another register. */
+            if (ramdac->state >= 4)
+                temp = ramdac->ctrl;
+            else {
+                ramdac->state++;
+                temp = (ramdac->state == 4) ? 0x8e : svga_in(addr, svga);
             }
             break;
         case 0x06:

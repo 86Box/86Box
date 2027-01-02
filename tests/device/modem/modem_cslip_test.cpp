@@ -351,6 +351,28 @@ TEST(ModemCslip, UsesPreviousPayloadLengthForSpecialDataEncoding)
     cslip_close(compressor);
 }
 
+TEST(ModemCslip, LeavesOutTheEthernetPadding)
+{
+    cslip_ctx_t *ctx = cslip_init(nullptr);
+    ASSERT_NE(ctx, nullptr);
+    uint8_t output[128];
+    int     type = 0;
+    for (uint16_t id = 1; id <= 2; id++) {
+        auto packet = make_tcp_packet(64, id, 100 + id);
+        auto padded = packet;
+        padded.resize(46, 0);
+        const int length = cslip_compress(ctx, padded.data(), static_cast<int>(padded.size()), output, &type);
+        if (id == 1) {
+            EXPECT_EQ(type, VJ_TYPE_UNCOMPRESSED_TCP);
+            EXPECT_EQ(length, 40);
+        } else {
+            EXPECT_EQ(type, VJ_TYPE_COMPRESSED_TCP);
+            EXPECT_EQ(length, 4); /* the changes, the checksum and the sequence number */
+        }
+    }
+    cslip_close(ctx);
+}
+
 TEST(ModemCslip, LeavesNonTcpAndFragmentedPacketsUncompressed)
 {
     cslip_ctx_t *ctx = cslip_init(nullptr);

@@ -29,10 +29,11 @@ over a background of 0x1111, from an 8x8 ARGB8888 texture whose columns
 
 gen_ckfn.py draws one right triangle per 40-line band, each under its own
 CLR_CMP_FCN_3D code and CLR_CMP_MSK_3D. The expected colors follow the
-device's model of the legacy 3D color compare (vid_ati_rage128_3d.c): code
+device's model of the 3D color compare (vid_ati_rage128_3d.c): code
 0 discards nothing; code 3 discards the texel that matches the key; code 2
 discards every texel that does not; code 1 discards every texel whatever
-the mask; a zero mask turns codes 2 and 3 off.
+the mask; under a zero mask every texel matches, so code 3 discards all and
+code 2 none.
 """
 import os
 import struct
@@ -51,7 +52,8 @@ CKFN_BANDS = (
     ((1, 0xFFFFFFFF), set()),
     ((2, 0xFFFFFFFF), {GREEN}),
     ((1, 0x00000000), set()),
-    ((3, 0x00000000), {GREEN, RED}),
+    ((3, 0x00000000), set()),
+    ((2, 0x00000000), {GREEN, RED}),
 )
 
 failures = []

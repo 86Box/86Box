@@ -291,7 +291,15 @@ ExpansionTreeBinding::portChoices(const Other &port) const
         }
     }
     if (usb) {
-        offer("comboBoxUsbHub", "usb_hub_4port", TreeCategory::Usb, [](int data) { return data > 0; });
+        /* Identical hubs are offered once, in the first vacant position. */
+        for (int i = 1; i <= USB_HUB_MAX; ++i) {
+            const auto name = QStringLiteral("comboBoxUsbHub%1").arg(i);
+            const auto *combo = window->findChild<QComboBox *>(name);
+            if (combo && combo->isEnabled() && combo->currentData().toInt() == 0) {
+                offer(name, "usb_hub_4port", TreeCategory::Usb, [](int data) { return data > 0; });
+                break;
+            }
+        }
         offer("comboBoxUsbMsd", "usb_msd", TreeCategory::Usb, [](int data) { return data > 0; });
         /* A USB speaker is a sound card that takes a free place among them. */
         const auto speaker = [&](int data) { return bool(flagsOf(sound_card_getdevice(data)) & DEVICE_USB); };

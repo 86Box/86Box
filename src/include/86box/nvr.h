@@ -171,6 +171,7 @@ extern int   nvr_save(void);
 extern int  nvr_is_leap(int year);
 extern int  nvr_get_days(int month, int year);
 extern void nvr_time_sync(void);
+extern int  nvr_time_skipped(int (*matches)(void *priv), void *priv);
 extern void nvr_time_get(void *priv);
 extern void nvr_time_set(void *priv);
 extern void nvr_time_set_date(void *priv);

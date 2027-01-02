@@ -450,6 +450,10 @@
 #define RAGE128_CRTC_INTERLACE_EN     (1 << 1)
 #define RAGE128_CRTC_PIX_WIDTH_SHIFT  8          /* [10:8] 1=4 2=8 3=15 4=16 5=24 6=32 bpp */
 #define RAGE128_CRTC_CUR_EN           (1 << 16)
+#define RAGE128_CRTC_VSTATUS_VBLANK   (1 << 17)  /* 1 = VGA_VSTATUS ends with vertical
+                                                    blank, 0 = at vcount = vtotal */
+#define RAGE128_CRTC_ADDR_AT_VSYNC    (1 << 18)  /* DISP_ADDR loads: 1 = at vsync start,
+                                                    0 = at vcount = vtotal */
 #define RAGE128_CRTC_EXT_DISP_EN      (1 << 24)  /* 0 = VGA, 1 = extended display */
 #define RAGE128_CRTC_EN               (1 << 25)  /* 0 = CRTC held in reset */
 #define RAGE128_CRTC_DISP_REQ_EN_B    (1 << 26)  /* active low: 1 = display requests disabled */
@@ -457,6 +461,7 @@
 #define RAGE128_CRTC_EXT_CNTL_DEFAULT 0x00200000 /* DFIFO_EXTSENSE = 1 */
 #define RAGE128_CRTC_XCRT_CNT_EN      (1 << 6)   /* VGA_XCRT_CNT_EN: extended CRTC address
                                                     counter */
+#define RAGE128_CRTC_VGA_XOVERSCAN    (1 << 0)   /* OVR_* borders in VGA modes */
 #define RAGE128_CRTC_VGA_ATI_LINEAR   (1 << 3)
 #define RAGE128_VGA_BLINK_RATE_SHIFT  1          /* [2:1] frames per VGA blink */
 #define RAGE128_CRTC_HSYNC_DIS        (1 << 8)
@@ -861,16 +866,24 @@
 
 /* DVD subpicture block. The RRG lists "Subpicture registers" as a
    group (RRG: Multimedia Registers, p. 2-3 / PDF 13) but has no page for
-   any of them. SUBPIC_CNTL is ATI's name: the SDK clears it during a
-   mode set to "disable subpicture decoding" (SDK: Manually Setting a
-   Display Mode, p. 3-12 / PDF 58), without giving its offset or fields.
-   The other names are this file's own. The offsets and fields come from
-   ATI's motion-compensation driver, whose DVD subpicture command parser
-   programs the block through a register write helper and a read helper
+   any of them. The SDK clears SUBPIC_CNTL during a mode set to "disable
+   subpicture decoding" (SDK: Manually Setting a Display Mode, p. 3-12 /
+   PDF 58), without giving its offset or fields.
+
+   The guide of a related chip, the Mobility M6, documents a block at the
+   same offsets (Mobility M6 Register Reference Guide, section 2.28:
+   SUBPIC_CNTL on page 2-265, PDF page 273, to SUBPIC_V_ACCUM_INIT on
+   page 2-273, PDF page 281). ATI's motion-compensation driver for the
+   Rage 128 programs the same offsets: its DVD subpicture command parser
+   goes through a register write helper and a read helper
    (RE: ATIMCRAA.DLL @b01128d0, the parser; @b0117140 and @b01174d0, the
-   helpers). The parser updates SUBPIC_CNTL by read-modify-write, so the
-   device keeps what is written and reads it back; only the new-frame
-   strobe bit reads 0. */
+   helpers). The Mobility guide is therefore taken as the source for the
+   bits of SUBPIC_CNTL, except where a line below says otherwise; the
+   other register names are this file's own.
+
+   The driver updates SUBPIC_CNTL by read-modify-write, and the guide
+   lists the register as read/write, so the device keeps every bit that is
+   written and reads it back. */
 #define RAGE128_SUBPIC_BLOCK_BASE              0x0540
 #define RAGE128_SUBPIC_BLOCK_END               0x0588
 #define RAGE128_SUBPIC_REG(off)                (((off) -RAGE128_SUBPIC_BLOCK_BASE) >> 2)
@@ -878,14 +891,22 @@
 #define RAGE128_SUBPIC_CNTL_DISPLAY_EN               0x00000001 /* set by the DVD start-display
                                                                    command, cleared by
                                                                    stop-display */
-#define RAGE128_SUBPIC_CNTL_NEW_FRAME                0x00000002 /* strobe, reads back 0 */
+#define RAGE128_SUBPIC_CNTL_BTN_HLI_ON               0x00000002 /* button highlight on: the
+                                                                   highlight rectangle counts
+                                                                   only while this is set */
 #define RAGE128_SUBPIC_CNTL_SHOW                     0x00000004 /* pulsed by the driver's show and
                                                                    hide handler; the display itself
-                                                                   follows bit 0 */
-#define RAGE128_SUBPIC_CNTL_FORCED_MASK              0x00000030 /* forced-display pair, set and
-                                                                   cleared at the end of a command
-                                                                   record */
-#define RAGE128_SUBPIC_CNTL_FIELD_MODE               0x00000100
+                                                                   follows bit 0. Not in the
+                                                                   Mobility guide */
+#define RAGE128_SUBPIC_CNTL_SP_HORZ_MODE             0x00000010 /* horizontal scaling: 0 blends
+                                                                   neighbor pixels, 1 replicates;
+                                                                   the model always replicates */
+#define RAGE128_SUBPIC_CNTL_SP_VERT_MODE             0x00000020 /* the same for lines */
+#define RAGE128_SUBPIC_CNTL_FIELD_MODE               0x00000100 /* SP_ODD_FIELD in the Mobility
+                                                                   guide, the current field: 0
+                                                                   even, 1 odd; stored only */
+#define RAGE128_SUBPIC_CNTL_SP_NO_R_EDGE_BLEND       0x00000400 /* 1 = no blending at the right
+                                                                   edge; stored only */
 #define RAGE128_SUBPIC_COLOR_CONTRAST          0x0544 /* one 4-bit palette index per pixel
                                                          class in [31:16] (class c at bit
                                                          4c + 16), one 4-bit contrast per
@@ -907,7 +928,9 @@
 #define RAGE128_SUBPIC_HL_TOP                  0x0574 /* [25:16] y, [9:0] x */
 #define RAGE128_SUBPIC_HL_BOTTOM               0x0578
 #define RAGE128_SUBPIC_PALETTE_INDEX           0x057c /* 16 entries */
-#define RAGE128_SUBPIC_PALETTE_DATA            0x0580 /* [23:16] Y [15:8] Cb [7:0] Cr */
+#define RAGE128_SUBPIC_PALETTE_DATA            0x0580 /* [23:16] Y [15:8] Cb [7:0] Cr,
+                                                         as the driver writes them; the
+                                                         Mobility guide swaps Cb and Cr */
 #define RAGE128_SUBPIC_H_ACC                   0x0584 /* source start positions, modeled as
                                                          16.16 fixed point */
 #define RAGE128_SUBPIC_V_ACC                   0x0588
@@ -1105,6 +1128,8 @@
 #define RAGE128_DP_CNTL_DST_Y_TILE (1 << 4) /* rectangular tiling in Y; the device moves
                                                DST_Y on by the drawn height */
 #define RAGE128_DP_CNTL_DST_LAST_PEL (1 << 5) /* 1 = draw the last pixel of a line */
+#define RAGE128_DP_CNTL_BRES_SIGN  (1 << 8) /* 0 = a zero Bresenham error counts as positive;
+                                               1 = only in two of the line directions */
 #define RAGE128_DP_CNTL_POLY_LINE  (1 << 15) /* 1 = not the last line of a polyline */
 #define RAGE128_DP_DATATYPE        0x16c4
 #define RAGE128_DP_MIX             0x16c8
@@ -1466,8 +1491,8 @@
 #define RAGE128_MISC_3D_STATE_CNTL   0x1ca0 /* alpha reference, blend factors, fog table
                                                select (RRG: MISC_3D_STATE_CNTL_REG,
                                                p. 3-256 / PDF 274) */
-#define RAGE128_TEX_CLR_CMP_CLR_C    0x1ca4
-#define RAGE128_TEX_CLR_CMP_MSK_C    0x1ca8
+#define RAGE128_TEX_CLR_CMP_CLR_C    0x1ca4 /* the same registers as 0x1a24 and */
+#define RAGE128_TEX_CLR_CMP_MSK_C    0x1ca8 /* 0x1a28 (modeled) */
 #define RAGE128_FOG_COLOR_C          0x1cac /* blue [7:0], green [15:8], red [23:16] */
 #define RAGE128_PRIM_TEX_CNTL_C      0x1cb0
 #define RAGE128_PRIM_TEX_COMBINE_CNTL_C 0x1cb4
@@ -1495,7 +1520,8 @@
    driver writes the starting entry to the index register's [7:0], with
    bit 12 set (0x1000 for entry 0), then streams 256 entries of
    0x00RRGGBB to the data register, which advances the entry after each
-   write. */
+   write. Bits [13:12] of the index register pick how an entry is cut to
+   the 16 bits the palette holds (r3d_palette_store). */
 #define RAGE128_TEX_PALETTE_INDEX    0x1968
 #define RAGE128_TEX_PALETTE_DATA     0x196c
 
@@ -1589,15 +1615,18 @@
 /* The older, non-_C 3D enables and texture offset arrays, counterparts
    of TEX_CNTL_C, PRIM_TEX_0_OFFSET_C and SEC_TEX_0_OFFSET_C. The RRG
    names TEX_CNTL (0x1800) only in its revision history (RRG: Revision
-   History, p. B-7 / PDF 321) and does not name the offset arrays. The
-   motion-compensation driver writes 0x800200 to TEX_CNTL for IDCT
-   blocks, which in the TEX_CNTL_C layout is ALPHA_EN [9] and
-   TEX_CACHE_FLUSH [23] (CCE 3D supplement, TEX_CNTL_C); the device
-   assumes the two registers share that layout, which fits but is not
-   proven. The driver gives each reference surface one offset slot and
-   selects the slots from MC_START_CNTL; its decoder accepts a first
-   slot index up to 11 and a second up to 5 (RE: ATIMCRAA.DLL
-   @b0104370). */
+   History, p. B-7 / PDF 321) and does not name the offset arrays.
+   TEX_CNTL is a second address of TEX_CNTL_C, modeled for every chip
+   from a measured Rage 128 GL. The values written to it fit that
+   layout (CCE 3D supplement, TEX_CNTL_C): 0 "so all texturing functions
+   are disabled" (SDK: Drawing Rectangles, p. 4-12 / PDF 86), DITHER_EN
+   [8] before the gradients of the Windows 2000 display driver, and
+   0x800200, ALPHA_EN [9] and TEX_CACHE_FLUSH [23], for the IDCT blocks
+   of the motion-compensation driver. The motion-compensation model does
+   not read the value. That driver gives each reference surface one
+   offset slot and selects the slots from MC_START_CNTL; its decoder
+   accepts a first slot index up to 11 and a second up to 5 (RE:
+   ATIMCRAA.DLL @b0104370). */
 #define RAGE128_TEX_CNTL             0x1800
 #define RAGE128_PRIM_TEX_OFFSET(n)   (0x1840 + (n) * 4) /* n = 0..10 */
 #define RAGE128_SEC_TEX_OFFSET(n)    (0x1880 + (n) * 4) /* n = 0..10 */

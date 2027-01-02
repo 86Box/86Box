@@ -566,6 +566,7 @@ ibmlana_close(void *priv)
 
     picintclevel(1 << dev->irq, &dev->irq_state);
     dp8393x_close(&dev->sonic);
+    netcard_close(dev->sonic.nic);
     free(dev);
 }
 

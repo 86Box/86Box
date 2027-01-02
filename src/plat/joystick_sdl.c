@@ -372,16 +372,28 @@ joystick_close(void)
 }
 
 /* The value of host axis or hat direction `mapping` on host pad `joystick_nr`.
-   A saved mapping can name an axis the pad does not have (a configuration made
-   with another pad, or a joystick type with more axes than the pad). Only the
-   first nr_axes entries of axis[] are filled in, so such a mapping returns
-   `absent`, the caller's value for "no host axis", instead of reading a
-   leftover entry. The caller passes the same value the no-pad path writes, so
-   a missing axis reads the same as a missing pad. A negative mapping has bit 31
-   set and is taken by the POV_X test, so only the upper bound is checked. */
+   A saved mapping can name an axis or hat the pad does not have (a
+   configuration made with another pad, or a joystick type with more axes than
+   the pad). Only the first nr_axes entries of axis[] and nr_povs entries of p[]
+   are filled in, so such a mapping returns `absent`, the caller's value for "no
+   host axis", instead of reading a leftover entry, and so does JOY_MAP_NONE.
+   The caller passes the same value the no-pad path writes, so a missing axis
+   reads the same as a missing pad. Any other negative mapping has bit 31 set
+   and is taken by the POV_X test, so only the upper bound is checked. */
 static int
 joystick_get_axis(int joystick_nr, int mapping, int absent)
 {
+    if (mapping == JOY_MAP_NONE)
+        return absent;
+    if (mapping == JOY_MAP_TRIGGERS) {
+        int value = absent;
+
+        joystick_get_host_triggers(&plat_joystick_state[joystick_nr], &value);
+        return value;
+    }
+    if ((mapping & (POV_X | POV_Y)) && ((mapping & 3) >= plat_joystick_state[joystick_nr].nr_povs))
+        return absent;
+
     if (mapping & POV_X) {
         switch (plat_joystick_state[joystick_nr].p[mapping & 3]) {
             case SDL_HAT_LEFTUP:
@@ -459,6 +471,10 @@ joystick_process(uint8_t gp)
     }
 
     for (int js = 0; js < joystick_get_max_joysticks(joystick_type[gp]); js++) {
+        /* Slots driven by the automation virtual joystick keep their own state. */
+        if (joystick_state[gp][js].automation_present)
+            continue;
+
         int plat_nr = joystick_state[gp][js].plat_joystick_nr;
 
         /* A configured host pad that is not open (gone since start, or never
@@ -471,7 +487,8 @@ joystick_process(uint8_t gp)
                                                                          joystick_get_axis_rest(joystick_type[gp], axis_nr));
 
             for (int button_nr = 0; button_nr < joystick_get_button_count(joystick_type[gp]); button_nr++)
-                joystick_state[gp][js].button[button_nr] = plat_joystick_state[joystick_nr].b[joystick_state[gp][js].button_mapping[button_nr]];
+                joystick_state[gp][js].button[button_nr] = joystick_get_host_button(&plat_joystick_state[joystick_nr],
+                                                                                joystick_state[gp][js].button_mapping[button_nr]);
 
             for (int pov_nr = 0; pov_nr < joystick_get_pov_count(joystick_type[gp]); pov_nr++) {
                 int    x         = joystick_get_axis(joystick_nr, joystick_state[gp][js].pov_mapping[pov_nr][0], 0);

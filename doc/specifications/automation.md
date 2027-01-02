@@ -12,6 +12,10 @@ a client asks for it. That makes runs repeatable and lets a slow client (a
 test harness, a script, an [AI agent](https://github.com/dafugg/86box-mcp)) take
 as long as it needs between moves.
 
+This document is the protocol reference. For a task-oriented overview of what
+the socket can do, the hold/step model, and step-by-step examples, see
+[the automation guide](automation-guide.md).
+
 ## Transports and security
 
 | Endpoint | Transport |
@@ -89,6 +93,8 @@ startup), `frames` (frames rendered) and `held`.
 | `key down\|up <scancode>...` | Press or release keys. Scancodes are set-1 make codes; add `0x100` for E0-prefixed keys (e.g. `0x148` = Up). Events are delivered 2 ms of emulated time apart (a burst would overflow the keyboard FIFO); the reply comes after the last event plus its 2 ms, so a request consumes 2 ms per key. Delivered whether or not the window has captured the keyboard. On PC-98 machines the scancodes are the positions of a Japanese 106-key keyboard, which the PC-98 keyboard translates key for key: `0x28` is `:`, `0x1A` is `@`, `0x7D` is `¥`, `0x73` is RO (`_`), `0x79`/`0x7B` are XFER/NFER and `0x70` is KANA. |
 | `mouse <dx> <dy> <buttons>` | Relative motion; buttons bitmask 1=left, 2=right, 4=middle. |
 | `tablet <x> <y> <buttons>` / `tablet out` | For the configured tablet, touch screen or light pen: the pen at pixel `x`,`y` of the last frame (the coordinates of `screenshot`), with the buttons pressed (1 = tip or touch); `out` lifts it out of range. With a mouse configured too, `mouse` and `tablet` each switch input to their own device, so both can be used. Fails if no tablet is configured. |
+| `joystick <x> <y> <buttons>` / `joystick release` | Virtual joystick on gameport 0, slot 0: `x` and `y` are signed 16-bit axes (-32768..32767, 0 centred), `buttons` is a bitmask (1=button 1, 2=button 2, ...). Like `tablet`, a joystick must already be configured for Joystick 1 (`joystick_type` in the configuration file); the command never changes `joystick_type` and fails with `no joystick configured` if it is `none`, or `no two-axis joystick configured` if the configured type has fewer than 2 axes (leaving current state unchanged). For example, on the Mindset keyboard's J1 joystick port, negative X is left, positive X right, negative Y up, positive Y down, and buttons 1/2 are SW1/SW2. The state is held until changed or released, and also releases when the automation client disconnects or automation closes. While active, `joystick_process()` leaves the slot alone, so a host pad cannot overwrite it. |
+| `paddle <n> <axis> <button>` / `paddle release [<n>]` | Virtual single-axis paddle on gameport 0 (standard PC game port with a `generic_paddle` device; not Mindset's keyboard joystick port). Requires `joystick_type = generic_paddle` in the configuration; fails with `no paddle configured` otherwise (never changes `joystick_type`). `n` is the knob number `0..3` (mapped internally to slots `0, 2, 1, 3` as `generic_paddle` wires them, so knob `n` drives axis bit `n` and fire button bit `4 + n`), `axis` is `-32768..32767` (`0` centred, increasing values lengthen the 555 discharge timer), `button` is `0` (released) or `1` (pressed). State is held until changed or released (`paddle release` releases all four, `paddle release <n>` one); also released on client disconnect or automation close. `paddle` and the virtual `joystick` cannot own gameport 0 slot 0 at the same time. |
 | `screenshot <path>` | Write the most recent frame of monitor 0 as a PNG file. Reply has `w`, `h`. |
 | `record start <interval_ms> [<dir>]` / `record stop` | Save the displayed frame every `interval_ms` of emulated time, whatever advances the clock (steps, waits, real time): with `<dir>` (which must exist) as `<dir>/<emulated ms>.png`; without, in memory for `record pull`, for a client on another machine. `stop` replies with the number of frames written. Each frame saved also gets a line in `<dir>/frames.jsonl`: `ms`, `cycles` (CPU cycles since the recording started, the time base the timers run on), `us` (the same in microseconds), `frame` (frames rendered since startup) and `audio`, each sample-exact sound stream's position in samples since `audio start`, when one is recording. |
 | `record pull [<max_frames>]` | The frames recorded in memory since the last pull, oldest first, at most `max_frames` (default 32): each with the same fields as a `frames.jsonl` line, `w`, `h`, `key`, and `zstd`, base64 zstd of the frame as RGB24 (`w` × `h` × 3 bytes), XORed byte by byte with the previous frame in the reply sequence unless `key`. Key frames come first and after a size change or a gap. With `lost` (frames skipped because more than 256 MB were waiting; the next frame after them is a key frame), `pending` (frames still waiting) and `recording`. Works after `record stop`, for the last frames. |
@@ -109,6 +115,9 @@ startup), `frames` (frames rendered) and `held`.
 | `inttrace off` / `inttrace clear` | Stop tracing (the calls traced can still be read), or empty the trace and the counts. |
 | `inttrace read [<from> [<max>]]` | The traced calls from call number `from` (default 0, or the oldest still kept) on, at most `max` (default 1024), oldest first, as hex `data` of `recsize`-byte records. With `on`, `vectors`, `captures`, `next` (the number the next call will get), `first` (the oldest kept), `start`, `count`, `lost` (calls asked for that were no longer kept), `pending` (calls waiting for their return), `interpreting` (true while any is: see below) and `gave_up` (calls given up so far). |
 | `inttrace counts` | The calls per AH for each vector traced, since `on` or `clear`: `counts`, an object of 256 numbers per vector (keyed by the vector in hex), and `next`. |
+| `iolog on [<port>\|<from>-<to>]... [reads]` | Record every port write the guest makes to the ports given, in hex (`iolog on 3c4 3d4-3d5`), replacing any log before; no ports means all 65536. With `reads`, port reads are recorded too. Reply has `reads` and `recsize`. See [I/O log](#io-log). |
+| `iolog off` / `iolog clear` | Stop logging (the records kept can still be read), or empty the log. |
+| `iolog read [<from> [<max>]]` | The records from number `from` (default 0, or the oldest still kept) on, at most `max` (default 1024), oldest first, as hex `data` of `recsize`-byte records. With `on`, `reads`, `next` (the number the next record will get), `first` (the oldest kept), `start`, `count` and `lost` (records asked for that were no longer kept). |
 | `ior <port> <width> [<count>]` | Read `count` (default 1) values of `width` bytes (1, 2 or 4) from `port` upward, as `IN` would; `values` is an array of numbers. |
 | `svgaregs` | The primary video card's own registers, read straight from the model's state (`svga_t`) with no port handler run, so without side effects (3DAh doesn't reset the attribute flip-flop, 3C9h doesn't advance the DAC): `sr`, `cr`, `gr`, `ar` as hex (256, 256, 256 and 21 bytes), `misc` (the miscellaneous output and the index/flip-flop, DAC address and state registers), `egapal` (16 bytes) and `pal` (the 256 DAC entries as RRGGBB hex). `card` is the internal name of the device that owns these registers. Fails when no SVGA card drives the primary monitor. |
 | `iow <port> <width> <value>...` | Write each value, `width` bytes, to the next port up, starting at `port`, as `OUT` would. |
@@ -121,7 +130,7 @@ startup), `frames` (frames rendered) and `held`.
 | `rdisk load <drive> <path>` / `rdisk eject <drive>` | Change removable disk media. A folder or an archive is mounted as a FAT12, FAT16 or FAT32 disk, on the drive's default medium or the smallest one it fits; `wp://` before the path write-protects it. If no medium holds everything, the largest one gets what fits, and the reply has `left_out` as for `fdd load`. |
 | `pccard <a\|b> eject` / `pccard <a\|b> card <internal name>` / `pccard <a\|b> cf <image path>` | Hot-plug a PC Card, as the PC Card status bar menu does: take the card out of socket A or B, put in a card by its internal name (`3c589d`, `te100pc16`, `compactflash`, ...), or put in a CompactFlash card with this raw image. One card for another is the old card out, the socket empty for 2 s, then the new one in. Needs a machine with PC Card slots. |
 | `mo load <drive> <path>` / `mo eject <drive>` | Change magneto-optical media. A folder or an archive is mounted as a FAT disk without a partition table, in the medium's sector size, on the drive's default medium or the smallest one it fits; MiniDiscs can't take one. `wp://` and `left_out` are as for `rdisk load`. |
-| `usb ports` | The USB ports, as `ports`: each one's `port` label (`1`, `2`... on the controllers, `1.2` on a hub), `state` (`empty`, `flash`, `device` or `off`), and for a flash drive its `image`, `wp` and `online` (the host can reach it), for any other device its `device` name. |
+| `usb ports` | The USB ports, as `ports`: each one's `port` label (`1`, `2`... on the controllers, `1.2` on a hub), `state` (`empty`, `flash`, `device` or `off`), and for a flash drive its `image`, `wp` and `online` (the host can reach it), for any other device its `device` name. Up to two hubs can be configured, each on a root port; their downstream port labels use their respective root port numbers. |
 | `usb plug <port> <path>` / `usb unplug <port>` | Plug a USB flash drive into a port, or pull it out. The path is a raw disk image, or a folder or an archive, which is built as a partitioned FAT disk of the default 256 MB or the smallest of 16 MB to 32 GB it fits; `wp://` and `left_out` are as for `rdisk load`. The drive goes in once the emulation has caught up, as when plugged from the menu: check with `usb ports`. |
 | `media put <name> <bytes>`, then the bytes | Receive a file from the client, for a client on another machine: the line is followed on the connection by exactly `<bytes>` raw bytes, saved as `automation-media/<name>` in the VM directory (created if needed), replacing a file of that name once all of it has arrived. `<name>` must stay in that folder: no `/`, `\` or `:`, and not `.` or `..`; any other name the OS refuses gets its error. Reply has `path`, to use with `fdd load` or `cd load`, and `bytes`. The machine runs on (or stays held) while the bytes arrive. If the name is bad or the file can't be written, the bytes are still read, and the reply is an error with the OS's reason; if `<bytes>` isn't a number, the connection is closed, since what follows can't be told from the next request. See [Media from a client](#media-from-a-client). |
 | `media remove <name>` | Delete a file received with `media put`. |
@@ -229,6 +238,61 @@ The fields returned are valid in state 1. A pointer's offset is the low 16
 bits of the register in real and V86 mode, and all 32 in protected mode.
 Capturing reads the guest's memory as the call starts, through the paging
 tables if paging is on, without touching any page that isn't present.
+
+## I/O log
+
+`iolog on` records every port write the guest makes to the ports given, with
+its emulated time: the order POST and a mode set program the chip in —
+wake-up, unlock, MCLK, memory test, relock, then CRTC, sequencer and DAC per
+mode. With `reads`, port reads are recorded too. The access is recorded once
+its dispatch is done, so the value read and whether any handler took it are
+known; a word or doubleword access is one record of that size, not one per
+byte, and it is recorded when any byte port it covers is in the filter (a word
+write to an index/data pair is logged when either port is). Only accesses made
+on the CPU thread are recorded: the debugger's port peek/poke in the Qt memory
+viewer calls `outb()`/`inb()` from the UI thread, and those are dropped, which
+keeps the ring single-writer (the automation commands run on the CPU thread
+too), so the log needs no lock. Memory-mapped registers — an S3 MMIO window,
+PCI BAR registers, 8514 registers written through MMIO — don't go through io.c
+and aren't recorded. Logging charges no cycles and touches no device state, so
+a run with the log on behaves the same as one with it off (see
+[Determinism notes](#determinism-notes)).
+
+The last 65536 records are kept. Read them with `iolog read`, from the `next`
+of the previous read, often enough not to lose any (the reply's `lost`). Each
+record is `recsize` (24) bytes, little-endian:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | record number, from 0 at `iolog on` or `clear` |
+| 4 | 8 | CPU cycles since `iolog on` or `clear`, from the CPU's timestamp counter |
+| 12 | 2 | port |
+| 14 | 1 | access size: 1, 2 or 4 |
+| 15 | 1 | flags: bit 0 read (0 = write), bit 1 unclaimed (no handler took the access), bit 2 in SMM |
+| 16 | 4 | value written, or read |
+| 20 | 2 | CS of the instruction that made the access |
+| 22 | 2 | low 16 bits of its EIP |
+
+About the time and EIP fields:
+
+- The times follow the CPU's timestamp counter. A hard reset zeroes that
+  counter (`timer_init()`), and the recorded times are rebased so they stay
+  monotonic across the reset, continuing from the newest record. The guest
+  can also write the counter itself (WRMSR, `timer_set_new_tsc()`): a write
+  that moves it back past the log's base rebases the log the same way, but one
+  that lands between the base and the newest record can still move a record's
+  time backwards.
+- Under the dynarec, the counter is only updated at translated-block
+  boundaries, so every write in one block shares a timestamp (and an EIP).
+- The EIP is the start of the instruction that made the access
+  (`cpu_state.oldpc`), not the next instruction. The 808x cores set it at the
+  top of the instruction loop, where the prefetch queue can already have
+  advanced the fetch pointer a few bytes past the executing instruction, and a
+  repeated (REP) instruction keeps its first iteration's value.
+
+The record numbers — a record's `seq` and the reply's `next`, `first` and
+`start` — are 32-bit and wrap at 2^32 records; a client that leaves the log on
+that long should treat them as modulo 2^32.
 
 ## Serial ports
 

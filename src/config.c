@@ -786,7 +786,7 @@ load_machine(void)
         { .old = "deskpro386_05_1988", .new = "deskpro386", .new_bios = "deskpro386_05_1988" },
         { .old = "mr495", .new = "ami495", .new_bios = "mr495" },
         { .old = "403tg_d", .new = "403tg", .new_bios = "403tg_d" },
-        { .old = "403tg_d_mr", .new = "403tg", .new_bios = "403tg_d_mr" },
+        { .old = "403tg_d_mr", .new = "403tg", .new_bios = "403tg_mr" },
         { .old = "aptiva510", .new = "pc330_6573", .new_bios = "aptiva510" },
         { .old = "ambradp60", .new = "batman", .new_bios = "ambradp60" },
         { .old = "dellxp60", .new = "batman", .new_bios = "dellxp60" },
@@ -895,7 +895,20 @@ load_machine(void)
     }
 
     cpu_f                    = NULL;
-    p                        = ini_section_get_string(cat, "cpu_family", NULL);
+    p = ini_section_get_string(cat, "cpu_family", NULL);
+    if (machines[machine].init == machine_pc9801da_init) {
+        /* Older configurations only stored the core speed. Keep the 16 MHz
+           position for both the stock CPU and the clock-doubled DRx2. */
+        const char *section = machines[machine].device->name;
+        const int   clock   = config_get_int(section, "cpu_clock", 0);
+        if (clock != 8 && clock != 16 && clock != 20) {
+            const int  old_speed = ini_section_get_int(cat, "cpu_speed", 0);
+            const int  low       = old_speed == 16000000 ||
+                                   (p && !strcmp(p, "cx486drx2") && old_speed == 32000000);
+            config_set_int(section, "cpu_clock", low ? 16 : 20);
+        }
+        config_delete_var(section, "skip_timer_checks");
+    }
     if (p) {
         /* Migrate CPU family changes. */
         if ((machines[machine].init == machine_at_deskpro386_init) && !strcmp(p, "i386dx"))
@@ -932,13 +945,23 @@ load_machine(void)
             /* if no exact match was found, use closest matching faster CPU or fastest eligible CPU. */
             cpu = MIN(i, c);
     } else {
-        /* Default, find first eligible family. */
+        /* Default, prefer a family matching the machine's base series. */
         c = 0;
-        while (!cpu_family_is_eligible(&cpu_families[c], machine)) {
-            if (cpu_families[c++].package == 0) {
-                /* End of list. */
-                fatal("Configuration: No eligible CPU families for the selected machine\n");
-                return;
+        while (cpu_families[c].package) {
+            if (cpu_family_is_base(&cpu_families[c], machine) &&
+                cpu_family_is_eligible(&cpu_families[c], machine))
+                break;
+            c++;
+        }
+        if (!cpu_families[c].package) {
+            /* No base family is usable; take the first eligible one. */
+            c = 0;
+            while (!cpu_family_is_eligible(&cpu_families[c], machine)) {
+                if (cpu_families[c++].package == 0) {
+                    /* End of list. */
+                    fatal("Configuration: No eligible CPU families for the selected machine\n");
+                    return;
+                }
             }
         }
         cpu_f = (cpu_family_t *) &cpu_families[c];
@@ -1040,6 +1063,10 @@ load_video(void)
             p = (char *) malloc((strlen("cl_gd5422_boca_isa") + 1) * sizeof(char));
             strcpy(p, "cl_gd5422_boca_isa");
             free_p = 1;
+        } else if (!strcmp(p, "radius_isa")) {
+            p = (char *) malloc((strlen("v7_vram_2_ergo") + 1) * sizeof(char));
+            strcpy(p, "v7_vram_2_ergo");
+            free_p = 1;
         }
         const device_t *gfx_dev = video_get_video_from_old_internal_name(p);
         if (gfx_dev == NULL) {
@@ -1125,6 +1152,8 @@ load_video(void)
         char key[32];
         snprintf(key, sizeof(key), "gfxcard_%d", i + 1);
         p = ini_section_get_string(cat, key, "none");
+        if (!strcmp(p, "radius_isa"))
+            p = "v7_vram_2_ergo";
         const device_t *gfx_dev = video_get_video_from_old_internal_name(p);
         if (gfx_dev == NULL)
             gfxcard[i] = config_known(video_get_video_from_internal_name(p), STRING_UNSUPPORTED_VIDEO, p);
@@ -1962,8 +1991,14 @@ load_ports(void)
 
     p             = ini_section_get_string(cat, "usb_card", "none");
     usb_card_type = usb_card_get_from_internal_name(p);
-    p             = ini_section_get_string(cat, "usb_hub", "none");
-    usb_hub_type  = usb_hub_get_from_internal_name(p);
+    for (int i = 0; i < USB_HUB_MAX; i++) {
+        if (i == 0)
+            snprintf(temp, sizeof(temp), "usb_hub");
+        else
+            snprintf(temp, sizeof(temp), "usb_hub_%d", i + 1);
+        p = ini_section_get_string(cat, temp, "none");
+        usb_hub_type[i] = usb_hub_get_from_internal_name(p);
+    }
     p             = ini_section_get_string(cat, "usb_msd", "none");
     usb_msd_type  = usb_msd_get_from_internal_name(p);
 
@@ -2505,7 +2540,8 @@ load_hard_disks(void)
                 break;
         }
         p                   = ini_section_get_string(cat, temp, tmp2);
-        hdd[c].speed_preset = hdd_preset_get_from_internal_name(p);
+        /* Migrate the old name of the Toshiba MK2101MAN from v6.0. */
+        hdd[c].speed_preset = hdd_preset_get_from_internal_name(!strcmp(p, "HDD2616") ? "MK2101MAN" : p);
 
         /* Audio Profile */
         sprintf(temp, "hdd_%02i_audio", c + 1);
@@ -2812,7 +2848,7 @@ load_floppy_and_cdrom_drives(void)
         cdrom[c].bus_type = hdd_string_to_bus(s, 1);
 
         sprintf(temp, "cdrom_%02i_speed", c + 1);
-        cdrom[c].speed = ini_section_get_int(cat, temp, 8);
+        int cdrom_speed = ini_section_get_int(cat, temp, 8);
 
         sprintf(temp, "cdrom_%02i_dvd_speed", c + 1);
         cdrom[c].dvd_speed = ini_section_get_int(cat, temp, 2);
@@ -2833,7 +2869,12 @@ load_floppy_and_cdrom_drives(void)
                                        cdrom[c].bus_type == CDROM_BUS_HITACHI ? "hitachi_1503s" :
                                        cdrom[c].bus_type == CDROM_BUS_MKE ? "cr563" : "86cd");
         /* TODO: Configuration migration, remove when no longer needed. */
-        int cdrom_type = cdrom_get_from_internal_name(!strcmp(p, "goldstar") ? "goldstar_r560b" : p);
+        if (!strcmp(p, "goldstar"))
+            p = "goldstar_r560b";
+        else if (!strcmp(p, "toshiba_6720b"))
+            p = "toshiba_6702b";
+        int cdrom_type = cdrom_get_from_config(p, &cdrom_speed);
+        cdrom[c].speed = cdrom_speed;
         if (cdrom_type == -1) {
             cdrom_type = cdrom_get_from_name(p);
             if (cdrom_type == -1)
@@ -4609,7 +4650,9 @@ save_machine(void)
     ini_section_set_string(cat, "machine", p);
 
     ini_section_set_string(cat, "cpu_family", cpu_f->internal_name);
-    ini_section_set_uint(cat, "cpu_speed", cpu_f->cpus[cpu].rspeed);
+    ini_section_set_uint(cat, "cpu_speed", cpu_follows_board(machine)
+                                             ? cpu_board_speed(machine, &cpu_f->cpus[cpu])
+                                             : cpu_f->cpus[cpu].rspeed);
     ini_section_set_double(cat, "cpu_multi", cpu_f->cpus[cpu].multi);
     const pentium_step_t *step = pentium_step_for(cpu_f, &cpu_f->cpus[cpu], cpu_stepping);
     if (step)
@@ -5235,10 +5278,16 @@ save_ports(void)
     else
         ini_section_set_string(cat, "usb_card", usb_card_get_internal_name(usb_card_type));
 
-    if (usb_hub_type == 0)
-        ini_section_delete_var(cat, "usb_hub");
-    else
-        ini_section_set_string(cat, "usb_hub", usb_hub_get_internal_name(usb_hub_type));
+    for (int i = 0; i < USB_HUB_MAX; i++) {
+        if (i == 0)
+            snprintf(temp, sizeof(temp), "usb_hub");
+        else
+            snprintf(temp, sizeof(temp), "usb_hub_%d", i + 1);
+        if (usb_hub_type[i] == 0)
+            ini_section_delete_var(cat, temp);
+        else
+            ini_section_set_string(cat, temp, usb_hub_get_internal_name(usb_hub_type[i]));
+    }
 
     if (usb_msd_type == 0)
         ini_section_delete_var(cat, "usb_msd");

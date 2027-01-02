@@ -120,4 +120,69 @@ x87_add_rc(double a, double b, int rc)
     return s;
 }
 
+/* Round double x to IEEE 754 single precision (24-bit significand) in x87
+   rounding mode rc, returned as a double. Matches (double) (float) x when
+   rc is round to nearest or x a NaN, and clamps finite overflows to
+   +/-FLT_MAX or +/-inf according to rc. */
+static inline double
+x87_round_s_rc(double x, int rc)
+{
+    uint64_t u;
+    int      neg;
+    int      exp;
+    int      away;
+
+    if ((rc == X87_RC_NEAREST) || isnan(x))
+        return (double) (float) x;
+
+    memcpy(&u, &x, sizeof(u));
+    if (rc == X87_RC_CHOP) {
+        /* The short way (Quake's divides): x cut to 24 bits is the result
+           if it is a single, as then no other lies between the two. */
+        double         cut;
+        const uint64_t c = u & ~UINT64_C(0x1fffffff);
+
+        memcpy(&cut, &c, sizeof(cut));
+        if ((double) (float) cut == cut)
+            return cut;
+    }
+    if (isinf(x) || (x == 0.0))
+        return x;
+
+    neg  = (int) (u >> 63);
+    exp  = (int) ((u >> 52) & 0x7ff) - 1023;
+    away = (rc == X87_RC_DOWN) ? neg : ((rc == X87_RC_UP) ? !neg : 0);
+
+    if (exp > 127)
+        return copysign(away ? INFINITY : (double) FLT_MAX, x);
+
+    if (exp >= -126) {
+        uint64_t frac = u & UINT64_C(0x1fffffff);
+
+        u &= ~UINT64_C(0x1fffffff);
+        if (away && frac) {
+            u += UINT64_C(0x20000000);
+            if (((u >> 52) & 0x7ff) > (1023 + 127))
+                return copysign(INFINITY, x);
+        }
+        memcpy(&x, &u, sizeof(x));
+        return x;
+    }
+
+    if (exp < -149)
+        return copysign(away ? 0x1p-149 : 0.0, x);
+
+    {
+        int      shift = (-126 - exp) + 29;
+        uint64_t mask  = (UINT64_C(1) << shift) - 1;
+        uint64_t frac  = u & mask;
+
+        u &= ~mask;
+        if (away && frac)
+            u += UINT64_C(1) << shift;
+        memcpy(&x, &u, sizeof(x));
+        return x;
+    }
+}
+
 #endif /* EMU_X87_ADD_RC_H */

@@ -63,6 +63,7 @@ static int test_dma_read(void *priv, uint8_t *val) {
     *val = dma_from_host[dma_read_pos++];
     return 0;
 }
+double scsi_bus_get_speed(uint8_t bus) { (void) bus; return 10000000.0; }
 static void test_bus_timer(void *priv, double period) { (void) priv; (void) period; }
 
 static void fake_command(scsi_common_t *sc, const uint8_t *cdb) {
@@ -539,7 +540,6 @@ static void test_hard_reset_preservation(void) {
         saved[i - 1] = wd.regs[i];
     }
     wr(WD33C93B_SOURCE_ID, 0xf5);
-    saved[WD33C93B_SOURCE_ID - 1] = 0x05;
     wr(WD33C93B_QUEUE_TAG, 0xa7);
     wd.regs[WD33C93B_COMMAND] = 0x95;
     wd.regs[WD33C93B_DATA] = 0x5a;

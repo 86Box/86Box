@@ -14,6 +14,7 @@
  *          board control / jumper readback registers at indirect 30h / 33h.
  */
 #include <inttypes.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -23,6 +24,7 @@
 #include <86box/86box.h>
 #include <86box/device.h>
 #include <86box/io.h>
+#include <86box/pc98_dma.h>
 #include <86box/mem.h>
 #include <86box/pc98_log.h>
 #include <86box/plat_unused.h>
@@ -69,6 +71,11 @@ pc98_55_log(const char *fmt, ...)
 #define PC98_55_IRQ_ENABLE      0x04
 #define PC98_55_BUS_RESET       0x02
 #define PC98_55_ROM_BANK        0x40
+
+/* Data moves in bursts of this length, and the first one takes at least the start
+   time, in which the host sets the board up. */
+#define PC98_55_BURST_US 50.0
+#define PC98_55_START_US 10.0
 
 typedef struct pc98_55_t {
     wd33c93_t  wd;
@@ -156,13 +163,38 @@ pc98_55_dma_write(void *priv, uint8_t val)
     return 0;
 }
 
+/* The bus engine reports the target's delay in scsibus.period, which the pacing
+   below picks up when the data phase starts. */
 static void
-pc98_55_bus_timer(void *priv, double period)
+pc98_55_bus_timer(UNUSED(void *priv), UNUSED(double period))
 {
-    pc98_55_t *dev = (pc98_55_t *) priv;
+}
 
-    if ((period > 0.0) && (dev->wd.state == WD_STATE_TRANSFER) && !timer_is_enabled(&dev->timer))
-        timer_on_auto(&dev->timer, 10.0);
+/* Time per byte in microseconds: the slower of the SCSI bus and the DMA channel. */
+static double
+pc98_55_byte_us(const pc98_55_t *dev)
+{
+    const double bus_us = 1000000.0 / scsi_bus_get_speed(dev->wd.bus);
+
+    return fmax(bus_us, pc98_dma_byte_us(dev->dma_channel));
+}
+
+static int
+pc98_55_transferring(const pc98_55_t *dev)
+{
+    return (dev->wd.state == WD_STATE_TRANSFER) && (dev->wd.tx_mode != WD_TX_PIO) && dev->board_dma_status;
+}
+
+/* Start the timer for a new or resumed transfer. */
+static void
+pc98_55_kick(pc98_55_t *dev)
+{
+    if (!pc98_55_transferring(dev) || (dev->wd.pace_started && timer_is_enabled(&dev->timer)))
+        return;
+
+    dev->wd.pace_byte_us = pc98_55_byte_us(dev);
+    timer_stop(&dev->timer);
+    timer_on_auto(&dev->timer, wd33c93_pace_start(&dev->wd));
 }
 
 static void
@@ -170,10 +202,13 @@ pc98_55_timer_cb(void *priv)
 {
     pc98_55_t *dev = (pc98_55_t *) priv;
 
-    wd33c93_service_dma(&dev->wd);
+    if (pc98_55_transferring(dev)) {
+        wd33c93_pace_grant(&dev->wd);
+        wd33c93_service_dma(&dev->wd);
+    }
 
-    if (dev->wd.state == WD_STATE_TRANSFER)
-        timer_on_auto(&dev->timer, 10.0);
+    if (pc98_55_transferring(dev))
+        timer_on_auto(&dev->timer, wd33c93_pace_next(&dev->wd));
     else
         timer_stop(&dev->timer);
 }
@@ -316,18 +351,14 @@ pc98_55_out(uint16_t port, uint8_t value, void *priv)
             if (dev->board_addr < WD_REG_COUNT) {
                 wd33c93_port_write(&dev->wd, 1, value);
                 dev->board_addr = dev->wd.addr;
-                if ((dev->wd.state == WD_STATE_TRANSFER) && dev->board_dma_status &&
-                    !timer_is_enabled(&dev->timer))
-                    timer_on_auto(&dev->timer, 10.0);
+                pc98_55_kick(dev);
             }
             break;
 
         case 4:
             if (value == 0x01) {
                 dev->board_dma_status = 1;
-                wd33c93_service_dma(&dev->wd);
-                if ((dev->wd.state == WD_STATE_TRANSFER) && !timer_is_enabled(&dev->timer))
-                    timer_on_auto(&dev->timer, 10.0);
+                pc98_55_kick(dev);
             } else if (value == 0x02) {
                 dev->board_dma_status = 0;
                 timer_stop(&dev->timer);
@@ -405,7 +436,7 @@ pc98_55_init(const device_t *info)
     dev->da37 = (info->local == PC98_DA37);
     if (dev->da37) {
         base           = 0x0cc0;
-        dev->irq       = 5;
+        dev->irq       = 9; /* INT3, the PC-98 fixed disk interrupt */
         dev->source_id = 7;
         dev->rom_addr  = 0xdc000;
         bios_low       = PC98_DA37_ROM_LOW;
@@ -486,6 +517,8 @@ pc98_55_init(const device_t *info)
     dev->wd.scsibus.bus_device = bus;
     dev->wd.scsibus.priv       = dev;
     dev->wd.scsibus.timer      = pc98_55_bus_timer;
+
+    wd33c93_pace_init(&dev->wd, 0.2, PC98_55_BURST_US, PC98_55_START_US);
 
     timer_add(&dev->timer, pc98_55_timer_cb, dev, 0);
     pc98_55_reset(dev);

@@ -353,8 +353,9 @@ enum chip_flags {
 #define RTL8139_PCI_REVID_8139      0x10
 #define RTL8139_PCI_REVID_8139CPLUS 0x20
 
-/* Return 0x10 - the RTL8139C+ datasheet and Windows 2000 driver both confirm this. */
-#define RTL8139_PCI_REVID           RTL8139_PCI_REVID_8139
+/* The C+ is revision 20h: Realtek's INF lists REV_10 and REV_20 apart, Linux's
+   8139cp wants 20h or more, and ArcaOS's driver does not load with 10h. */
+#define RTL8139_PCI_REVID           RTL8139_PCI_REVID_8139CPLUS
 
 #pragma pack(push, 1)
 typedef struct RTL8139TallyCounters {
@@ -3450,7 +3451,7 @@ nic_init(const device_t *info)
     params.default_content = s->eeprom_data;
     params.filename        = filename;
     snprintf(filename, sizeof(filename), "nmc93cxx_eeprom_%s_%d.nvr", info->internal_name, s->inst);
-    s->eeprom = device_add_inst_params(&nmc93cxx_device, s->inst, &params);
+    s->eeprom = device_add_inst_params(&nmc93cxx_device, s->inst + 4, &params);
 
     s->nic = network_attach(s, (uint8_t *) &s->phys[MAC0], rtl8139_do_receive, rtl8139_set_link_status);
     s->nic->byte_period = NET_PERIOD_100M;

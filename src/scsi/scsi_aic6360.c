@@ -969,14 +969,16 @@ aic6360_close(void *priv)
 void *
 aic6360_sb16_scsi_init(uint8_t bus, uint16_t base, uint8_t irq)
 {
-    if (bus == 0xff)
+    /* This function has no boot ROM and its board jumpers offer only these
+       two addresses and IRQs 9-12.  A disabled or invalid selection must not
+       allocate a handler on port 0 or a spurious interrupt line. */
+    if ((bus == 0xff) || ((base != 0x140) && (base != 0x340)) || (irq < 9) || (irq > 12))
         return NULL;
-    uint8_t jumper_irq = (irq == 2) ? 9 : ((irq >= 9) ? irq : 9);
-    aic6360_t *dev = aic6360_chip_init(bus, 7 | ((jumper_irq - 9) << 3), 0x14, NULL, NULL);
+    aic6360_t *dev = aic6360_chip_init(bus, 7 | ((irq - 9) << 3), 0x14, NULL, NULL);
     dev->onboard   = 0; /* PORTA/PORTB are not general-purpose I/O here. */
     dev->base      = base;
     dev->dma       = 0;
-    dev->irq       = (irq == 2) ? 9 : irq;
+    dev->irq       = irq;
     io_sethandler(dev->base, 0x20, aic6360_read, aic6360_readw, aic6360_readl,
                   aic6360_write, aic6360_writew, aic6360_writel, dev);
     /* The embedded SCSI function is not in the standalone SCSI-card table;

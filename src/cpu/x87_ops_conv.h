@@ -1,6 +1,10 @@
 #define BIAS80 16383
 #define BIAS64 1023
 
+#if defined(__loongarch_lp64)
+extern int loong64_has_lbt_x86;
+#endif
+
 typedef struct {
     int16_t begin;
     union {
@@ -25,6 +29,31 @@ x87_from80(x87_conv_t *test)
     uint64_t       rb;
     uint64_t       half;
     int            sh;
+
+#if defined(__loongarch_lp64)
+    /* LBT fcvt.d.ld matches x87_from80() bit-for-bit whenever the explicit
+       integer bit J is set (normals, double-denormal RNE underflow, overflow
+       to Inf, Inf, NaN, pseudo-denormal) or e80 == 0 (signed zero, extended
+       denormal). Rare J == 0 unnormals / pseudo-zeros / pseudo-Infs /
+       pseudo-NaNs fall through to the C normalization loop below. */
+    if (loong64_has_lbt_x86 &&
+        ((mant & 0x8000000000000000ULL) || (e80 == 0))) {
+        const uint64_t  hi = (uint64_t) (uint16_t) test->begin;
+        register double f_out __asm__("$f0");
+        double          res;
+
+        __asm__ volatile(
+            "movgr2fr.d $f0, %1\n\t"
+            "movgr2fr.d $f1, %2\n\t"
+            ".word 0x01150400" /* fcvt.d.ld $f0, $f0, $f1 (fj=lo64, fk=hi16) */
+            : "=f"(f_out)
+            : "r"(mant), "r"(hi)
+            : "$f1");
+        res          = f_out;
+        test->eind.d = res;
+        return res;
+    }
+#endif
 
     if (e80 == 0x7fff) {
         if ((mant & 0x7fffffffffffffffULL) == 0)
@@ -89,6 +118,28 @@ x87_to80(double d, x87_conv_t *test)
     uint64_t sign;
     int      e;
     uint64_t mant;
+
+#if defined(__loongarch_lp64)
+    /* LBT fcvt.ld.d / fcvt.ud.d match x87_to80() bit-for-bit for all doubles
+       (normals, denormals, +/-0, +/-Inf, and SNaN->QNaN quietening). */
+    if (loong64_has_lbt_x86) {
+        register double f_in __asm__("$f0") = d;
+        uint64_t        lo;
+        uint64_t        hi;
+
+        __asm__ volatile(
+            ".word 0x0114e001\n\t" /* fcvt.ld.d $f1, $f0 */
+            ".word 0x0114e402\n\t" /* fcvt.ud.d $f2, $f0 */
+            "movfr2gr.d %0, $f1\n\t"
+            "movfr2gr.d %1, $f2"
+            : "=r"(lo), "=r"(hi)
+            : "f"(f_in)
+            : "$f1", "$f2");
+        test->begin   = (int16_t) hi;
+        test->eind.ll = lo;
+        return;
+    }
+#endif
 
     test->eind.d = d;
     sign         = test->eind.ll >> 63;

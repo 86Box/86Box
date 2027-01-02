@@ -175,7 +175,9 @@ MachineSelector::updateSpeeds(int preferred)
         Models::Batch rows(speed->model());
         for (int i = 0; selected->cpus[i].cpu_type; ++i) {
             if (cpu_is_eligible(selected, i, id)) {
-                auto    cpuName  = QString::fromUtf8(selected->cpus[i].name);
+                auto cpuName = cpu_follows_board(id)
+                                   ? QString::number(cpu_board_speed(id, &selected->cpus[i]) / 1000000)
+                                   : QString::fromUtf8(selected->cpus[i].name);
                 uint8_t cpuFlags = selected->cpus[i].cpu_flags;
 
                 if (cpuFlags & CPU_UNDERCLOCK)

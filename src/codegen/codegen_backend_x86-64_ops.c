@@ -27,6 +27,10 @@
 #    define RM_OP_SHR 0x28
 #    define RM_OP_SAR 0x38
 
+#    define RM_OP_NEG  0x18
+#    define RM_OP_DIV  0x30
+#    define RM_OP_IDIV 0x38
+
 /*Move to a new code chunk now if size bytes might not fit in this one, so
   code emitted next, up to size bytes, stays in one chunk.*/
 void
@@ -140,6 +144,7 @@ host_x86_ADD32_ABS_IMM(codeblock_t *block, void *p, uint32_t imm_data)
     int     imm_len = is_imm8(imm_data) ? 1 : 4;
     uint8_t op      = (imm_len == 1) ? 0x83 : 0x81;
 
+    codegen_link_store(block, p, 4);
     if (imm_len == 1)
         imm_data &= 0xff;
     if (offset >= -128 && offset <= 127)
@@ -222,10 +227,16 @@ host_x86_AND32_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
 {
     emit_rr(block, 0, 0, 0, 1, 0x21, src_reg, dst_reg); /*AND dst_reg, src_reg*/
 }
+void
+host_x86_AND64_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0, 1, 0, 1, 0x21, src_reg, dst_reg); /*AND dst_reg, src_reg (64-bit)*/
+}
 
 void
 host_x86_CALL(codeblock_t *block, void *p)
 {
+    codegen_link_call(block, p, codegen_allocator_contains_host_ptr(p));
     call(block, (uintptr_t) p);
 }
 
@@ -272,6 +283,8 @@ host_x86_CMP64_REG_REG(codeblock_t *block, int src_reg_a, int src_reg_b)
 void
 host_x86_JMP(codeblock_t *block, void *p)
 {
+    if (!codegen_allocator_contains_host_ptr(p))
+        codegen_link_call(block, p, 0);
     jmp(block, (uintptr_t) p);
 }
 
@@ -326,6 +339,13 @@ host_x86_JZ_short(codeblock_t *block)
     return &block_write_data[block_pos - 1];
 }
 
+uint8_t *
+host_x86_JMP_short(codeblock_t *block)
+{
+    codegen_alloc_bytes(block, 2);
+    codegen_addbyte2(block, 0xeb, 0); /*JMP*/
+    return &block_write_data[block_pos - 1];
+}
 uint32_t *
 host_x86_JMP_long(codeblock_t *block)
 {
@@ -387,6 +407,14 @@ host_x86_JNZ_long(codeblock_t *block)
 {
     codegen_alloc_bytes(block, 6);
     codegen_addbyte2(block, 0x0f, 0x85); /*JNZ*/
+    codegen_addlong(block, 0);
+    return (uint32_t *) &block_write_data[block_pos - 4];
+}
+uint32_t *
+host_x86_JP_long(codeblock_t *block)
+{
+    codegen_alloc_bytes(block, 6);
+    codegen_addbyte2(block, 0x0f, 0x8a); /*JP*/
     codegen_addlong(block, 0);
     return (uint32_t *) &block_write_data[block_pos - 4];
 }
@@ -476,6 +504,7 @@ host_x86_MOV8_ABS_IMM(codeblock_t *block, void *p, uint32_t imm_data)
 {
     int64_t offset = rbp_offset(p);
 
+    codegen_link_store(block, p, 1);
     if (offset >= -128 && offset <= 127)
         emit_mem(block, 0, 0, 0, 1, 0xc6, 0, REG_RBP, NO_INDEX, 0, offset, DISP_8, 1, imm_data); /*MOVB offset[RBP], imm_data*/
     else if (fits_disp32(offset))
@@ -491,6 +520,7 @@ host_x86_MOV16_ABS_IMM(codeblock_t *block, void *p, uint16_t imm_data)
 {
     int64_t offset = rbp_offset(p);
 
+    codegen_link_store(block, p, 2);
     if (offset >= -128 && offset <= 127)
         emit_mem(block, 0x66, 0, 0, 1, 0xc7, 0, REG_RBP, NO_INDEX, 0, offset, DISP_8, 2, imm_data); /*MOV offset[RBP], imm_data*/
     else if (fits_disp32(offset))
@@ -506,6 +536,7 @@ host_x86_MOV32_ABS_IMM(codeblock_t *block, void *p, uint32_t imm_data)
 {
     int64_t offset = rbp_offset(p);
 
+    codegen_link_store(block, p, 4);
     if (offset >= -128 && offset <= 127)
         emit_mem(block, 0, 0, 0, 1, 0xc7, 0, REG_RBP, NO_INDEX, 0, offset, DISP_8, 4, imm_data); /*MOV offset[RBP], imm_data*/
     else if (fits_disp32(offset))
@@ -522,6 +553,7 @@ host_x86_MOV8_ABS_REG(codeblock_t *block, void *p, int src_reg)
 {
     int64_t offset = rbp_offset(p);
 
+    codegen_link_store(block, p, 1);
     if (offset >= -128 && offset <= 127)
         emit_mem(block, 0, 0, 1, 1, 0x88, src_reg, REG_RBP, NO_INDEX, 0, offset, DISP_8, 0, 0); /*MOVB offset[RBP], src_reg*/
     else if (fits_disp32(offset))
@@ -537,6 +569,7 @@ host_x86_MOV16_ABS_REG(codeblock_t *block, void *p, int src_reg)
 {
     int64_t offset = rbp_offset(p);
 
+    codegen_link_store(block, p, 2);
     if (offset >= -128 && offset <= 127)
         emit_mem(block, 0x66, 0, 0, 1, 0x89, src_reg, REG_RBP, NO_INDEX, 0, offset, DISP_8, 0, 0); /*MOV offset[RBP], src_reg*/
     else if (fits_disp32(offset))
@@ -552,6 +585,7 @@ host_x86_MOV32_ABS_REG(codeblock_t *block, void *p, int src_reg)
 {
     int64_t offset = rbp_offset(p);
 
+    codegen_link_store(block, p, 4);
     if (offset >= -128 && offset <= 127)
         emit_mem(block, 0, 0, 0, 1, 0x89, src_reg, REG_RBP, NO_INDEX, 0, offset, DISP_8, 0, 0); /*MOV offset[RBP], src_reg*/
     else if (fits_disp32(offset))
@@ -567,6 +601,7 @@ host_x86_MOV64_ABS_REG(codeblock_t *block, void *p, int src_reg)
 {
     int64_t offset = rbp_offset(p);
 
+    codegen_link_store(block, p, 8);
     if (offset >= -128 && offset <= 127)
         emit_mem(block, 0, 1, 0, 1, 0x89, src_reg, REG_RBP, NO_INDEX, 0, offset, DISP_8, 0, 0); /*MOV offset[RBP], src_reg*/
     else if (fits_disp32(offset))
@@ -668,10 +703,10 @@ host_x86_MOV64_REG_ABS(codeblock_t *block, int dst_reg, void *p)
 }
 
 void
-host_x86_MOV8_REG_ABS_REG_REG_SHIFT(codeblock_t *block, int dst_reg, uint32_t addr, int base_reg, int index_reg, int shift)
+host_x86_MOVZX_REG_ABS_REG_REG_SHIFT_32_8(codeblock_t *block, int dst_reg, uint32_t addr, int base_reg, int index_reg, int shift)
 {
-    /*MOV dst_reg, addr[base_reg + idx_reg << shift]*/
-    emit_mem(block, 0, 0, 1, 1, 0x8a, dst_reg, base_reg, index_reg, shift, addr, (addr < 0x80 || addr >= 0xffffff80) ? DISP_8 : DISP_32, 0, 0);
+    /*MOVZX dst_reg, B[addr + base_reg + idx_reg << shift]*/
+    emit_mem(block, 0, 0, 0, 2, 0x0fb6, dst_reg, base_reg, index_reg, shift, addr, (addr < 0x80 || addr >= 0xffffff80) ? DISP_8 : DISP_32, 0, 0);
 }
 
 void
@@ -914,6 +949,47 @@ host_x86_IMUL64_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
     emit_rr(block, 0, 1, 0, 2, 0x0faf, dst_reg, src_reg); /*IMUL dst_reg, src_reg (64-bit)*/
 }
 void
+host_x86_DIV32_REG(codeblock_t *block, int src_reg)
+{
+    emit_ext(block, 0, 0, 0, 1, 0xf7, RM_OP_DIV, src_reg, 0, 0); /*DIV src_reg: EDX:EAX*/
+}
+void
+host_x86_IDIV32_REG(codeblock_t *block, int src_reg)
+{
+    emit_ext(block, 0, 0, 0, 1, 0xf7, RM_OP_IDIV, src_reg, 0, 0); /*IDIV src_reg: EDX:EAX*/
+}
+void
+host_x86_CDQ(codeblock_t *block)
+{
+    codegen_alloc_bytes(block, 1);
+    codegen_addbyte(block, 0x99); /*CDQ*/
+}
+void
+host_x86_NEG64_REG(codeblock_t *block, int dst_reg)
+{
+    emit_ext(block, 0, 1, 0, 1, 0xf7, RM_OP_NEG, dst_reg, 0, 0); /*NEG dst_reg (64-bit)*/
+}
+void
+host_x86_ADD64_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0, 1, 0, 1, 0x01, src_reg, dst_reg); /*ADD dst_reg, src_reg (64-bit)*/
+}
+void
+host_x86_OR64_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0, 1, 0, 1, 0x09, src_reg, dst_reg); /*OR dst_reg, src_reg (64-bit)*/
+}
+void
+host_x86_CMOVcc32_REG_REG(codeblock_t *block, int cc, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0, 0, 0, 2, 0x0f40 | (cc & 0xf), dst_reg, src_reg); /*CMOVcc dst_reg, src_reg*/
+}
+void
+host_x86_CMOVcc64_REG_REG(codeblock_t *block, int cc, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0, 1, 0, 2, 0x0f40 | (cc & 0xf), dst_reg, src_reg); /*CMOVcc dst_reg, src_reg (64-bit)*/
+}
+void
 host_x86_MOVSXD_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
 {
     emit_rr(block, 0, 1, 0, 1, 0x63, dst_reg, src_reg); /*MOVSXD dst_reg, src_reg*/
@@ -942,6 +1018,11 @@ void
 host_x86_CMOVNZ32_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
 {
     emit_rr(block, 0, 0, 0, 2, 0x0f45, dst_reg, src_reg); /*CMOVNZ dst_reg, src_reg*/
+}
+void
+host_x86_CMOVZ32_REG_REG(codeblock_t *block, int dst_reg, int src_reg)
+{
+    emit_rr(block, 0, 0, 0, 2, 0x0f44, dst_reg, src_reg); /*CMOVZ dst_reg, src_reg*/
 }
 void
 host_x86_BSWAP32_REG(codeblock_t *block, int reg)
@@ -1299,6 +1380,7 @@ host_x86_SUB32_ABS_REG(codeblock_t *block, void *p, int src_reg)
 {
     int64_t offset = rbp_offset(p);
 
+    codegen_link_store(block, p, 4);
     if (offset >= -128 && offset <= 127)
         emit_mem(block, 0, 0, 0, 1, 0x29, src_reg, REG_RBP, NO_INDEX, 0, offset, DISP_8, 0, 0); /*SUB offset[RBP], src_reg*/
     else if (fits_disp32(offset))

@@ -74,7 +74,8 @@ ssg_engine::ssg_engine(ymfm_interface &intf) :
 	m_envelope_state(0),
 	m_noise_count(0),
 	m_noise_state(1),
-	m_override(nullptr)
+	m_override(nullptr),
+	m_amplitudes(nullptr)
 {
 }
 
@@ -225,7 +226,7 @@ void ssg_engine::output(output_data &output)
 		}
 
 		// convert to amplitude
-		output.data[chan] = s_amplitudes[volume];
+		output.data[chan] = (m_amplitudes ? m_amplitudes : s_amplitudes)[volume]; // 86Box: or the board's table
 	}
 }
 

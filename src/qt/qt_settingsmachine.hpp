@@ -48,6 +48,7 @@ private slots:
 
 private:
     void updateProcessorOptions();
+    void updateDebugRegisterControl();
     void updateFpuOptions();
     void updateGuestYearLabel();
     void updateTimeControlsEnabled();

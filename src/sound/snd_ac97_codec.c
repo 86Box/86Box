@@ -736,6 +736,8 @@ ac97_codec_reset_ex(ac97_codec_t *dev, uint8_t flags)
         dev->gpi = dev->gpo = 0;
 #ifdef USE_SOFTMODEM
         if (dev->softmodem) {
+            dev->line_gpi = 0;
+            timer_disable(&dev->ring_timer);
             softmodem_reset((modem_softmodem_t *) dev->softmodem);
             softmodem_set_rate((modem_softmodem_t *) dev->softmodem, dev->regs[0x40 >> 1]);
         }
@@ -826,14 +828,59 @@ void
 ac97_codec_setgpi(void *priv, uint16_t gpi)
 {
     ac97_codec_t *dev = (ac97_codec_t *) priv;
+    uint16_t      changed;
 
     ac97_codec_log("AC97 Codec %d: setgpi(%04X)\n", dev->codec_id, gpi);
 
     /* Set status bits for sticky inputs. */
     gpi &= ac97_codecs[dev->model].gpi_mask;
-    dev->regs[0x54 >> 1] |= (dev->gpi ^ gpi) & dev->regs[0x4c >> 1] & dev->regs[0x50 >> 1]; /* set on (transition & input & sticky) */
+    changed = dev->gpi ^ gpi;
+    dev->regs[0x54 >> 1] |= changed & dev->regs[0x4c >> 1] & dev->regs[0x50 >> 1]; /* set on (transition & input & sticky) */
     dev->gpi = gpi;
+
+    /* Let the controller raise its GPI interrupt. */
+    if (changed && dev->gpi_change)
+        dev->gpi_change(dev->gpi_change_priv, changed);
 }
+
+#ifdef USE_SOFTMODEM
+#    define SI3036_GPI_RI   0x0002 /* line 1 ring indicator */
+#    define SI3036_RDT_POS  0x0001 /* register 5Eh ring detectors, one for each polarity */
+#    define SI3036_RDT_NEG  0x0002
+#    define SI3036_RING_HZ  20
+
+/* Follow the ring signal: RI is high on its positive half cycles. Drivers want to
+   see both polarities in turn, so a steady ring indicator is no ring to them. */
+static void
+ac97_codec_ring_poll(void *priv)
+{
+    ac97_codec_t *dev      = (ac97_codec_t *) priv;
+    int           positive = !(dev->gpi & SI3036_GPI_RI);
+
+    timer_advance_u64(&dev->ring_timer, (1000000ULL / (SI3036_RING_HZ * 2)) * TIMER_USEC);
+
+    dev->regs[0x5e >> 1] = (dev->regs[0x5e >> 1] & ~(SI3036_RDT_POS | SI3036_RDT_NEG)) | (positive ? SI3036_RDT_POS : SI3036_RDT_NEG);
+    ac97_codec_setgpi(dev, positive ? dev->line_gpi : (dev->line_gpi & ~SI3036_GPI_RI));
+}
+
+static void
+ac97_codec_line_gpi(void *priv, uint16_t gpi)
+{
+    ac97_codec_t *dev     = (ac97_codec_t *) priv;
+    uint16_t      changed = dev->line_gpi ^ gpi;
+
+    dev->line_gpi = gpi;
+    if (!(gpi & SI3036_GPI_RI)) {
+        timer_disable(&dev->ring_timer);
+        dev->regs[0x5e >> 1] &= ~(SI3036_RDT_POS | SI3036_RDT_NEG);
+        ac97_codec_setgpi(dev, gpi);
+    } else if (changed & SI3036_GPI_RI) {
+        timer_set_delay_u64(&dev->ring_timer, 0);
+    } else {
+        ac97_codec_setgpi(dev, (gpi & ~SI3036_GPI_RI) | (dev->gpi & SI3036_GPI_RI));
+    }
+}
+#endif
 
 void
 ac97_codec_setgpo(void *priv, uint16_t gpo)
@@ -870,6 +917,11 @@ ac97_codec_modem_sample(ac97_codec_t *dev, int16_t tx_sample, int16_t *rx_sample
         uint8_t  tx_level = (aout >> 12) & 3;
         *aout_tx          = (tx_level == 3) ? 0 : (tx_sample >> tx_level);
         *aout_rx          = (rx_level == 3) ? 0 : (*rx_sample >> rx_level);
+
+        /* The ring signal drives the received data to full scale, which
+           is what PCTel drivers look at instead of the ring indicator. */
+        if (dev->line_gpi & SI3036_GPI_RI)
+            *rx_sample = (dev->regs[0x5e >> 1] & SI3036_RDT_POS) ? 32767 : -32768;
     } else {
         *rx_sample = *aout_tx = *aout_rx = 0;
     }
@@ -928,7 +980,8 @@ ac97_codec_init(const device_t *info)
     if (info->local == AC97_CODEC_SI3036) {
         /* Drivers insist on the silicon revision they were made for. */
         dev->vendor_id = (dev->vendor_id & ~0xff) | (device_get_config_int("codec_revision") & 0xff);
-        dev->softmodem = softmodem_init(ac97_codec_setgpi, dev);
+        timer_add(&dev->ring_timer, ac97_codec_ring_poll, dev, 0);
+        dev->softmodem = softmodem_init(ac97_codec_line_gpi, dev);
     }
 #endif
 
@@ -974,6 +1027,7 @@ ac97_codec_close(void *priv)
     if (dev->softmodem) {
         softmodem_close((modem_softmodem_t *) dev->softmodem);
         dev->softmodem = NULL;
+        timer_disable(&dev->ring_timer);
     }
 #endif
 

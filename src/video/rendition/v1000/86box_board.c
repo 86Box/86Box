@@ -821,6 +821,9 @@ verite_vga_in(uint16_t port, void *priv)
             return v->vga_trap_control;
         return 0xff;
     }
+    /* 3C7h reads the VGA's DAC state, not the Bt485's address register. */
+    if (port == 0x3c7)
+        return v->vga.svga.dac_status;
     if (port >= 0x3c6 && port <= 0x3c9)
         return bt48x_ramdac_in(port, 0, 0, v->ramdac, &v->vga.svga);
     return vga_in(port, &v->vga);

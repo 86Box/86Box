@@ -574,6 +574,7 @@ et4000w32p_recalctimings(svga_t *svga)
 
     et4000->adjust_cursor = 0;
     et4000->adjust_cursor_x = 0;
+    svga->hoverride = 0;
 
     svga->clock = (cpuclock * (double) (1ULL << 32)) / svga->getclock(clk_sel, svga->clock_gen);
     if (svga->seqregs[7] & 0x01)
@@ -631,6 +632,8 @@ et4000w32p_recalctimings(svga_t *svga)
                 case 24:
                     svga->hdisp /= 3;
                     svga->dots_per_clock /= 3;
+                    /* A character clock is not a whole number of pixels, so the width can't be worked out from the blanking. */
+                    svga->hoverride = 1;
                     if (et4000->rev <= ET4000W32P_REVC) {
                         if (et4000->rev != ET4000W32P_REVB)
                             et4000->adjust_cursor = 2;
@@ -2612,6 +2615,9 @@ et4000w32p_hwcursor_draw(svga_t *svga, int displine)
 
     offset = svga->hwcursor_latch.xoff;
 
+    if (svga->interlace && svga->hwcursor_oddeven)
+        svga->hwcursor_latch.addr += pitch;
+
     if ((et4000->rev == ET4000W32) && (pitch == 32)) {
         switch (svga->bpp) {
             case 8:
@@ -2674,6 +2680,9 @@ et4000w32p_hwcursor_draw(svga_t *svga, int displine)
     }
 
     svga->hwcursor_latch.addr += pitch;
+
+    if (svga->interlace && !svga->hwcursor_oddeven)
+        svga->hwcursor_latch.addr += pitch;
 }
 
 static void
@@ -2917,9 +2926,11 @@ et4000w32p_init(const device_t *info)
             rom_init(&et4000->bios_rom, BIOS_ROM_PATH_W32P_REVB_STB, 0xc0000, 0x8000, 0x7fff, 0,
                      MEM_MAPPING_EXTERNAL);
 
+            /* The STG1702 makes no clocks, and the BIOS never programs one: it only selects them, with
+               the miscellaneous output register, CR34 bit 1 and CR31 bit 6, as on the ICS2494A-304. */
             et4000->svga.ramdac    = device_add(&stg1702_ramdac_device);
-            et4000->svga.clock_gen = et4000->svga.ramdac;
-            et4000->svga.getclock  = stg_getclock;
+            et4000->svga.clock_gen = device_add(&ics2494an_304_device);
+            et4000->svga.getclock  = ics2494_getclock;
             break;
 
         case VIDEOMAGIC_ETW32PVS:
@@ -2974,7 +2985,7 @@ et4000w32p_init(const device_t *info)
             et4000->svga.ramdac    = device_add(&stg1702_ramdac_device);
             et4000->svga.clock_gen = device_add(&icd2061_device);
             et4000->svga.getclock  = icd2061_getclock;
-            icd2061_set_clocks(et4000->svga.ramdac, 14318184.0f, 25175000.0f, 28322000.0f, 28322000.0f);
+            icd2061_set_clocks(et4000->svga.clock_gen, 14318184.0f, 25175000.0f, 28322000.0f, 28322000.0f);
             svga_recalctimings(&et4000->svga);
             break;
 

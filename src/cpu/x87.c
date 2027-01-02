@@ -6,6 +6,18 @@
 #define fplog 0
 #include <math.h>
 #include <float.h>
+#if defined(__loongarch_lp64)
+#    include <stdlib.h>
+#    if defined(__linux__)
+#        include <sys/auxv.h>
+#        ifndef HWCAP_LOONGARCH_LASX
+#            define HWCAP_LOONGARCH_LASX (1UL << 5)
+#        endif
+#        ifndef HWCAP_LOONGARCH_LBT_X86
+#            define HWCAP_LOONGARCH_LBT_X86 (1UL << 10)
+#        endif
+#    endif
+#endif
 #define HAVE_STDARG_H
 #include <86box/86box.h>
 #include "cpu.h"
@@ -22,6 +34,39 @@
 #include "softfloat3e/fpu_trans.h"
 #include "softfloat3e/specialize.h"
 #include <86box/plat_unused.h>
+
+#if defined(__loongarch_lp64)
+/* Runtime-detected LoongArch64 host extensions (probed via AT_HWCAP so we
+   only execute LASX/LBT when the kernel has enabled EUEN and saves/restores
+   state across context switches and signals). Defined here so non-dynarec
+   builds (x87_ops_conv.h in interpreter, gdbstub, automation) also link. */
+int loong64_has_lasx    = 0;
+int loong64_has_lbt_x86 = 0;
+
+static int
+loong64_env_disabled(const char *name)
+{
+    const char *v = getenv(name);
+
+    return (v != NULL) && (v[0] == '0') && (v[1] == '\0');
+}
+
+__attribute__((constructor)) void
+loong64_probe_hwcaps(void)
+{
+    loong64_has_lasx    = 0;
+    loong64_has_lbt_x86 = 0;
+
+#    if defined(__linux__)
+    const unsigned long hwcap = getauxval(AT_HWCAP);
+
+    if ((hwcap & HWCAP_LOONGARCH_LASX) && !loong64_env_disabled("EMU86BOX_LOONG64_LASX"))
+        loong64_has_lasx = 1;
+    if ((hwcap & HWCAP_LOONGARCH_LBT_X86) && !loong64_env_disabled("EMU86BOX_LOONG64_LBT"))
+        loong64_has_lbt_x86 = 1;
+#    endif
+}
+#endif
 
 /* Bit 7 masks interrupts on the 8087 and is reserved on later coprocessors.
    Intel 8087 Numerics Supplement, Fig. S-7; 80C187 datasheet, Fig. 5. */
@@ -310,6 +355,14 @@ FPU_write_eflags_fpu_compare(int float_relation)
     }
 }
 
+uint32_t sf_jit_guard;
+
+void
+sf_jit_guard_update(void)
+{
+    sf_jit_guard = (fpu_state.swd & FPU_SW_Summary) | fpu_ignne | (cr0 & 0xc);
+}
+
 static uint16_t
 FPU_exception_record(uint16_t exceptions, int store)
 {
@@ -330,6 +383,7 @@ FPU_exception_record(uint16_t exceptions, int store)
     /* Set summary bits if exception isn't masked */
     if (unmasked) {
         fpu_state.swd |= (FPU_SW_Summary | FPU_SW_Backward);
+        sf_jit_guard = 1;
     }
 
     if (exceptions & FPU_EX_Invalid) {
@@ -396,7 +450,7 @@ FPU_exception_record(uint16_t exceptions, int store)
    exceptions masked, or only precision unmasked) raises it once the write
    is done (FPU_store_done): a faulting write leaves the status as it was. */
 uint16_t
-FPU_exception(UNUSED(uint32_t fetchdat), uint16_t exceptions, int store)
+FPU_exception_raise(UNUSED(uint32_t fetchdat), uint16_t exceptions, int store)
 {
     const int was_es = fpu_state.swd & FPU_SW_Summary;
     uint16_t  raised = (exceptions & FPU_SW_Exceptions_Mask) & ~fpu_state.cwd & FPU_CW_Exceptions_Mask;
@@ -576,7 +630,7 @@ x87_dumpregs(void)
 #endif
 
 /* The common divide of x87_legacy_divide without the software arithmetic:
-   two operands well inside the double range, round to nearest. The host
+   two operands well inside the double range. The host
    quotient q is rounded once to 53 bits, and r = num - q * den is exact, so
    x - q = r / den places the true quotient x against the grid of each
    precision. An exact quotient is exact at every precision (its odd part is
@@ -585,7 +639,10 @@ x87_dumpregs(void)
    q only when the 64-bit value lands on a 53-bit midpoint; at 24 bits, only
    when q is a 24-bit midpoint. Those, near-ties and a power-of-two q (whose
    lower neighbours are closer) go to the software divide: 0 is returned.
-   C1 is the round-up of the rounding at the control word's precision.*/
+   C1 is the round-up of the rounding at the control word's precision.
+   With a directed RC q and the sign of r give x chopped to 53 bits, and
+   that the result: the 64-bit rounding and the one to the register's 53
+   bits go the same way, so the two are one.*/
 static int
 x87_divide_fast(double num, double den, double *res, unsigned *flags)
 {
@@ -595,10 +652,11 @@ x87_divide_fast(double num, double den, double *res, unsigned *flags)
     union { double d; uint64_t u; } a = { .d = num }, b = { .d = den }, q, ulp;
     const unsigned ea = (unsigned) (a.u >> 52) & 0x7ff;
     const unsigned eb = (unsigned) (b.u >> 52) & 0x7ff;
+    const int      rc = (cpu_state.npxc >> 10) & 3;
     double r;
     int    up;
 
-    if ((cpu_state.npxc & 0xc00) || (ea < 553) || (ea > 1493) || (eb < 553) || (eb > 1493))
+    if ((ea < 553) || (ea > 1493) || (eb < 553) || (eb > 1493))
         return 0;
     if (cpu_has_fdiv_bug && x87_p5_divisor(b.u >> 42))
         return 0;
@@ -626,6 +684,21 @@ x87_divide_fast(double num, double den, double *res, unsigned *flags)
 #    endif
     /* |x| > |q|: x - q has the quotient's sign */
     up = (r != 0.0) && (signbit(r) != signbit(num));
+
+    if (rc != X87_ROUNDING_NEAREST) {
+        const uint64_t below = (cpu_state.npxc & 0x300) ? 0 : 0x1fffffff;
+        int            inexact;
+
+        q.u -= up; /* x chopped to 53 bits */
+        inexact = (r != 0.0) || (q.u & below);
+        q.u &= ~below;
+        up = inexact && (rc == (signbit(q.d) ? X87_ROUNDING_DOWN : X87_ROUNDING_UP));
+        if (up)
+            q.u += below + 1;
+        *res   = q.d;
+        *flags = inexact ? (FPU_SW_Precision | (up ? FPU_SW_C1 : 0)) : 0;
+        return 1;
+    }
 
     switch (cpu_state.npxc & 0x300) {
         case 0x000: /* 24 bits */
@@ -740,7 +813,7 @@ x87_legacy_pending(void)
     }
     if (!fpu_ignne) {
         cpu_state.pc = cpu_state.oldpc;
-        x87_ferr_assert();
+        x87_ferr_wait();
         return 1;
     }
     return 0;

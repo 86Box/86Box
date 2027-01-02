@@ -12,51 +12,51 @@ void voodoo_codegen_close(voodoo_t *voodoo);
 
 void voodoo_lod_table_init(void);
 
-#define DEPTH_TEST(comp_depth)                    \
-    do {                                          \
-        switch (depth_op) {                       \
-            case DEPTHOP_NEVER:                   \
-                voodoo->fbiZFuncFail++;           \
-                goto skip_pixel;                  \
-            case DEPTHOP_LESSTHAN:                \
-                if (!(comp_depth < old_depth)) {  \
-                    voodoo->fbiZFuncFail++;       \
-                    goto skip_pixel;              \
-                }                                 \
-                break;                            \
-            case DEPTHOP_EQUAL:                   \
-                if (!(comp_depth == old_depth)) { \
-                    voodoo->fbiZFuncFail++;       \
-                    goto skip_pixel;              \
-                }                                 \
-                break;                            \
-            case DEPTHOP_LESSTHANEQUAL:           \
-                if (!(comp_depth <= old_depth)) { \
-                    voodoo->fbiZFuncFail++;       \
-                    goto skip_pixel;              \
-                }                                 \
-                break;                            \
-            case DEPTHOP_GREATERTHAN:             \
-                if (!(comp_depth > old_depth)) {  \
-                    voodoo->fbiZFuncFail++;       \
-                    goto skip_pixel;              \
-                }                                 \
-                break;                            \
-            case DEPTHOP_NOTEQUAL:                \
-                if (!(comp_depth != old_depth)) { \
-                    voodoo->fbiZFuncFail++;       \
-                    goto skip_pixel;              \
-                }                                 \
-                break;                            \
-            case DEPTHOP_GREATERTHANEQUAL:        \
-                if (!(comp_depth >= old_depth)) { \
-                    voodoo->fbiZFuncFail++;       \
-                    goto skip_pixel;              \
-                }                                 \
-                break;                            \
-            case DEPTHOP_ALWAYS:                  \
-                break;                            \
-        }                                         \
+#define DEPTH_TEST(comp_depth)                      \
+    do {                                            \
+        switch (depth_op) {                         \
+            case DEPTHOP_NEVER:                     \
+                voodoo->fbiZFuncFail++;             \
+                goto skip_pixel;                    \
+            case DEPTHOP_LESSTHAN:                  \
+                if (!((comp_depth) < old_depth)) {  \
+                    voodoo->fbiZFuncFail++;         \
+                    goto skip_pixel;                \
+                }                                   \
+                break;                              \
+            case DEPTHOP_EQUAL:                     \
+                if (!((comp_depth) == old_depth)) { \
+                    voodoo->fbiZFuncFail++;         \
+                    goto skip_pixel;                \
+                }                                   \
+                break;                              \
+            case DEPTHOP_LESSTHANEQUAL:             \
+                if (!((comp_depth) <= old_depth)) { \
+                    voodoo->fbiZFuncFail++;         \
+                    goto skip_pixel;                \
+                }                                   \
+                break;                              \
+            case DEPTHOP_GREATERTHAN:               \
+                if (!((comp_depth) > old_depth)) {  \
+                    voodoo->fbiZFuncFail++;         \
+                    goto skip_pixel;                \
+                }                                   \
+                break;                              \
+            case DEPTHOP_NOTEQUAL:                  \
+                if (!((comp_depth) != old_depth)) { \
+                    voodoo->fbiZFuncFail++;         \
+                    goto skip_pixel;                \
+                }                                   \
+                break;                              \
+            case DEPTHOP_GREATERTHANEQUAL:          \
+                if (!((comp_depth) >= old_depth)) { \
+                    voodoo->fbiZFuncFail++;         \
+                    goto skip_pixel;                \
+                }                                   \
+                break;                              \
+            case DEPTHOP_ALWAYS:                    \
+                break;                              \
+        }                                           \
     } while (0)
 
 #define APPLY_FOG(src_r, src_g, src_b, z, ia, w)                                               \
@@ -96,7 +96,13 @@ void voodoo_lod_table_init(void);
                     fog_a = CLAMP(ia >> 12);                                                   \
                     break;                                                                     \
                 case FOG_W:                                                                    \
-                    fog_a = CLAMP((w >> 32) & 0xff);                                           \
+                    fog_a = w >> 32;                                                           \
+                    /* without parameter clamping only -1 and 256 clamp, the rest wraps */     \
+                    if ((params->fbzColorPath & FBZCP_PARAM_CLAMP)                             \
+                        || (fog_a == -1) || (fog_a == 256))                                    \
+                        fog_a = CLAMP(fog_a);                                                  \
+                    else                                                                       \
+                        fog_a &= 0xff;                                                         \
                     break;                                                                     \
             }                                                                                  \
             fog_a++;                                                                           \
@@ -291,6 +297,18 @@ voodoo_wake_render_thread(voodoo_t *voodoo)
         thread_set_event(voodoo->wake_render_thread[2]); /*Wake up render thread if moving from idle*/
         thread_set_event(voodoo->wake_render_thread[3]); /*Wake up render thread if moving from idle*/
     }
+}
+
+/* Triangles that wait count too: a render thread marks itself busy only once
+   it has woken up. */
+static __inline int
+voodoo_render_busy(const voodoo_t *voodoo)
+{
+    for (int i = 0; i < voodoo->render_threads; i++) {
+        if (!PARAM_EMPTY(i) || RENDER_VOODOO_BUSY(voodoo, i))
+            return 1;
+    }
+    return 0;
 }
 
 static __inline void

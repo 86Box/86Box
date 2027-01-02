@@ -41,6 +41,10 @@ enum {
     NEGOTIATION_200_80
 };
 
+/* The self-test after a reset command, in device polls of 100 us: 300 ms, the
+   short end of what real mice take between the FAh and the AAh. */
+#define BAT_POLLS      3000
+
 #define MODE_MASK              1
 
 #define FLAG_3BTN         0x1000  /* Standard three-button mouse */
@@ -90,14 +94,15 @@ ps2_report_coordinates(atkbc_dev_t *dev, int main)
     uint8_t buff[3] = { 0x08, 0x00, 0x00 };
     int delta_x;
     int delta_y;
-    int overflow_x;
-    int overflow_y;
     int b = mouse_get_buttons_ex();
     int delta_z;
     int delta_w;
 
-    mouse_subtract_coords(&delta_x, &delta_y, &overflow_x, &overflow_y,
-                          -256, 255, 1, 0);
+    /* The overflow bits (7 and 6 of the first byte) say that the counters lost
+       movement. Here nothing is lost: what a report can't carry goes out with
+       the next ones, so they stay clear. Windows 2000 drops all of a movement
+       bigger than one report when they are set. */
+    mouse_subtract_coords(&delta_x, &delta_y, NULL, NULL, -256, 255, 1, 0);
 
     if (dev->flags & FLAG_5BTN)
         mouse_subtract_z(&delta_z, -32, 31, 1);
@@ -105,8 +110,7 @@ ps2_report_coordinates(atkbc_dev_t *dev, int main)
         mouse_subtract_z(&delta_z, -8, 7, 1);
     mouse_subtract_w(&delta_w, -1, 1, 0);
 
-    buff[0] |= (overflow_y << 7) | (overflow_x << 6) |
-              ((delta_y & 0x0100) >> 3) | ((delta_x & 0x0100) >> 4) |
+    buff[0] |= ((delta_y & 0x0100) >> 3) | ((delta_x & 0x0100) >> 4) |
               (b & ((dev->flags & (FLAG_3BTN | FLAG_INTMODE)) ? 0x07 : 0x03));
     buff[1] = (delta_x & 0x00ff);
     buff[2] = (delta_y & 0x00ff);
@@ -402,7 +406,7 @@ ps2_poll(void *priv)
     atkbc_dev_t *dev = (atkbc_dev_t *) priv;
     int packet_size = (dev->flags & FLAG_INTMODE) ? 4 : 3;
 
-    int cond = (mouse_capture || mouse_automation || (video_fullscreen && !fullscreen_ui_visible)) && mouse_scan &&
+    int cond = !kbc_at_dev_in_reset(dev) && (mouse_capture || mouse_automation || (video_fullscreen && !fullscreen_ui_visible)) && mouse_scan &&
                 ((dev->mode & MODE_MASK) == MODE_STREAM) && mouse_state_changed() &&
                 (kbc_at_dev_queue_pos(dev, 1) < (FIFO_SIZE - packet_size));
 
@@ -447,6 +451,7 @@ mouse_ps2_init(const device_t *info)
 
     dev->process_cmd = ps2_write;
     dev->execute_bat = ps2_bat;
+    dev->bat_polls   = BAT_POLLS;
 
     dev->scan        = &mouse_scan;
     dev->stream_while_waiting = 1;

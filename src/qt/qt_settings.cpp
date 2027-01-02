@@ -24,7 +24,6 @@
 #include "qt_defs.hpp"
 #include "qt_settings.hpp"
 #include "qt_expansion_controls.hpp"
-#include <QTabWidget>
 #include <QTreeView>
 #include "qt_mainwindow.hpp"
 #include "ui_qt_mainwindow.h"
@@ -1178,6 +1177,7 @@ void
 Settings::save(int soft)
 {
     ensureAllPages();
+    sound->listMidiDevices();
 
     machine->save(soft);
     display->save(soft);
@@ -1213,6 +1213,7 @@ Settings::accept()
     ensureAllPages();
     if (expansion && !expansion->validateSlots())
         return;
+    sound->listMidiDevices();
     /* A controller that cannot have the IDE channels it needs (two cards
        that can only use the legacy ports, say) will not work: ask. */
     ide_owner_t    owners[IDE_BUS_MAX];

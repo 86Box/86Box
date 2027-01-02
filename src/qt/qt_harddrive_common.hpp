@@ -12,6 +12,8 @@ class QString;
 class QIcon;
 class QAbstractItemModel;
 class QComboBox;
+class QWidget;
+struct hdd_image_info_t;
 class SettingsBusTracking;
 class SettingsCompleter;
 struct ide_conflict_t;
@@ -25,6 +27,7 @@ constexpr int IdeMaxHeads = 255;
 constexpr int IdeMaxSectors = 255;
 QString                     imageFilter();
 QString                     capacityText(uint32_t cylinders, uint32_t heads, uint32_t sectors, uint32_t sectorBytes);
+bool                        prepareSasiImage(QWidget *parent, QString &path, hdd_image_info_t &info);
 void                        populateBuses(QAbstractItemModel *model);
 void                        populateCDROMBuses(QAbstractItemModel *model);
 void                        populateRemovableBuses(QAbstractItemModel *model);
@@ -45,6 +48,14 @@ QString                     lptBridgeName(int bridge);
 bool                        lptPortEnabled(int port);
 void                        populateSpeeds(QAbstractItemModel *model, SettingsCompleter *sc, int bus, int channel = -1);
 const char                 *scsiBusOwnerInternalName(int channel);
+/**
+ * @brief The bus for a PC-98 image with 256-byte sectors.
+ *
+ * @param bus The bus selected now. It is kept if it is SCSI and the machine
+ *            has a NEC SCSI card, or if the machine has neither that nor a
+ *            SASI controller; some onboard IDE takes these images too.
+ */
+int                         pc98Bus256(int bus);
 QString                     BusChannelName(uint8_t bus, uint8_t channel);
 /**
  * @brief Names a bus and channel without the channel's owner.

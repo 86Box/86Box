@@ -119,12 +119,13 @@ board's own.
 ## Limits
 
 * With the built-in sound on, the real Xe10 takes A460h over from a fitted
-  PC-9801-86 board and makes the board's OPNA read FFh. The A460h part is
-  modelled: the -86 board asks `pc98_pcm_internal_claims_port()` and leaves
-  A460h reads to this device while the decoder is on with its ID slot there,
-  so A460h reads 73h. How the real board keeps the -86 board off the bus is
-  not known, so A460h writes still reach the -86 board, and its OPNA still
-  answers.
+  PC-9801-86 board and the board's OPNA reads FFh at 188h–18Eh. This is
+  modelled as the board's own OPNA mask: the POST's 73h write to A460h also
+  reaches the board, and bit 1 cuts its OPNA ports off until software clears
+  it. Bit 1 was not captured on its own with 188h read back, so that the bit
+  is the cause is inferred from the capture, the undocumented I/O list
+  (`io_sound.txt`) and period software. The chip's timers and interrupt are
+  assumed to run on while it is cut off; its output was measured to.
 * 0B00h/0B02h, the board configuration index/data pair whose index 5Ch bit 7
   the POST writes unless INT5 is chosen, is plain storage on the motherboard:
   that bit has no modelled effect, and nothing in the firmware reads it back.
@@ -133,20 +134,6 @@ board's own.
 * The codec's audio paths are 86Box's generic CS4231. No PC-98 driver has
   been run against it yet; playback and capture through the Windows 95 or
   DOS drivers are unverified.
-
-## Verification
-
-* After a cold start of each machine with factory settings, the registers
-  read as in the table above.
-* Programming the CS4231 timer (I20/I21 = 0020h, I10 bit 1, I16 bit 6) sets
-  the status INT bit (0F46h = CDh) and raises slave PIC IR4, IRQ 12 = INT5,
-  the line the POST selected.
-* The machines' POST, SETUP (HELP at power-on) and disk boots are unchanged
-  with the device fitted.
-* The standalone PC-98 sound tests (`tests/sound/pc98`) build this device
-  with the CS4231 calls stubbed and check the decoder's enable bit, moving the
-  ID slot, the interrupt and DMA routing, and a PC-9801-86 board's A460h with
-  the decoder on (FFh, so the bus reads 73h) and off (the board's own 4xh ID).
 
 ## References
 

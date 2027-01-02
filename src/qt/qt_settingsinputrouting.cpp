@@ -2527,18 +2527,18 @@ SettingsInputRouting::editProperties(int id)
         auto *analog = new QGroupBox(tr("Analog signal shared by video outputs"), &dialog);
         auto *signalForm = new QFormLayout(analog);
         standard = new QComboBox(analog);
-        const QStringList standards {
+        const QString standards[] = {
             QStringLiteral("NTSC-M"), QStringLiteral("PAL-B"), QStringLiteral("NTSC-M-JP"),
             QStringLiteral("NTSC-KR"), QStringLiteral("PAL-G"), QStringLiteral("PAL-H"),
             QStringLiteral("PAL-I"), QStringLiteral("PAL-D"), QStringLiteral("PAL-M"),
             QStringLiteral("PAL-N"), QStringLiteral("PAL-Nc"), QStringLiteral("PAL-60"),
             QStringLiteral("SECAM-B"), QStringLiteral("SECAM-G"), QStringLiteral("SECAM-H"),
             QStringLiteral("SECAM-D"), QStringLiteral("SECAM-K"), QStringLiteral("SECAM-L"),
-            QStringLiteral("SECAM-Lc")
+            QStringLiteral("SECAM-Lc"), QStringLiteral("PAL-D/K")
         };
-        for (int i = 0; i < standards.size(); ++i)
+        static_assert(std::size(standards) == VIDEO_INPUT_STANDARD_COUNT);
+        for (int i = 0; i < VIDEO_INPUT_STANDARD_COUNT; ++i)
             standard->addItem(standards[i], i);
-        static_assert(VIDEO_INPUT_STANDARD_COUNT == 19);
         standard->setCurrentIndex(standard->findData(signalStandard));
         signalForm->addRow(tr("Signal standard"), standard);
 

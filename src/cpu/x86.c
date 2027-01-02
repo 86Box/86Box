@@ -248,6 +248,13 @@ extern void lapic_index_board_reset(uint8_t index);
    resets "without altering the FPU state"). */
 static int reset_init;
 
+/* An INIT that came in SMM and waits for RSM (softresetx86_from), with its
+   sources */
+static int init_latched;
+static int init_latched_src;
+/* A fault or a hardware interrupt has let INIT in (x86_smm_event) */
+static int init_enabled;
+
 /* Common reset function. */
 #ifdef USE_DYNAREC
 /* 1 soft, 2 hard: a reset raised inside a recompiled block, done once the
@@ -553,7 +560,7 @@ reset_common(int hard, int src)
         for (uint8_t i = 0; i < 4; i++)
             dr[i] = 0x00000000;
         dr[6] = is586 ? 0xffff0ff0 : 0xffff1ff0;
-        dr[7] = 0x00000400;
+        dr[7] = cpu_dr7_value(0);
     }
     /* The Pentium's RESET and INIT columns alike: CR2 and CR3 0, DR0-3 0,
        DR6 FFFF0FF0h, DR7 400h (Vol. 3, Table 16-1). */
@@ -633,7 +640,7 @@ reset_common(int hard, int src)
 #ifdef USE_DYNAREC
     /* The data segments come out of reset with a 64K limit: not flat, so
        the recompiler keeps their limit checks */
-    cpu_cur_status |= CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTFLATES | CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDESS;
+    cpu_cur_status |= CPU_STATUS_NOTFLATDS | CPU_STATUS_NOTFLATSS | CPU_STATUS_NOTFLATES | CPU_STATUS_NOTWIDEDS | CPU_STATUS_NOTWIDESS | CPU_STATUS_NOTWIDE0DS | CPU_STATUS_NOTWIDE0SS;
 #endif
 #ifdef USE_DYNAREC
     if (hard)
@@ -644,7 +651,9 @@ reset_common(int hard, int src)
     if (!hard)
         flushmmucache();
     x86_was_reset = 1;
-    cpu_alt_reset = 0;
+    /* Port 92h's own reset leaves its bit 0 set (port_92_pulse). */
+    if (hard || !(src & SOFT_RESET_PORT92))
+        cpu_alt_reset = 0;
 
     /* INIT keeps the model-specific registers (Pentium Vol. 1, 3.3): the
        vendor reset, which clears every MSR, is RESET's. */
@@ -659,6 +668,7 @@ reset_common(int hard, int src)
     lapic_index_board_reset(0);
 
     in_smm = smi_latched = 0;
+    init_latched = init_latched_src = init_enabled = 0;
     /* Out of any HLT: the block end must not step past the reset vector's
        first byte (386_dynarec.c). */
     cpu_halted = 0;
@@ -672,7 +682,8 @@ reset_common(int hard, int src)
         if (is486)
             smbase = is_am486dxl ? 0x00060000 : 0x00030000;
         ppi_reset();
-    }
+    } else if (src & SOFT_RESET_SMBASE)
+        smbase = 0x00030000;
     in_sys = 0;
 
     shadowbios = shadowbios_write = 0;
@@ -738,7 +749,38 @@ softresetx86_from(int src)
     if (soft_reset_mask)
         return;
 
+    /* The Pentium ignores INIT while in SMM and serves it after RSM
+       (Pentium Processor Family Developer's Manual, 1997, errata 14 and
+       49). In a shutdown there is no RSM to wait for, and INIT ends it. */
+    if (in_smm && !init_enabled && cpu_is_p5() && !(src & SOFT_RESET_SHUTDOWN)) {
+        init_latched = 1;
+        init_latched_src |= src;
+        return;
+    }
+
     reset_common(0, src);
+}
+
+/* A fault or a hardware interrupt was taken in SMM: until RSM INIT is not held
+   back any more, nor is one that waits (erratum 14). A software interrupt does
+   not do this, as INT3 showed on a Pentium MMX. */
+void
+x86_smm_event(void)
+{
+    init_enabled = 1;
+    if (init_latched) {
+        cpu_state.abrt = 0; /* a fault of the delivery does not outlast the reset */
+        reset_common(0, init_latched_src);
+    }
+}
+
+/* RSM has left SMM: serve an INIT that waited. An SMI goes before it. */
+void
+x86_init_after_rsm(void)
+{
+    init_enabled = 0;
+    if (init_latched && !in_smm && !smi_line)
+        reset_common(0, init_latched_src);
 }
 
 void

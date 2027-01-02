@@ -8,7 +8,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 include(../../test_ipo.cmake)
 add_executable(pc98_mouse_tests ../pc98_mouse_test.c
+    ../../../src/device/pc98_ppi.c ../../../src/device/pc98_rtc.c
     ../../../src/device/mouse_logibus.c ../../../src/ppi.c
+    ../../../src/device/lpt_pc98.c
     ../../../src/device/serial_i8251.c ../../../src/device/serial_host.c
     ../../../src/device/serial_backend.c
     ../../../src/device/lpt.c ../../../src/utils/fifo.c)

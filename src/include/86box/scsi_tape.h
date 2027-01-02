@@ -214,6 +214,7 @@ typedef struct tape_t {
     int                eot;            /* End-of-tape reached. */
     int                bot;            /* Beginning-of-tape. */
     int                filemark_pending; /* A filemark was just encountered. */
+    uint8_t            check_after_data; /* Finish the data phase with CHECK CONDITION. */
     uint8_t            active_partition; /* Selected logical partition. */
     uint8_t            aux_filemark;     /* Filemark follows auxiliary data. */
     uint8_t            aux_filemark_seen; /* Current position is past that mark. */

@@ -35,11 +35,10 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <stdint.h>
 #include "internals.h"
+#include "primitives.h"
+#include "s_extF80_normal.h"
 #include "specialize.h"
 #include "softfloat.h"
-
-extern extFloat80_t softfloat_addMagsExtF80(uint16_t, uint64_t, uint16_t, uint64_t, bool, struct softfloat_status_t *);
-extern extFloat80_t softfloat_subMagsExtF80(uint16_t, uint64_t, uint16_t, uint64_t, bool, struct softfloat_status_t *);
 
 extFloat80_t extF80_add(extFloat80_t a, extFloat80_t b, struct softfloat_status_t *status)
 {
@@ -49,6 +48,11 @@ extFloat80_t extF80_add(extFloat80_t a, extFloat80_t b, struct softfloat_status_
     uint16_t uiB64;
     uint64_t uiB0;
     bool signB;
+    struct softfloat_extF80_unrounded z;
+
+    /* Two normal operands: rounded inline when the result is in range */
+    if (extF80_isNormalPair(a, b) && softfloat_addSubNormalExtF80(a, b, false, &z))
+        return softfloat_roundPackToExtF80_inline(z.sign, z.exp, z.sig, z.sigExtra, status);
 
     // handle unsupported extended double-precision floating encodings
     if (extF80_isUnsupported(a) || extF80_isUnsupported(b)) {
@@ -81,6 +85,11 @@ extFloat80_t extF80_sub(extFloat80_t a, extFloat80_t b, struct softfloat_status_
     uint16_t uiB64;
     uint64_t uiB0;
     bool signB;
+    struct softfloat_extF80_unrounded z;
+
+    /* Two normal operands: rounded inline when the result is in range */
+    if (extF80_isNormalPair(a, b) && softfloat_addSubNormalExtF80(a, b, true, &z))
+        return softfloat_roundPackToExtF80_inline(z.sign, z.exp, z.sig, z.sigExtra, status);
 
     // handle unsupported extended double-precision floating encodings
     if (extF80_isUnsupported(a) || extF80_isUnsupported(b)) {

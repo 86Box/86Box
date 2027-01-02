@@ -341,6 +341,7 @@ VMManagerDetails::updateConfig(VMManagerSystem *passed_sysconfig)
     // Video
     videoSection->clear();
     videoSection->addSection("Video", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Video), VMManager::Display::Name::Video);
+    videoSection->addSection("Video capture", passed_sysconfig->getDisplayValue(VMManager::Display::Name::VideoCapture), VMManager::Display::Name::VideoCapture);
     if (!passed_sysconfig->getDisplayValue(VMManager::Display::Name::Voodoo).isEmpty()) {
         videoSection->addSection("Voodoo", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Voodoo), VMManager::Display::Name::Voodoo);
     }
@@ -355,6 +356,7 @@ VMManagerDetails::updateConfig(VMManagerSystem *passed_sysconfig)
     storageSection->addSection("Tape drives", passed_sysconfig->getDisplayValue(VMManager::Display::Name::Tape), VMManager::Display::Name::Tape);
     storageSection->addSection("SCSI", passed_sysconfig->getDisplayValue(VMManager::Display::Name::SCSIController), VMManager::Display::Name::SCSIController);
     storageSection->addSection("Controllers", passed_sysconfig->getDisplayValue(VMManager::Display::Name::StorageController), VMManager::Display::Name::StorageController);
+    storageSection->addSection("MD DATA", passed_sysconfig->getDisplayValue(VMManager::Display::Name::MD), VMManager::Display::Name::MD);
 
     // Audio
     audioSection->clear();
@@ -382,6 +384,7 @@ VMManagerDetails::updateConfig(VMManagerSystem *passed_sysconfig)
     otherSection->addSection("ISA RTC", passed_sysconfig->getDisplayValue(VMManager::Display::Name::IsaRtc), VMManager::Display::Name::IsaRtc);
     otherSection->addSection("ISA RAM", passed_sysconfig->getDisplayValue(VMManager::Display::Name::IsaMem), VMManager::Display::Name::IsaMem);
     otherSection->addSection("ISA ROM", passed_sysconfig->getDisplayValue(VMManager::Display::Name::IsaRom), VMManager::Display::Name::IsaRom);
+    otherSection->addSection("PCMCIA", passed_sysconfig->getDisplayValue(VMManager::Display::Name::PCMCIA), VMManager::Display::Name::PCMCIA);
 
     videoSection->setSections();
     storageSection->setSections();

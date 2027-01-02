@@ -635,8 +635,10 @@ athena_vga_in(uint16_t addr, athena_t *athena)
         addr ^= 0x60;
 
     switch (addr) {
-        case 0x3c6:
         case 0x3c7:
+            /* The VGA's DAC state, not the RAMDAC's address register. */
+            return svga->dac_status;
+        case 0x3c6:
         case 0x3c8:
         case 0x3c9:
             return athena_ramdac_in(athena, addr, 0, 0);
@@ -742,6 +744,27 @@ athena_recalctimings(svga_t *svga)
 
     if (athena->config & CFG_VGAEN) {
         /* VGA mode, with the VC-004 auxiliary extensions. */
+        if (!athena->is_e11 && (svga->seqregs[1] & 8) && (clk_sel >= 2)) {
+            /* The Matrox VBIOS programs the TVP3026 PLL to 2x the standard VGA
+               pixel clock (50.11 / 57.27 MHz) and sets SR1 bit 3 to divide it
+               back down. Both cancel in hardware; undo the horizontal doubling
+               svga_recalctimings() applied for SR1 bit 3 while leaving the 2x
+               timing divisor to cancel the 2x PLL clock. */
+            svga->hdisp >>= 1;
+            svga->hdisp_old >>= 1;
+            svga->dots_per_clock >>= 1;
+            if (!(svga->gdcreg[6] & 1) && !(svga->attrregs[0x10] & 1))
+                svga->monitor->mon_overscan_x >>= 1;
+            if (svga->render == svga_render_text_40)
+                svga->render = svga_render_text_80;
+            else if (svga->render == svga_render_4bpp_lowres)
+                svga->render = svga_render_4bpp_highres;
+            else if (svga->render == svga_render_2bpp_lowres)
+                svga->render = svga_render_2bpp_highres;
+            else if (svga->render == svga_render_8bpp_lowres)
+                svga->render = svga->lowres ? svga_render_8bpp_lowres : svga_render_8bpp_highres;
+        }
+
         if (athena->aux[0x0a] & 0x10)
             svga->memaddr_latch |= (athena->aux[0x0a] & 3) << 16;
 

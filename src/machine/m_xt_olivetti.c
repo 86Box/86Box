@@ -118,6 +118,15 @@ enum MM58274_ADDR {
 
 static struct tm intclk;
 
+/* Keyboard IDs, as the keyboard answers command 05h. The BIOS checks bit 0:
+   set, it reads the keys through the Deluxe keyboard's columns of its table,
+   whose legends follow Olivetti's own layout (Shift+2 is ", : and * share the
+   key right of ;, @ and ` the key right of P); clear, through the IBM PC
+   columns, which match the 83-key keyboard and US scan codes. */
+#define M24_KBD_ID_DELUXE 0x01
+#define M24_KBD_ID_83     0x02
+#define M24_KBD_ID_M240   0x10
+
 typedef struct m24_kbd_t {
     /* Keyboard stuff. */
     int     wantirq;
@@ -133,6 +142,7 @@ typedef struct m24_kbd_t {
 
     /* Mouse stuff. */
     int mouse_input_mode;
+    int buttons;
     int b;
 
     pc_timer_t send_delay_timer;
@@ -152,6 +162,7 @@ static int     key_queue_end   = 0;
 video_timings_t timing_m19_vid = { VIDEO_ISA, 8, 16, 32, 8, 16, 32 };
 
 const device_t m19_vid_device;
+const device_t m24_kbd_device;
 
 #ifdef ENABLE_XT_OLIVETTI_LOG
 int xt_olivetti_do_log = ENABLE_XT_OLIVETTI_LOG;
@@ -739,14 +750,19 @@ m24_kbd_reset(void *priv)
     m24_kbd->scan[6]                      = 0x50;
 }
 
+static uint8_t
+m24_encode_delta(int delta)
+{
+    /* The M24 keyboard controller encodes negative deltas in one's complement. */
+    return (uint8_t) ((delta < 0) ? (delta - 1) : delta);
+}
+
 static int
 ms_poll(void *priv)
 {
     m24_kbd_t *m24_kbd = (m24_kbd_t *) priv;
     int        delta_x;
     int        delta_y;
-    int        o_x;
-    int        o_y;
     int        b = mouse_get_buttons_ex();
 
     if (((key_queue_end - key_queue_start) & 0xf) > 14)
@@ -767,14 +783,16 @@ ms_poll(void *priv)
         m24_kbd_adddata(m24_kbd->scan[2] | 0x80);
     m24_kbd->b = (m24_kbd->b & ~2) | (b & 2);
 
-    if (((key_queue_end - key_queue_start) & 0xf) > 14)
-        return 0xff;
+    if (m24_kbd->buttons == 3) {
+        if (((key_queue_end - key_queue_start) & 0xf) > 14)
+            return 0xff;
 
-    if ((b & 4) && !(m24_kbd->b & 4))
-        m24_kbd_adddata(m24_kbd->scan[1]);
-    if (!(b & 4) && (m24_kbd->b & 4))
-        m24_kbd_adddata(m24_kbd->scan[1] | 0x80);
-    m24_kbd->b = (m24_kbd->b & ~4) | (b & 4);
+        if ((b & 4) && !(m24_kbd->b & 4))
+            m24_kbd_adddata(m24_kbd->scan[1]);
+        if (!(b & 4) && (m24_kbd->b & 4))
+            m24_kbd_adddata(m24_kbd->scan[1] | 0x80);
+        m24_kbd->b = (m24_kbd->b & ~4) | (b & 4);
+    }
 
     if (m24_kbd->mouse_input_mode) {
         if (((key_queue_end - key_queue_start) & 0xf) > 12)
@@ -783,19 +801,13 @@ ms_poll(void *priv)
         if (!mouse_moved())
             return 0xff;
 
-        mouse_subtract_coords(&delta_x, &delta_y, &o_x, &o_y, -127, 127, 1, 0);
-
-        if ((delta_x == -127) && o_x)
-            delta_x = 0x80 | ((-delta_x) & 0x7f);
-
-        if ((delta_y == -127) && o_y)
-            delta_y = 0x80 | ((-delta_y) & 0x7f);
+        mouse_subtract_coords(&delta_x, &delta_y, NULL, NULL, -127, 127, 1, 0);
 
         m24_kbd_adddata(0xfe);
-        m24_kbd_adddata(delta_x);
-        m24_kbd_adddata(delta_y);
+        m24_kbd_adddata(m24_encode_delta(delta_x));
+        m24_kbd_adddata(m24_encode_delta(delta_y));
     } else {
-        mouse_subtract_coords(&delta_x, &delta_y, &o_x, &o_y, -127, 127, 1, 0);
+        mouse_subtract_coords(&delta_x, &delta_y, NULL, NULL, -127, 127, 0, 0);
 
         while (delta_x < -4) {
             if (((key_queue_end - key_queue_start) & 0xf) > 14)
@@ -1909,12 +1921,21 @@ m24_kbd_init(m24_kbd_t *kbd)
     if (mouse_type == MOUSE_TYPE_INTERNAL) {
         /* Tell mouse driver about our internal mouse. */
         mouse_reset();
-        mouse_set_buttons(2);
+        device_context(&m24_kbd_device);
+        kbd->buttons = (device_get_config_int("buttons") == 3) ? 3 : 2;
+        device_context_restore();
+        mouse_set_buttons(kbd->buttons);
         mouse_set_poll(ms_poll, kbd);
     }
 
-    keyboard_set_table((kbd->id == 0x01) ? scancode_olivetti_m24_deluxe : scancode_olivetti_m240);
-    keyboard_set_soft_layout(KBD_SOFT_OLIVETTI);
+    if (kbd->id == M24_KBD_ID_83) {
+        /* The 83-key keyboard has the IBM PC layout and sends its codes. */
+        keyboard_set_table(scancode_xt);
+        keyboard_set_soft_layout(KBD_SOFT_XT_83);
+    } else {
+        keyboard_set_table((kbd->id == M24_KBD_ID_DELUXE) ? scancode_olivetti_m24_deluxe : scancode_olivetti_m240);
+        keyboard_set_soft_layout(KBD_SOFT_OLIVETTI);
+    }
     keyboard_set_is_amstrad(0);
 }
 
@@ -2081,6 +2102,27 @@ m19_vid_init(m19_vid_t *vid)
     device_context_restore();
 }
 
+static const device_config_t m24_kbd_config[] = {
+    // clang-format off
+    {
+        .name           = "buttons",
+        .description    = "Buttons",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = 2,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Two",   .value = 2 },
+            { .description = "Three", .value = 3 },
+            { .description = ""                  }
+        },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
 const device_t m24_kbd_device = {
     .name          = "Olivetti M24 keyboard and mouse",
     .internal_name = "m24_kbd",
@@ -2092,7 +2134,7 @@ const device_t m24_kbd_device = {
     .available     = NULL,
     .speed_changed = NULL,
     .force_redraw  = NULL,
-    .config        = NULL
+    .config        = m24_kbd_config
 };
 
 const device_config_t m19_vid_config[] = {
@@ -2316,8 +2358,45 @@ m240_read(uint16_t port, UNUSED(void *priv))
     return ret;
 }
 
+static const device_config_t m24_config[] = {
+    // clang-format off
+    {
+        .name           = "keyboard",
+        .description    = "Keyboard",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = M24_KBD_ID_83,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "83-key (IBM PC layout)",             .value = M24_KBD_ID_83     },
+            { .description = "102-key Deluxe (Olivetti layout)",   .value = M24_KBD_ID_DELUXE },
+            { .description = ""                                                               }
+        },
+        .bios           = { { 0 } }
+    },
+    { .name = "", .description = "", .type = CONFIG_END }
+    // clang-format on
+};
+
+const device_t m24_device = {
+    .name          = "Olivetti M24",
+    .internal_name = "m24",
+    .flags         = 0,
+    .local         = 0,
+    .init          = NULL,
+    .close         = NULL,
+    .reset         = NULL,
+    .available     = NULL,
+    .speed_changed = NULL,
+    .force_redraw  = NULL,
+    .config        = m24_config
+};
+
 /*
- * Uses M21/M24/M240 keyboard controller and M24 102/103-key Deluxe keyboard.
+ * Uses M21/M24/M240 keyboard controller and either the 83-key keyboard
+ * (IBM PC layout, the default: the one AT&T and Xerox sold with the machine)
+ * or the 102/103-key Deluxe keyboard.
  */
 int
 machine_xt_m24_init(const machine_t *model)
@@ -2325,6 +2404,11 @@ machine_xt_m24_init(const machine_t *model)
     int        ret;
     m24_kbd_t *m24_kbd;
     nvr_t     *nvr;
+    int        kbd_id;
+
+    device_context(model->device);
+    kbd_id = machine_get_config_int("keyboard");
+    device_context_restore();
 
     ret = bios_load_interleaved("roms/machines/m24/olivetti_m24_bios_version_1.44_low_even.bin",
                                 "roms/machines/m24/olivetti_m24_bios_version_1.44_high_odd.bin",
@@ -2364,7 +2448,7 @@ machine_xt_m24_init(const machine_t *model)
 
     io_sethandler(0x0062, 1, m24_read, NULL, NULL, NULL, NULL, NULL, NULL);
 
-    m24_kbd->id = 0x01;
+    m24_kbd->id = (kbd_id == M24_KBD_ID_DELUXE) ? M24_KBD_ID_DELUXE : M24_KBD_ID_83;
 
     m24_kbd_init(m24_kbd);
     device_add_ex(&m24_kbd_device, m24_kbd);
@@ -2407,7 +2491,7 @@ machine_xt_m240_init(const machine_t *model)
      * bit 7 - use BIOS HD on mainboard (on) / on controller (off)
      * bit 6 - use OCG/CGA display adapter (on) / other display adapter (off)
      */
-    m24_kbd->id = 0x10;
+    m24_kbd->id = M24_KBD_ID_M240;
 
     m24_kbd_init(m24_kbd);
     device_add_ex(&m24_kbd_device, m24_kbd);

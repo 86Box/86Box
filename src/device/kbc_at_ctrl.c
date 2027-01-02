@@ -868,14 +868,17 @@ write_p2(atkbc_t *dev, uint8_t val)
     if ((fast_reset || !cpu_cpurst_on_sr) && ((old ^ val) & 0x01)) { /*Reset*/
         if (!(val & 0x01)) {  /* Pin 0 selected. */
             /* Pin 0 selected. */
+            int src = SOFT_RESET_KBC;
+
             kbc_at_log("write_p2(): Pulse reset!\n");
-            softresetx86_from(SOFT_RESET_KBC); /* Pulse reset! */
-            cpu_set_edx();
-            flushmmucache();
             if ((kbc_ven == KBC_VEN_ALI) ||
                 (machines[machine].init == machine_at_spc7700plw_init) ||
                 (machines[machine].init == machine_at_pl4600c_init))
-                smbase = 0x00030000;
+                src |= SOFT_RESET_SMBASE;
+
+            softresetx86_from(src); /* Pulse reset! */
+            cpu_set_edx();
+            flushmmucache();
 
             /* Yes, this is a hack, but until someone gets ahold of the real PCD-2L
                and can find out what they actually did to make it boot from FFFFF0
@@ -2322,8 +2325,8 @@ write_cmd_toshiba(void *priv, uint8_t val)
                       T3100e, these keystrokes could only be generated
                       using 'Fn'. */
             kbc_at_log("ATkbc: T3100e: Read 'Fn' key\n");
-            if (keyboard_recv(0xb8) || /* Right Alt */
-                keyboard_recv(0x9d))   /* Right Ctrl */
+            if (keyboard_recv(0x138) || /* Right Alt */
+                keyboard_recv(0x11d))   /* Right Ctrl */
                 kbc_delay_to_ob(dev, 0x04, 0, 0x00);
             else
                 kbc_delay_to_ob(dev, 0x00, 0, 0x00);
@@ -2577,10 +2580,14 @@ kbc_at_process_cmd(void *priv)
                 dev->mem[0x2b] = 0x20;
                 dev->mem[0x2c] = 0x15;
 
-                if (dev->ports[0] != NULL)
-                    dev->ports[0]->out_new = -1;
-                if (dev->ports[1] != NULL)
-                    dev->ports[1]->out_new = -1;
+                /* On PS/2 controllers, a byte the device has not sent yet (such as the
+                   keyboard's power-on AAh) survives the self-test. */
+                if (!machine_has_flags_ex(MACHINE_PS2_KBC)) {
+                    if (dev->ports[0] != NULL)
+                        dev->ports[0]->out_new = -1;
+                    if (dev->ports[1] != NULL)
+                        dev->ports[1]->out_new = -1;
+                }
                 kbc_at_queue_reset(dev);
 
                 kbc_at_queue_add(dev, 0x55);

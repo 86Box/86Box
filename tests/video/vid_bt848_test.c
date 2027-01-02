@@ -58,7 +58,16 @@ uint64_t       tsc = 0;
 FILE          *plat_fopen(const char *path, const char *mode) { return fopen(path, mode); }
 ini_t          config_get_ini(void) { return NULL; }
 int64_t        sound_in_line_lead_us(void) { return 0; }
-int            device_get_config_int(const char *name) { (void) name; return 0; }
+static int     g_config_tuner;
+static int     g_config_fm_radio;
+int            device_get_config_int(const char *name)
+{
+    if (!strcmp(name, "tuner"))
+        return g_config_tuner;
+    if (!strcmp(name, "fm_radio"))
+        return g_config_fm_radio;
+    return 0;
+}
 int            device_available(const device_t *d) { return d != NULL; }
 
 void mem_mapping_add(mem_mapping_t *m, uint32_t b, uint32_t s, uint8_t (*rb)(uint32_t, void *), uint16_t (*rw)(uint32_t, void *), uint32_t (*rl)(uint32_t, void *), void (*wb)(uint32_t, uint8_t, void *), void (*ww)(uint32_t, uint16_t, void *), void (*wl)(uint32_t, uint32_t, void *), uint8_t *exec, uint32_t fl, void *priv)
@@ -282,7 +291,7 @@ test_tuner_standards(const device_t *info)
         { VIDEO_INPUT_SECAM_B, 55250, 38900 },   { VIDEO_INPUT_SECAM_G, 591250, 38900 },
         { VIDEO_INPUT_SECAM_H, 591250, 38900 },  { VIDEO_INPUT_SECAM_D, 49750, 38900 },
         { VIDEO_INPUT_SECAM_K, 591250, 38900 },  { VIDEO_INPUT_SECAM_L, 591250, 38900 },
-        { VIDEO_INPUT_SECAM_LC, 55750, 33950 }
+        { VIDEO_INPUT_SECAM_LC, 55750, 33950 },  { VIDEO_INPUT_PAL_DK, 49750, 38900 }
     };
     uint64_t now = 1000;
 
@@ -342,7 +351,8 @@ test_tuner_channels(const device_t *info)
         { VIDEO_INPUT_PAL_B, 12, 224250, 38900, 0x90 },   { VIDEO_INPUT_PAL_D, 5, 93250, 38900, 0xa0 },
         { VIDEO_INPUT_SECAM_D, 12, 223250, 38900, 0x90 }, { VIDEO_INPUT_NTSC_M, 4, 67250, 45750, 0xa0 },
         { VIDEO_INPUT_NTSC_M_JP, 2, 97250, 58750, 0xa0 }, { VIDEO_INPUT_SECAM_LC, 4, 63750, 33950, 0xa0 },
-        { VIDEO_INPUT_PAL_G, 99, 591250, 38900, 0x30 }
+        { VIDEO_INPUT_PAL_G, 99, 591250, 38900, 0x30 }, { VIDEO_INPUT_PAL_DK, 12, 216250, 38900, 0x90 },
+        { VIDEO_INPUT_PAL_DK, 25, 607250, 38900, 0x30 }
     };
     uint64_t now = 1000;
 
@@ -453,6 +463,95 @@ test_tv_stations(const device_t *info)
     tv_station_count = 0;
     tv_station_apply();
     video_input_set_emu_time_override(false, 0);
+}
+
+/* Selecting the FM1236 model makes the card's line out carry the FM station
+   for Linux 2.2's legacy 62.5 kHz radio programming. */
+static void
+test_model_fm_line_out(const device_t *info)
+{
+    memset(fm_radio_stations, 0, sizeof(fm_radio_stations));
+    fm_radio_stations[0].freq_khz = 88500;
+    fm_radio_stations[0].source   = FM_RADIO_SOURCE_TONE;
+    fm_radio_stations[0].stereo   = false;
+    snprintf(fm_radio_stations[0].path, sizeof(fm_radio_stations[0].path), "1000");
+    fm_radio_station_count = 1;
+    fm_radio_apply();
+
+    g_config_tuner    = PHILIPS_TUNER_FM1236;
+    g_config_fm_radio = 0;
+    uint64_t now      = 1000;
+    video_input_set_emu_time_override(true, now);
+    bt848_t *dev = bt_init(info);
+    assert(dev->fm_radio);
+    bt_w(dev, 0, 0x004, 2u << 5); /* RF. */
+    bt_tuner_write(dev, 0x06, 0x33); /* divider 1587 = 0x633 */
+    bt_tuner_write(dev, 0x8e, 0xa5); /* 62.5 kHz control, P2 */
+    now += 2000;
+    video_input_set_emu_time_override(true, now);
+    assert((bt_tuner_status(dev) & 0x47) == 0x42);
+
+    int16_t line_in[64 * 2];
+    int     peak = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        memset(line_in, 0, sizeof(line_in));
+        g_line_in_mix(line_in, 64, 48000, g_line_in_priv);
+    }
+    for (int i = 0; i < 64 * 2; i++) {
+        const int level = abs(line_in[i]);
+        if (level > peak)
+            peak = level;
+    }
+    assert(peak > 1000);
+
+    bt_close(dev);
+    g_config_tuner    = PHILIPS_TUNER_AUTO;
+    g_config_fm_radio = 0;
+    fm_radio_station_count = 0;
+    fm_radio_apply();
+    video_input_set_emu_time_override(false, 0);
+}
+
+/* Explicit tuner models own FM capability; only Automatic uses the board
+   checkbox. A stale board option must not enable radio on a TV-only tuner. */
+static void
+test_model_fm_setting(const device_t *info)
+{
+    g_config_tuner    = PHILIPS_TUNER_FI1236;
+    g_config_fm_radio = 1;
+    bt848_t *dev = bt_init(info);
+    assert(!dev->fm_radio);
+    bt_close(dev);
+
+    g_config_tuner    = PHILIPS_TUNER_FI1216;
+    g_config_fm_radio = 1;
+    dev = bt_init(info);
+    assert(!dev->fm_radio);
+    bt_close(dev);
+
+    g_config_tuner    = PHILIPS_TUNER_FM1236;
+    g_config_fm_radio = 0;
+    dev = bt_init(info);
+    assert(dev->fm_radio);
+    bt_close(dev);
+
+    g_config_tuner    = PHILIPS_TUNER_FM1216;
+    g_config_fm_radio = 0;
+    dev = bt_init(info);
+    assert(dev->fm_radio);
+    bt_close(dev);
+
+    g_config_tuner    = PHILIPS_TUNER_AUTO;
+    g_config_fm_radio = 1;
+    dev = bt_init(info);
+    assert(dev->fm_radio);
+    bt_close(dev);
+
+    g_config_tuner    = PHILIPS_TUNER_AUTO;
+    g_config_fm_radio = 0;
+    dev = bt_init(info);
+    assert(!dev->fm_radio);
+    bt_close(dev);
 }
 
 #define PROG 0x1000u
@@ -676,6 +775,73 @@ test_rf_static(const device_t *info)
     video_input_set_emu_time_override(false, 0);
 }
 
+/* VRO/VRE come with FIELD's edge, a blanking interval after the last line, so
+   that a program looping back at the end of a frame (Linux's bttv) still waits
+   at its SYNC while the driver takes the last line's interrupt. */
+static void
+test_vreset_timing(const device_t *info)
+{
+    bt848_t *dev = bt_init(info);
+
+    dev->pci[0][0x04] = 0x06;  /* memory, bus master */
+    bt_w(dev, 0, 0x00c, 0x12); /* 720x480 YUY2, both fields */
+    bt_w(dev, 0, 0x08c, 0x12);
+    bt_w(dev, 0, 0x01c, 0xd0);
+    bt_w(dev, 0, 0x09c, 0xd0);
+    bt_w(dev, 0, 0x014, 0x04); /* VACTIVE 104h: 130 lines a field */
+    bt_w(dev, 0, 0x094, 0x04);
+    bt_w(dev, 0, 0x0d4, 0x44);
+    bt_w(dev, 0, 0x0dc, 0x03);
+
+    /* SYNC FM1, the lines (dropped), JUMP (RISCI), SYNC VRO/VRE, JUMP back */
+    for (int odd = 1; odd >= 0; odd--) {
+        const uint32_t lines = 130;
+        uint32_t       p     = PROG;
+        uint32_t       sync;
+
+        put32(p, ((uint32_t) OP_SYNC << 28) | (1u << 15) | ST_FM1);
+        put32(p + 4, 0);
+        p += 8;
+        for (uint32_t i = 0; i < lines; i++, p += 4)
+            put32(p, (OP_SKIP << 28) | (1u << 27) | (1u << 26) | (720 * 2));
+        sync = p + 8;
+        put32(p, ((uint32_t) OP_JUMP << 28) | (1u << 24));
+        put32(p + 4, sync);
+        put32(sync, ((uint32_t) OP_SYNC << 28) | (odd ? ST_VRO : ST_VRE));
+        put32(sync + 4, 0);
+        put32(sync + 8, (uint32_t) OP_JUMP << 28);
+        put32(sync + 12, PROG);
+
+        dev->field    = !odd;
+        dev->blanking = 0;
+        bt_w(dev, 0, 0x10c, 0);
+        bt_w(dev, 0, 0x114, PROG);
+        bt_w(dev, 0, 0x10c, DMA_FIFO_ENABLE | DMA_RISC_ENABLE);
+        bt_w(dev, 0, 0x100, 0xffffffff);
+
+        /* the field's lines are out: interrupt, same FIELD, waiting at the SYNC */
+        bt_field_timer(dev);
+        assert(dev->video.int_stat & INT_RISCI);
+        assert(!(dev->video.int_stat & INT_FDSR));
+        assert(!!(bt_video_read(dev, 0x100) & INT_FIELD) == !odd);
+        assert(bt_video_read(dev, 0x120) == sync);
+
+        /* FIELD's edge: past it, waiting for the next field's data */
+        bt_field_timer(dev);
+        assert(!!(bt_video_read(dev, 0x100) & INT_FIELD) == odd);
+        assert(bt_video_read(dev, 0x120) == PROG);
+        assert(!(dev->video.int_stat & INT_FDSR));
+    }
+
+    /* a FIFO turned off in the blanking interval gets no stray VRO/VRE */
+    bt_field_timer(dev);
+    bt_w(dev, 0, 0x10c, 0);
+    bt_field_timer(dev);
+    assert(!dev->video.qcount);
+
+    bt_close(dev);
+}
+
 int
 main(void)
 {
@@ -699,8 +865,14 @@ main(void)
         test_tuner_channels(&bt848_device);
         test_tv_stations(&bt848_device);
         test_tv_stations(&cx878a_device);
+        test_model_fm_line_out(&bt848_device);
+        test_model_fm_line_out(&cx878a_device);
+        test_model_fm_setting(&bt848_device);
+        test_model_fm_setting(&cx878a_device);
         test_rf_static(&bt848_device);
         test_rf_static(&cx878a_device);
+        test_vreset_timing(&bt848_device);
+        test_vreset_timing(&cx878a_device);
         test_878a_capture();
         video_input_consumer_detach(c);
     }

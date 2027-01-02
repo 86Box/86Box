@@ -1039,7 +1039,7 @@ MemoryHexView::fillSelection()
                           .arg(count - written);
     if (count < selLen)
         msg += tr(" Selected: %1 bytes (%2 were skipped).").arg(selLen).arg(selLen - count);
-    emit status(msg + QLatin1Char('.'));
+    emit status(msg);
 }
 
 void
@@ -1173,7 +1173,7 @@ MemoryViewer::MemoryViewer(QWidget *parent)
     commandsBtn->setCheckable(true);
     commandsBtn->setChecked(true);
     commandsBtn->setShortcut(QKeySequence(QStringLiteral("Ctrl+D")));
-    commandsBtn->setToolTip(tr("Show or hide debugger commands (Ctrl+D)"));
+    commandsBtn->setToolTip(tr("Show or hide debugger commands (%1)").arg(QKeySequence(QStringLiteral("Ctrl+D")).toString(QKeySequence::NativeText)));
 
     auto *bar = new QHBoxLayout;
     bar->addWidget(runBtn_);
@@ -1202,9 +1202,9 @@ MemoryViewer::MemoryViewer(QWidget *parent)
     searchEdit_->setClearButtonEnabled(true);
     searchEdit_->setPlaceholderText(tr("Search"));
     searchEdit_->setAccessibleName(tr("Memory search"));
-    searchEdit_->setToolTip(tr("Ctrl+F focuses this box; Enter or F3 finds the next match, Shift+F3 the previous."));
+    searchEdit_->setToolTip(tr("%1 focuses this box; Enter or F3 finds the next match, %2 the previous.").arg(QKeySequence(QKeySequence::Find).toString(QKeySequence::NativeText), QKeySequence(QStringLiteral("Shift+F3")).toString(QKeySequence::NativeText)));
     auto *searchPrevBtn = new QPushButton(tr("Find previous"), this);
-    searchPrevBtn->setToolTip(tr("Search upwards from the selection (Shift+F3)"));
+    searchPrevBtn->setToolTip(tr("Search upwards from the selection (%1)").arg(QKeySequence(QStringLiteral("Shift+F3")).toString(QKeySequence::NativeText)));
     searchPrevBtn->setShortcut(QKeySequence(QStringLiteral("Shift+F3")));
     auto *searchNextBtn = new QPushButton(tr("Find next"), this);
     searchNextBtn->setToolTip(tr("Search downwards from the selection (F3)"));

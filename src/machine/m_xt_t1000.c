@@ -618,10 +618,7 @@ t1200_turbo_set(uint8_t value)
         return;
 
     t1000.turbo = value;
-    if (!value)
-        cpu_dynamic_switch(0);
-    else
-        cpu_dynamic_switch(cpu);
+    cpu_set_input_clock(value ? 0 : CPU_CLOCK_XT);
 }
 
 static void

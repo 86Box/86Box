@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-21 17:25+0000\n"
+"PO-Revision-Date: 2026-12-31 23:49+0000\n"
 "Last-Translator: Broifonn_9 <molodchina812@gmail.com>\n"
 "Language-Team: Ukrainian <https://weblate.86box.net/projects/86box/86box/uk/>"
 "\n"
@@ -3972,40 +3972,40 @@ msgid "[Generic] RAM Disk (max. speed)"
 msgstr "[Стандартний] ОЗП-диск (макс. швидкість)"
 
 msgid "[Generic] 1983 MFM (3600 RPM)"
-msgstr "[Стандартний] 1983 MFM (3600 RPM)"
+msgstr "[Стандартний] 1983 MFM (3600 об./хв.)"
 
 msgid "[Generic] 1983 RLL (3600 RPM)"
-msgstr "[Стандартний] 1983 RLL (3600 RPM)"
+msgstr "[Стандартний] 1983 RLL (3600 об./хв.)"
 
 msgid "[Generic] 1989 (3500 RPM)"
-msgstr "[Стандартний] 1989 (3500 RPM)"
+msgstr "[Стандартний] 1989 (3500 об./хв.)"
 
 msgid "[Generic] 1992 (3600 RPM)"
-msgstr "[Стандартний] 1992 (3600 RPM)"
+msgstr "[Стандартний] 1992 (3600 об./хв.)"
 
 msgid "[Generic] 1993 (4000 RPM)"
-msgstr "[Стандартний] 1993 (4000 RPM)"
+msgstr "[Стандартний] 1993 (4000 об./хв.)"
 
 msgid "[Generic] 1994 (4500 RPM)"
-msgstr "[Стандартний] 1994 (4500 RPM)"
+msgstr "[Стандартний] 1994 (4500 об./хв.)"
 
 msgid "[Generic] 1995 (5200 RPM)"
-msgstr "[Стандартний] 1995 (5200 RPM)"
+msgstr "[Стандартний] 1995 (5200 об./хв.)"
 
 msgid "[Generic] 1996 (5400 RPM)"
-msgstr "[Стандартний] 1996 (5400 RPM)"
+msgstr "[Стандартний] 1996 (5400 об./хв.)"
 
 msgid "[Generic] 1997 (5400 RPM)"
-msgstr "[Стандартний] 1997 (5400 RPM)"
+msgstr "[Стандартний] 1997 (5400 об./хв.)"
 
 msgid "[Generic] 1998 (5400 RPM)"
-msgstr "[Стандартний] 1998 (5400 RPM)"
+msgstr "[Стандартний] 1998 (5400 об./хв.)"
 
 msgid "[Generic] 2000 (7200 RPM)"
-msgstr "[Стандартний] 2000 (7200 RPM)"
+msgstr "[Стандартний] 2000 (7200 об./хв.)"
 
 msgid "[Generic] 2004 (10000 RPM)"
-msgstr "[Стандартний] 2004 (10000 RPM)"
+msgstr "[Стандартний] 2004 (10000 об./хв.)"
 
 msgid "IBM 8514/A clone"
 msgstr "Клон IBM 8514/A"
@@ -4698,12 +4698,12 @@ msgstr ""
 
 msgid "VFIO: Could not prepare the devices for passthrough:\n%s"
 msgstr ""
-"VFIO %s: Не вдалося приготувати пристрої для прокидання:\n"
+"VFIO: Не вдалося приготувати пристрої для прокидання:\n"
 "%s"
 
 msgid "VFIO: Administrator rights could not be requested. To prepare the devices for passthrough, run this command, then hard reset:\n\n%s"
 msgstr ""
-"VFIO %s: Права адміністратора не можуть бути запрошені. Для підготування "
+"VFIO: Права адміністратора не можуть бути запрошені. Для підготування "
 "пристроїв для прокидання, виконайте дану команду та перезавантажте систему.\n"
 "\n"
 "%s"
@@ -5001,7 +5001,7 @@ msgid "Too many breakpoints."
 msgstr "Забагато точок зупину."
 
 msgid "Stopped: %1"
-msgstr "Зупинено: &1"
+msgstr "Зупинено: %1"
 
 msgid "The emulator is busy; the view was not updated."
 msgstr "Емулятор зайнятий, тому представлення не було оновлено."
@@ -7134,6 +7134,8 @@ msgstr ""
 
 msgid "Intel 82365SL-compatible PC Card controllers, as found in laptops and on PC Card adapter cards."
 msgstr ""
+"Контролери PC Card, сумісні з Intel 82365SL; такі контролери зустрічаються в "
+"ноутбуках, а також на адаптерних платах PC Card."
 
 #. %1 is the built-in controller name.
 msgid "Internal device (%1)"
@@ -7228,4 +7230,409 @@ msgid "3Com EtherLink III LAN PC Card (3C589D)"
 msgstr ""
 
 msgid "Adaptec APA-1460 SlimSCSI"
+msgstr ""
+
+msgid "%1 (%L2 MHz)"
+msgstr ""
+
+msgid "%1 dB"
+msgstr ""
+
+msgid "Floppy disk controller"
+msgstr "Контролер гнучких дисків"
+
+msgid "U 8272 D C08 (4 and 8 MHz)"
+msgstr ""
+
+msgid "CD-ROM interface"
+msgstr "Інтерфейс CD-ROM"
+
+msgid "CD-ROM interface address"
+msgstr "Адреса інтерфейсу CD-ROM"
+
+msgid "Enable Creative CD-ROM interface (MKE)"
+msgstr "Увімкнути інтерфейс CD-ROM від Creative (MKE)"
+
+msgid "80-conductor cable"
+msgstr ""
+
+msgid "Onboard S3 86C928 (1 MB, An/U8W)"
+msgstr "Вбудований S3 86C928 (1 МБ, An/U8W)"
+
+msgid "Onboard Cirrus Logic GD5430 window accelerator"
+msgstr ""
+
+msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
+msgstr "MPEG-плата WSN-V (MELCO MBO-D, S3 Scenic/MX2)"
+
+msgid "WSN-V FM sound board (MELCO SRO-F, YMF288)"
+msgstr "Звукова плата FM WSN-V (MELCO SRO-F, YMF288)"
+
+msgid "Sector size:"
+msgstr "Розмір сектору:"
+
+msgid "Sector size in bytes"
+msgstr "Розмір сектору в байтах"
+
+msgid "256-byte sector images are only offered on PC-98 machines"
+msgstr "Образи дисків з секторами 256 байт доступні лише для комп'ютерів PC-98"
+
+msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
+msgstr "PC-9801-27 використовує сектори 256 байт для жорстких дисків SASI"
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nConvert this image to a %u MB SASI disk with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr ""
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nUse the existing %u MB SASI copy with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr ""
+
+msgid "Image creation on this interface uses 512-byte sectors"
+msgstr "Створення образів для цього інтерфейсу використовує сектори 512 байтів"
+
+msgid "MD DATA:"
+msgstr "Дисководи MD DATA:"
+
+msgid "Drive model"
+msgstr ""
+
+msgid "Cartridge image"
+msgstr ""
+
+msgid "Cartridge capacity"
+msgstr ""
+
+msgid "Write protect"
+msgstr ""
+
+msgid "Adapters"
+msgstr "Адаптери"
+
+msgid "Primary (COM1, COM2)"
+msgstr "Первинний (COM1, COM2)"
+
+msgid "Secondary (COM3, COM4)"
+msgstr "Вторинний (COM3, COM4)"
+
+msgid "Both"
+msgstr "Обидва"
+
+msgid "PCMCIA:"
+msgstr "PCMCIA:"
+
+msgid " (%1 MB, CHS: %2, %3, %4)"
+msgstr " (%1 МБ, CHS: %2, %3, %4)"
+
+msgid "<html><head/><body><h1>Welcome to 86Box!</h1><p>To get started, <a href=\"#newmachine\">create a new machine</a>.</p></body></html>"
+msgstr ""
+"<html><head/><body><h1>Ласкаво просимо до 86Box!</h1><p>Щоб розпочати, <a "
+"href=\"#newmachine\">створіть новий комп'ютер</a>.</p></body></html>"
+
+msgid "CPU mode"
+msgstr "Режим ЦП"
+
+msgid "V (V30-8 MHz equivalent)"
+msgstr ""
+
+msgid "CD audio cabled to line-in"
+msgstr ""
+
+msgid "I/O address jumper value (2C2)"
+msgstr ""
+
+msgid "Interrupt level (1L1)"
+msgstr ""
+
+msgid "16-foot stop"
+msgstr ""
+
+msgid "8-foot stop"
+msgstr ""
+
+msgid "4-foot stop"
+msgstr ""
+
+msgid "2-foot stop"
+msgstr ""
+
+msgid "Channels 1–2 left trim"
+msgstr ""
+
+msgid "Channels 1–2 right trim"
+msgstr ""
+
+msgid "Use onboard mono speaker"
+msgstr ""
+
+msgid "Onboard speaker volume"
+msgstr ""
+
+msgid "Cartridge %1 (%2): %3"
+msgstr ""
+
+msgid "Car&tridge %1 (%2): %3"
+msgstr ""
+
+msgid "Select cartridge image"
+msgstr ""
+
+msgid "Hard Disk ROM"
+msgstr ""
+
+msgid "Video Titler ROM"
+msgstr ""
+
+msgid "Unable to load cartridge"
+msgstr ""
+
+msgid "The cartridge image could not be loaded. Check the file format, ROM checksum, or the matching ROM files are in the same folder."
+msgstr ""
+
+msgid "Detected block device: %1\nSize: %2 MB\nGeometry (CHS): %3, %4, %5"
+msgstr ""
+"Виявлено блоковий пристрій: %1\n"
+"Розмір: %2 МБ\n"
+"Геометрія (CHS): %3, %4, %5"
+
+msgid "Triggers (combined)"
+msgstr "Тригери (комбіновані)"
+
+msgid "%1 KiB"
+msgstr ""
+
+msgid "%1 MiB"
+msgstr ""
+
+msgid "Tekram DC-390F BIOS 3.23 (incl. 0 sec delay option)"
+msgstr ""
+
+msgid "Add loopback noise for diagnostics"
+msgstr "Додати шум у петлі для діагностики"
+
+msgid "GLaTICK BIOS extension"
+msgstr "Розширення BIOS GLaTICK"
+
+msgid "Delay memory size"
+msgstr ""
+
+msgid "64K x 4 (16K words)"
+msgstr ""
+
+msgid "256K x 4 (64K words)"
+msgstr ""
+
+msgid "Composite (TV)"
+msgstr ""
+
+msgid "RGB (Monitor)"
+msgstr ""
+
+msgid "Full Page Pivot (48 kHz)"
+msgstr ""
+
+msgid "PrecisionColor Pivot (Multi-frequency)"
+msgstr ""
+
+msgid "Landscape-only (Multi-frequency)"
+msgstr ""
+
+msgid "Pivot orientation"
+msgstr ""
+
+msgid "Landscape"
+msgstr ""
+
+msgid "Portrait"
+msgstr ""
+
+msgid "Fill base memory from (KB)"
+msgstr "Заповнити основну пам'ять, починаючи з (в КБ)"
+
+msgid "Conventional memory start KB (640 = none)"
+msgstr "Початок основної області пам'яті в КБ (640 = без)"
+
+msgid "Conventional fill"
+msgstr "Заповнення основної пам'яті"
+
+msgid "Draft font"
+msgstr "Чернетковий шрифт"
+
+msgid "Font files"
+msgstr ""
+
+msgid "Show or hide debugger commands (%1)"
+msgstr "Показати або приховати команди налагоджувача (%1)"
+
+msgid "%1 focuses this box; Enter or F3 finds the next match, %2 the previous."
+msgstr ""
+"%1 встановлює фокус у це поле; Enter або F3 знаходить наступний збіг, а "
+"%2 — попередній."
+
+msgid "Search upwards from the selection (%1)"
+msgstr "Шукати вгору від вибору (%1)"
+
+msgid "Modem Standard"
+msgstr "Стандарт модему"
+
+msgid "V.8bis negotiation"
+msgstr "Узгодження V.8bis"
+
+msgid "Hub 1:"
+msgstr "Хаб 1:"
+
+msgid "Hub 2:"
+msgstr "Хаб 2:"
+
+msgid "USB Hub"
+msgstr "USB-хаб"
+
+msgid "Expose BIOS MP tables"
+msgstr ""
+
+msgid "Enable uniprocessor APIC probe mode"
+msgstr ""
+
+msgid "Oscillator crystal"
+msgstr ""
+
+msgid "16 MHz (stock)"
+msgstr ""
+
+msgid "20 MHz (stock)"
+msgstr ""
+
+msgid "Custom/modified"
+msgstr ""
+
+msgid "Drive busy time after a command"
+msgstr ""
+
+msgid "Instant (not faithful)"
+msgstr ""
+
+msgid "750 ms (measured)"
+msgstr ""
+
+msgid "Drive settle time after SRST"
+msgstr ""
+
+msgid "2.5 s (measured)"
+msgstr ""
+
+msgid "Unit 7"
+msgstr ""
+
+msgid "7Fh (PC Convertible default)"
+msgstr ""
+
+msgid "Enable Autoboot"
+msgstr ""
+
+msgid "Async adapter (COM1)"
+msgstr ""
+
+msgid "Async adapter (COM2)"
+msgstr ""
+
+msgid "AHA-274xT (twin channel)"
+msgstr ""
+
+msgid "AHA-2744W (Wide, differential)"
+msgstr ""
+
+msgid "AHA-3950U2B (Channel B Narrow SE)"
+msgstr ""
+
+msgid "AHA-3950U2D (Dual Wide LVD)"
+msgstr ""
+
+msgid "CD audio input level"
+msgstr ""
+
+msgid "Port 1 Address"
+msgstr ""
+
+msgid "Port 2 Address"
+msgstr ""
+
+msgid "Video capture:"
+msgstr "Відеозахоплення:"
+
+msgid "Graphics card and timing"
+msgstr ""
+
+msgid "Enable RISC dynamic recompiler"
+msgstr ""
+
+msgid "Mathematical perspective correction"
+msgstr ""
+
+msgid "Allow unaligned DMA data addresses"
+msgstr ""
+
+msgid "Accept legacy zero DMA list terminator"
+msgstr ""
+
+msgid "Allow STEP Z clear in triangle mode"
+msgstr ""
+
+msgid "Allow unaligned native control register access"
+msgstr ""
+
+msgid "Allow one depth step in read-only multiplicative passes"
+msgstr ""
+
+msgid "Drive type"
+msgstr "Тип диску"
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
+msgstr ""
+"Не вдалося прикріпити SASI-диск %u:\n"
+"%s\n"
+"\n"
+"Комп'ютеру Mindset потрібен образ із 512-байтовими секторами."
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
+msgstr ""
+"Не вдалося прикріпити SASI-диск %u:\n"
+"%s\n"
+"\n"
+"Вибране налаштування типу диску не є правильним. Диск не було встановлено."
+
+msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
+msgstr ""
+"Не вдалося прикріпити SASI-диск %u:\n"
+"%s\n"
+"\n"
+"Усі диски мають спільні перемички, тому вони повинні співпадати з тією самою "
+"геометрією картриджів. Цей диск відповідає %u/%u/%u, тоді як %s відповідає "
+"%u/%u/%u. Диски не були встановлені."
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
+msgstr ""
+"Не вдалося прикріпити SASI-диск %u:\n"
+"%s\n"
+"\n"
+"Налаштована геометрія %u/%u/%u не збігається з параметром типу диска (%u/%u/"
+"%u). Диск не було встановлено."
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
+msgstr ""
+"Не вдалося прикріпити SASI-диск %u:\n"
+"%s\n"
+"\n"
+"Налаштована геометрія %u/%u/%u не відповідає жодному з підтримуваних типів "
+"дисків. Диск не було встановлено."
+
+msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
+msgstr ""
+"Не вдалося прикріпити SASI-диск %u:\n"
+"%s\n"
+"\n"
+"Налаштована геометрія %u/%u/%u не збігається з типом диска %u (%u/%u/%u). "
+"Диск не було встановлено."
+
+msgid "Tuner"
+msgstr ""
+
+msgid "Targets disconnect before data"
 msgstr ""

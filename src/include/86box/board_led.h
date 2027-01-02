@@ -15,6 +15,8 @@
 #ifndef EMU_BOARD_LED_H
 #define EMU_BOARD_LED_H
 
+#include <stdint.h>
+
 #define BOARD_LED_MAX 8
 
 #ifdef __cplusplus
@@ -22,9 +24,11 @@ extern "C" {
 #endif
 
 /* How many LEDs the machine has: 0 unless its init added board_led_device. */
-extern int  board_led_count(void);
-extern int  board_led_get(int led);
-extern void board_led_set(int led, int on);
+extern int      board_led_count(void);
+extern int      board_led_get(int led);
+extern void     board_led_set(int led, int on);
+extern void     board_led_set_color(int led, uint32_t color);
+extern uint32_t board_led_get_color(int led);
 
 #ifdef EMU_DEVICE_H
 /* The parameter is the number of LEDs, up to BOARD_LED_MAX. */

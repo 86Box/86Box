@@ -60,6 +60,8 @@ protected:
     void showEvent(QShowEvent *event) override;
 
 private:
+    void updatePageSizes();
+
     Ui::PagedDialog *ui;
     QSize            defaultSize;
     bool             sized = false;

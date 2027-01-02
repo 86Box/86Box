@@ -125,6 +125,10 @@ typedef struct ac97_vendor_reg_t {
     uint16_t write_mask;
 } ac97_vendor_reg_t;
 
+#ifdef USE_SOFTMODEM
+#    include <86box/timer.h>
+#endif
+
 typedef struct ac97_codec_t {
     int                      model;
     uint16_t                 regs[64];
@@ -135,8 +139,12 @@ typedef struct ac97_codec_t {
     uint16_t                *vendor_reg_pages;
     uint16_t                 gpi;
     uint16_t                 gpo;
+    void                   (*gpi_change)(void *priv, uint16_t changed); /* set by the controller */
+    void                    *gpi_change_priv;
 #ifdef USE_SOFTMODEM
     void                    *softmodem;
+    uint16_t                 line_gpi; /* from the softmodem, RI is steady during a ring */
+    pc_timer_t               ring_timer;
 #endif
 } ac97_codec_t;
 

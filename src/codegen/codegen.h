@@ -12,7 +12,9 @@
   page first has a codeblock generated, it is evicted from the writelookup and
   added to the page_lookup for this purpose. When in the page_lookup, each write
   will go through the mem_write_ram*_page() functions and set the dirty mask
-  appropriately.
+  appropriately. Once the whole page has been written over there is nothing left
+  to set, and an entry made from then on lets writes go directly until the next
+  flush (page_written_over(), mem.c).
 
   Each codeblock also contains a code mask (actually two masks, one for each
   page the block is/may be in), again with each bit representing 64 bytes.
@@ -38,7 +40,7 @@ typedef struct codeblock_t {
     uint16_t flags;
     uint8_t  ins;
     uint8_t  TOP;
-#if defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64)
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(__amd64__) || defined(_M_X64) || defined(__loongarch_lp64)
     /*Changes whenever the block is freed, recompiled or has a field a link
       slot relies on changed; never 0. See codegen_link.h.*/
     uint32_t link_gen;
@@ -112,12 +114,29 @@ typedef struct codeblock_t {
 #    error SMC reuse tracking must fit in one byte
 #endif
 
-/*Most guest instructions a block is compiled from.*/
+/*Most guest instructions a block is compiled from, but for one more behind an
+  STI (codegen_block_full()).*/
 #define MAX_INSTRUCTION_COUNT 50
+
+/*Whether a block of ins instructions and size bytes ends here. Interrupts are
+  taken as a block ends, and never before the instruction behind an STI has
+  run, so a block that is full at an STI takes that one too. Its size may pass
+  the limit by 7 bytes there, a prefixed STI: 15 more still fit the 128 bytes
+  of a block with byte masks.*/
+static inline int
+codegen_block_full(int ins, uint32_t size, uint32_t max_size, int behind_sti)
+{
+    return (ins >= (MAX_INSTRUCTION_COUNT + (behind_sti ? 1 : 0))) || (size >= (max_size + (behind_sti ? 8 : 0)));
+}
 
 extern codeblock_t *codeblock;
 
 extern uint32_t *codeblock_hash;
+
+/*A block's entry in codeblock_hash[]. The FPU rounding and precision bits of
+  the status are part of it: the same code compiled under two control words
+  gets two entries, instead of the two replacing each other*/
+#define BLOCK_HASH(phys, status) (HASH(phys) ^ (((status) & (CPU_STATUS_FPU_PC24 | CPU_STATUS_FPU_RC_NZ)) << 10))
 
 extern uint8_t *block_write_data;
 
@@ -503,6 +522,12 @@ extern uint8_t  codegen_timing_priced;
 extern uint8_t  codegen_op_priced;
 extern uint32_t codegen_op_priced_pc;
 
+/*The precision control (bits 8 and 9 of the x87 control word) an instruction
+  is compiled under, set before a timing model's opcode hook. A block keeps
+  the clocks it was compiled with: 24 bits is part of its state with the usual
+  x87, but 53 and 64 bits share a block, and with the softfloat one all do*/
+extern int codegen_timing_x87_pc;
+
 typedef struct codegen_timing_t {
     void (*start)(void);
     void (*prefix)(uint8_t prefix, uint32_t fetchdat);
@@ -584,6 +609,9 @@ extern int codegen_fpu_entered;
   again although the block has entered the FPU*/
 extern int codegen_fpu_es_check;
 extern int codegen_mmx_entered;
+/*The first uop after the block's last instruction compiled in place of its
+  handler's call without the call beside it (codegen_mmx_sf)*/
+extern int codegen_in_place_end;
 
 extern int codegen_fpu_loaded_iq[8];
 extern int codegen_reg_loaded[8];
@@ -591,6 +619,7 @@ extern int codegen_reg_loaded[8];
 extern int codegen_in_recompile;
 
 void codegen_generate_reset(void);
+extern void codegen_fpu_sf_reset(void);
 
 int  codegen_get_instruction_uop(codeblock_t *block, uint32_t pc, int *first_instruction, int *TOP);
 void codegen_get_instruction_entered(int ins, int *fpu_entered, int *fpu_es_check, int *mmx_entered);
@@ -606,6 +635,10 @@ extern uint32_t instr_counts[256 * 256];
 extern void dynarec_iret_pm(int is32);
 extern void dynarec_iret_cs(uint16_t seg);
 extern int  dynarec_dtr(uint32_t op);
+extern int  dynarec_pusha_16(void);
+extern int  dynarec_pusha_32(void);
+extern int  dynarec_popa_16(void);
+extern int  dynarec_popa_32(void);
 extern void dynarec_lmsw(uint16_t tempw);
 extern int  dynarec_call_far_w(uint16_t new_cs, uint32_t ret_pc);
 extern int  dynarec_call_far_l(uint16_t new_cs, uint32_t ret_pc);
@@ -627,5 +660,11 @@ extern int  dynarec_mov_drx(uint32_t op);
 extern int      codegen_mov_ss_pair_valid;
 extern uint32_t codegen_mov_ss_pair_pc;
 extern int      codegen_instruction_room(void);
+
+/*Whether p is any flags helper compiled code calls: the rebuilds, which write
+  only flags and flags_op, and the reads of one flag, which write nothing*/
+extern int codegen_flags_is_helper(const void *p);
+/*The part of that in codegen_ops_branch.c*/
+extern int codegen_flags_is_read_01(const void *p);
 
 #endif

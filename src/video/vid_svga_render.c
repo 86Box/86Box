@@ -91,7 +91,7 @@ svga_render_overscan_left(svga_t *svga)
         (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
         return;
 
-    if (svga->scrblank || (svga->hdisp <= 0))
+    if (SVGA_SCREEN_OFF(svga) || (svga->hdisp <= 0))
         return;
 
     uint32_t *line_ptr = svga->monitor->target_buffer->line[svga->displine + svga->y_add];
@@ -110,7 +110,7 @@ svga_render_overscan_right(svga_t *svga)
         (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
         return;
 
-    if (svga->scrblank || (svga->hdisp <= 0))
+    if (SVGA_SCREEN_OFF(svga) || (svga->hdisp <= 0))
         return;
 
     uint32_t *line_ptr = svga->monitor->target_buffer->line[svga->displine + svga->y_add];
@@ -122,6 +122,23 @@ svga_render_overscan_right(svga_t *svga)
         for (int i = 0; i < right; i++)
             *line_ptr++ = svga->overscan_color;
     }
+}
+
+/* Whether characters and pixels that blink are shown: for 16 frames, or 32 on a
+   Millennium. */
+static __inline int
+svga_render_blink_on(const svga_t *svga)
+{
+    return svga->blink & (svga_vga_rule(svga, VGA_RULE_BLINK) ? 32 : 16);
+}
+
+/* The underline of the VGA is in the line CRTC 14h selects, for blue
+   characters on black and also in color modes. It did not reach the ninth dot
+   of blanks (PS/2 Model 30 286). */
+static inline bool
+svga_render_underline(const svga_t *svga, uint8_t attr)
+{
+    return svga_vga_rule(svga, VGA_RULE_UNDERLINE) && ((attr & 0x77) == 0x01) && (svga->scanline == (svga->crtc[0x14] & 0x1f));
 }
 
 void
@@ -185,12 +202,14 @@ svga_render_text_40(svga_t *svga)
 
                 if (attr & 0x80 && svga->attrregs[0x10] & 8) {
                     bg = svga->pallook[svga->egapal[((attr >> 4) & 7) & svga->plane_mask] & svga->dac_mask];
-                    if (svga->blink & 16)
+                    if (svga_render_blink_on(svga))
                         fg = bg;
                 }
             }
 
             dat = svga->vram[charaddr + (svga->scanline << 2)];
+            if (svga_render_underline(svga, attr))
+                dat = 0xff;
             if (svga->seqregs[1] & 1) {
                 for (xx = 0; xx < 16; xx += 2)
                     p[xx] = p[xx + 1] = (dat & (0x80 >> (xx >> 1))) ? fg : bg;
@@ -271,12 +290,14 @@ svga_render_text_80(svga_t *svga)
                 bg = attr >> 4;
                 if (attr & 0x80 && svga->attrregs[0x10] & 8) {
                     bg = (attr >> 4) & 7;
-                    if (svga->blink & 16)
+                    if (svga_render_blink_on(svga))
                         fg = bg;
                 }
             }
 
             dat = svga->vram[charaddr + (svga->scanline << 2)];
+            if (svga_render_underline(svga, attr))
+                dat = 0xff;
 
             if (svga->attrregs[0x10] & 0x40) {
                 if (svga->seqregs[1] & 1) {
@@ -382,7 +403,7 @@ svga_render_text_80_ksc5601(svga_t *svga)
                 bg = svga->pallook[svga->egapal[(attr >> 4) & svga->plane_mask] & svga->dac_mask];
                 if (attr & 0x80 && svga->attrregs[0x10] & 8) {
                     bg = svga->pallook[svga->egapal[((attr >> 4) & 7) & svga->plane_mask] & svga->dac_mask];
-                    if (svga->blink & 16)
+                    if (svga_render_blink_on(svga))
                         fg = bg;
                 }
             }
@@ -437,7 +458,7 @@ svga_render_text_80_ksc5601(svga_t *svga)
                     bg = svga->pallook[svga->egapal[(attr >> 4) & svga->plane_mask] & svga->dac_mask];
                     if (attr & 0x80 && svga->attrregs[0x10] & 8) {
                         bg = svga->pallook[svga->egapal[((attr >> 4) & 7) & svga->plane_mask] & svga->dac_mask];
-                        if (svga->blink & 16)
+                        if (svga_render_blink_on(svga))
                             fg = bg;
                     }
                 }
@@ -757,7 +778,7 @@ typedef struct packed8_mask_t {
 static bool
 svga_render_is_vga_remap(const svga_t *svga)
 {
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < 20; i++) {
         if (svga->remap_func == address_remap_funcs[i])
             return true;
     }
@@ -803,6 +824,17 @@ svga_render_packed8_span(uint32_t *restrict p, const uint8_t *restrict src, cons
 }
 #endif
 
+/* Whether the low four bits of the palette registers are their own index. */
+static bool
+svga_render_palette_plain(const svga_t *svga)
+{
+    for (int c = 0; c < 16; c++) {
+        if ((svga->attrregs[c] & 0x0f) != c)
+            return false;
+    }
+    return true;
+}
+
 static void
 svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
 {
@@ -816,7 +848,7 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
         (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
         return;
 
-    const bool blinked   = !!(svga->blink & 0x10);
+    const bool blinked   = !!svga_render_blink_on(svga);
     const bool attrblink = (!svga->disable_blink) && ((svga->attrregs[0x10] & 0x08) != 0);
 
     /*
@@ -852,7 +884,8 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
     const bool ibm_nibbles = svga->ibm_vga && combine8bits && highres &&
                              (svga->gdcreg[5] & 0x40) && !(svga->attrregs[0x10] & 0x40);
 
-    const int      dwshift   = highres ? 0 : 1;
+    const int      dwshift   = (highres ? 0 : 1) +
+                               ((combine8bits && !highres && svga->lowres && (svga->dots_per_clock == 16)) ? 1 : 0);
     const int      dotwidth  = 1 << dwshift;
     const int      charwidth = dotwidth * ((combine8bits && !svga->packed_4bpp && !ibm_nibbles) ? 4 : 8);
     const uint32_t planemask = 0x11111111 * (uint32_t) (svga->plane_mask);
@@ -896,6 +929,19 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
         }
     }
 
+    /* The VGA looks up both halves of a 256-color pixel in the palette too. The BIOS has
+       it give them back unchanged (PS/2 Model 30 286). */
+    const uint32_t *map8     = svga->map8;
+    uint8_t         dac_mask = svga->dac_mask;
+    uint32_t        palette8[256];
+
+    if (combine8bits && svga_vga_rule(svga, VGA_RULE_PALETTE8) && !svga_render_palette_plain(svga)) {
+        for (int c = 0; c < 256; c++)
+            palette8[c] = map8[(((svga->attrregs[c >> 4] & 0x0f) << 4) | (svga->attrregs[c & 0x0f] & 0x0f)) & dac_mask];
+        map8     = palette8;
+        dac_mask = 0xff;
+    }
+
     if (svga->firstline_draw == 2000)
         svga->firstline_draw = svga->displine;
     svga->lastline_draw = svga->displine;
@@ -907,7 +953,7 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
     /* Packed 8bpp: the nibble shifter puts the bytes of display memory back
        together, so look them up directly. */
     if (combine8bits && shift4bit && !ibm_nibbles && !svga->ati_4color && !svga->packed_4bpp && !svga->half_pixel &&
-        (loadevery == 1) && (incevery == 1) &&
+        (dwshift <= 1) && (loadevery == 1) && (incevery == 1) &&
         (!svga->force_old_addr || ((incbypow2 == 0) && ((svga->crtc[0x17] & 3) == 3)))) {
         const packed8_mask_t mask         = { planemask & ~blinkmask, ~planemask, blinkmask & blinkval, blinkmask };
         const bool           masked       = (planemask != 0xffffffff) || attrblink;
@@ -915,7 +961,6 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
         const uint32_t       align        = svga->force_old_addr ? ~3u : ~0u;
         const bool           remap        = !svga->force_old_addr && svga->remap_required;
         const bool           vga_remap    = remap && ((display_mask & 0x7fff) == 0x7fff) && svga_render_is_vga_remap(svga);
-        const uint8_t        dac_mask     = svga->dac_mask;
         const int            last_x       = svga->hdisp + svga->scrollcache;
         uint32_t             memaddr      = svga->memaddr;
         int                  count        = (last_x < 0) ? 0 : ((last_x / charwidth) + 1);
@@ -949,14 +994,14 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
 
             if (highres) {
                 if (masked)
-                    svga_render_packed8_span(p, &svga->vram[src], svga->map8, span, stride, dac_mask, &mask, false, true);
+                    svga_render_packed8_span(p, &svga->vram[src], map8, span, stride, dac_mask, &mask, false, true);
                 else
-                    svga_render_packed8_span(p, &svga->vram[src], svga->map8, span, stride, dac_mask, &mask, false, false);
+                    svga_render_packed8_span(p, &svga->vram[src], map8, span, stride, dac_mask, &mask, false, false);
             } else {
                 if (masked)
-                    svga_render_packed8_span(p, &svga->vram[src], svga->map8, span, stride, dac_mask, &mask, true, true);
+                    svga_render_packed8_span(p, &svga->vram[src], map8, span, stride, dac_mask, &mask, true, true);
                 else
-                    svga_render_packed8_span(p, &svga->vram[src], svga->map8, span, stride, dac_mask, &mask, true, false);
+                    svga_render_packed8_span(p, &svga->vram[src], map8, span, stride, dac_mask, &mask, true, false);
             }
 
             p += span * charwidth;
@@ -1095,24 +1140,30 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
             } else if (ibm_nibbles) {
                 /* Model the DAC input as a sliding pair. Repeated 11h
                    selects 11h, while 12h alternates 21h and 12h. */
-                p[i]        = svga->map8[((prev_nibble << 4) | c0) & svga->dac_mask];
-                p[i + 1]    = svga->map8[((c0 << 4) | c1) & svga->dac_mask];
+                p[i]        = map8[((prev_nibble << 4) | c0) & dac_mask];
+                p[i + 1]    = map8[((c0 << 4) | c1) & dac_mask];
                 prev_nibble = c1;
             } else if (combine8bits) {
                 if (svga->packed_4bpp) {
                     uint32_t  p0;
                     uint32_t  p1;
+                    if (svga->packed_4bpp == 2) {
+                        const uint32_t left = c1;
+
+                        c1 = c0;
+                        c0 = left;
+                    }
                     if (svga->half_pixel) {
                         col                 &= 0xf0;
                         col                 |= (c0 >> 4) & 0xff;
                         col2                 = (c0 << 4) & 0xff;
                         col2                |= (c1 >> 4) & 0xff;
-                        p0                  = svga->map8[col & svga->dac_mask];
-                        p1                  = svga->map8[col2 & svga->dac_mask];
+                        p0                  = map8[col & dac_mask];
+                        p1                  = map8[col2 & dac_mask];
                         col                 = (c1 << 4) & 0xff;
                     } else {
-                        p0                = svga->map8[c0 & svga->dac_mask];
-                        p1                = svga->map8[c1 & svga->dac_mask];
+                        p0                = map8[c0 & dac_mask];
+                        p1                = map8[c1 & dac_mask];
                         col                 = p1;
                     }
                     const int outoffs = i << dwshift;
@@ -1126,10 +1177,10 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
                     if (svga->half_pixel) {
                         col                 &= 0xf0;
                         col                 |= (ccombined >> 4) & 0xff;
-                        p0                  = svga->map8[col & svga->dac_mask];
+                        p0                  = map8[col & dac_mask];
                         col                 = (ccombined << 4) & 0xff;
                     } else {
-                        p0                  = svga->map8[ccombined & svga->dac_mask];
+                        p0                  = map8[ccombined & dac_mask];
                         col                 = p0;
                     }
                     const int outoffs   = (i >> 1) << dwshift;
@@ -1780,14 +1831,11 @@ svga_render_target(const svga_t *svga)
     return &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
 }
 
-/* Whether the line has to be drawn, going by the page of its address and the
-   pages after it; marks it as drawn if so. */
+/* Whether the line has to be drawn; marks it as drawn if so. */
 static inline bool
-svga_render_line_changed(svga_t *svga, uint32_t changed_addr, int pages)
+svga_render_line_changed(svga_t *svga, uint32_t changed_addr, int bytes_per_pixel)
 {
-    const uint8_t *changed = &svga->changedvram[changed_addr >> 12];
-
-    if (!(changed[0] || changed[1] || ((pages > 2) && changed[2]) || svga->fullchange))
+    if (!svga_line_changed(svga, changed_addr, bytes_per_pixel))
         return false;
 
     if (svga->firstline_draw == 2000)
@@ -1961,7 +2009,7 @@ svga_render_24bit(svga_t *svga, const bool doubled)
 
     const bool old_addr = svga->force_old_addr;
 
-    if (!svga_render_line_changed(svga, old_addr ? svga->memaddr : svga->remap_func(svga, svga->memaddr), 2))
+    if (!svga_render_line_changed(svga, old_addr ? svga->memaddr : svga->remap_func(svga, svga->memaddr), 3))
         return;
 
     const uint8_t  *vram    = svga->vram;
@@ -2062,7 +2110,7 @@ svga_render_32bit(svga_t *svga, const int order, const bool doubled)
 
     const bool old_addr = (order == ORDER_XRGB) && svga->force_old_addr;
 
-    if (!svga_render_line_changed(svga, old_addr ? svga->memaddr : svga->remap_func(svga, svga->memaddr), (old_addr && !doubled) ? 3 : 2))
+    if (!svga_render_line_changed(svga, old_addr ? svga->memaddr : svga->remap_func(svga, svga->memaddr), 4))
         return;
 
     const uint8_t  *vram    = svga->vram;

@@ -954,7 +954,9 @@ neat_write(uint16_t port, uint8_t val, void *priv)
                                  dev->ems_size);
                     }
 
-                    mem_a20_alt = !(val & RB12_GA20);
+                    /* GA20 control: 0 (the default) passes CPU A20 through, so the
+                       keyboard controller and port 92h gate it; 1 forces A20 low. */
+                    mem_a20_inhibit = !!(val & RB12_GA20);
                     mem_a20_recalc();
                     flushmmucache();
                     break;
@@ -983,10 +985,8 @@ neat_read(uint16_t port, void *priv)
             break;
 
         case 0x23:
-            if ((dev->indx >= 0x60) && (dev->indx <= 0x6e))
+            if ((dev->indx >= 0x60) && (dev->indx <= 0x6f))
                 ret = dev->regs[dev->indx];
-            else if (dev->indx == 0x6f)
-                ret = (dev->regs[dev->indx] & 0xfd) | ((~mem_a20_alt) & 0x02);
             break;
 
         default:
@@ -1004,6 +1004,9 @@ static void
 neat_close(void *priv)
 {
     neat_t *dev = (neat_t *) priv;
+
+    mem_a20_inhibit = 0;
+    mem_a20_recalc();
 
     free(dev);
 }

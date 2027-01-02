@@ -124,6 +124,8 @@
 #define EPOCH_FONTCARD_AUX_PATH_3477 "roms/machines/ibm3477/65X5821.BIN"
 #define EPOCH_FONTCARD_ROM_SIZE_3477 (2 * EPOCH_FONTCARD_ROM_SIZE)
 
+#define EPOCH_FONTCARD_DELAY 4
+
 #define LC_INDEX                0x3D0
 #define LC_DATA                 0x3D1
 #define LC_HORIZONTAL_TOTAL     0x00 /* -1 */
@@ -349,7 +351,6 @@ typedef struct epoch_t {
     int           fontcard_io;
     int           fontcard_charset;
     mem_mapping_t fontcard_map;
-    int           fontcard_map_enabled;
     // uint8_t *changedvram;
     uint32_t vram_display_mask;
 
@@ -364,7 +365,6 @@ typedef struct epoch_t {
     void (*render)(struct epoch_t *epoch);
 
     nvr_t nvr;
-    int nvrctrl;
     int nvrdata;
     int nvrexindex;
 
@@ -426,6 +426,7 @@ typedef struct epoch_t {
     /* 5550-M only: Bank selector for 384/768 KB bank-switched memory. */
     int bank_select;
 
+    serial_t *uart[2]; /* uart[0]: COM1 (0x378), uart[1]: COM2 (0x278) */
 } epoch_t;
 
 /* Set by machine_xt_ibm5535_init() before the system unit is added: the IBM
@@ -690,9 +691,13 @@ epoch_in(uint16_t addr, void *priv)
         //     break;
         case LS_MONSENSE:
             /* 3DAh bit 7 reads clear only while the video output is enabled
-               (mode register bit 3 clear) and the display is in its active
-               period; bit 6 is the vertical blanking flag (clear while
-               blanking). The 5535-M's IPL relies on both: it polls bit 7
+               (mode register bit 3 clear) and the cursor is on. It probably
+               probes the CUDISP pin of HD46505 video controller. But,
+               on the real 5551-M, it's not affected by the cursor configuration,
+               and toggles every 16 frames while the video output is enabled.
+
+               Bit 6 is the vertical blanking flag (clear while blanking).
+               The 5535-M's IPL relies on both: it polls bit 7
                while the output is off, writes mode 0 (F8436), polls again
                and requires it clear with AH non-zero, then runs two bit 6
                handshakes (F8456/F8464). The 3477-S checks that the video
@@ -704,10 +709,12 @@ epoch_in(uint16_t addr, void *priv)
                 epoch->cgastat ^= 0x08;
             }
             temp = 0xff;
-            if (!(epoch->crtmode & 0x08) && (epoch->cgastat & 8))
-                temp &= 0x7f;      /* display active */
-            if (!(epoch->cgastat & 8))
-                temp &= ~0x40;     /* vertical blanking */
+            if (!(epoch->crtmode & 0x08) && (epoch->blink & 0x10)) /* toggle every 16 frames */
+                temp &= 0x7f;
+            if (epoch_is_3477 || epoch_is_5535) {
+                if (!(epoch->cgastat & 8))
+                    temp &= ~0x40;     /* vertical blanking */
+            }
             if (epoch_is_3477) {
                 if (epoch->cgastat & 0x10)
                     temp &= ~0x10;
@@ -2044,12 +2051,16 @@ xxxx x111: Main RAM 256 KB
 xxxx x110: Main RAM 384 KB
 xxxx x100: Main RAM 512 KB
 xxxx x000: Main RAM 640 KB
-xxxx 0xxx: Serial port COM1 3f8h
-xxx0 xxxx: Serial port COM2 2f8h (option card)
+xxxx 0xxx: Serial port COM1 3f8h (built in 5535, 5551-M1x; option for others)
+xxx0 xxxx: Serial port COM2 2f8h (no option for 5535; option for others)
 xx0x xxxx: Printer port?
 */
         case 0xA3:
-            ret = 0xD0;
+            ret = 0xC0;
+            if (epoch->uart[0] == NULL)
+                ret |= 0x08;
+            if (epoch->uart[1] == NULL)
+                ret |= 0x10;
             if (mem_size < 384)
                 ret |= 0x07;
             else if (mem_size < 512)
@@ -2203,6 +2214,14 @@ x1xx xxxx: Enable parity update (Disable this -> Write data -> Enable this -> Re
         case 0x289:
             epoch->mem_cfg = (epoch->mem_cfg & 0x00ff) | (val << 8);
             break;
+        case 0x2FF:
+            if (epoch->uart[1] != NULL) {
+                if (val & 0x80)
+                    serial_setup(epoch->uart[1], 0x2f8, 1);
+                else
+                    serial_remove(epoch->uart[1]);
+            }
+            break;
         /* Only the 5550's IPL drives this window; the 5535-M always has
            0x40000-0x9FFFF and its memory-size walk requires that. */
         case 0x310 ... 0x312:
@@ -2248,6 +2267,14 @@ x1xx xxxx: Enable parity update (Disable this -> Write data -> Enable this -> Re
                    source again (IBMBIO's glyph fetch does exactly this). */
                 epoch->plane_font = 0;
                 epoch_fontcard_set_page(epoch, val & 0x3f);
+            }
+            break;
+        case 0x3FF:
+            if (epoch->uart[0] != NULL) {
+                if (val & 0x80)
+                    serial_setup(epoch->uart[0], 0x3f8, 1);
+                else
+                    serial_remove(epoch->uart[0]);
             }
             break;
         case 0x400:
@@ -2381,7 +2408,7 @@ kbd_epoch_softreset(void *priv)
 }
 /*
 I/O 61h W:
-xxxx xxx1: ? (used by kbd interrupt in DOS)
+xxxx xxx1: Generate one-shot 580 us negative pulse to make a click sound
 xxxx xx1x: Beep
 xxxx x1xx: Hold clock line low (used to reset kbd)
 xxxx 1xxx: Enable kbd?
@@ -2432,7 +2459,7 @@ kbd_write(uint16_t port, uint8_t val, void *priv)
                         B5xx1x: ? (standard layout)
                         AA----: XT keyboard? (The IPL supports it, but the Japanese DOS doesn't) 
                     */
-                    kbd_epoch_adddata(0xA5);
+                    kbd_epoch_adddata(0xA5); /* A5xx1x: 5556-001, 002 (standard layout) */
                     kbd_epoch_adddata(0x00);
                     kbd_epoch_adddata(0x10);
                     keyboard_set_in_reset(1);
@@ -2472,8 +2499,8 @@ kbd_write(uint16_t port, uint8_t val, void *priv)
 I/O 60h R Data    (Mirror: 64h, also 60-67h mirrored in 68-6Fh, 70-77h, 78-7Fh)
 I/O 61h R Control (Mirror: 65h)
 xxxx xx1x: Beep input
-xxxx x1xx: KB -CLK?
-xxxx 1xxx: KB -DATA?
+xxxx x1xx: KB -CLK
+xxxx 1xxx: KB -DATA
 I/O 66h R Key Lock
 */
 static uint8_t
@@ -2602,11 +2629,6 @@ static const device_t kbc_epoch_device = {
 };
 
 /*
-The IBM 5550 DOS K3.44 comes with a mouse driver
-for the M1 and P1 keyboards that have a built-in mouse adapter.
-The mouse adapter for the expansion slot was also available,
-but it may require the bundled driver. (not confirmed)
-
 IBM 5550 DOS K3.4 Mouse Driver (Int 0Bh and 33h)
 61h <- 1st kbd indata
 [si+4Ch] status <- 2nd kbd indata
@@ -2672,12 +2694,11 @@ epoch_mouse_init(epochkbd_t *kbc)
     /* Tell mouse driver about our internal mouse. */
     mouse_reset();
     mouse_set_buttons(2);
-    /* I don't know the actual polling speed, but
-        a higher value may cause a conflict with the mouse driver  */
     mouse_set_sample_rate(30.0);
     mouse_set_poll(epoch_mouse_poll, kbc);
 }
 
+/* Updaste the RTC (Oki MSM5832) time data */
 static void
 epoch_nvr_time_set(uint8_t *regs, struct tm *tm)
 {
@@ -2686,10 +2707,13 @@ epoch_nvr_time_set(uint8_t *regs, struct tm *tm)
     regs[epoch_nvr_MINUTE1]  = (tm->tm_min % 10);
     regs[epoch_nvr_MINUTE10] = (tm->tm_min / 10);
     regs[epoch_nvr_HOUR1]  = (tm->tm_hour % 10);
-    regs[epoch_nvr_HOUR10] = (tm->tm_hour / 10);
+    regs[epoch_nvr_HOUR10] = (tm->tm_hour / 10) | 0x08; /* Bit 3: 24 hour */
     regs[epoch_nvr_WEEKDAY] = tm->tm_wday;
     regs[epoch_nvr_DAY1]    = (tm->tm_mday % 10);
-    regs[epoch_nvr_DAY10]   = (tm->tm_mday / 10);
+    if ((tm->tm_year % 4 == 0) && (tm->tm_year % 100 != 0))
+        regs[epoch_nvr_DAY10]   = (tm->tm_mday / 10) | 0x04; /* Bit 2: 29 days */
+    else
+        regs[epoch_nvr_DAY10]   = (tm->tm_mday / 10);
     regs[epoch_nvr_MONTH1]  = ((tm->tm_mon + 1) % 10);
     regs[epoch_nvr_MONTH10] = ((tm->tm_mon + 1) / 10);
     regs[epoch_nvr_YEAR1]   = (tm->tm_year % 10);
@@ -2703,11 +2727,13 @@ epoch_nvr_time_get(uint8_t *regs, struct tm *tm)
 {
     tm->tm_sec = nibbles(epoch_nvr_SECOND);
     tm->tm_min = nibbles(epoch_nvr_MINUTE);
-    tm->tm_hour = nibbles(epoch_nvr_HOUR);
+    tm->tm_hour = regs[epoch_nvr_HOUR1] + 10 * (regs[epoch_nvr_HOUR10] & 3);
     tm->tm_wday = regs[epoch_nvr_WEEKDAY];
-    tm->tm_mday = nibbles(epoch_nvr_DAY);
+    tm->tm_mday = regs[epoch_nvr_DAY1] + 10 * (regs[epoch_nvr_DAY10] & 3);
     tm->tm_mon  = (nibbles(epoch_nvr_MONTH) - 1);
     tm->tm_year = (nibbles(epoch_nvr_YEAR));
+    if (tm->tm_year < 80)
+        tm->tm_year += 100;
 }
 
 /* This is called every second through the NVR/RTC hook. */
@@ -2749,7 +2775,7 @@ static void
 epoch_nvr_write(uint16_t port, uint8_t val, void *priv)
 {
     epoch_t *epoch      = (epoch_t *) priv;
-    int addr = 0;
+    struct tm tm;
     if ((port != 0x360) && (port != 0x361))
         epoch_log("%04X:%04X NVR Out %02X: %02X\n", cs >> 4, cpu_state.pc, port, val);
 
@@ -2758,17 +2784,16 @@ epoch_nvr_write(uint16_t port, uint8_t val, void *priv)
             epoch->nvr.regs[(port & 0x0f) + EPOCH_NVRAM_INDEX] = val & 0x0f;
             break;
         case 0x360:
-            epoch->nvrctrl = val;
-            addr = val & 0xf;
-            if (val & 0x20) { /* Write */
-                if (addr >= 0x8 && (epoch->nvr.regs[addr] != val))
-                    nvr_dosave = 1;
-                epoch->nvr.regs[addr] = epoch->nvrdata;
+            epoch->nvr.regs[epoch_nvr_CONTROL] = val;
+            if ((val & 0x60) == 0x60) {/* Is HOLD and WRITE active?  */
+                epoch->nvr.regs[val & 0xf] = epoch->nvrdata;
+                /* Update internal clock */
+                epoch_nvr_time_get(epoch->nvr.regs, &tm);
+                nvr_time_set(&tm);
             }
             break;
         case 0x361:
-            if(epoch->nvrctrl & 0x40) /* Is the access enabled? */
-                epoch->nvrdata = val;
+            epoch->nvrdata = val & 0xf;
             break;
         case 0x368: /* Extended NVRAM: Index */
             epoch->nvrexindex = val & 0xff;
@@ -2800,8 +2825,8 @@ epoch_nvr_read(uint16_t port, void *priv)
             return epoch->nvr.regs[(port & 0x0f) + EPOCH_NVRAM_INDEX];
             break;
         case 0x361:
-            if(epoch->nvrctrl & 0x40) /* Is the access enabled? */
-                return (epoch->nvr.regs[(epoch->nvrctrl & 0xf)]);
+            if ((epoch->nvr.regs[epoch_nvr_CONTROL] & 0x50) == 0x50) /* Is HOLD and READ active? */
+                return (epoch->nvr.regs[epoch->nvr.regs[epoch_nvr_CONTROL] & 0xf]);
             break;
         case 0x36A:
             return epoch->nvr.regs[epoch->nvrexindex + EPOCH_NVRAM_INDEX];
@@ -2957,6 +2982,18 @@ epoch_reset(void *priv)
         epoch->vgapal[i].b = ps55_palette_color[i & 0x3F][2];
         epoch->pallook[i]  = makecol32((epoch->vgapal[i].r & 0x3f) * 4, (epoch->vgapal[i].g & 0x3f) * 4, (epoch->vgapal[i].b & 0x3f) * 4);
     }
+    
+    epoch_fontcard_set_page(epoch, 0);
+    /* The 3477's font ROM window always appears. */
+    if (!epoch_is_3477) {
+        epoch->fontcard_enabled = 0;
+        mem_mapping_disable(&epoch->fontcard_map);
+    }
+
+    if (epoch->uart[0] != NULL)
+        serial_remove(epoch->uart[0]);
+    if (epoch->uart[1] != NULL)
+        serial_remove(epoch->uart[1]);
 
     epoch_log("epoch_reset done.\n");
 }
@@ -3025,10 +3062,10 @@ static uint8_t
 epoch_fontcard_readb(uint32_t addr, void *priv)
 {
     epoch_t *epoch = (epoch_t *) priv;
-
     if (epoch->fontcard_win == NULL)
         return 0xff;
     addr &= EPOCH_FONTCARD_WIN_SIZE - 1;
+    cycles -= EPOCH_FONTCARD_DELAY;
     return epoch->fontcard_win[addr];
 }
 
@@ -3039,6 +3076,7 @@ epoch_fontcard_readw(uint32_t addr, void *priv)
     if (epoch->fontcard_win == NULL)
         return 0xffff;
     addr &= EPOCH_FONTCARD_WIN_SIZE - 1;
+    cycles -= EPOCH_FONTCARD_DELAY;
     return (uint16_t) (epoch->fontcard_win[addr]
         | (epoch->fontcard_win[(addr + 1) & (EPOCH_FONTCARD_WIN_SIZE - 1)] << 8));
 }
@@ -3051,6 +3089,7 @@ epoch_fontcard_writeb(uint32_t addr, uint8_t val, void *priv)
     if (epoch->fontcard_win == NULL)
         return;
     addr &= EPOCH_FONTCARD_WIN_SIZE - 1;
+    cycles -= EPOCH_FONTCARD_DELAY;
     if (epoch_is_3477) {
         /* The 3477 boot clears F000h through the card window even though the
            card is ROM here; the clearing must not destroy the font. A write
@@ -3087,6 +3126,7 @@ epoch_fontcard_writew(uint32_t addr, uint16_t val, void *priv)
     if (epoch->fontcard_win == NULL)
         return;
     addr &= EPOCH_FONTCARD_WIN_SIZE - 1;
+    cycles -= EPOCH_FONTCARD_DELAY;
     if (epoch_is_3477) {
         epoch->plane_font = 0;
         return;
@@ -3242,11 +3282,6 @@ epoch_fontcard_init(epoch_t *epoch)
                     epoch);
     io_sethandler(0x160, 0x000b, epoch_fontcard_in, NULL, NULL,
                   epoch_fontcard_out, NULL, NULL, epoch);
-    epoch_fontcard_set_page(epoch, 0);
-    
-    /* The 3477's font ROM window always appears. */
-    if (!epoch_is_3477)
-        mem_mapping_disable(&epoch->fontcard_map);
 
     epoch_log("font card: %s, %u pages installed\n", path, epoch->fontcard_pages);
 }
@@ -3257,6 +3292,8 @@ epoch_fontcard_init(epoch_t *epoch)
 static void
 epoch_ibm5550_init(epoch_t *epoch)
 {
+    const int com1 = machine_get_config_int("com1");
+    const int com2 = machine_get_config_int("com2");
     /* The 5550's CRT is either 16- or 24-dot, and the kanji font card is a
        switch option installed only when its ROM image is present. */
     epoch->font24           = device_get_config_int("model");
@@ -3264,11 +3301,20 @@ epoch_ibm5550_init(epoch_t *epoch)
     epoch->fontcard_enabled = (epoch->fontcard_charset != EPOCH_FONTCARD_CHARSET_NONE);
     if (epoch->fontcard_enabled)
         epoch_fontcard_init(epoch);
+        
+    if (com1)
+        epoch->uart[0] = device_add(&ns8250_device);
+    if (com2) {
+        serial_set_next_inst(1);/* COM1 may not exist. */
+        epoch->uart[1] = device_add(&ns8250_device);
+    }
 }
 
 static void
 epoch_ibm5550m_init(epoch_t *epoch)
 {
+    const int com2 = machine_get_config_int("com2");
+
     epoch->font24 = EPOCH_CONFIG_MONO24;
     epoch_fontcard_init(epoch);
 
@@ -3285,6 +3331,10 @@ epoch_ibm5550m_init(epoch_t *epoch)
     /* 5550-M/P remaps 0xA0000-FFFFF to 0x40000-9FFFF (when the low 256K is disabled.) */
     mem_mapping_set_addr(&ram_mid_mapping, 0x40000, 0x60000);
     mem_mapping_disable(&ram_mid_mapping);
+    
+    epoch->uart[0] = device_add(&ns8250_device);
+    if (com2)
+        epoch->uart[1] = device_add(&ns8250_device);
 }
 
 static void
@@ -3305,6 +3355,8 @@ epoch_ibm5535_init(epoch_t *epoch)
     /* Only the 5535-M's IPL uses the status register file at 0x368/0x36A. */
     // io_sethandler(0x368, 0x0003,
     //               epoch_misc_in, NULL, NULL, epoch_misc_out, NULL, NULL, epoch);
+    
+    epoch->uart[0] = device_add(&ns8250_device);
 }
 
 static void
@@ -3376,6 +3428,10 @@ epoch_common_init(epoch_t *epoch)
                   epoch_misc_in, NULL, NULL, epoch_misc_out, NULL, NULL, epoch);
     io_sethandler(0x3d0, 0x0020,
                   epoch_inb, epoch_inw, NULL, epoch_outb, epoch_outw, NULL, epoch);
+    io_sethandler(0x2ff, 0x0001,
+                  NULL, NULL, NULL, epoch_misc_out, NULL, NULL, epoch);
+    io_sethandler(0x3ff, 0x0001,
+                  NULL, NULL, NULL, epoch_misc_out, NULL, NULL, epoch);
 
     epoch_reset(epoch);
     
@@ -3616,6 +3672,14 @@ static const device_config_t epoch_5550_config[] = {
         }
     },
     {
+        .name = "com1", .description = "Async adapter (COM1)", .type = CONFIG_BINARY,
+        .default_int = 0
+    },
+    {
+        .name = "com2", .description = "Async adapter (COM2)", .type = CONFIG_BINARY,
+        .default_int = 0
+    },
+    {
         .name        = "testmode",
         .description = "Test mode",
         .type        = CONFIG_BINARY,
@@ -3670,10 +3734,7 @@ machine_xt_ibm5550_init(const machine_t *model)
 
     device_add(&ibm5550_device);
 
-    /* Note: For the original 5551-A,B,C, serial ports are provided via an optional card. */
     device_add(&lpt_port_device);
-    serial_t *uart = device_add(&ns8250_device);
-    serial_setup(uart, 0x3f8, 1); /* Use IRQ 1 */
 
     if (mouse_type == MOUSE_TYPE_INTERNAL)
         epoch_mouse_init(kbc);
@@ -3683,6 +3744,10 @@ machine_xt_ibm5550_init(const machine_t *model)
 
 static const device_config_t epoch_5550m_config[] = {
     // clang-format off
+    {
+        .name = "com2", .description = "Async adapter (COM2)", .type = CONFIG_BINARY,
+        .default_int = 0
+    },
     {
         .name        = "testmode",
         .description = "Test mode",
@@ -3739,8 +3804,6 @@ machine_xt_ibm5550m_init(const machine_t *model)
     device_add(&ibm5550m_device);
 
     device_add(&lpt_port_device);
-    serial_t *uart = device_add(&ns8250_device);
-    serial_setup(uart, 0x3f8, 1); /* Use IRQ 1 */
 
     if (mouse_type == MOUSE_TYPE_INTERNAL)
         epoch_mouse_init(kbc);
@@ -3822,8 +3885,6 @@ machine_xt_ibm5535_init(const machine_t *model)
     device_add(&ibm5535_device);
 
     device_add(&lpt_port_device);
-    serial_t *uart = device_add(&ns8250_device);
-    serial_setup(uart, 0x3f8, 1); /* Use IRQ 1 */
 
     if (mouse_type == MOUSE_TYPE_INTERNAL)
         epoch_mouse_init(kbc);

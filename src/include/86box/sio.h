@@ -140,6 +140,7 @@ extern const device_t pc87310_device;
 #define PCX730X_BADDR_SHIFT       12
 
 #define PCX7307_RTC          0x04000    /* The chip's RTC is the board's NVR (the PC97317's always is). */
+#define PC87306_CS1_POWER_OFF 0x08000   /* CS1# drives the board's soft-off power supply circuit. */
 
 extern const device_t pc87306_device;
 

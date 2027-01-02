@@ -304,7 +304,6 @@ voodoo_readl(uint32_t addr, void *priv)
     voodoo_t *voodoo = (voodoo_t *) priv;
     uint32_t  temp   = 0xffffffff;
     int       fifo_size;
-    voodoo->rd_count++;
     addr &= 0xffffff;
 
     cycles -= voodoo->read_time;
@@ -618,7 +617,6 @@ static void
 voodoo_writew(uint32_t addr, uint16_t val, void *priv)
 {
     voodoo_t *voodoo = (voodoo_t *) priv;
-    voodoo->wr_count++;
     addr &= 0xffffff;
 
     cycles -= voodoo->write_time;
@@ -685,8 +683,6 @@ voodoo_writel(uint32_t addr, uint32_t val, void *priv)
 {
     voodoo_t *voodoo = (voodoo_t *) priv;
 
-    voodoo->wr_count++;
-
     addr &= 0xffffff;
 
     if (addr == voodoo->last_write_addr + 4)
@@ -697,7 +693,6 @@ voodoo_writel(uint32_t addr, uint32_t val, void *priv)
 
     if (addr & 0x800000) /*Texture*/
     {
-        voodoo->tex_count++;
         voodoo_queue_command(voodoo, addr | FIFO_WRITEL_TEX, val);
     } else if (addr & 0x400000) /*Framebuffer*/
     {

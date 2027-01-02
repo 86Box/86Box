@@ -8,14 +8,12 @@
  *
  *          PC-9801-27 SASI hard disk interface - 86Box device.
  *
- *          The board is a C-BUS card carrying a 4 KiB BIOS ROM.  The
- *          PC-9801-27 decodes its disk BIOS in the D6000-D7FFF option-ROM
- *          area; the 4 KiB board ROM used by this implementation is mapped at
- *          D7000h.  Mapping it at D0000h, as an earlier version did, puts a
- *          valid expansion ROM in the wrong C-BUS option-ROM slot.
+ *          This implementation maps the 4 KiB placeholder BIOS at D7000h
+ *          in the D6000-D7FFF C-BUS option-ROM area. The image matches
+ *          the one used for the PC-9801F in MAME.
  *
  *          PC-98 native containers (.hdi, .nhd) are opened through
- *          src/disk/hdd_image.c.  The PC-9801-27 presents 256-byte SASI
+ *          src/disk/hdd_image.c.  The current BIOS uses 256-byte SASI
  *          logical blocks.  On 17x512 containers, the ROM's 33-block track
  *          leaves the upper half of physical sector 16 as padding.
  */
@@ -38,6 +36,7 @@
 #include <86box/pc98_rom.h>
 #include <86box/pc98_sasi.h>
 #include <86box/pic.h>
+#include <86box/plat.h>
 #include <86box/plat_unused.h>
 #include <86box/rom.h>
 #include <86box/timer.h>
@@ -391,6 +390,25 @@ sasi_out(uint16_t port, uint8_t val, void *priv)
 /* Device plumbing                                                     */
 /* ------------------------------------------------------------------ */
 
+static int
+sasi_confirm_import(const char *source, const char *output, unsigned dip, int reuse)
+{
+    /* The nominal SASI drive sizes include rounding to the nearest MiB. */
+    const unsigned size_mb = (pc98_sasi_dip_capacity(dip) * PC98_SASI_BLOCK_SIZE + (1u << 19)) >> 20;
+    char           message[2 * MAX_IMAGE_PATH_LEN + 1024];
+
+    snprintf(message, sizeof(message), plat_get_string(reuse ? STRING_PC98_SASI_CONFIRM_REUSE : STRING_PC98_SASI_CONFIRM_IMPORT),
+             source, size_mb, output);
+    return ui_msgbox(MBX_WARNING | MBX_QUESTION_YN, message) == 1;
+}
+
+int
+pc98_sasi_prepare_attachment(const char *path, char *out_path, size_t out_size,
+                             char *error, size_t error_size)
+{
+    return pc98_sasi_prepare_image(path, out_path, out_size, error, error_size, sasi_confirm_import);
+}
+
 static void
 sasi_attach_drives(pc98_sasi_dev_t *dev)
 {
@@ -421,8 +439,10 @@ sasi_attach_drives(pc98_sasi_dev_t *dev)
 
         char      import_error[256];
         char      imported[sizeof(hdd[i].fn)];
-        const int prep = pc98_sasi_prepare_image(hdd[i].fn, imported, sizeof(imported),
-                                                 import_error, sizeof(import_error));
+        const int prep = pc98_sasi_prepare_attachment(hdd[i].fn, imported, sizeof(imported),
+                                                      import_error, sizeof(import_error));
+        if (prep == PC98_SASI_IMPORT_CANCELLED)
+            continue;
         if (prep < 0) {
             char message[sizeof(hdd[i].fn) + 512];
             snprintf(message, sizeof(message), "SASI disk %u could not be attached:\n%s\n\n%s",
@@ -430,18 +450,21 @@ sasi_attach_drives(pc98_sasi_dev_t *dev)
             ui_msgbox(MBX_ERROR, message);
             continue;
         }
+        char original[sizeof(hdd[i].fn)];
         if (prep > 0) {
+            memcpy(original, hdd[i].fn, strlen(hdd[i].fn) + 1u);
             memcpy(hdd[i].fn, imported, strlen(imported) + 1u);
-            char message[sizeof(hdd[i].fn) + 512];
-            snprintf(message, sizeof(message),
-                     "A SASI-compatible copy was selected:\n%s\n\n"
-                     "The original disk is unchanged. Disk writes go to this copy.",
-                     imported);
-            ui_msgbox(MBX_INFO, message);
         }
 
-        if (hdd_image_load(i) <= 0)
+        if (hdd_image_load(i) <= 0) {
+            if (prep > 0)
+                memcpy(hdd[i].fn, original, strlen(original) + 1u);
             continue;
+        }
+
+        /* Save the copy's path and probed geometry at the end of reset. */
+        if (prep > 0 && !config_changed)
+            config_changed = 1;
 
         dev->unit_hdd[unit] = (int8_t) i;
         next++;

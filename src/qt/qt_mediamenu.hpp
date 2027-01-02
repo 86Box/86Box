@@ -8,6 +8,7 @@
 extern "C" {
 #include <86box/86box.h>
 #include <86box/media.h>
+#include <86box/cartridge.h>
 }
 class QAction;
 class QIcon;
@@ -152,8 +153,8 @@ private:
     int cassetteEjectPos;
     int cassetteImageHistoryPos[MAX_PREV_IMAGES];
 
-    int cartridgeEjectPos;
-    int cartridgeImageHistoryPos[MAX_PREV_IMAGES];
+    int cartridgeEjectPos[CART_NUM];
+    int cartridgeImageHistoryPos[CART_NUM][MAX_PREV_IMAGES];
 
     int floppyExportPos;
     int floppyEjectPos;

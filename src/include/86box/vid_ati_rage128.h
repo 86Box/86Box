@@ -354,10 +354,8 @@ typedef struct rage128_t {
                                    (bit 3) and OV0_VBLANK_DURING_LOCK (bit 1)
                                    are never stored, reads synthesize them */
     /* DVD subpicture block (vid_ati_rage128_ov0.c). Registers keep what
-       was written and read it back (only the new-frame strobe,
-       RAGE128_SUBPIC_CNTL_NEW_FRAME, reads as 0): the DVD driver's
-       subpicture parser
-       read-modify-writes them and would lose the display enable
+       was written and read it back: the DVD driver read-modify-writes
+       them and would lose the display or the highlight enable
        otherwise. The palette RAM sits behind the index / data pair at
        0x057c / 0x0580. */
     struct {
@@ -422,6 +420,8 @@ typedef struct rage128_t {
        core blink step (see rage128_vblank_start). */
     uint32_t vga_blink_acc;
     uint32_t vga_blink_step;
+    int      vga_window; /* The A0000 window is the plain VGA's: not
+                            paged, in a VGA mode (rage128_update_banking). */
     uint32_t bank_w[2]; /* VGA aperture banking: VRAM offsets of the
                            A0000-A7FFF and A8000-AFFFF halves. With
                            paging on they are the MEM_VGA_WP_SEL /
@@ -537,6 +537,13 @@ typedef struct rage128_t {
                           evenly between the two sides, while the
                           card programs each edge on its own, so
                           these are set again at each vsync.    */
+    /* Border totals set for a VGA mode under CRTC_VGA_XOVERSCAN, high half
+       lines and low half dots; all ones while the core owns the border. */
+    uint32_t vga_ovr_total;
+    /* VGA start and text cursor addresses, in dwords, as they were when
+       vertical sync last started (rage128_line_callback). */
+    uint32_t vga_sync_start;
+    uint32_t vga_sync_cursor;
     uint32_t dac_ext_cntl;
     /* Last stage, the analog DAC. While dac_const_on is set the composed
        output is replaced by dac_const_color (black for DAC_PDWN, the
@@ -689,15 +696,6 @@ typedef struct rage128_t {
     uint32_t scale_vacc;
     uint32_t scale_dst_x_y;
     uint32_t scale_dst_height_width;
-    uint32_t scl_palette[256]; /* 2D scaler palette, loaded by the
-                                  LOAD_PALETTE packet (0x2c; SDK:
-                                  LOAD_PALETTE, p. F-46 / PDF 336) as
-                                  0x00RRGGBB entries. The Windows 98
-                                  driver lowers each channel by 4/2/4
-                                  first, so the truncating pack to the
-                                  destination format rounds (RE:
-                                  ati2drau.drv @0004:5373). An 8 bpp
-                                  stretch source reads its colors here. */
 
     /* Engine time for ops started by CPU register writes (see the
        engine time comment in vid_ati_rage128_2d.c). All of it is in
@@ -1091,8 +1089,6 @@ typedef struct rage128_t {
         uint32_t z_sten_cntl;
         uint32_t tex_cntl;
         uint32_t misc_3d_state_cntl;
-        uint32_t tex_clr_cmp_clr;
-        uint32_t tex_clr_cmp_msk;
         uint32_t fog_color;
         uint32_t prim_tex_cntl;
         uint32_t prim_tex_combine_cntl;
@@ -1106,17 +1102,28 @@ typedef struct rage128_t {
         uint32_t sec_tex_border_color;
         uint32_t sten_ref_mask;
         uint32_t plane_3d_mask;
-        uint32_t tex_palette[256]; /* palette of 8-bit color-index textures
-                                      (datatype 2), stored as ARGB8888 with
-                                      alpha 0xff. It sits in t3d so each draw
-                                      copies it with the rest of the texture
-                                      state, and a raster worker never reads
-                                      it while the next upload changes it. */
-        uint8_t fog_table[256];    /* 8-bit fog factors (255 = no fog), used
+        uint32_t tex_palette[2][256]; /* The texture palette as ARGB8888,
+                                         one view per texture stage: the
+                                         entries of tex_pal16 decoded in the
+                                         stage's own format. r3d_palette_view
+                                         refreshes the view of a stage that
+                                         samples a color-index texture when a
+                                         draw is captured. It sits in t3d so
+                                         each draw copies it with the rest of
+                                         the texture state, and a raster worker
+                                         never reads it while a later draw
+                                         changes it. */
+        uint8_t fog_table[257];    /* 8-bit fog factors (255 = no fog), used
                                       while FOG_TABLE_EN (bit 14 of
                                       MISC_3D_STATE_CNTL_REG; RRG:
                                       MISC_3D_STATE_CNTL_REG, p. 3-257 / PDF 275)
-                                      is set. In t3d so each draw copies it. */
+                                      is set. In t3d so each draw copies it.
+                                      The chip has 256 entries. Entry 256
+                                      repeats the one that the last entry is
+                                      blended with, which depends on the chip
+                                      (see the FOG_TABLE_DATA write), so the
+                                      draw code reads entry i + 1 for every i
+                                      and needs no chip test. */
     } t3d;
     uint32_t fog_table_wr_index; /* FOG_TABLE_DATA write pointer, which
                                     advances on each write; only used while
@@ -1136,17 +1143,23 @@ typedef struct rage128_t {
         uint32_t  have; /* index dwords collected so far */
         uint32_t *idx;  /* 4 + 32768 dwords: NUM reaches 65535 */
     } vc_bundle;
-    /* Texture palette upload. The guide does not describe these
-       registers; the offsets come from the Windows 98 Direct3D driver's
-       palette uploads: RAGE128_TEX_PALETTE_INDEX (0x1968) sets the write
-       pointer and each RAGE128_TEX_PALETTE_DATA (0x196c) write stores one
-       entry and advances it. */
-    uint32_t tex_pal_wr_index; /* palette write pointer; only used while
-                                  uploading, so draws do not copy it */
-    uint32_t tex_pal_gen;      /* incremented on each palette data write, so
-                                  the GPU backend can tell two draws' palette
-                                  copies are identical without comparing them
-                                  (equal number = same contents) */
+    /* The texture palette: 256 entries of 16 bits, loaded through
+       TEX_PALETTE_INDEX and its data register or by the LOAD_PALETTE
+       packet, and read by color-index textures and by an 8 bpp stretch
+       source. An entry has no format of its own; its reader picks one
+       (r3d_palette_view). */
+    uint16_t tex_pal16[256];
+    uint32_t tex_pal_index;    /* TEX_PALETTE_INDEX as written: entry [7:0],
+                                  which advances with each data write, and
+                                  the store conversion [13:12] */
+    uint32_t tex_pal_gen;      /* incremented on each palette data write */
+    uint64_t tex_pal_view[2];  /* what t3d.tex_palette[stage] was decoded
+                                  from: the palette generation and the read
+                                  format (r3d_palette_view); 0 = nothing */
+    uint32_t tex_pal_view_gen; /* incremented when a view is decoded again,
+                                  so the GPU backend can tell two draws' views
+                                  are identical without comparing them (equal
+                                  number = same contents) */
     uint32_t r3d_draw_seq;     /* incremented by each draw's state capture,
                                   so the GPU backend can tell that two
                                   primitives belong to the same draw and
@@ -1530,7 +1543,6 @@ typedef struct rage128_t {
     struct {
         uint32_t tex_off[11]; /* 0x1840..0x1868: src1 reference slots 0-10 */
         uint32_t sec_off[11]; /* 0x1880..0x18a8: slot 11, then src2 0-5    */
-        uint32_t tex_cntl;
         uint32_t scale_pitch;     /* 0x199c, bytes >> 3 */
         uint32_t sec_scale_pitch; /* 0x1980, bytes >> 3 */
         uint32_t src1_cntl, src2_cntl, dst_cntl, start_cntl;
@@ -1837,6 +1849,9 @@ typedef struct r3d_vtx_t {
     float    s, t;
     float    s2, t2;
     float    rhw2; /* second texcoord-set reciprocal-w (VC_FORMAT RHW2 0x200) */
+    uint32_t slot; /* which of the setup engine's three vertex slots holds it
+                      (r3d_buffer_draw); r3d_z_plane reads it to order
+                      vertices of equal height */
 } r3d_vtx_t;
 
 /* PRIM_TEXTURE_COMBINE_CNTL_C / SEC_TEX_COMBINE_CNTL_C fields, decoded once
@@ -1862,6 +1877,13 @@ typedef struct r3d_stage_hdr_t {
     uint32_t minb, mag;
     int      mipdis, top;
 } r3d_stage_hdr_t;
+
+/* The constant of the mip-level sum (r3d_lod in vid_ati_rage128_3d.c),
+   shared with the JIT emitters: the exponent bias 127 in units of 2^-20
+   of a level, plus the round-up of 63/1024 of a level. An affine stage
+   divides by W = 1, whose term is R3D_LOD_Q1. */
+#define R3D_LOD_Q1    (2 * (0x3f800000 >> 3))
+#define R3D_LOD_ROUND ((0x3f800000 >> 3) + 0xfc00)
 
 /* Flat per-draw state: every decoded register field the rasterizer uses,
    computed once per draw; it is also the key the span JIT compiles a
@@ -1938,7 +1960,7 @@ typedef struct rage128_draw_state_t {
                              secondary stage's W is the vertex rhw2,
                              not rhw; 0 when the stage is off       */
     int   need_lod, need_lod2;
-    float lod_bias;
+    int32_t lod_bias; /* level offset, units of 2^-20 of a level */
     float texw0, texh0, texw1, texh1;
     int   sec_sel;                    /* stage 1 samples the second set's
                                          interpolants: SEC_SRC_SEL_ST
@@ -1954,7 +1976,8 @@ typedef struct rage128_draw_state_t {
     int             wrap_s1, wrap_t1;
     r3d_stage_hdr_t sh[2];
     r3d_comb_desc_t comb[2];
-    /* chroma keys, permuted into converted-texel space */
+    /* chroma key (ck3d) and the lanes' second compare (ckc, never
+       enabled by a register), permuted into converted-texel space */
     int      need_ck, ck3d_on, ckc_on;
     uint32_t ckfn;
     uint32_t ck3d_clr, ck3d_msk, ckc_clr, ckc_msk;
@@ -2259,76 +2282,85 @@ extern atomic_int rage128_harness_take_nomem;
 #endif
 
 /* ---- Depth plane, fixed point ----
-   Interpolated depth is modeled as an exact fixed-point plane: normalized
-   depth (0.0 near, 1.0 far) times 2^39 in a signed 64-bit integer. The
-   chip's depth iterator precision is not documented. Fixed point is
-   modeled because a pixel's value is then the closed form
-   start + k * step in every renderer: the interpreter, the span JITs and
-   the GPU kernels step or multiply as suits them and get the same bits.
-   One unit is 2^-15 of a 24-bit depth step, so the rounding of the
-   per-pixel gradient, accumulated over a 2048-pixel row, moves a value by
-   at most 2^-5 of a step.
+   Interpolated depth is an exact fixed-point plane: normalized depth (0.0
+   near, 1.0 far) times 2^59 in a signed 64-bit integer. That is the unit
+   of the setup engine's own depth step registers, whose 64 bits cover 32
+   depth ranges, and it holds every number the setup forms without
+   rounding: a vertex depth is a multiple of 2^-24 and a step per pixel a
+   multiple of 2^-44, so a step per sixteenth of a pixel is one of 2^-48.
+   A pixel's value is the closed form start + k * step in wrapping 64-bit
+   arithmetic, so the interpreter, the span JITs and the GPU kernels step
+   or multiply as suits them and get the same bits. The setup itself is
+   r3d_z_plane in vid_ati_rage128_3d.c. */
+#define R128_ZFX_BITS 59
+#define R128_ZFX_ONE  (1ll << R128_ZFX_BITS)
+#define R128_ZFX_MAX  (R128_ZFX_ONE - 1)
 
-   The triangle setup forms the plane in double and converts it once.
-   The seed is clamped to +-2^60 and each gradient to +-2^47 (256 full
-   depth ranges per pixel), so a seed plus 2^11 steps in x and in y stays
-   under 2^62. Only a sliver whose depth crosses more than 256 ranges per
-   pixel meets the gradient clamp; its value is then modeled, not the
-   exact plane. A NaN converts to 0. */
-#define R128_ZFX_BITS     39
-#define R128_ZFX_ONE      (1ll << R128_ZFX_BITS)
-#define R128_ZFX_SEED_LIM (1ll << 60)
-#define R128_ZFX_GRAD_LIM (1ll << 47)
+/* What a pixel uses of its plane value, the sign, the whole ranges, a
+   depth cell and a table-fog position, is all in the upper 32 bits. The
+   span JITs and the GPU kernels therefore work on that half alone: limit
+   it to 0..R128_ZFX_HI_MAX, then shift right by R128_ZFX_HI_SHIFT(n) for
+   a value of n bits. The results equal r128_zfx_clamp followed by
+   r128_zfx_quant (n = 16 or 24) or r128_zfx_fogpos (n = 12). */
+#define R128_ZFX_HI_MAX      ((uint32_t) (R128_ZFX_MAX >> 32))
+#define R128_ZFX_HI_SHIFT(n) (R128_ZFX_BITS - 32 - (n))
 
-/* v * 2^39 rounded to nearest, halves away from zero, clamped to
-   [-lim, lim]. Written without libm so every file that includes this
-   header gets the same conversion. */
-static inline int64_t
-r128_zfx(double v, int64_t lim)
+/* A vertex depth as the setup engine holds it: limited to [0, 1], times
+   2^24 and cut to a whole number, with 1.0 the largest one, 0xffffff,
+   whatever the width of the Z buffer. Modeled on measurements of a
+   Rage 128 GL; the guides do not give it. The product is exact, since a
+   float has 24 significant bits. The compares come first, so NaN gives 0
+   on every host (not documented). */
+static inline uint32_t
+r128_z24(float z)
 {
-    double  s = v * (double) R128_ZFX_ONE;
-    int64_t t;
-    double  f;
-
-    if (!(s == s))
+    if (!(z > 0.0f))
         return 0;
-    if (s >= (double) lim)
-        return lim;
-    if (s <= -(double) lim)
-        return -lim;
-    t = (int64_t) s; /* truncates toward zero; |s| < 2^63 */
-    f = s - (double) t;
-    if (f >= 0.5)
-        t++;
-    else if (f <= -0.5)
-        t--;
-    return t;
+    return (z >= 1.0f) ? 0xffffffu : (uint32_t) (z * 16777216.0f);
 }
 
-/* A plane value clamped to [0, 1.0]. */
+/* A plane value limited to 0 and the largest value below 1.0. Steps are
+   cut, so a pixel at the edge of a triangle can fall just outside the
+   range of its vertices; the limit there is modeled. */
 static inline uint64_t
 r128_zfx_clamp(int64_t z)
 {
-    return (z < 0) ? 0 : ((z > R128_ZFX_ONE) ? (uint64_t) R128_ZFX_ONE : (uint64_t) z);
+    return (z < 0) ? 0 : ((z > R128_ZFX_MAX) ? (uint64_t) R128_ZFX_MAX : (uint64_t) z);
 }
 
-/* Depth cell value of a clamped plane value: z * zmax rounded to nearest.
-   zc * zmax is below 2^63 for zmax up to 2^24 - 1, and zc = 1.0 gives
-   exactly zmax, so a far pixel matches a buffer cleared to the far
-   value. */
+/* Depth cell value of a clamped plane value: its upper 16 or 24 bits, for
+   zmax 0xffff or 0xffffff. The chip cuts the rest (modeled on
+   measurements of a Rage 128 GL). A vertex depth of 1.0 is held as
+   0xffffff / 2^24, so a far pixel still gives zmax and matches a buffer
+   cleared to the far value. */
 static inline uint32_t
 r128_zfx_quant(uint64_t zc, uint32_t zmax)
 {
-    return (uint32_t) ((zc * zmax + (1ull << (R128_ZFX_BITS - 1))) >> R128_ZFX_BITS);
+    return (uint32_t) (zc >> (R128_ZFX_BITS - ((zmax == 0xffffu) ? 16 : 24)));
 }
 
-/* Table-fog position of a clamped plane value: z * 255 with 32 fraction
-   bits, so the entry index is the high word (0..255) and the blend
-   fraction the low word. */
-static inline uint64_t
+/* Table-fog position of a clamped plane value: z * 256 with four fraction
+   bits, the rest cut, so bits [11:4] are the table entry and [3:0] the
+   place between it and its neighbor. The guides say only that z indexes
+   the 256 entries; this and the blend in r128_fog_level are modeled on
+   measurements of a Rage 128 GL. */
+static inline uint32_t
 r128_zfx_fogpos(uint64_t zc)
 {
-    return (zc * 255u) >> (R128_ZFX_BITS - 32);
+    return (uint32_t) (zc >> (R128_ZFX_BITS - 12)); /* 0..0xfff */
+}
+
+/* Table-fog factor (0-255, 255 = unfogged) at a position from
+   r128_zfx_fogpos: entry i and the next one blended in sixteenths and
+   rounded to a whole level. For the last entry the next one is
+   fog_table[256], which is not an entry of the chip's table. */
+static inline uint32_t
+r128_fog_level(const uint8_t *table, uint32_t pos)
+{
+    uint32_t i  = pos >> 4;
+    uint32_t fr = pos & 15;
+
+    return (table[i] * (16 - fr) + table[i + 1] * fr + 8) >> 4;
 }
 
 /* ---- Span JIT (vid_ati_rage128_jit.c; per-architecture backends in
@@ -2351,7 +2383,7 @@ typedef struct r128_jit_tri_t {
     int32_t  x0, x1;                 /* inclusive column walk range                 */
     int64_t  e0dxi, e1dxi, e2dxi;    /* winding-normalized edge x-steps      */
     float    invs;                   /* winding-normalized barycentric scale        */
-    int64_t  dzx;                    /* depth plane x-gradient, fixed point (r128_zfx) */
+    int64_t  dzx;                    /* depth plane x-step, fixed point (R128_ZFX_BITS) */
     float    vca[4], vcb[4], vcc[4]; /* vertex RGBA, flat fold applied    */
     /* Per-triangle texture-stage context, an r3d_texctx_t (defined above)
        held as a plain pointer: blocks that call helpers pass it back to
@@ -2360,7 +2392,7 @@ typedef struct r128_jit_tri_t {
     void          *texctx;
     float          fog[4];                 /* vertex fog factors fga/fgb/fgc, [3] unused  */
     float          spa[4], spb[4], spc[4]; /* vertex specular RGB, [3] unused   */
-    const uint8_t *fog_table;              /* -> rs->t3d.fog_table[256], table-fog only */
+    const uint8_t *fog_table;              /* -> rs->t3d.fog_table[257], table-fog only */
     /* 1 for each edge whose row seed carries the fill-rule bias, else 0.
        The bias decides coverage only: after winding normalization a
        biased edge value is one less than the true one, so compiled code
@@ -2389,7 +2421,7 @@ typedef struct r128_jit_tri_t {
 extern int rage128_texstage_run(void *tc, float w0, float w1, float w2, float *col);
 
 /* Rasterize one owned row. e0/e1/e2 are the winding-normalized row seeds,
-   zline the depth plane value (r128_zfx) at the row's first column,
+   zline the depth plane value (R128_ZFX_BITS) at the row's first column,
    drow/zrow the row base VRAM addresses.
    Returns (rx1 << 32) | rx0 -- the written-pixel column range for dirty
    marking; rx0 == 0xffffffff means the row wrote nothing. */
@@ -2460,6 +2492,9 @@ extern int      rage128_display_reg_write(rage128_t *dev, uint32_t off, uint32_t
 extern void     rage128_display_reset(rage128_t *dev);
 extern void     rage128_recalctimings(svga_t *svga);
 extern void     rage128_dac_mask_apply(rage128_t *dev);
+extern void     rage128_vga_border_apply(rage128_t *dev);
+extern int      rage128_dac_compare(rage128_t *dev);
+extern void     rage128_palette_store(rage128_t *dev, uint8_t idx, uint8_t r, uint8_t g, uint8_t b);
 extern void     rage128_dac_power_state_written(rage128_t *dev, uint8_t old_pmcsr);
 extern void     rage128_vblank_start(svga_t *svga);
 extern void     rage128_hwcursor_draw(svga_t *svga, int displine);
@@ -2467,6 +2502,7 @@ extern uint32_t rage128_conv_16to32(svga_t *svga, uint16_t color, uint8_t bpp);
 extern void     rage128_update_banking(rage128_t *dev);
 extern void     rage128_updatemapping(rage128_t *dev);
 extern void     rage128_vsync_callback(svga_t *svga);
+extern void     rage128_line_callback(svga_t *svga);
 extern void     rage128_crtc_offset_hblank_tick(rage128_t *dev);
 extern void     rage128_gui_trig_vline_tick(rage128_t *dev);
 extern void     rage128_conv_close(rage128_t *dev);
@@ -2853,6 +2889,11 @@ extern int  rage128_3d_packet3(rage128_t *dev, uint32_t hdr, const uint32_t *pl,
    indirect-buffer walk and the ring pump's framer all use. */
 extern uint32_t rage128_3d_gen_prim_dwords(uint32_t fmt, uint32_t cntl, uint32_t count);
 extern void rage128_3d_reset(rage128_t *dev);
+/* One gradient-rectangle pixel, ARGB8888 to destination datatype dt (3, 4
+   or 15), dithered or rounded as the 3D state says; x and y are its
+   place on the destination surface. */
+extern uint32_t rage128_3d_pack_gradient(const rage128_t *dev, uint32_t dt, uint32_t argb,
+                                         int x, int y);
 /* Write a staged Z or color buffer (AGP, or tiled) back to card or guest
    memory. Safe to call again. SUBMIT-THREAD ONLY, at the batch barrier. */
 extern void rage128_z_stage_writeback(rage128_t *dev);
@@ -2911,16 +2952,16 @@ extern void     rage128_3d_line(rage128_t *dev, const rage128_raster_state_t *rs
 extern void     rage128_3d_point(rage128_t *dev, const rage128_raster_state_t *rs,
                                  int thr_id, int thr_mask, const r3d_vtx_t *v,
                                  r128_jit_span_fn jfn);
-/* Lines are a Bresenham walk through the triangle rasterizer's per-pixel
-   pipeline (rage128_3d_line: one pixel per step along the major axis,
-   the last pixel drawn unless SU_POLY_LINE, SETUP_CNTL bit 18, marks a
-   line that is not the last of a polyline; Registers for CCE 3D Packets,
-   SETUP_CNTL). Every lane, the GPU capture included, runs the walk
-   through the same span callback a triangle uses. A point is drawn as a
-   unit square split into two triangles: v holds the two vertex triples,
-   drawn in order. The interpreter and the GPU submit path both use this
-   function, so both draw the same triangles. */
-extern void r3d_point_tris(const r3d_vtx_t *p, r3d_vtx_t v[6]);
+/* Lines are a walk through the triangle rasterizer's per-pixel pipeline
+   (rage128_3d_line: one pixel per step along the major axis, by the
+   diamond exit rule, so the pixel a line ends in is left to the line that
+   starts there). Every lane, the GPU capture included, runs the walk
+   through the same span callback a triangle uses. A point is drawn as the
+   square of the pixel it lies in, split into two triangles: v holds the
+   two vertex triples, drawn in order. The interpreter and the GPU submit
+   path both use this function, so both draw the same triangles. */
+extern void r3d_point_tris(const rage128_raster_state_t *rs, const r3d_vtx_t *p,
+                           r3d_vtx_t v[6]);
 
 /* Parallel rasterizer (vid_ati_rage128_raster.c). The 3D assembler submits
    primitives with the state captured at submit; long-lived workers draw
@@ -3010,7 +3051,7 @@ extern void rage128_gpu_close(rage128_t *dev);
 extern int rage128_gpu_submit_tri(rage128_t *dev, const rage128_raster_state_t *rs,
                                   const r3d_vtx_t *a, const r3d_vtx_t *b,
                                   const r3d_vtx_t *c);
-/* Line submit: one draw whose spans are the Bresenham walk's runs, with
+/* Line submit: one draw whose spans are the line walk's runs, with
    the same return contract as rage128_gpu_submit_tri (0 = the caller
    walks it on the CPU). Point submit: the two triangles of
    r3d_point_tris, each submitted as a triangle and drawn on the CPU if

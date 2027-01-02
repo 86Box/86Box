@@ -8,7 +8,7 @@
  *
  *          AST SixPak 286 memory section (AST p/n 500741).
  *
- *          See the header of sp286_init() for the register model.
+ *          See the control register description below.
  *
  * Authors: Jasmine Iwanek, <jriwanek@gmail.com>
  *
@@ -19,15 +19,19 @@
  *          published by the Free Software Foundation; either version 2 of
  *          the License, or (at your option) any later version.
  */
+#ifdef ENABLE_SP286_LOG
 #include <stdarg.h>
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#define HAVE_STDARG_H
 #include <86box/86box.h>
 #include "cpu.h"
 #include <86box/device.h>
+#ifdef ENABLE_SP286_LOG
+#include <86box/log.h>
+#endif
 #include <86box/io.h>
 #include <86box/mem.h>
 #include <86box/nvr.h>
@@ -35,21 +39,21 @@
 #include <86box/isamem.h>
 
 #ifdef ENABLE_SP286_LOG
-int sp286_do_log = ENABLE_SP286_LOG;
+uint8_t sp286_do_log = ENABLE_SP286_LOG;
 
 static void
-sp286_log(const char *fmt, ...)
+sp286_log(void *priv, const char *fmt, ...)
 {
-    va_list ap;
-
     if (sp286_do_log) {
+        va_list ap;
+
         va_start(ap, fmt);
-        pclog_ex(fmt, ap);
+        log_out(priv, fmt, ap);
         va_end(ap);
     }
 }
 #else
-#    define sp286_log(fmt, ...)
+#    define sp286_log(priv, fmt, ...)
 #endif
 
 #define SP286_BASES    2
@@ -59,19 +63,18 @@ sp286_log(const char *fmt, ...)
 #define SP286_BASE_RAM (2048 << 10)  /* RAM behind each base address */
 #define SP286_NV_PORT  0x02c9
 #define SP286_NV_RECS  16
-#define SP286_ID       0xd0 /* REMM 4.41 also accepts 70h and E0h for related boards */
+#define SP286_ID       0xd0
 
 typedef struct sp286_t sp286_t;
 
 typedef struct sp286_base_t {
     sp286_t *dev;
-    int      idx;
     uint16_t iobase; /* 0 = not decoded */
     uint8_t  creg_index;
     uint8_t  creg[256];
     uint16_t map_index;
     uint8_t  sel;         /* compatible mode: RAMpage-style register selector at B+1 */
-    uint8_t  raw[SP286_WINDOWS]; /* compatible mode: register bytes as written */
+    uint8_t  raw[SP286_WINDOWS]; /* compatible mode: page registers */
     uint8_t  sw4001;      /* compatible mode: B+4001 readback */
     uint16_t map[SP286_SETS][SP286_WINDOWS];
 } sp286_base_t;
@@ -80,7 +83,8 @@ typedef struct sp286_base_t {
 
 /*
  * Control registers (B+8000h index, B+8001h data), from REMM 4.41:
- *   00h       ID: D0h = SixPak 286 (70h, E0h = related mapper boards)
+ *   00h       ID: D0h = SixPak 286 (70h, E0h = related mapper boards,
+ *             REMM 4.50 and 4.70 also check for 9Fh with 7Fh at 10h)
  *   0Ch, 36h, 39h, 3Dh, 3Fh  read/write latches: REMM's probe (31A6h)
  *             writes 04h/B4h/E9h/DAh/A5h and needs them read back
  *   20h       active map set
@@ -93,8 +97,8 @@ typedef struct sp286_base_t {
  *   40h       bit 7 mapper mode; bit 6 set by REMM when it assigns a DMA
  *             channel (never cleared again), i.e. DMA map switching on;
  *             bits 1..0 read by REMM as a capacity code for its page probe
- *             limit (0 = 80h pages, 1 = 140h, else 200h); bits 5..0 are
- *             written as 0
+ *             limit (0 = 80h pages, 1 = 140h, else 200h). REMM 4.41
+ *             enables the mapper with 80h, REMM 4.70 with 90h.
  *   50h, 60h  linear start / size - 1, 128 KB units
  *   80h       written (with REMM's /M= value) only on the 70h board
  * TODO: the DMA map sets are latched but not acted on: the mapper always
@@ -103,8 +107,6 @@ typedef struct sp286_base_t {
  */
 
 typedef struct sp286_win_t {
-    sp286_t      *dev;
-    int           win;
     uint8_t      *ptr; /* current target, NULL = not driven */
     mem_mapping_t mapping;
 } sp286_win_t;
@@ -115,6 +117,7 @@ typedef struct sp286_nvrec_t {
 } sp286_nvrec_t;
 
 struct sp286_t {
+    void         *log;
     uint8_t      *ram;
     /* linear (non-EMS) memory: board RAM from offset 0 */
     uint32_t      lin_size;
@@ -160,45 +163,26 @@ sp286_target(sp286_t *dev, int w)
         sp286_base_t *bs = &dev->base[b];
         if (!bs->iobase)
             continue;
-        uint16_t e = bs->map[bs->creg[0x20] & (SP286_SETS - 1)][w];
-        if (!(e & 0x02))
+        uint32_t page;
+        if (MAPPER_MODE(bs)) {
+            uint16_t e = bs->map[bs->creg[0x20] & (SP286_SETS - 1)][w];
+            if (!(e & 0x02))
+                continue;
+            page = e >> 2;
+        } else {
+            if (!(bs->raw[w] & 0x80))
+                continue;
+            page = bs->raw[w] & 0x7f;
+        }
+        /* INSTALL sizes each base independently, probing until a page
+           fails. A page past 2 MB must not alias the other base. */
+        if (page >= SP286_BASE_RAM / SP286_PAGE)
             continue;
-        uint32_t off = (uint32_t) b * SP286_BASE_RAM + (uint32_t) (e >> 2) * SP286_PAGE;
+        uint32_t off = (uint32_t) b * SP286_BASE_RAM + page * SP286_PAGE;
         if (off + SP286_PAGE <= dev->ram_size)
             return dev->ram + off;
     }
     return NULL;
-}
-
-static void
-sp286_update_window(sp286_t *dev, int w)
-{
-    sp286_win_t *win = &dev->win[w];
-
-    if (!win->dev)
-        return;
-    win->ptr = sp286_target(dev, w);
-    if (win->ptr) {
-        mem_mapping_set_exec(&win->mapping, win->ptr);
-        mem_mapping_enable(&win->mapping);
-    } else
-        mem_mapping_disable(&win->mapping);
-}
-
-static void
-sp286_update_all(sp286_t *dev)
-{
-    for (int w = 0; w < SP286_WINDOWS; w++)
-        sp286_update_window(dev, w);
-
-    /* In mapper mode the conventional backfill comes from the map table,
-       which REMM rebuilds (as its mappable conventional pages). */
-    if (dev->lin_conv_len) {
-        if (MAPPER_MODE(&dev->base[0]))
-            mem_mapping_disable(&dev->lin_conv);
-        else
-            mem_mapping_enable(&dev->lin_conv);
-    }
 }
 
 static uint8_t
@@ -235,6 +219,46 @@ win_writew(uint32_t addr, uint16_t val, void *priv)
         *(uint16_t *) &win->ptr[addr & 0x3fff] = val;
 }
 
+static void
+sp286_update_window(sp286_t *dev, int w)
+{
+    sp286_win_t *win = &dev->win[w];
+
+    if ((w < 0x10) || (w >= 0x3c))
+        return;
+
+    /* SMART6 and INSTALL can select unused video windows from A0000h.
+       REMM also probes at C4000h, where the 16 KB IBM EGA ROM mapping
+       extends into empty space. Register a window on first use so its
+       reads and writes take precedence together, until unmapped. */
+    uint8_t *ptr = sp286_target(dev, w);
+    if (win->ptr == ptr)
+        return;
+    win->ptr = ptr;
+    if (!ptr)
+        mem_mapping_disable(&win->mapping);
+    else if (!win->mapping.size)
+        mem_mapping_add(&win->mapping, (uint32_t) w * SP286_PAGE, SP286_PAGE,
+                        win_readb, dev->wide ? win_readw : NULL, NULL,
+                        win_writeb, dev->wide ? win_writew : NULL, NULL,
+                        ptr, MEM_MAPPING_EXTERNAL, win);
+    else {
+        mem_mapping_set_exec(&win->mapping, ptr);
+        if (!win->mapping.enable)
+            mem_mapping_enable(&win->mapping);
+    }
+}
+
+static void
+sp286_update_all(sp286_t *dev)
+{
+    /* Only enabled windows overlay the linear backfill. INSTALL enables
+       the mapper without loading a conventional map like REMM's. DOS
+       still needs the transient part of COMMAND.COM at the top of RAM. */
+    for (int w = 0; w < SP286_WINDOWS; w++)
+        sp286_update_window(dev, w);
+}
+
 /* ---------------------------------------------------------------- */
 /* Register file                                                    */
 /* ---------------------------------------------------------------- */
@@ -249,9 +273,22 @@ sp286_decode(sp286_t *dev, uint16_t port)
 }
 
 static uint16_t *
-sp286_entry(sp286_base_t *bs, int set, int w)
+sp286_entry(sp286_base_t *bs)
 {
-    return &bs->map[set & (SP286_SETS - 1)][w & (SP286_WINDOWS - 1)];
+    int set = (bs->map_index >> 8) & (SP286_SETS - 1);
+    int w   = (bs->map_index >> 2) & (SP286_WINDOWS - 1);
+
+    return &bs->map[set][w];
+}
+
+static void
+sp286_write_entry(sp286_base_t *bs, uint16_t val)
+{
+    int set = (bs->map_index >> 8) & (SP286_SETS - 1);
+
+    *sp286_entry(bs) = val;
+    if (MAPPER_MODE(bs) && (set == (bs->creg[0x20] & (SP286_SETS - 1))))
+        sp286_update_window(bs->dev, (bs->map_index >> 2) & (SP286_WINDOWS - 1));
 }
 
 static uint8_t
@@ -272,7 +309,7 @@ sp286_in(uint16_t port, void *priv)
         ret = odd ? bs->creg[bs->creg_index] : bs->creg_index;
     } else if (MAPPER_MODE(bs)) {
         if (grp == 0) {
-            uint16_t e = *sp286_entry(bs, bs->map_index >> 8, bs->map_index >> 2);
+            uint16_t e = *sp286_entry(bs);
             ret        = odd ? (e >> 8) : (e & 0xff);
         } else if (grp == 3)
             ret = odd ? (bs->map_index >> 8) : (bs->map_index & 0xff);
@@ -280,16 +317,14 @@ sp286_in(uint16_t port, void *priv)
         /* RAMpage-compatible mode. */
         if (!odd) {
             int w = (bs->sel & 0x3f) + grp;
-            if (w < SP286_WINDOWS) {
-                uint16_t e = *sp286_entry(bs, bs->creg[0x20], w);
-                ret        = ((e & 0x02) ? 0x80 : 0x00) | ((e >> 2) & 0x7f);
-            }
+            if (w < SP286_WINDOWS)
+                ret = bs->raw[w];
         } else if (grp == 0)
             ret = bs->sel;
         else if (grp == 1)
             ret = bs->sw4001;
     }
-    sp286_log("SP286: in  %04X = %02X\n", port, ret);
+    sp286_log(dev->log, "[%04X:%08X] SP286: read(%04X) = %02X\n", CS, cpu_state.pc, port, ret);
     return ret;
 }
 
@@ -302,7 +337,7 @@ sp286_out(uint16_t port, uint8_t val, void *priv)
     if (!bs)
         return;
 
-    sp286_log("SP286: out %04X, %02X\n", port, val);
+    sp286_log(dev->log, "[%04X:%08X] SP286: write(%04X, %02X)\n", CS, cpu_state.pc, port, val);
     int odd = port & 1;
     int grp = (port >> 14) & 3;
 
@@ -316,25 +351,43 @@ sp286_out(uint16_t port, uint8_t val, void *priv)
         }
     } else if (MAPPER_MODE(bs)) {
         if (grp == 0) {
-            int       set = bs->map_index >> 8;
-            int       w   = (bs->map_index >> 2) & (SP286_WINDOWS - 1);
-            uint16_t *e   = sp286_entry(bs, set, w);
-            *e            = odd ? ((*e & 0x00ff) | (val << 8)) : ((*e & 0xff00) | val);
-            if ((set & (SP286_SETS - 1)) == (bs->creg[0x20] & (SP286_SETS - 1)))
-                sp286_update_window(dev, w);
+            uint16_t e = *sp286_entry(bs);
+            sp286_write_entry(bs, odd ? ((e & 0x00ff) | (val << 8)) : ((e & 0xff00) | val));
         } else if (grp == 3)
             bs->map_index = odd ? ((bs->map_index & 0x00ff) | (val << 8)) : ((bs->map_index & 0xff00) | val);
     } else {
         if (!odd) {
             int w = (bs->sel & 0x3f) + grp;
             if (w < SP286_WINDOWS) {
-                bs->raw[w]                          = val;
-                *sp286_entry(bs, bs->creg[0x20], w) = (val & 0x80) ? (uint16_t) (((val & 0x7f) << 2) | 0x02) : 0;
+                bs->raw[w] = (val & 0x80) ? val : 0;
                 sp286_update_window(dev, w);
             }
         } else if (grp == 0)
             bs->sel = val;
     }
+}
+
+/* REMM loads the backfill table with word writes before setting 40h
+   bit 7. Byte accesses still address the compatible registers. In
+   particular, treating INSTALL's byte writes to B+C000h as native
+   indices here would alias the 256 KB and 512 KB backfill windows. */
+static void
+sp286_outw(uint16_t port, uint16_t val, void *priv)
+{
+    sp286_t      *dev = (sp286_t *) priv;
+    sp286_base_t *bs  = sp286_decode(dev, port);
+
+    if (!bs)
+        return;
+    if (port & 1) {
+        sp286_out(port, val & 0xff, priv);
+        return;
+    }
+    sp286_log(dev->log, "[%04X:%08X] SP286: writew(%04X, %04X)\n", CS, cpu_state.pc, port, val);
+    if ((port >> 14) == 3)
+        bs->map_index = val;
+    else
+        sp286_write_entry(bs, val);
 }
 
 /* ---------------------------------------------------------------- */
@@ -443,7 +496,7 @@ sp286_nv_out(uint16_t port, uint8_t val, void *priv)
                     dev->nv_dirty = 1;
                     nv_save(dev);
                 }
-                sp286_log("SP286: NV write %04X\n", dev->nv_addr);
+                sp286_log(dev->log, "NV write %04X\n", dev->nv_addr);
                 nv_reset(dev);
                 sp286_apply(dev);
             }
@@ -641,7 +694,7 @@ sp286_set_linear(sp286_t *dev, uint32_t start, uint32_t size1, uint32_t size2)
         else
             bs->sw4001 = (uint8_t) ((((st >> 17) - 3) & 0x7f) << 1);
     }
-    sp286_log("SP286: linear %u KB at %05X: conv %05X+%u KB, ext %06X+%u KB\n", size >> 10, start,
+    sp286_log(dev->log, "linear %u KB at %05X: conv %05X+%u KB, ext %06X+%u KB\n", size >> 10, start,
               dev->lin_conv_base, dev->lin_conv_len >> 10, dev->lin_ext_base, dev->lin_ext_len >> 10);
 }
 
@@ -660,6 +713,14 @@ sp286_code_to_port(int code)
 }
 
 static void
+sp286_io_handlers(sp286_t *dev, uint16_t port, int set)
+{
+    for (int h = 0; h < 4; h++)
+        io_handler(set, port + (h << 14), 2, sp286_in, NULL, NULL, sp286_out,
+                   (h == 0 || h == 3) ? sp286_outw : NULL, NULL, dev);
+}
+
+static void
 sp286_set_io(sp286_t *dev, int b, uint16_t port)
 {
     sp286_base_t *bs = &dev->base[b];
@@ -667,15 +728,10 @@ sp286_set_io(sp286_t *dev, int b, uint16_t port)
     if (bs->iobase == port)
         return;
     if (bs->iobase)
-        for (int h = 0; h < 4; h++)
-            io_removehandler(bs->iobase + (h << 14), 2,
-                             sp286_in, NULL, NULL, sp286_out, NULL, NULL, dev);
+        sp286_io_handlers(dev, bs->iobase, 0);
     bs->iobase = port;
     if (port)
-        for (int h = 0; h < 4; h++)
-            io_sethandler(port + (h << 14), 2,
-                          sp286_in, NULL, NULL, sp286_out, NULL, NULL, dev);
-    sp286_update_all(dev);
+        sp286_io_handlers(dev, port, 1);
 }
 
 /* The configuration memory is kept in <internal_name>_<board>.nvr:
@@ -726,6 +782,7 @@ sp286_apply(sp286_t *dev)
         sp286_set_io(dev, 0, 0);
         sp286_set_io(dev, 1, 0);
         sp286_set_linear(dev, 0, 0, 0);
+        sp286_update_all(dev);
         return;
     }
     sp286_unpack(r->data, f);
@@ -752,7 +809,8 @@ sp286_apply(sp286_t *dev)
             size2 = (uint32_t) (rev4(f[5]) + 1) << 17;
         sp286_set_linear(dev, (below < 0xa0000) ? below : (below + 0x60000), size1, size2);
     }
-    sp286_log("SP286: record %02X %02X %02X %02X %02X %02X %02X %02X, I/O %03X/%03X\n",
+    sp286_update_all(dev);
+    sp286_log(dev->log, "record %02X %02X %02X %02X %02X %02X %02X %02X, I/O %03X/%03X\n",
               r->data[0], r->data[1], r->data[2], r->data[3], r->data[4], r->data[5],
               r->data[6], r->data[7], dev->base[0].iobase, dev->base[1].iobase);
 }
@@ -768,15 +826,18 @@ sp286_init(const device_t *info)
     dev->wide     = is286;
     dev->ram      = (uint8_t *) calloc(1, dev->ram_size);
 
+#ifdef ENABLE_SP286_LOG
+    dev->log = log_open("SP286");
+#endif
+
     for (int b = 0; b < SP286_BASES; b++) {
         sp286_base_t *bs = &dev->base[b];
         bs->dev          = dev;
-        bs->idx          = b;
         bs->creg[0x00]   = SP286_ID;
         bs->creg[0x50]   = 0x7f; /* no linear memory */
         bs->creg[0xff]   = 0xff;
     }
-    io_sethandler(SP286_NV_PORT, 1, sp286_nv_in, NULL, NULL, sp286_nv_out, NULL, NULL, dev);
+    io_handler(1, SP286_NV_PORT, 1, sp286_nv_in, NULL, NULL, sp286_nv_out, NULL, NULL, dev);
 
     /* Factory record: both bases parked, invalid checksum, so SMART6
        autoconfigures the board. */
@@ -791,20 +852,6 @@ sp286_init(const device_t *info)
     snprintf(dev->nv_fn, sizeof(dev->nv_fn), "%s_%i.nvr", info->internal_name, dev->lane + 1);
     nv_load(dev);
 
-    /* Windows 256-640 KB and C0000-EFFFF can be mapped. */
-    for (int w = 0x10; w < 0x3c; w++) {
-        if ((w >= 0x28) && (w < 0x30))
-            continue; /* A0000-BFFFF: video */
-        sp286_win_t *win = &dev->win[w];
-        win->dev         = dev;
-        win->win         = w;
-        mem_mapping_add(&win->mapping, (uint32_t) w * SP286_PAGE, SP286_PAGE,
-                        win_readb, dev->wide ? win_readw : NULL, NULL,
-                        win_writeb, dev->wide ? win_writew : NULL, NULL,
-                        NULL, MEM_MAPPING_EXTERNAL, win);
-        mem_mapping_disable(&win->mapping);
-    }
-
     mem_mapping_add(&dev->lin_conv, 0, 0, lin_readb, dev->wide ? lin_readw : NULL, NULL,
                     lin_writeb, dev->wide ? lin_writew : NULL, NULL, NULL, MEM_MAPPING_EXTERNAL, dev);
     mem_mapping_disable(&dev->lin_conv);
@@ -814,7 +861,7 @@ sp286_init(const device_t *info)
 
     sp286_apply(dev);
 
-    sp286_log("SP286: %u KB, board %d, I/O %03X/%03X\n", dev->ram_size >> 10,
+    sp286_log(dev->log, "%u KB, board %d, I/O %03X/%03X\n", dev->ram_size >> 10,
               dev->lane + 1, dev->base[0].iobase, dev->base[1].iobase);
     return dev;
 }
@@ -827,6 +874,12 @@ sp286_close(void *priv)
     if (dev->nv_dirty)
         nv_save(dev);
     free(dev->ram);
+
+#ifdef ENABLE_SP286_LOG
+    if (dev->log)
+        log_close(dev->log);
+#endif
+
     free(dev);
 }
 
@@ -865,7 +918,7 @@ static const device_config_t sp286_config[] = {
 };
 
 const device_t sixpak286_device = {
-    .name          = "AST SixPak 286 (memory)",
+    .name          = "AST SixPak 286",
     .internal_name = "a6pak286",
     .flags         = DEVICE_ISA16,
     .local         = 0,

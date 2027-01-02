@@ -624,8 +624,8 @@ opFSTPe_a16(UNUSED(uint32_t fetchdat))
         return 1;
     x87_store_done(0);
     x87_pop();
-    CLOCK_CYCLES_FPU((fpu_type >= FPU_487SX) ? (x87_timings.fld_80) : (x87_timings.fld_80 * cpu_multi));
-    CONCURRENCY_CYCLES((fpu_type >= FPU_487SX) ? (x87_concurrency.fld_80) : (x87_concurrency.fld_80 * cpu_multi));
+    CLOCK_CYCLES_FPU((fpu_type >= FPU_487SX) ? (x87_timings.fst_80) : (x87_timings.fst_80 * cpu_multi));
+    CONCURRENCY_CYCLES((fpu_type >= FPU_487SX) ? (x87_concurrency.fst_80) : (x87_concurrency.fst_80 * cpu_multi));
     return 0;
 }
 #ifndef FPU_8087
@@ -643,8 +643,8 @@ opFSTPe_a32(uint32_t fetchdat)
         return 1;
     x87_store_done(0);
     x87_pop();
-    CLOCK_CYCLES_FPU((fpu_type >= FPU_487SX) ? (x87_timings.fld_80) : (x87_timings.fld_80 * cpu_multi));
-    CONCURRENCY_CYCLES((fpu_type >= FPU_487SX) ? (x87_concurrency.fld_80) : (x87_concurrency.fld_80 * cpu_multi));
+    CLOCK_CYCLES_FPU((fpu_type >= FPU_487SX) ? (x87_timings.fst_80) : (x87_timings.fst_80 * cpu_multi));
+    CONCURRENCY_CYCLES((fpu_type >= FPU_487SX) ? (x87_concurrency.fst_80) : (x87_concurrency.fst_80 * cpu_multi));
     return 0;
 }
 #endif
@@ -771,8 +771,8 @@ opFLDs_a16(UNUSED(uint32_t fetchdat))
     if (cpu_state.abrt)
         return 1;
     x87_push((double) ts.s);
-    CLOCK_CYCLES_FPU((fpu_type >= FPU_487SX) ? (x87_timings.fst_32) : (x87_timings.fst_32 * cpu_multi));
-    CONCURRENCY_CYCLES((fpu_type >= FPU_487SX) ? (x87_concurrency.fst_32) : (x87_concurrency.fst_32 * cpu_multi));
+    CLOCK_CYCLES_FPU((fpu_type >= FPU_487SX) ? (x87_timings.fld_32) : (x87_timings.fld_32 * cpu_multi));
+    CONCURRENCY_CYCLES((fpu_type >= FPU_487SX) ? (x87_concurrency.fld_32) : (x87_concurrency.fld_32 * cpu_multi));
     return 0;
 }
 #ifndef FPU_8087
@@ -787,8 +787,8 @@ opFLDs_a32(uint32_t fetchdat)
     if (cpu_state.abrt)
         return 1;
     x87_push((double) ts.s);
-    CLOCK_CYCLES_FPU((fpu_type >= FPU_487SX) ? (x87_timings.fst_32) : (x87_timings.fst_32 * cpu_multi));
-    CONCURRENCY_CYCLES((fpu_type >= FPU_487SX) ? (x87_concurrency.fst_32) : (x87_concurrency.fst_32 * cpu_multi));
+    CLOCK_CYCLES_FPU((fpu_type >= FPU_487SX) ? (x87_timings.fld_32) : (x87_timings.fld_32 * cpu_multi));
+    CONCURRENCY_CYCLES((fpu_type >= FPU_487SX) ? (x87_concurrency.fld_32) : (x87_concurrency.fld_32 * cpu_multi));
     return 0;
 }
 #endif

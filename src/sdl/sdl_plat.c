@@ -213,6 +213,22 @@ plat_get_string(int i)
             return "%s was not connected: every USB port of this machine is in use.";
         case STRING_USB_NO_CONTROLLER:
             return "%s was not connected: this machine has no USB controller that can take devices.";
+        case STRING_PC98_SASI_CONFIRM_IMPORT:
+            return "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nConvert this image to a %u MB SASI disk with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected.";
+        case STRING_PC98_SASI_CONFIRM_REUSE:
+            return "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nUse the existing %u MB SASI copy with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected.";
+        case STRING_MINDSET_HDC_SECTOR_SIZE:
+            return "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors.";
+        case STRING_MINDSET_HDC_TYPE_INVALID:
+            return "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed.";
+        case STRING_MINDSET_HDC_GEOM_MISMATCH:
+            return "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed.";
+        case STRING_MINDSET_HDC_GEOM_SETTING:
+            return "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed.";
+        case STRING_MINDSET_HDC_GEOM_UNSUP:
+            return "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed.";
+        case STRING_MINDSET_HDC_GEOM_TYPE:
+            return "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed.";
 #ifdef USE_VFIO
         case STRING_VFIO_NO_CONTAINER:
             return "VFIO: Could not open /dev/vfio/vfio: %s. Make sure the vfio-pci module is loaded.";

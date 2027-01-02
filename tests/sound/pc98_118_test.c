@@ -268,6 +268,8 @@ reg(uint16_t base, unsigned bank, uint8_t addr, uint8_t value)
     outb(base + bank * 4 + 2, value);
 }
 #include "../../src/sound/snd_mpu401.c"
+cpu_state_t cpu_state;
+int io_delay;
 static unsigned output_count;
 static uint8_t output[1024];
 static int input_attached;
@@ -373,7 +375,7 @@ void gameport_remap(void *priv, uint16_t addr) { (void) priv; (void) addr; }
 static void *pnp_host;
 int machine;
 static int config_pc98 = 1;
-int machine_has_bus(int m, uint64_t bus) { (void) m; return config_pc98 && bus == MACHINE_PC98; }
+int machine_has_bus(int m, uintptr_t bus) { (void) m; return config_pc98 && bus == MACHINE_PC98; }
 void *device_get_priv(const device_t *info) { return info == &isapnp_device ? pnp_host : NULL; }
 void *device_add(const device_t *info) { CHECK(info == &isapnp_device); return pnp_host = info->init(info); }
 

@@ -518,4 +518,32 @@ TEST_F(NrgTest, CueIndexAboveOneKeepsTrackEnd)
     EXPECT_EQ(track_end(1), track_pos(2));
     EXPECT_EQ(q_index(80), 2);
 }
+
+TEST_F(NrgTest, CueSecondSessionWithoutIndexZero)
+{
+    /* The 2 seconds before the session's first track are in the file, but not in the cue sheet. */
+    add_sectors(2352, 12000);
+    {
+        std::ofstream out(dir / "disc.bin", std::ios::binary);
+        out.write(reinterpret_cast<const char *>(image.data()), image.size());
+        std::ofstream cue(dir / "disc.cue");
+        cue << "REM SESSION 01\n"
+               "FILE \"disc.bin\" BINARY\n"
+               "  TRACK 01 AUDIO\n"
+               "    INDEX 01 00:00:00\n"
+               "REM LEAD-OUT 00:04:00\n"
+               "REM SESSION 02\n"
+               "  TRACK 02 MODE2/2352\n"
+               "    INDEX 01 02:36:00\n";
+    }
+    dev.local = image_open(&dev, (dir / "disc.cue").string().c_str());
+    ASSERT_NE(dev.local, nullptr);
+
+    const uint32_t start = track_pos(2) - kPregap;
+    uint8_t        buf[2448];
+
+    EXPECT_GT(dev.ops->read_sector(dev.local, buf, start), 0);
+    for (uint32_t lba = start - 150; lba < start; lba++)
+        EXPECT_GT(dev.ops->read_sector(dev.local, buf, lba), 0) << "LBA " << lba;
+}
 }

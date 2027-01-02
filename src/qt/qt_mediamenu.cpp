@@ -501,11 +501,11 @@ MediaMenu::refresh(QMenu *parentMenu)
             menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Browse), tr("&Image…"), [this, i]() { cartridgeSelectImage(i); });
             menu->addSeparator();
             for (int slot = 0; slot < MAX_PREV_IMAGES; slot++) {
-                cartridgeImageHistoryPos[slot] = menu->children().count();
+                cartridgeImageHistoryPos[i][slot] = menu->children().count();
                 menu->addAction(img_icon, tr("Image %1").arg(slot), [this, i, slot]() { cartridgeMenuSelect(i, slot); })->setCheckable(false);
             }
             menu->addSeparator();
-            cartridgeEjectPos = menu->children().count();
+            cartridgeEjectPos[i] = menu->children().count();
             menu->addAction(getIconWithIndicator(img_icon, pixmap_size, QIcon::Normal, Eject), tr("E&ject"), [this, i]() { cartridgeEject(i); });
             cartridgeMenus[i] = menu;
             cartridgeUpdateMenu(i);
@@ -900,17 +900,23 @@ MediaMenu::cassetteUpdateMenu()
 void
 MediaMenu::cartridgeMount(int i, const QString &filename)
 {
-    media_mount(MEDIA_CARTRIDGE, i, filename.toUtf8().constData(), 0, nullptr);
+    const QByteArray path = filename.toUtf8();
+    if (media_mount(MEDIA_CARTRIDGE, i, path.constData(), 0, nullptr) == MEDIA_ERR_LOAD)
+        QMessageBox::critical(parentWidget, tr("Unable to load cartridge"),
+                              tr("The cartridge image could not be loaded. Check the file format, ROM checksum, or the matching ROM files are in the same folder."));
 }
 
 void
 MediaMenu::cartridgeSelectImage(int i)
 {
+    const QStringList extensions = machine_is_mindset(machine)
+        ? QStringList({ "bin", "rom" })
+        : QStringList({ "a", "b", "jrc" });
     const auto filename = QFileDialog::getOpenFileName(
         parentWidget,
-        QString(),
+        tr("Select cartridge image"),
         getMediaOpenDirectory(),
-        tr("Cartridge images") % util::DlgFilter({ "a", "b", "jrc" }) % tr("All files") % util::DlgFilter({ "*" }, true));
+        tr("Cartridge images") % util::DlgFilter(extensions) % tr("All files") % util::DlgFilter({ "*" }, true));
 
     if (filename.isEmpty()) {
         return;
@@ -938,12 +944,20 @@ MediaMenu::cartridgeUpdateMenu(int i)
     QFileInfo     fi(cart_fns[i]);
     auto         *menu      = cartridgeMenus[i];
     auto          childs    = menu->children();
-    auto         *ejectMenu = dynamic_cast<QAction *>(childs[cartridgeEjectPos]);
+    auto         *ejectMenu = dynamic_cast<QAction *>(childs[cartridgeEjectPos[i]]);
     ejectMenu->setEnabled(!name.isEmpty());
     ejectMenu->setText(name.isEmpty() ? tr("E&ject") : tr("E&ject %1").arg(fi.fileName()));
     menu->setIcon(submenuIcon(QStringLiteral("cartridge"), name.isEmpty()));
-    menu->setTitle(tr("Car&tridge %1: %2").arg(QString::number(i + 1), name.isEmpty() ? tr("(empty)") : name));
-    menu->setToolTip(tr("Cartridge %1: %2").arg(QString::number(i + 1), name.isEmpty() ? tr("(empty)") : name));
+    const QString shown     = name.isEmpty() ? tr("(empty)") : name;
+    const QString slot_name = !machine_is_mindset(machine) ? QString()
+                                                          : ((i == 0) ? tr("Hard Disk ROM") : tr("Video Titler ROM"));
+    if (slot_name.isEmpty()) {
+        menu->setTitle(tr("Car&tridge %1: %2").arg(QString::number(i + 1), shown));
+        menu->setToolTip(tr("Cartridge %1: %2").arg(QString::number(i + 1), shown));
+    } else {
+        menu->setTitle(tr("Car&tridge %1 (%2): %3").arg(QString::number(i + 1), slot_name, shown));
+        menu->setToolTip(tr("Cartridge %1 (%2): %3").arg(QString::number(i + 1), slot_name, shown));
+    }
 
     for (int slot = 0; slot < MAX_PREV_IMAGES; slot++) {
         updateImageHistory(i, slot, ui::MediaType::Cartridge);
@@ -1297,7 +1311,7 @@ MediaMenu::updateImageHistory(int index, int slot, ui::MediaType type)
                 return;
             menu                  = cartridgeMenus[index];
             children              = menu->children();
-            imageHistoryUpdatePos = dynamic_cast<QAction *>(children[cartridgeImageHistoryPos[slot]]);
+            imageHistoryUpdatePos = dynamic_cast<QAction *>(children[cartridgeImageHistoryPos[index][slot]]);
             fi.setFile(fn);
             menu_item_name = fi.fileName().isEmpty() ? tr("Reload previous image") : fn;
             break;
@@ -2017,6 +2031,17 @@ MediaMenu::usbToggle(int slot)
     config_save();
 }
 
+static QString
+usbSlotName(int slot, const device_t *dev)
+{
+    const char *own  = usb_slot_name(slot);
+    QString     name = (own != nullptr) ? MediaMenu::tr(own) : DeviceConfig::DeviceName(dev, dev->internal_name, 0);
+
+    if (usb_slot_is_hub(slot))
+        name = MediaMenu::tr("%1 %2").arg(name).arg(slot + 1);
+    return name;
+}
+
 void
 MediaMenu::usbUpdateMenu(int slot)
 {
@@ -2032,10 +2057,8 @@ MediaMenu::usbUpdateMenu(int slot)
     if (connectedAction != nullptr)
         connectedAction->setChecked(usb_slot_requested(slot));
 
-    /* The name the port titles use, so the hub is "USB Hub" everywhere. */
-    const char   *own  = usb_slot_name(slot);
-    const QString name = (own != nullptr) ? QString::fromUtf8(own) : DeviceConfig::DeviceName(dev, dev->internal_name, 0);
-    menu->setIcon(QIcon(QStringLiteral(":/settings/qt/icons/%1.ico").arg(usb_slot_internal_name(slot))));
+    const QString name = usbSlotName(slot, dev);
+    menu->setIcon(QIcon(QStringLiteral(":/settings/qt/icons/%1.ico").arg(usb_slot_is_hub(slot) ? "usb_hub_4port" : usb_slot_internal_name(slot))));
     menu->setTitle(name);
     menu->setToolTip(name);
 }
@@ -2052,7 +2075,7 @@ MediaMenu::usbPortTitle(const usb_port_info_t &p)
                 what = tr("%1 (write-protected)").arg(what);
             break;
         case USB_PORT_DEVICE:
-            what = QString::fromUtf8(p.name);
+            what = tr(p.name);
             break;
         case USB_PORT_OFF:
             what = tr("(not available)");
@@ -2126,9 +2149,10 @@ MediaMenu::usbPortUpdateMenu(int port)
     }
 
     if (p.state == USB_PORT_DEVICE) {
-        const int  slot = p.slot;
-        const bool hub  = (slot >= 0) && usb_slot_is_hub(slot);
-        QAction   *a    = menu->addAction(tr("&Unplug %1").arg(QString::fromUtf8(p.name)), [slot] {
+        const int     slot = p.slot;
+        const bool    hub  = (slot >= 0) && usb_slot_is_hub(slot);
+        const QString name = tr(p.name);
+        QAction      *a    = menu->addAction(tr("&Unplug %1").arg(name), [slot] {
             usb_slot_want(slot, 0);
             config_save();
         });
@@ -2136,7 +2160,7 @@ MediaMenu::usbPortUpdateMenu(int port)
 
         /* Every other working port is listed; one in use is grayed out with
            what is in it. The hub goes on root ports only. */
-        auto *move = menu->addMenu(tr("&Move %1 to").arg(QString::fromUtf8(p.name)));
+        auto *move = menu->addMenu(tr("&Move %1 to").arg(name));
         move->setEnabled(slot >= 0);
         for (int k = 0; (k < n) && (slot >= 0); k++) {
             const usb_port_info_t &q = ports[k];
@@ -2148,7 +2172,7 @@ MediaMenu::usbPortUpdateMenu(int port)
                 usb_slot_move(slot, to.toUtf8().constData());
                 config_save();
             });
-            t->setEnabled(q.state == USB_PORT_EMPTY);
+            t->setEnabled((q.state == USB_PORT_EMPTY) && (!hub || !usb_hub_port_reserved(slot, q.label)));
         }
         return;
     }
@@ -2180,12 +2204,11 @@ MediaMenu::usbPortUpdateMenu(int port)
                 if ((ports[k].state == USB_PORT_DEVICE) && (ports[k].slot == slot))
                     now = tr("now in port %1").arg(QString::fromUtf8(ports[k].label));
             }
-            const char   *own  = usb_slot_name(slot);
-            const QString name = (own != nullptr) ? QString::fromUtf8(own) : DeviceConfig::DeviceName(dev, dev->internal_name, 0);
-            menu->addAction(tr("Plug in %1 (%2)").arg(name, now), [slot, label] {
+            auto *action = menu->addAction(tr("Plug in %1 (%2)").arg(usbSlotName(slot, dev), now), [slot, label] {
                 usb_slot_move(slot, label.toUtf8().constData());
                 config_save();
             });
+            action->setEnabled(!usb_slot_is_hub(slot) || !usb_hub_port_reserved(slot, p.label));
             any = true;
         }
         if (any)

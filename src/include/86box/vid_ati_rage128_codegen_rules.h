@@ -37,7 +37,8 @@
 #define VIDEO_ATI_RAGE128_CODEGEN_RULES_H
 
 /* Texture minification filter. minb is the 3-bit field
-   PRIM_TEX_CNTL_C:PRIM_MIN_BLEND_FCN, whose documented codes are
+   PRIM_TEX_CNTL_C:PRIM_MIN_BLEND_FCN, reduced to bit 0 by
+   r3d_stage_hdr_init when mip mapping is off. The documented codes are
    (SDK: Texture Mapping, p. 6-40 / PDF 152, Table 6-4; xf86-video-r128
    defines the same codes as R128_MIN_BLEND_NEAREST through
    R128_MIN_BLEND_LINEARMIPLINEAR):
@@ -101,6 +102,23 @@ r128_jit_minb_split(uint32_t minb, int mipdis, uint32_t mag, int has_lod)
 {
     return has_lod
         && (r128_jit_minb_lin_min(minb, mipdis, has_lod) != (mag == 1));
+}
+
+/* The stage as a nearest fetch addresses it. Clamp mode 3, the border
+   color, holds S and T to 0 to 1 (r3d_texcoord_hold), so a nearest fetch
+   takes the edge texel wherever the coordinate leaves the map, which is
+   what mode 2 does, and never the border color. Bilinear fetches keep
+   the stage's own modes. */
+static inline r3d_stage_hdr_t
+r128_jit_near_hdr(const r3d_stage_hdr_t *h)
+{
+    r3d_stage_hdr_t n = *h;
+
+    if (n.clamp_s == 3)
+        n.clamp_s = 2;
+    if (n.clamp_t == 3)
+        n.clamp_t = 2;
+    return n;
 }
 
 /* Texture datatypes whose texel decode both backends emit inline and
@@ -225,8 +243,8 @@ r128_jit_state_can(const rage128_draw_state_t *ds)
    the vector loop; the others keep the scalar loop. Textured states go
    through each backend's own textured gate instead. Table fog without
    the Z test keeps the scalar loop, since only the vector Z stage
-   saves the raw zline lanes that the vector fog stage clamps and
-   indexes. This also applies to stencil-only draws. */
+   saves the limited depth lanes that the vector fog stage indexes. This
+   also applies to stencil-only draws. */
 static inline int
 r128_jit_soa_can(const rage128_draw_state_t *ds)
 {
@@ -254,6 +272,23 @@ static inline int
 r128_jit_sec_w_own(const rage128_draw_state_t *ds)
 {
     return ds->sec_en && (ds->sel_w || ds->sec_persp_diff);
+}
+
+/* Whether the block dithers: r3d_dst_write dithers ARGB 1555 and RGB 565
+   only. */
+static inline int
+r128_jit_dith_on(const rage128_draw_state_t *ds)
+{
+    return ds->dither && (ds->dst_dt == 3 || ds->dst_dt == 4);
+}
+
+/* The constant part of a stage's mip-level sum (r3d_lod): exponent biases,
+   rounding and LOD_BIAS. An affine stage has W = 1, whose term is folded
+   in here. */
+static inline int32_t
+r128_jit_lod_const(const rage128_draw_state_t *ds, int persp)
+{
+    return R3D_LOD_ROUND - (persp ? 0 : R3D_LOD_Q1) + ds->lod_bias;
 }
 
 /* A stage's perspective enable: the primary's, or the secondary's own

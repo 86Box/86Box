@@ -142,6 +142,26 @@ static int16_t      cd_out_buffer_int16[CD_BUFLEN * 2];
 static volatile int cdaudioon        = 0;
 static int          cd_thread_enable = 0;
 
+/* One CD audio block is one sector, so that cd_poll() advances the play
+   position a sector at a time on emulated time. */
+#if (CD_BUFLEN * 4) != RAW_SECTOR_SIZE
+#    error CD_BUFLEN must be one CD sector
+#endif
+
+/* What each drive plays in one block, from cd_poll() to the CD thread. */
+typedef struct cd_tick_t {
+    int32_t  lba[CDROM_NUM];
+    uint32_t gen[CDROM_NUM];
+    uint8_t  muted; /* Emulated while running fast, so not for the host. */
+} cd_tick_t;
+
+#define CD_TICKS 128 /* About 1.7 s of blocks the CD thread may fall behind. */
+static cd_tick_t        cd_ticks[CD_TICKS];
+static atomic_uint      cd_tick_head = 0; /* Written by cd_poll(). */
+static atomic_uint      cd_tick_tail = 0; /* Written by the CD thread. */
+
+static void sound_give_block(const void *buf, uint8_t src, int size, int to_host);
+
 static int64_t sound_in_lead_us = 0;
 /* The line in as the cards' output mixers hear it: what the cabled devices
    gave, kept for the monitors (sound_line_monitor_add) to play at their own
@@ -205,6 +225,7 @@ static const SOUND_CARD sound_cards[] = {
     { &ess_488_device               },
     { &ess_1488_device              },
     { &imfc_device                  },
+    { &imfc_hle_device              },
     { &ibm_speech_device            },
     { &ssi2001_device               },
     { &thunderboard_device          },
@@ -431,11 +452,17 @@ sound_cd_thread(UNUSED(void *param))
     thread_set_event(sound_cd_start_event);
 
     while (cdaudioon) {
-        thread_wait_event(sound_cd_event, -1);
-        thread_reset_event(sound_cd_event);
+        /* One block for each sector cd_poll() handed over, so the stream
+           keeps to emulated time even when wake-ups merge. */
+        const unsigned tail = atomic_load_explicit(&cd_tick_tail, memory_order_relaxed);
 
-        if (!cdaudioon)
-            return;
+        if (tail == atomic_load_explicit(&cd_tick_head, memory_order_acquire)) {
+            thread_wait_event(sound_cd_event, -1);
+            thread_reset_event(sound_cd_event);
+            continue;
+        }
+
+        const cd_tick_t *tick = &cd_ticks[tail % CD_TICKS];
 
         memset(mix, 0, sizeof(mix));
 
@@ -444,11 +471,10 @@ sound_cd_thread(UNUSED(void *param))
             if (!cdaudioon)
                 break;
 
-            if ((cdrom[i].bus_type == CDROM_BUS_DISABLED) ||
-                (cdrom[i].cd_status != CD_STATUS_PLAYING))
+            if ((cdrom[i].bus_type == CDROM_BUS_DISABLED) || (tick->lba[i] < 0))
                 continue;
-            const int ret = cdrom_audio_callback(&(cdrom[i]), cd_buffer[i],
-                                                 CD_BUFLEN * 2);
+            const int ret = cdrom_audio_render(&(cdrom[i]), tick->lba[i], tick->gen[i],
+                                               cd_buffer[i]);
 
 #ifdef QT_RECORDING
             const int capture = recording_cd_active();
@@ -534,7 +560,8 @@ sound_cd_thread(UNUSED(void *param))
         /* Clamp once after mixing all drives, avoiding signed 16-bit wrap. */
         for (int c = 0; c < CD_BUFLEN * 2; ++c)
             cd_out_buffer_int16[c] = (int16_t) (mix[c] > INT16_MAX ? INT16_MAX : mix[c] < INT16_MIN ? INT16_MIN : mix[c]);
-        givealbuffer_cd(cd_out_buffer_int16);
+        sound_give_block(cd_out_buffer_int16, I_CD, CD_BUFLEN << 1, !tick->muted);
+        atomic_store_explicit(&cd_tick_tail, tail + 1, memory_order_release);
     }
 }
 
@@ -785,6 +812,12 @@ sound_stream_submit(const void *buf, const uint8_t src, const int size)
 void
 sound_give(const void *buf, const uint8_t src, const int size)
 {
+    sound_give_block(buf, src, size, runctl_mode() != RUN_MODE_FAST);
+}
+
+static void
+sound_give_block(const void *buf, const uint8_t src, const int size, const int to_host)
+{
     automation_audio(src, buf, size);
 #ifdef QT_RECORDING
     if (src < I_MAX && sound_stream_route[src])
@@ -793,7 +826,7 @@ sound_give(const void *buf, const uint8_t src, const int size)
                         !!(sound_playback_get_routes() & (1u << sound_stream_route[src])));
 #endif
 
-    if (src >= I_MAX || !sound_stream_route[src] || runctl_mode() == RUN_MODE_FAST ||
+    if (src >= I_MAX || !sound_stream_route[src] || !to_host ||
         !(sound_playback_get_routes() & (1u << sound_stream_route[src])))
         return;
 
@@ -926,6 +959,12 @@ sound_in_remove_source(void (*mix)(int16_t *buffer, int frames, int rate, void *
             return;
         }
     }
+}
+
+int
+sound_in_line_connected(void)
+{
+    return sound_in_sources_num != 0;
 }
 
 /* frames of the line in at rate, meant to be heard from emulated time ts on */
@@ -1180,6 +1219,24 @@ cd_poll(UNUSED(void *priv))
 {
     timer_advance_u64(&cd_poll_timer, cd_poll_latch * CD_BUFLEN);
 
+    const unsigned head = atomic_load_explicit(&cd_tick_head, memory_order_relaxed);
+    cd_tick_t      tick;
+
+    tick.muted = (runctl_mode() == RUN_MODE_FAST);
+
+    for (uint8_t i = 0; i < CDROM_NUM; i++) {
+        tick.gen[i] = 0;
+        tick.lba[i] = (cdrom[i].bus_type == CDROM_BUS_DISABLED) ? -1 :
+                      cdrom_audio_advance(&(cdrom[i]), &tick.gen[i]);
+    }
+
+    /* The position has moved on either way; if the CD thread is that far
+       behind, this block is lost rather than the emulation held up. */
+    if ((head - atomic_load_explicit(&cd_tick_tail, memory_order_acquire)) < CD_TICKS) {
+        cd_ticks[head % CD_TICKS] = tick;
+        atomic_store_explicit(&cd_tick_head, head + 1, memory_order_release);
+    }
+
     thread_set_event(sound_cd_event);
 }
 
@@ -1393,7 +1450,10 @@ sound_card_reset(void)
     for (unsigned i = 0; i < FDD_NUM; ++i)
         storage_physics_select(i, 0, fdd_audio_get_profile_internal_name(fdd_get_audio_profile(&drives[i])));
 #endif
-    device_add(IS_ARCH(machine, MACHINE_PC98) ? &speaker_pc98_device : &speaker_device);
+    if (strcmp(machine_get_internal_name(), "mindset") == 0)
+        device_add(&speaker_mindset_device);
+    else
+        device_add(IS_ARCH(machine, MACHINE_PC98) ? &speaker_pc98_device : &speaker_device);
 
     sound_card_init();
 #ifdef PHYSICAL_STORAGE
@@ -1421,6 +1481,10 @@ sound_cd_thread_end(void)
         }
 
         sound_cd_thread_h = NULL;
+
+        /* Nothing queued survives the thread. */
+        atomic_store(&cd_tick_head, 0);
+        atomic_store(&cd_tick_tail, 0);
 
         if (sound_cd_start_event) {
             thread_destroy_event(sound_cd_start_event);
