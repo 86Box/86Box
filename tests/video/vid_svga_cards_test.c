@@ -378,6 +378,91 @@ test_palette_access(void)
     out_attr(0x13, 0x00);
 }
 
+static uint8_t
+read_byte(uint32_t addr)
+{
+    return svga_read(addr, svga);
+}
+
+/* Write mode 0 to all planes, sequential, in the A0000-AFFFF window. */
+static void
+set_planar(void)
+{
+    static const uint8_t gdc[9] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x0f, 0xff };
+
+    for (int i = 0; i < 9; i++)
+        out_indexed(0x3ce, i, gdc[i]);
+    out_indexed(0x3c4, 2, 0x0f);
+    out_indexed(0x3c4, 4, 0x06);
+    outp(0x3c2, 0xe3);
+}
+
+/* The offset in the planes that addresses 0 to 3 of each window had, in every
+   combination of extended memory (SEQ 4 bit 1), odd/even mode, GC 6 bit 1 and
+   the page select (bit 5 of 3C2h), and the latches a read there loads. */
+static void
+test_window(void)
+{
+    static const uint32_t windows[5] = { 0xa0000, 0xa0000, 0xb0000, 0xb8000, 0xb0000 };
+    int                   writes     = 0;
+    int                   reads      = 0;
+    int                   latches    = 0;
+
+    set_mode(&mode_12);
+    for (int i = 0; i < 5; i++) {
+        const int select = i & 3; /* the last is the upper half of the first */
+
+        for (int k = 0; k < 16; k++) {
+            for (int a = 0; a < 4; a++) {
+                const int replace = k & 4;
+                int       offset  = a;
+                int       found   = -1;
+                int       plane;
+
+                if (replace && !select)
+                    offset = (a & ~1) | (i == 4);
+                else if (replace)
+                    offset = (a & ~1) | !(k & 8);
+                /* Write one byte, and look for it. */
+                for (int pass = 0; pass < 2; pass++) {
+                    set_planar();
+                    for (int n = 0; n < 4; n++) {
+                        for (int p = 0; p < 4; p++) {
+                            out_indexed(0x3c4, 2, 1 << p);
+                            write_byte(0xa0000 + n, pass ? ((p << 4) | n | 0x80) : 0x00);
+                        }
+                    }
+                    out_indexed(0x3c4, 2, 0x0f);
+                    out_indexed(0x3c4, 4, ((k & 1) ? 0x02 : 0x00) | ((k & 2) ? 0x04 : 0x00));
+                    out_indexed(0x3ce, 5, (k & 2) ? 0x00 : 0x10);
+                    out_indexed(0x3ce, 6, 0x01 | (select << 2) | (replace ? 0x02 : 0x00));
+                    outp(0x3c2, (k & 8) ? 0xe3 : 0xc3);
+                    out_indexed(0x3ce, 4, 2);
+                    plane = (k & 2) ? 2 : (2 | (a & 1));
+                    if (pass) {
+                        reads += read_byte(windows[i] + a) != ((plane << 4) | offset | 0x80);
+                        for (int p = 0; p < 4; p++)
+                            latches += svga->latch.b[p] != ((p << 4) | offset | 0x80);
+                    } else {
+                        write_byte(windows[i] + a, 0x5a);
+                        set_planar();
+                        out_indexed(0x3ce, 4, plane);
+                        for (int n = 0; n < 4; n++) {
+                            if (read_byte(0xa0000 + n) == 0x5a)
+                                found = (found == -1) ? n : 4;
+                        }
+                        writes += found != offset;
+                    }
+                }
+            }
+        }
+    }
+    check(!writes, "offsets written in the windows");
+    check(!reads, "offsets read in the windows");
+    check(!latches, "latches loaded from the offset of the data");
+    set_mode(&mode_12);
+}
+
 int
 main(void)
 {
@@ -413,6 +498,7 @@ main(void)
         test_cursor_range();
         test_palette_13();
         test_palette_access();
+        test_window();
     }
 
     printf("%s\n", failed ? "FAILED" : "All card checks passed.");

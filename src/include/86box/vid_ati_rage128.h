@@ -420,6 +420,8 @@ typedef struct rage128_t {
        core blink step (see rage128_vblank_start). */
     uint32_t vga_blink_acc;
     uint32_t vga_blink_step;
+    int      vga_window; /* The A0000 window is the plain VGA's: not
+                            paged, in a VGA mode (rage128_update_banking). */
     uint32_t bank_w[2]; /* VGA aperture banking: VRAM offsets of the
                            A0000-A7FFF and A8000-AFFFF halves. With
                            paging on they are the MEM_VGA_WP_SEL /

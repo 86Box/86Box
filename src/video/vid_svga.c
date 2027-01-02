@@ -2376,18 +2376,20 @@ svga_decode_addr(svga_t *svga, uint32_t addr, int write)
 /* The offset in the planes, times four. A0 has already selected the plane for
    odd/even accesses. On the VGA it stays in the offset unless graphics
    controller 6 bit 1 replaces it, which does not depend on odd/even mode:
-   with A16 in the 128 KiB aperture (only with extended memory enabled), and
-   with the page select in the others (PS/2 Model 30 286, #6553). */
+   with A16 in the 128 KiB aperture, and with the page select in the others.
+   On the IBM VGA it does that only with extended memory enabled (PS/2 Model
+   30 286, #6553), on the others in any case (Millennium, Rage IIC, Rage 128
+   Pro). The bits above A16 are a card's bank. */
 static inline uint32_t
 svga_planar_address(const svga_t *svga, uint32_t addr, int odd_even, int linear)
 {
     if (!linear && (svga->vga_rules & VGA_RULE_WINDOW)) {
-        const int extended = svga->seqregs[4] & 2;
+        const int extended = !(svga->vga_rules & VGA_RULE_WINDOW_SEQ4) || (svga->seqregs[4] & 2);
 
         if (!(svga->gdcreg[6] & 0x0c)) {
             if (extended && (svga->gdcreg[6] & 2))
-                return ((addr & 0xfffe) | ((addr >> 16) & 1)) << 2;
-            addr &= 0xffff;
+                return ((addr & ~0x10001u) | ((addr >> 16) & 1)) << 2;
+            addr &= ~0x10000u;
         } else if (svga->gdcreg[6] & 2)
             addr = (addr & ~1u) | (extended && !(svga->miscout & 0x20));
         return addr << 2;
