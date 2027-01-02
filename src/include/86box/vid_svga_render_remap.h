@@ -127,7 +127,7 @@ svga_recalc_remap_func(svga_t *svga)
     }
 
     svga->remap_required = (func_nr != 0);
-    if (svga->ibm_vga && ((func_nr & VAR_MODE_MASK) == VAR_DWORD_MODE))
+    if (svga_vga_rule(svga, VGA_RULE_CHAIN4) && ((func_nr & VAR_MODE_MASK) == VAR_DWORD_MODE))
         svga->remap_func = address_remap_funcs[16 + (func_nr >> 2)];
     else
         svga->remap_func = address_remap_funcs[func_nr];

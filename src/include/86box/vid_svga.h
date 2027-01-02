@@ -34,6 +34,19 @@
 #    define FLAG_NO_SCRBLANK 16384 /* SR01 bit 5 does not reach the display. */
 #    define FLAG_NO_PANNING  32768 /* AR13 (horizontal pel panning) does not reach the display. */
 
+/* vga_rules: what the VGA modes of a card were measured to do. A card without a
+   bit keeps what this code did before. doc/hardware has the measurements. */
+#    define VGA_RULE_WIDTH        0x0001 /* CRTC 1 + 1 characters are displayed, also if it is even. */
+#    define VGA_RULE_UNDERLINE    0x0002 /* Blue on black is underlined in the line CRTC 14h selects. */
+#    define VGA_RULE_CURSOR_RANGE 0x0004 /* A cursor that starts below its end is not shown. */
+#    define VGA_RULE_PALETTE8     0x0008 /* 256-color pixels pass the palette registers. */
+#    define VGA_RULE_DISPLAY      0x0010 /* Display enable in 3DAh is in step with the lines. */
+#    define VGA_RULE_RETRACE      0x0020 /* The retrace flag follows CRTC 10h and 11h by the line. */
+#    define VGA_RULE_SPLIT        0x0040 /* The first line below the split is doubled too. */
+#    define VGA_RULE_WINDOW       0x0080 /* A0 stays in the offset unless GC 6 bit 1 replaces it. */
+#    define VGA_RULE_CHAIN4       0x0100 /* Chain-4 has A15 and A14 in the place of A1 and A0. */
+#    define VGA_RULES_IBM         0x01ff
+
 #    define SVGA_SCREEN_OFF(svga) ((svga)->scrblank && !((svga)->adv_flags & FLAG_NO_SCRBLANK))
 struct monitor_t;
 
@@ -178,6 +191,7 @@ typedef struct svga_t {
     uint32_t  charseta;
     uint32_t  charsetb;
     uint32_t  adv_flags;
+    uint32_t  vga_rules;
     uint32_t  memaddr_latch;
     uint32_t  memaddr_retrace; /* memaddr_latch when the retrace flag rose (IBM VGA) */
     uint32_t  ca_adj;
@@ -393,6 +407,14 @@ typedef struct svga_t {
 
     void *     local;
 } svga_t;
+
+/* Whether the card follows a rule now: none applies in the modes of its own, where
+   the memory is linear. */
+static inline uint32_t
+svga_vga_rule(const svga_t *svga, uint32_t rule)
+{
+    return (svga->packed_chain4 || svga->fb_only) ? 0 : (svga->vga_rules & rule);
+}
 
 extern void     ibm8514_set_poll(svga_t *svga);
 extern void     ibm8514_poll(void *priv);

@@ -960,8 +960,8 @@ svga_recalctimings(svga_t *svga)
     svga->vblankstart++;
 
     svga->hdisp = svga->crtc[1];
-    /* The IBM VGA displays one character more than CRTC 1 also if that is even (PS/2 Model 30 286). */
-    if ((svga->crtc[1] & 1) || svga->ibm_vga)
+    /* The VGA displays one character more than CRTC 1 also if that is even (PS/2 Model 30 286). */
+    if ((svga->crtc[1] & 1) || (svga->vga_rules & VGA_RULE_WIDTH))
         svga->hdisp++;
 
     svga->htotal = svga->crtc[0];
@@ -1215,7 +1215,7 @@ svga_recalctimings(svga_t *svga)
         svga->left_overscan = svga->x_add = ((int) ((uint32_t) svga->htotal - adj_dot - hadj - 1) * svga->dots_per_clock) / svga->clocks_per_dot;
         svga->monitor->mon_overscan_x = (int) ((uint32_t) svga->x_add + ((((uint32_t) svga->hblankstart + 1) * (uint32_t) svga->dots_per_clock) / (uint32_t) svga->clocks_per_dot) - hd);
         /* Compensate for the HDISP code above. */
-        if ((svga->crtc[1] & 1) || svga->ibm_vga)
+        if ((svga->crtc[1] & 1) || svga_vga_rule(svga, VGA_RULE_WIDTH))
             svga->monitor->mon_overscan_x++;
 
         if ((svga->hdisp >= 2048) || (svga->left_overscan < 0)) {
@@ -1895,16 +1895,18 @@ svga_poll(void *priv)
             if (svga->interlace)
                 svga->displine++;
         }
-        /* On the IBM VGA the flag follows the line counter: it is set at the end of the display
+        /* On the VGA the flag follows the line counter: it is set at the end of the display
            time of the line CRTC 10 selects, and cleared at the same point of the first line after
            it with the low bits CRTC 11 has (PS/2 Model 30 286). */
-        if (svga->ibm_vga && (svga->vc == (svga->vsyncstart - 1))) {
+        const int retrace_rule = !!svga_vga_rule(svga, VGA_RULE_RETRACE);
+
+        if (retrace_rule && (svga->vc == (svga->vsyncstart - 1))) {
             svga->cgastat |= 8;
             /* A start address written after this was for the frame after the next. */
             svga->memaddr_retrace = svga->memaddr_latch;
         }
-        const int retrace_end = svga->ibm_vga ? ((svga->vc != (svga->vsyncstart - 1)) && !((svga->vc - svga->crtc[0x11]) & 15)) :
-                                                (((svga->displine & 15) == (svga->crtc[0x11] & 15)) && svga->vslines);
+        const int retrace_end = retrace_rule ? ((svga->vc != (svga->vsyncstart - 1)) && !((svga->vc - svga->crtc[0x11]) & 15)) :
+                                               (((svga->displine & 15) == (svga->crtc[0x11] & 15)) && svga->vslines);
         if ((svga->cgastat & 8) && retrace_end) {
             svga->cgastat &= ~8;
             /* Latch the panning in the same event that ends retrace, so that anything the guest
@@ -1958,8 +1960,10 @@ svga_poll(void *priv)
             }
         }
 
-        /* The IBM VGA's is below, when it is known whether the line that begins is displayed. */
-        if (svga->dispon && !svga->ibm_vga)
+        /* With VGA_RULE_DISPLAY it is below, when it is known whether the line that begins is displayed. */
+        const int display_rule = !!svga_vga_rule(svga, VGA_RULE_DISPLAY);
+
+        if (svga->dispon && !display_rule)
             svga->cgastat &= ~1;
         svga->hdisp_on = 0;
 
@@ -1993,7 +1997,7 @@ svga_poll(void *priv)
         svga->hsync_divisor ^= 1;
 
         if (svga->hsync_divisor && (svga->crtc[0x17] & 4)) {
-            if (svga->dispon && svga->ibm_vga)
+            if (svga->dispon && display_rule)
                 svga->cgastat &= ~1;
             return;
         }
@@ -2022,7 +2026,7 @@ svga_poll(void *priv)
                 svga->scanline = 0;
                 /* The first line below the split is doubled as the others are, except for a split
                    right after line 0 (PS/2 Model 30 286). */
-                if (svga->ibm_vga && (svga->split != 1))
+                if (svga_vga_rule(svga, VGA_RULE_SPLIT) && (svga->split != 1))
                     svga->linecountff = 0;
                 if (svga->attrregs[0x10] & 0x20) {
                     if (svga->adv_flags & FLAG_PANNING_ATI)
@@ -2093,7 +2097,7 @@ svga_poll(void *priv)
         }
         if (svga->vc == svga->vsyncstart) {
             svga->dispon = 0;
-            if (!svga->ibm_vga)
+            if (!svga_vga_rule(svga, VGA_RULE_RETRACE))
                 svga->cgastat |= 8;
             x = svga->hdisp;
 
@@ -2173,12 +2177,12 @@ svga_poll(void *priv)
             svga->overlay_on    = 0;
             svga->overlay_latch = svga->overlay;
         }
-        /* The IBM VGA shows no cursor that starts below its end (PS/2 Model 30 286). */
+        /* The VGA shows no cursor that starts below its end (PS/2 Model 30 286). */
         if ((svga->scanline == (svga->crtc[10] & 31)) &&
-            (!svga->ibm_vga || ((svga->crtc[10] & 31) <= (svga->crtc[11] & 31))))
+            (!svga_vga_rule(svga, VGA_RULE_CURSOR_RANGE) || ((svga->crtc[10] & 31) <= (svga->crtc[11] & 31))))
             svga->cursorvisible = 1;
 
-        if (svga->dispon && svga->ibm_vga)
+        if (svga->dispon && display_rule)
             svga->cgastat &= ~1;
     }
 }
@@ -2238,6 +2242,7 @@ svga_init(const device_t *info, svga_t *svga, void *priv, int memsize,
     svga->translate_address         = NULL;
     svga->chain2_page_select        = 0;
     svga->ibm_vga                   = 0;
+    svga->vga_rules                 = 0;
 
     svga->cable_connected = 1;
     svga->ksc5601_english_font_type = 0;
@@ -2354,24 +2359,18 @@ svga_decode_addr(svga_t *svga, uint32_t addr, int write)
     return addr;
 }
 
-static inline int
-svga_ibm_128k(const svga_t *svga, int linear)
-{
-    return svga->ibm_vga && !linear && !(svga->gdcreg[6] & 0x0c);
-}
-
 /* The offset in the planes, times four. A0 has already selected the plane for
-   odd/even accesses. On the IBM VGA it stays in the offset unless graphics
+   odd/even accesses. On the VGA it stays in the offset unless graphics
    controller 6 bit 1 replaces it, which does not depend on odd/even mode:
    with A16 in the 128 KiB aperture (only with extended memory enabled), and
    with the page select in the others (PS/2 Model 30 286, #6553). */
 static inline uint32_t
 svga_planar_address(const svga_t *svga, uint32_t addr, int odd_even, int linear)
 {
-    if (svga->ibm_vga && !linear) {
+    if (!linear && (svga->vga_rules & VGA_RULE_WINDOW)) {
         const int extended = svga->seqregs[4] & 2;
 
-        if (svga_ibm_128k(svga, linear)) {
+        if (!(svga->gdcreg[6] & 0x0c)) {
             if (extended && (svga->gdcreg[6] & 2))
                 return ((addr & 0xfffe) | ((addr >> 16) & 1)) << 2;
             addr &= 0xffff;
@@ -2387,12 +2386,12 @@ svga_planar_address(const svga_t *svga, uint32_t addr, int odd_even, int linear)
     return addr << 2;
 }
 
-/* The same for chain-4, where A1 and A0 select the plane. The IBM VGA has A15
+/* The same for chain-4, where A1 and A0 select the plane. The VGA has A15
    and A14 in their place, and A16 goes nowhere (PS/2 Model 30 286). */
 static inline __attribute__((always_inline)) uint32_t
 svga_chain4_address(const svga_t *svga, uint32_t addr, int linear)
 {
-    if (svga->ibm_vga && !linear)
+    if (!linear && (svga->vga_rules & VGA_RULE_CHAIN4))
         return ((addr & 0xfffc) << 2) | ((addr & 0xc000) >> 12);
 
     return ((addr & 0xfffc) << 2) | ((addr & 0x30000) >> 14) | (addr & ~0x3ffff);
@@ -2692,7 +2691,7 @@ svga_read_common(uint32_t addr, uint8_t linear, void *priv)
         if (svga->chain2_read)
             readplane = (readplane & 2) | (addr & 1);
         addr = svga_planar_address(svga, addr, svga->chain2_read, linear);
-        if ((svga->ibm_vga && !linear) || (svga->chain2_read && svga->chain2_page_select))
+        if ((!linear && (svga->vga_rules & VGA_RULE_WINDOW)) || (svga->chain2_read && svga->chain2_page_select))
             latch_addr = addr;
     }
 
@@ -2762,7 +2761,7 @@ svga_plain_vram(svga_t *svga, uint32_t addr)
 static __inline int
 svga_is_direct(const svga_t *svga)
 {
-    if (((svga->gdcreg[6] & (svga->ibm_vga ? 0x0f : 0x0d)) ^ 0x05) | (~svga->miscout & 0x02) | svga->chain2_write |
+    if (((svga->gdcreg[6] & (svga_vga_rule(svga, VGA_RULE_WINDOW) ? 0x0f : 0x0d)) ^ 0x05) | (~svga->miscout & 0x02) | svga->chain2_write |
         (svga->adv_flags & (FLAG_ADDR_BY8 | FLAG_LATCH8)) | xga_active)
         return 0;
 
@@ -2920,8 +2919,8 @@ svga_window_set(const mem_mapping_t *map)
                 return;
             span = 0x10000;
         } else {
-            /* On the IBM VGA the window is not laid out evenly. */
-            if ((bank & 0xffff) || svga->fast || svga->ibm_vga)
+            /* The window is not laid out evenly then. */
+            if ((bank & 0xffff) || svga->fast || (svga->vga_rules & VGA_RULE_CHAIN4))
                 return;
             base   = (bank & ~0x3ffff) | ((bank & 0x30000) >> 14);
             spread = ~3;
