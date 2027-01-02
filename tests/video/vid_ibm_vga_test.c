@@ -753,6 +753,111 @@ test_palette_access(void)
     check_bytes(got, 5, "9101013f01", "3C1h and the palette");
 }
 
+/* The bits of an indexed register that change when it is written. */
+static uint8_t
+flip(uint16_t port, uint8_t index, uint8_t bits)
+{
+    uint8_t old;
+    uint8_t now;
+
+    outp(port, index);
+    old = inp(port + 1);
+    outp(port + 1, old ^ bits);
+    now = inp(port + 1);
+    outp(port + 1, old);
+    return now ^ old;
+}
+
+/* The bits there are in the registers, and what the others read. */
+static void
+test_register_bits(void)
+{
+    static const uint8_t crtc[17][2] = { { 0x03, 0x80 }, { 0x08, 0xff }, { 0x09, 0xdf }, { 0x0a, 0xff }, { 0x0b, 0xff }, { 0x0c, 0xff },
+                                         { 0x0d, 0xff }, { 0x0e, 0xff }, { 0x0f, 0xff }, { 0x11, 0x40 }, { 0x13, 0xff }, { 0x14, 0xff },
+                                         { 0x16, 0x80 }, { 0x17, 0x7b }, { 0x18, 0xff }, { 0x10, 0x00 }, { 0x12, 0x00 } };
+    static const uint8_t seq[7]      = { 0xfc, 0xe0, 0xff, 0xff, 0xff, 0xff, 0xff };
+    uint8_t              got[64];
+    uint8_t             *p = got;
+
+    set_mode(&mode_12);
+    out_indexed(0x3d4, 0x11, 0x0c);
+    for (int i = 0; i < 7; i++)
+        *p++ = flip(0x3c4, i, seq[i]);
+    check_bytes(got, p - got, "00200f3f0e0000", "sequencer bits");
+
+    p = got;
+    for (int i = 0; i < 16; i++)
+        *p++ = flip(0x3ce, i, 0xff);
+    check_bytes(got, p - got, "0f0f0f1ff3fb0f0fff00000000000000", "graphics controller bits");
+
+    p = got;
+    for (int i = 0; i < 17; i++)
+        *p++ = flip(0x3d4, crtc[i][0], crtc[i][1]);
+    check_bytes(got, p - got, "807fdf3f7fffffffff40ff7f806bff0000", "CRTC bits");
+
+    p = got;
+    for (int i = 0; i < 32; i++) {
+        const uint8_t old = in_attr(i);
+
+        out_attr(i, ~old);
+        *p++ = in_attr(i) ^ old;
+        out_attr(i, old);
+    }
+    check_bytes(got, p - got, "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3fefff3f0f0f000000efff3f0f0f000000", "attribute controller bits");
+
+    p = got;
+    for (uint16_t port = 0x3c4; port != 0x3e4; port += (port == 0x3c4) ? 0x0a : ((port == 0x3ce) ? 0x06 : 0x10)) {
+        outp(port, 0xff);
+        *p++ = inp(port);
+    }
+    inp(0x3da);
+    outp(0x3c0, 0xff);
+    *p++ = inp(0x3c0);
+    inp(0x3da);
+    check_bytes(got, p - got, "070fbf3f", "index registers");
+
+    set_mode(&mode_12);
+    p = got;
+    for (int i = 0; i < 16; i++) {
+        outp(0x3c4, i);
+        *p++ = inp(0x3c5);
+    }
+    for (int i = 0xf0; i < 0x100; i++) {
+        outp(0x3ce, i);
+        *p++ = inp(0x3cf);
+    }
+    check_bytes(got, p - got, "03010f00060f0f0f03010f00060f0f0f00000000000005" "0fff0f0f0f0f0f0f0f", "sequencer and graphics controller");
+
+    p    = got;
+    *p++ = inp(0x3cc);
+    outp(0x3c2, got[0] ^ 0x30);
+    got[0] ^= inp(0x3cc);
+    outp(0x3da, 0xff);
+    *p++ = inp(0x3ca);
+    outp(0x3da, 0x00);
+    *p++ = inp(0x3ca);
+    check_bytes(got, p - got, "203b00", "miscellaneous output and feature control");
+
+    /* All ports in mode 3, except for the monitor sense in 3C2h bit 4 and the
+       color bits 5 and 4 of 3DAh, which depend on the picture. */
+    set_mode(&mode_03);
+    outp(0x3c8, 0);
+    for (int i = 0; i < 6; i++)
+        outp(0x3c9, 0);
+    svga->cgastat = 0x00;
+    svga->dispon  = 0;
+    outp(0x3c7, 0);
+    outp(0x3c4, 2);
+    outp(0x3ce, 5);
+    outp(0x3d4, 1);
+    p = got;
+    for (int port = 0x3c0; port < 0x3da; port++)
+        *p++ = inp(port);
+    got[0x3c2 - 0x3c0] |= 0x10;
+    *p++ = inp(0x3da) & ~0x30;
+    check_bytes(got, p - got, "203f70010203ff03010000ff67ff0510ffffffff014fffffffff04", "every port");
+}
+
 int
 main(void)
 {
@@ -782,6 +887,7 @@ main(void)
     test_dac();
     test_undocumented();
     test_palette_access();
+    test_register_bits();
     test_odd_even();
     test_chain4();
     test_mode_13();

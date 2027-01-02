@@ -22,6 +22,7 @@
 typedef struct vga_t {
     uint8_t  port_102;
     uint16_t ctl;
+    uint8_t  crtc_index; /* bit 7 of the CRTC index, which the IBM VGA keeps */
 
     svga_t   svga;
 

@@ -41,6 +41,31 @@ static video_timings_t timing_ps1_svga_mca = { .type = VIDEO_MCA, .write_b = 6, 
 extern void    vga_disable(void *p, uint16_t port);
 extern void    vga_enable(void *p, uint16_t port);
 
+/* The bits that exist in the registers of the IBM VGA (PS/2 Model 30 286); the
+   others read 0. */
+static const uint8_t ibm_seq_bits[8]   = { 0x03, 0x3f, 0x0f, 0x3f, 0x0e };
+static const uint8_t ibm_gdc_bits[16]  = { 0x0f, 0x0f, 0x0f, 0x1f, 0xf3, 0xfb, 0x0f, 0x0f, 0xff };
+static const uint8_t ibm_attr_bits[32] = { 0x3f, 0x3f, 0x3f, 0x3f, 0x3f, 0x3f, 0x3f, 0x3f,
+                                           0x3f, 0x3f, 0x3f, 0x3f, 0x3f, 0x3f, 0x3f, 0x3f,
+                                           0xef, 0xff, 0x3f, 0x0f, 0x0f };
+
+static uint8_t
+vga_ibm_crtc_bits(uint8_t index)
+{
+    switch (index) {
+        case 0x08:
+        case 0x0b:
+        case 0x14:
+            return 0x7f;
+        case 0x0a:
+            return 0x3f;
+        case 0x17:
+            return 0xef;
+        default:
+            return 0xff;
+    }
+}
+
 void
 vga_out(uint16_t addr, uint8_t val, void *priv)
 {
@@ -70,19 +95,50 @@ vga_out(uint16_t addr, uint8_t val, void *priv)
                 svga->attrff = 0;
                 return;
             }
+            /* Registers 18h to 1Fh are 10h to 17h again. */
+            if (svga->ibm_vga && svga->attrff) {
+                const uint8_t index = svga->attraddr;
+
+                if (index >= 0x18)
+                    svga->attraddr -= 8;
+                svga_out(addr, val & ibm_attr_bits[svga->attraddr], svga);
+                svga->attraddr = index;
+                return;
+            }
             break;
         case 0x3c1:
             /* And 3C1h is only for reading (PS/2 Model 30 286). */
             if (svga->ibm_vga)
                 return;
             break;
+        case 0x3c2:
+            if (svga->ibm_vga)
+                val &= 0xef;
+            break;
+        case 0x3c4:
+            if (svga->ibm_vga)
+                val &= 0x07;
+            break;
+        case 0x3c5:
+            if (svga->ibm_vga)
+                val &= ibm_seq_bits[svga->seqaddr];
+            break;
         case 0x3ce:
             /* The IBM VGA only has four bits of the index, so F8h to FBh are not the latches. */
             if (svga->ibm_vga)
                 val &= 0x0f;
             break;
+        case 0x3cf:
+            if (svga->ibm_vga)
+                val &= ibm_gdc_bits[svga->gdcaddr];
+            break;
+        case 0x3da:
+            if (svga->ibm_vga)
+                val &= 0x3b;
+            break;
         case 0x3D4:
             svga->crtcreg = val & 0x3f;
+            vga->crtc_index = val & 0x80;
             return;
         case 0x3D5:
             if (svga->crtcreg & 0x20)
@@ -91,6 +147,8 @@ vga_out(uint16_t addr, uint8_t val, void *priv)
                 return;
             if ((svga->crtcreg == 7) && (svga->crtc[0x11] & 0x80))
                 val = (svga->crtc[7] & ~0x10) | (val & 0x10);
+            if (svga->ibm_vga)
+                val &= vga_ibm_crtc_bits(svga->crtcreg);
             old                       = svga->crtc[svga->crtcreg];
             svga->crtc[svga->crtcreg] = val;
             if (old != val) {
@@ -128,6 +186,29 @@ vga_outw(uint16_t addr, uint16_t val, void *priv)
     }
 }
 
+/* What the IBM VGA reads instead of temp. */
+static uint8_t
+vga_ibm_read(const svga_t *svga, uint16_t addr, uint8_t temp)
+{
+    switch (addr) {
+        case 0x3c1:
+            if (svga->attr_palette_enable && (svga->attraddr < 0x10))
+                return 0x3f;
+            return svga->attrregs[(svga->attraddr >= 0x18) ? (svga->attraddr - 8) : svga->attraddr];
+        case 0x3c2:
+            /* The feature connector's inputs are not driven. */
+            return temp | 0x60;
+        case 0x3c5:
+            return ibm_seq_bits[svga->seqaddr] ? temp : 0x0f;
+        case 0x3cf:
+            return ibm_gdc_bits[svga->gdcaddr] ? temp : 0x0f;
+        case 0x3da:
+            return temp | 0x04;
+        default:
+            return temp;
+    }
+}
+
 uint8_t
 vga_in(uint16_t addr, void *priv)
 {
@@ -144,6 +225,8 @@ vga_in(uint16_t addr, void *priv)
             break;
         case 0x3D4:
             temp = svga->crtcreg;
+            if (svga->ibm_vga)
+                temp |= vga->crtc_index;
             break;
         case 0x3D5:
             switch (svga->crtcreg) {
@@ -177,8 +260,8 @@ vga_in(uint16_t addr, void *priv)
             break;
         default:
             temp = svga_in(addr, svga);
-            if (svga->ibm_vga && (addr == 0x3c1) && svga->attr_palette_enable && (svga->attraddr < 0x10))
-                temp = 0x3f;
+            if (svga->ibm_vga)
+                temp = vga_ibm_read(svga, addr, temp);
             break;
     }
 
