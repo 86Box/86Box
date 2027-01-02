@@ -371,6 +371,7 @@ oti_in(uint16_t addr, void *priv)
                 break;
             }
 
+            svga_3da_delay(svga);
             svga->attrff = 0;
             /*
                The OTI-037C BIOS waits for bits 0 and 3 in 0x3da to go low, then reads 0x3da again

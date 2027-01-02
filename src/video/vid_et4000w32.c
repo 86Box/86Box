@@ -453,6 +453,7 @@ et4000w32p_in(uint16_t addr, void *priv)
 
         case 0x3da: {
             uint8_t ret = 0xff;
+            svga_3da_delay(svga);
             svga->attrff = 0;
 
             if (svga->cgastat & 0x01)

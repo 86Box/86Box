@@ -263,6 +263,7 @@ if(BUILD_TESTING)
     add_test(NAME Svga.Core.Render COMMAND svga_core_tests --render)
     add_test(NAME Svga.Core.Memory COMMAND svga_core_tests --memory)
     add_test(NAME Svga.Core.IBM COMMAND svga_core_tests --ibm-vga)
+    add_test(NAME Svga.Core.3daDelay COMMAND svga_core_tests --3da-delay)
     set_tests_properties(Svga.Core.Render Svga.Core.Memory PROPERTIES TIMEOUT 120)
 
     # The IBM VGA against measurements of a real one.

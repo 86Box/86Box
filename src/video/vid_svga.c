@@ -562,6 +562,43 @@ svga_out(uint16_t addr, uint8_t val, void *priv)
     }
 }
 
+/* Charge bus I/O latency for a read of Input Status Register 1 (3DAh/3BAh).
+   Real ISA/MCA/VLB/PCI/AGP cards take ~0.5-1.0 us to return this register;
+   without it, fixed-iteration VSYNC polling loops (e.g. XGA/STB BIOSes and
+   Solaris 2.6 vgaGetClockCount) time out before a frame completes on fast
+   386+ CPUs. Preserve cycle-exact 808x/286 timing except on MCA, where the
+   XGA BIOS requires the delay on 286 MCA systems as well. */
+void
+svga_3da_delay(const svga_t *svga)
+{
+    if (machine_has_bus(machine, MACHINE_BUS_MCA) ||
+        machine_has_bus(machine, MACHINE_BUS_MCA32)) {
+        cycles -= (int) (isa_timing * 8.0);
+        return;
+    }
+
+    if (!is386)
+        return;
+
+    const video_timings_t *desc = svga->timing.desc;
+    const int              type = desc ? desc->type : VIDEO_ISA;
+
+    switch (type) {
+        case VIDEO_PCI:
+        case VIDEO_AGP:
+            cycles -= (int) (pci_timing * 20.0);
+            break;
+        case VIDEO_BUS:
+            cycles -= (int) (bus_timing * 20.0);
+            break;
+        case VIDEO_ISA:
+        case VIDEO_MCA:
+        default:
+            cycles -= (int) (isa_timing * 8.0);
+            break;
+    }
+}
+
 uint8_t
 svga_in(uint16_t addr, void *priv)
 {
@@ -771,10 +808,7 @@ svga_in(uint16_t addr, void *priv)
             }
             break;
         case 0x3da:
-            /* Delay so the XGA BIOS does not fail. */
-            if (machine_has_bus(machine, MACHINE_BUS_MCA) ||
-                machine_has_bus(machine, MACHINE_BUS_MCA32))
-                cycles -= ((int) (isa_timing * 8));
+            svga_3da_delay(svga);
             svga->attrff = 0;
 
             const uint8_t attr_output = svga->egapal[0x00];
