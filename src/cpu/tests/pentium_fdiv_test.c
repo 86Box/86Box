@@ -266,6 +266,14 @@ static const struct {
     { "FLD ; FISTP m16",                     16, { 113, 113, 113 }, { X87(0xd9, 0xc0), X87(0xdf, 0x1e) } },
     { "FLD ; FISTP m64",                     16, { 113, 113, 113 }, { X87(0xd9, 0xc0), X87(0xdf, 0x3e) } },
     { "FADD ; FSTP ST(2), DD and D9",        16, { 129, 129, 129 }, { X87(0xd8, 0xc1), X87(0xdd, 0xda), X87(0xd8, 0xc1), X87(0xd9, 0xda) } },
+    /* An FXCH that does not pair takes a clock and waits for no result. The
+       instruction behind it reads the register it brought */
+    { "FXCH ; NEG",                          16, { 33, 33, 33 },    { X87(0xd9, 0xc9), NEG_EDI(1) } },
+    { "FILD ; FXCH ; FCOM ST(2)",            16, { 49, 49, 49 },    { X87(0xdb, 0x06), X87(0xd9, 0xc9), X87(0xd8, 0xd2) } },
+    { "FILD ; FXCH ; FCOM ST(1)",            16, { 65, 65, 65 },    { X87(0xdb, 0x06), X87(0xd9, 0xc9), X87(0xd8, 0xd1) } },
+    { "FILD ; FXCH ST(2) ; FCOM ST(2)",      16, { 65, 65, 65 },    { X87(0xdb, 0x06), X87(0xd9, 0xca), X87(0xd8, 0xd2) } },
+    { "FDIV ; NEG ; FXCH ; 37 NEG",           4, { 221, 277, 301 }, { X87(0xd8, 0xf1), NEG_EDI(1), X87(0xd9, 0xc9), NEG_EDI(37) } },
+    { "FXCH ; FDIV ; FXCH ; 38 NEG",          4, { 165, 165, 165 }, { X87(0xd9, 0xc9), X87(0xd8, 0xf2), X87(0xd9, 0xca), NEG_EDI(38) } },
     { "FADD ST(1) ; FCOMPP",                 16, { 65, 65, 65 },    { X87(0xdc, 0xc1), X87(0xde, 0xd9) } }
 };
 
@@ -466,6 +474,17 @@ main(void)
                     failures++;
                 }
             }
+        }
+    }
+
+    /* An FXCH alone takes a clock with every register */
+    for (int i = 0; i < 8; i++) {
+        const form_t form = { "", 0xd9, (uint8_t) (0xc8 + i), 0, 0 };
+
+        cases++;
+        if (run(&form, 0, 1, 3) != 1) {
+            printf("FAIL FXCH ST(%i) = %i clocks, expected 1\n", i, run(&form, 0, 1, 3));
+            failures++;
         }
     }
 

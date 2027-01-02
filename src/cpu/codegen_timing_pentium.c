@@ -701,8 +701,8 @@ static uint64_t opcode_timings_p6_d9_mod3[64] = {
         PAIR_FX | FPU_CYCLES(1,0,0),  PAIR_FX | FPU_CYCLES(1,0,0),  PAIR_FX | FPU_CYCLES(1,0,0),  PAIR_FX | FPU_CYCLES(1,0,0),
         PAIR_FX | FPU_CYCLES(1,0,0),  PAIR_FX | FPU_CYCLES(1,0,0),  PAIR_FX | FPU_CYCLES(1,0,0),  PAIR_FX | FPU_CYCLES(1,0,0),
         /*FXCH*/
-        PAIR_FXCH | CYCLES(0),                 PAIR_FXCH | CYCLES(0),                 PAIR_FXCH | CYCLES(0),                 PAIR_FXCH | CYCLES(0),
-        PAIR_FXCH | CYCLES(0),                 PAIR_FXCH | CYCLES(0),                 PAIR_FXCH | CYCLES(0),                 PAIR_FXCH | CYCLES(0),
+        PAIR_FXCH | CYCLES(1),                 PAIR_FXCH | CYCLES(1),                 PAIR_FXCH | CYCLES(1),                 PAIR_FXCH | CYCLES(1),
+        PAIR_FXCH | CYCLES(1),                 PAIR_FXCH | CYCLES(1),                 PAIR_FXCH | CYCLES(1),                 PAIR_FXCH | CYCLES(1),
         /*FNOP*/
         PAIR_NP | FPU_CYCLES(3,0,0),                      INVALID,                                          INVALID,                                          INVALID,
         INVALID,                                          INVALID,                                          INVALID,                                          INVALID,
