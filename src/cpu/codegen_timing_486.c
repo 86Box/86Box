@@ -285,7 +285,7 @@ static int *opcode_timings_486_8x[8] = {
 };
 static int *opcode_timings_486_8x_mod3[8] = {
     // clang-format off
-        &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_rm
+        &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr
     // clang-format on
 };
 static int *opcode_timings_486_81[8] = {
@@ -295,7 +295,7 @@ static int *opcode_timings_486_81[8] = {
 };
 static int *opcode_timings_486_81_mod3[8] = {
     // clang-format off
-        &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_mr,     &timing_rm
+        &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr,     &timing_rr
     // clang-format on
 };
 
