@@ -4127,6 +4127,12 @@ blit_iload_step(mystique_t *mystique)
     }
 
     mystique->dwgreg.xdst = mystique->dwgreg.fxleft;
+
+    /* The load does not read from the frame buffer, but a source there goes on by a line as in a
+       copy. A guest that enlarges a picture repeats each line with such a copy (book 5.5.8). */
+    mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
+    mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
+
     if (mystique->dwgreg.sgn.sdy) {
         mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & PITCH_MASK);
         mystique->dwgreg.selline = (mystique->dwgreg.selline - 1) & 7;
