@@ -997,7 +997,10 @@ mystique_in(uint16_t addr, void *priv)
                         if (svga->colournocare & (1 << i))
                             temp &= ~(svga->latch.b[i] ^ ((svga->colourcompare & (1 << i)) ? 0xff : 0x00));
                     }
-                } else if (svga->chain2_read)
+                } else if ((mystique->type == MGA_2064W) && svga->chain4)
+                    /* And in chain-4 mode both bits are the address' (Millennium). */
+                    temp = svga->latch.b[addr & 3];
+                else if (svga->chain2_read)
                     temp = svga->latch.b[(svga->readplane & 2) | 1];
                 else
                     temp = svga->latch.b[svga->readplane];
