@@ -67,6 +67,7 @@ add_library(snd OBJECT
     z80/z80_wrap.c
     snd_gus.c
     snd_sb.c
+    snd_sb_asp.c
     snd_sb_dsp.c
     snd_emu8k.c
     snd_emu8k_fx.c
