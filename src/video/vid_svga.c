@@ -2124,6 +2124,9 @@ svga_poll(void *priv)
                 /* Twice as fast as characters, and only skewed by CRTC 11 bits 6-5
                    (PS/2 Model 30 286). */
                 svga->cursoron = (svga->blink + 1) & 8;
+            else if (svga_vga_rule(svga, VGA_RULE_BLINK))
+                /* CRTC 11 bits 6-5 only skew it here as well (Millennium). */
+                svga->cursoron = svga->blink & 16;
             else if (svga->cursor_noblink)
                 svga->cursoron = 1;
             else if (blink_delay == 2)

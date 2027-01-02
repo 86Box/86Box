@@ -124,6 +124,14 @@ svga_render_overscan_right(svga_t *svga)
     }
 }
 
+/* Whether characters and pixels that blink are shown: for 16 frames, or 32 on a
+   Millennium. */
+static __inline int
+svga_render_blink_on(const svga_t *svga)
+{
+    return svga->blink & (svga_vga_rule(svga, VGA_RULE_BLINK) ? 32 : 16);
+}
+
 /* The underline of the VGA is in the line CRTC 14h selects, for blue
    characters on black and also in color modes. It did not reach the ninth dot
    of blanks (PS/2 Model 30 286). */
@@ -194,7 +202,7 @@ svga_render_text_40(svga_t *svga)
 
                 if (attr & 0x80 && svga->attrregs[0x10] & 8) {
                     bg = svga->pallook[svga->egapal[((attr >> 4) & 7) & svga->plane_mask] & svga->dac_mask];
-                    if (svga->blink & 16)
+                    if (svga_render_blink_on(svga))
                         fg = bg;
                 }
             }
@@ -282,7 +290,7 @@ svga_render_text_80(svga_t *svga)
                 bg = attr >> 4;
                 if (attr & 0x80 && svga->attrregs[0x10] & 8) {
                     bg = (attr >> 4) & 7;
-                    if (svga->blink & 16)
+                    if (svga_render_blink_on(svga))
                         fg = bg;
                 }
             }
@@ -395,7 +403,7 @@ svga_render_text_80_ksc5601(svga_t *svga)
                 bg = svga->pallook[svga->egapal[(attr >> 4) & svga->plane_mask] & svga->dac_mask];
                 if (attr & 0x80 && svga->attrregs[0x10] & 8) {
                     bg = svga->pallook[svga->egapal[((attr >> 4) & 7) & svga->plane_mask] & svga->dac_mask];
-                    if (svga->blink & 16)
+                    if (svga_render_blink_on(svga))
                         fg = bg;
                 }
             }
@@ -450,7 +458,7 @@ svga_render_text_80_ksc5601(svga_t *svga)
                     bg = svga->pallook[svga->egapal[(attr >> 4) & svga->plane_mask] & svga->dac_mask];
                     if (attr & 0x80 && svga->attrregs[0x10] & 8) {
                         bg = svga->pallook[svga->egapal[((attr >> 4) & 7) & svga->plane_mask] & svga->dac_mask];
-                        if (svga->blink & 16)
+                        if (svga_render_blink_on(svga))
                             fg = bg;
                     }
                 }
@@ -840,7 +848,7 @@ svga_render_indexed_gfx(svga_t *svga, bool highres, bool combine8bits)
         (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
         return;
 
-    const bool blinked   = !!(svga->blink & 0x10);
+    const bool blinked   = !!svga_render_blink_on(svga);
     const bool attrblink = (!svga->disable_blink) && ((svga->attrregs[0x10] & 0x08) != 0);
 
     /*

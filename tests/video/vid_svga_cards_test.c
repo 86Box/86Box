@@ -723,6 +723,46 @@ test_dac(void)
     fill_dac();
 }
 
+/* Frames the cursor and a blinking character were shown for, and not. */
+static void
+test_blink(void)
+{
+    if (card != MILLENNIUM)
+        return;
+    set_text();
+    put_text(0, 0, 0xdb, 0x84);
+    for (int i = 1; i < 80; i++)
+        put_text(i, 0, ' ', 0x07);
+    out_indexed(0x3d4, 0x0a, 0x00);
+    out_indexed(0x3d4, 0x0f, 40);
+    for (int skew = 0; skew < 3; skew++) {
+        int bad    = 0;
+        int old[2] = { -1, -1 };
+        int since[2] = { 0, 0 };
+
+        out_indexed(0x3d4, 0x0b, (skew << 5) | 0x0f);
+        run_frame();
+        for (int k = 0; k < 200; k++) {
+            int now[2];
+
+            draw_frame();
+            now[0] = row_lines((40 + skew) * 9, 0, 0) != 0;
+            now[1] = row_lines(0, 0, 0) != 0;
+            for (int i = 0; i < 2; i++) {
+                if (now[i] == old[i]) {
+                    since[i]++;
+                    bad += since[i] > (16 << i);
+                    continue;
+                }
+                bad += (old[i] >= 0) && (k > 64) && (since[i] != (16 << i));
+                old[i]   = now[i];
+                since[i] = 1;
+            }
+        }
+        check(!bad, "cursor and character blinking");
+    }
+}
+
 int
 main(void)
 {
@@ -765,6 +805,7 @@ main(void)
         test_register_bits();
         test_status();
         test_dac();
+        test_blink();
     }
 
     printf("%s\n", failed ? "FAILED" : "All card checks passed.");
