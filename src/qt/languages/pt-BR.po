@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2027-01-02 02:06+0000\n"
+"PO-Revision-Date: 2027-01-02 09:50+0000\n"
 "Last-Translator: Nelson Kerber Hennemann Filho <nelsonhf@outlook.com>\n"
 "Language-Team: Portuguese (Brazil) <https://weblate.86box.net/projects/86box/"
 "86box/pt_BR/>\n"
@@ -3481,7 +3481,7 @@ msgid "Landscape-only (Multi-frequency)"
 msgstr ""
 
 msgid "Pivot orientation"
-msgstr ""
+msgstr "Orientação do pivô"
 
 msgid "Landscape"
 msgstr "Paisagem"
@@ -5883,7 +5883,7 @@ msgid "Drive busy time after a command"
 msgstr ""
 
 msgid "Instant (not faithful)"
-msgstr ""
+msgstr "Instantâneo (não fiel)"
 
 msgid "750 ms (measured)"
 msgstr "750 ms (medido)"
@@ -5973,7 +5973,7 @@ msgid "DMA 2 (Fixed IRQ 6)"
 msgstr "DMA 2 (IRQ 6 fixo)"
 
 msgid "Enable Autoboot"
-msgstr ""
+msgstr "Habilitar Autoboot"
 
 msgid "1.2MB Spindle Speed"
 msgstr "Velocidade do Eixo 1,2MB"
