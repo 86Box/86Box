@@ -773,6 +773,50 @@ test_mode_13(void)
     }
 }
 
+static uint32_t
+pixel(int x, int y)
+{
+    return video_monitor_pending->target_buffer->line[y + svga->y_add][svga->x_add + x];
+}
+
+static void
+draw_frame(void)
+{
+    svga->fullchange = 3;
+    run_frame();
+}
+
+/* The start address is taken as the retrace flag rises. The lower half of the
+   memory has color 1, and the upper half color 4. */
+static void
+test_start_address(void)
+{
+    static const struct {
+        int  after; /* the retrace flag rises: 0 to write before, 1 after */
+        int  color; /* of the frame that follows */
+    } writes[] = { { 0, 4 }, { 1, 1 } };
+
+    fill_dac();
+    for (int i = 0; i < 2; i++) {
+        set_mode(&mode_12);
+        out_indexed(0x3ce, 1, 0x0f);
+        for (uint32_t addr = 0; addr < 0x10000; addr++) {
+            if (!(addr & 0x7fff))
+                out_indexed(0x3ce, 0, addr ? 4 : 1);
+            write_byte(0xa0000 + addr, 0x00);
+        }
+        run_frame();
+        while (!(svga->cgastat & 8) && ((svga->vc != 490) || svga->linepos || writes[i].after))
+            svga_poll(svga);
+        out_indexed(0x3d4, 0x0c, 0x80);
+        run_frame();
+        draw_frame();
+        check(pixel(0, 0) == svga->pallook[writes[i].color], writes[i].after ? "start address written after the flag rises" : "start address written before the flag rises");
+        draw_frame();
+        check(pixel(0, 0) == svga->pallook[4], "start address a frame later");
+    }
+}
+
 static uint8_t
 in_attr(uint8_t index)
 {
@@ -1022,6 +1066,7 @@ main(void)
     test_odd_even();
     test_chain4();
     test_mode_13();
+    test_start_address();
 
     printf("%s\n", failed ? "FAILED" : "All IBM VGA checks passed.");
     return failed != 0;

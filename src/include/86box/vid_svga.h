@@ -179,6 +179,7 @@ typedef struct svga_t {
     uint32_t  charsetb;
     uint32_t  adv_flags;
     uint32_t  memaddr_latch;
+    uint32_t  memaddr_retrace; /* memaddr_latch when the retrace flag rose (IBM VGA) */
     uint32_t  ca_adj;
     uint32_t  memaddr;
     uint32_t  memaddr_backup;

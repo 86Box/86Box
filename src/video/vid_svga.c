@@ -1896,8 +1896,11 @@ svga_poll(void *priv)
         /* On the IBM VGA the flag follows the line counter: it is set at the end of the display
            time of the line CRTC 10 selects, and cleared at the same point of the first line after
            it with the low bits CRTC 11 has (PS/2 Model 30 286). */
-        if (svga->ibm_vga && (svga->vc == (svga->vsyncstart - 1)))
+        if (svga->ibm_vga && (svga->vc == (svga->vsyncstart - 1))) {
             svga->cgastat |= 8;
+            /* A start address written after this was for the frame after the next. */
+            svga->memaddr_retrace = svga->memaddr_latch;
+        }
         const int retrace_end = svga->ibm_vga ? ((svga->vc != (svga->vsyncstart - 1)) && !((svga->vc - svga->crtc[0x11]) & 15)) :
                                                 (((svga->displine & 15) == (svga->crtc[0x11] & 15)) && svga->vslines);
         if ((svga->cgastat & 8) && retrace_end) {
@@ -2114,10 +2117,12 @@ svga_poll(void *priv)
             svga->monitor->mon_changeframecount = svga->interlace ? 3 : 2;
             svga->vslines                       = 0;
 
+            const uint32_t start = svga->ibm_vga ? svga->memaddr_retrace : svga->memaddr_latch;
+
             if (svga->interlace && svga->oddeven)
-                svga->memaddr = svga->memaddr_backup = svga->memaddr_latch + (svga->rowoffset << 1) + svga->hblank_sub;
+                svga->memaddr = svga->memaddr_backup = start + (svga->rowoffset << 1) + svga->hblank_sub;
             else
-                svga->memaddr = svga->memaddr_backup = svga->memaddr_latch + svga->hblank_sub;
+                svga->memaddr = svga->memaddr_backup = start + svga->hblank_sub;
 
             svga->cursoraddr     = ((svga->crtc[0xe] << 8) | svga->crtc[0xf]) + ((svga->crtc[0xb] & 0x60) >> 5) + svga->ca_adj;
             if (!(svga->adv_flags & FLAG_NO_SHIFT3)) {
