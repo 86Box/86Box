@@ -64,6 +64,11 @@ vga_out(uint16_t addr, uint8_t val, void *priv)
                     vga_enable(priv, addr);
             }
             return;
+        case 0x3ce:
+            /* The IBM VGA only has four bits of the index, so F8h to FBh are not the latches. */
+            if (svga->ibm_vga)
+                val &= 0x0f;
+            break;
         case 0x3D4:
             svga->crtcreg = val & 0x3f;
             return;
@@ -136,9 +141,22 @@ vga_in(uint16_t addr, void *priv)
                     temp = svga->crtc[svga->crtcreg];
                     break;
                 case 0x22:
-                    temp = svga->latch.b[svga->gdcreg[0x04] & 0x03];
+                    /* On the IBM VGA the plane is selected as for a read of memory in the current
+                       mode, with the low bits of the port address, 3D5h or 3B5h (PS/2 Model 30 286). */
+                    if (svga->ibm_vga && svga->chain4)
+                        temp = svga->latch.b[addr & 0x03];
+                    else if (svga->ibm_vga && svga->chain2_read)
+                        temp = svga->latch.b[(svga->gdcreg[0x04] & 0x02) | (addr & 0x01)];
+                    else
+                        temp = svga->latch.b[svga->gdcreg[0x04] & 0x03];
                     break;
                 case 0x24:
+                    /* And there it has the flip-flop in bit 7 and the low bits of the index in bits
+                       3-0, which read 0 while the palette belongs to the display. Bit 4 was always set. */
+                    if (svga->ibm_vga) {
+                        temp = (svga->attrff ? 0x80 : 0x00) | 0x10 | (svga->attr_palette_enable ? 0x00 : (svga->attraddr & 0x0f));
+                        break;
+                    }
                     /* TODO: Palette Address Source in bit 2. */
                     temp = (svga->attrff & 0x01) |
                            ((svga->attraddr & 0x1f) << 3);

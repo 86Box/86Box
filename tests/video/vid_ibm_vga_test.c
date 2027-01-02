@@ -329,6 +329,78 @@ test_dac(void)
     }
 }
 
+/* Loads the latches of planes 0 to 3 with 15h, 25h, 35h and 45h. */
+static void
+load_latches(void)
+{
+    set_mode(&mode_12);
+    for (int plane = 0; plane < 4; plane++) {
+        out_indexed(0x3c4, 2, 1 << plane);
+        svga_write(0xa0005, 0x15 + (plane << 4), svga);
+    }
+    svga_read(0xa0005, svga);
+}
+
+/* CRTC 22h is the latches and 24h the attribute controller's index and
+   flip-flop. */
+static void
+test_undocumented(void)
+{
+    static const uint8_t latch[3][4] = {
+        { 0x15, 0x25, 0x35, 0x45 }, /* sequential */
+        { 0x25, 0x25, 0x45, 0x45 }, /* odd/even */
+        { 0x25, 0x25, 0x25, 0x25 }  /* chain-4 */
+    };
+    static const uint8_t flipflop[] = { 0x10, 0x92, 0x0f, 0x92, 0x12, 0x92, 0x12, 0x90, 0x34, 0x10, 0x90, 0x10 };
+    uint8_t              got[12];
+    int                  n  = 0;
+    int                  ok = 1;
+
+    load_latches();
+    for (int i = 0; i < 3; i++) {
+        out_indexed(0x3ce, 5, (i == 1) ? 0x10 : 0x00);
+        out_indexed(0x3c4, 4, (i == 2) ? 0x0e : 0x06);
+        for (int plane = 0; plane < 4; plane++) {
+            out_indexed(0x3ce, 4, plane);
+            outp(0x3d4, 0x22);
+            ok &= inp(0x3d5) == latch[i][plane];
+        }
+    }
+    check(ok, "CRTC 22h reads the latches");
+
+    /* Graphics controller F8h to FBh do not. */
+    outp(0x3ce, 0xf8);
+    ok = inp(0x3cf) == 0xff;
+    for (int i = 9; i < 12; i++) {
+        outp(0x3ce, 0xf0 | i);
+        ok &= inp(0x3cf) != (0x15 + ((i - 8) << 4));
+    }
+    check(ok, "graphics controller F8h to FBh are 8 to Bh");
+
+    set_mode(&mode_12);
+    outp(0x3d4, 0x24);
+    inp(0x3da);
+    got[n++] = inp(0x3d5);
+    outp(0x3c0, 0x12);
+    got[n++] = inp(0x3d5);
+    got[n++] = inp(0x3c1);
+    got[n++] = inp(0x3d5);
+    got[n++] = inp(0x3c0);
+    got[n++] = inp(0x3d5);
+    outp(0x3c0, 0x0f);
+    got[n++] = inp(0x3d5);
+    outp(0x3c0, 0x34);
+    got[n++] = inp(0x3d5);
+    got[n++] = inp(0x3c0);
+    outp(0x3c0, 0x00);
+    got[n++] = inp(0x3d5);
+    outp(0x3c0, 0x20);
+    got[n++] = inp(0x3d5);
+    inp(0x3da);
+    got[n++] = inp(0x3d5);
+    check(!memcmp(got, flipflop, sizeof(flipflop)), "CRTC 24h reads the attribute index and flip-flop");
+}
+
 int
 main(void)
 {
@@ -356,6 +428,7 @@ main(void)
     test_retrace();
     test_display_width();
     test_dac();
+    test_undocumented();
 
     printf("%s\n", failed ? "FAILED" : "All IBM VGA checks passed.");
     return failed != 0;
