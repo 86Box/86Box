@@ -3523,7 +3523,8 @@ global16(const uint8_t reg)
 /* The InterWave's global registers, written with four patterns and read
    back on a real UltraSound PnP: several that the GF1 only takes writes to
    read back, some have fewer bits than were kept here, and an index with
-   nothing to read gives the index itself. */
+   nothing to read gives the index itself. The mix control register (2x0)
+   reads back as well, in both modes. */
 static void
 interwave_globals(void)
 {
@@ -3560,6 +3561,7 @@ interwave_globals(void)
         { 0x60, 0, { 0x00, 0xff, 0xa5, 0x5a },         { 0x00, 0x83, 0x81, 0x02 }         },
         { 0x61, 0, { 0x00, 0xff, 0xa5, 0x5a },         { 0x61, 0x61, 0x61, 0x61 }         }
     };
+    static const uint8_t mix_put[] = { 0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0xff, 0x0c };
 
     card_reset();
     card_is_interwave();
@@ -3588,6 +3590,13 @@ interwave_globals(void)
                 reg8(regs[i].reg, 0x00);
         }
         CHECK((global8(0x40) == 0x40) && (global8(0x62) == 0x62) && (global8(0x7f) == 0x7f));
+
+        /* the mix control register (2x0) reads back without its bit 7 */
+        for (unsigned i = 0; i < sizeof(mix_put); i++) {
+            port_out(0x200, mix_put[i]);
+            CHECK(port_in(0x200) == (mix_put[i] & 0x7f));
+        }
+        port_out(0x200, 0x08);
 
         /* the memory address as it stands: three reads with auto-increment
            (53h bit 0), then across the end of the low word, then without */

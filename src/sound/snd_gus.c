@@ -2319,8 +2319,12 @@ gus_read(uint16_t addr, void *priv)
             break;
 
         case 0x200:
-            gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, 0);
-            return 0;
+            /* The InterWave's mix control register reads back, without
+               its bit 7: a real UltraSound PnP reads 0Ch after IWINIT,
+               and 7Fh with FFh written. */
+            val = (gus->type == GUS_INTERWAVE) ? (gus->latch_enable & 0x7f) : 0;
+            gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, val);
+            return val;
 
         case 0x206: /*IRQ status*/
             val = gus->irqstatus & ~0x10;
