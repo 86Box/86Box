@@ -1181,6 +1181,10 @@ paradise_wd90c20_font_in(uint16_t port, void *priv)
     paradise_t *paradise = (paradise_t *) priv;
 
     switch (port & 0x0003) {
+        case 0x0000: /* 1160h: bit 7-0 font ROM page select, 64 pages of 8 KB
+                        DOS/V $FONT.SYS driver tests this returns the data last written. */
+            return paradise->font_page;
+            break;
         case 0x0002: /* 1162h: high byte of the segment the window sits at */
             return (uint8_t) (paradise_wd90c20_fontrom_base(paradise) >> 12);
         case 0x0003: /* 1163h: bit 0 is the window enable */
