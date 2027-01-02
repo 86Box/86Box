@@ -59,6 +59,7 @@ ad1848_log(const char *fmt, ...)
 
 static int    ad1848_vols_7bits[128];
 static double ad1848_vols_5bits_aux_gain[32];
+static double ad1848_adc_gain[16];
 
 /* Borrowed from ffmpeg. */
 static const int8_t adpcm_index_table[16] = {
@@ -163,10 +164,13 @@ recalc_ad1848_filter(const int playback_freq, void *priv)
     /* The DAC's interpolation filter, as far as it reaches below half the playback rate (the host rate follows
        the playback rate). Fitted to the datasheet plots: the AD1848K is flat up to 0.46 Fs and 5 dB down at
        0.49 Fs; the CS4231A starts to fall at 0.40 Fs and is 2.5 dB down at 0.45 Fs and 8.6 dB at 0.49 Fs, a
-       gentler slope that takes a shorter window. */
+       gentler slope that takes a shorter window. The InterWave's codec has a filter of its own (AMD's data
+       sheet: passband to 0.45 Fs, stopband from 0.55 Fs), fitted to a real UltraSound PnP: level at
+       0.4375 Fs, 2.4 dB down at 0.469 Fs and 7.1 dB at 0.484 Fs. */
     const int    is_ad1848 = (ad1848->type == AD1848_TYPE_DEFAULT);
-    const double fC        = is_ad1848 ? 0.485 : 0.4725;
-    const int    taps      = is_ad1848 ? SB16_NCoef : 35;
+    const int    is_iw     = (ad1848->type == AD1848_TYPE_INTERWAVE);
+    const double fC        = is_ad1848 ? 0.485 : (is_iw ? 0.4805 : 0.4725);
+    const int    taps      = (is_ad1848 || is_iw) ? SB16_NCoef : 35;
     const int    first     = (SB16_NCoef - taps) / 2;
     int          n;
 
@@ -199,6 +203,18 @@ recalc_ad1848_filter(const int playback_freq, void *priv)
     /* Normalise filter, to produce unity gain */
     for (n = 0; n < SB16_NCoef; n++)
         low_fir_ad1848_coef[n] /= gain;
+}
+
+/* The codec timer's unit in microseconds, by the crystal I8 selects. The
+   CS4231's are 9.969 and 9.92; a real UltraSound PnP counts in 9.928 us (244
+   periods of 24.576 MHz) and 9.915 us. */
+static double
+ad1848_timer_unit(const ad1848_t *ad1848)
+{
+    if (ad1848->type == AD1848_TYPE_INTERWAVE)
+        return (ad1848->regs[8] & 1) ? 9.915 : 9.928;
+
+    return (ad1848->regs[8] & 1) ? 9.92 : 9.969;
 }
 
 static double
@@ -394,6 +410,80 @@ ad1848_set_source(ad1848_t *ad1848, void *src)
     sound_source_set_rate(ad1848->src, (double) ad1848->freq);
 }
 
+/* The InterWave's codec is not a CS4231 in every register (InterWave Programmer's
+   Guide, chapter 13; read back on a real UltraSound PnP): some bits are not there,
+   some are mode 3's alone, and the formats, the configuration and the record format
+   take a write only with the mode change enable bit. These are the bits of the
+   indexed register that a write changes now. */
+static uint8_t
+ad1848_iw_write_mask(const ad1848_t *ad1848)
+{
+    const int mode3 = ad1848->iw_mode3;
+
+    switch (ad1848->index) {
+        case 8:
+            return ad1848->mce ? 0xff : 0x00;
+
+        case 9: /* the two enables are free */
+            return ad1848->mce ? 0xcf : 0x03;
+
+        case 10:
+            return 0xca;
+
+        case 16:
+            return mode3 ? 0xf1 : 0xc1;
+
+        case 17:
+            return mode3 ? 0xf7 : 0x01;
+
+        case 22 ... 23: /* the microphone's gain, the output attenuation and */
+        case 25:        /* the variable frequency are mode 3's: what mode 3   */
+        case 27:        /* wrote stays in effect in the other modes           */
+        case 29:
+            return mode3 ? 0xff : 0x00;
+
+        case 26:
+            return mode3 ? 0xff : 0xdf;
+
+        case 28: /* mode 2 has the format alone, at the playback rate */
+            return ad1848->mce ? (mode3 ? 0xff : 0xf0) : 0x00;
+
+        default:
+            break;
+    }
+
+    return 0xff;
+}
+
+/* What those registers read as in mode 2, where most of mode 3's is hidden: the
+   output attenuation's place is the CS4231's version register. */
+static uint8_t
+ad1848_iw_mode2_read(const ad1848_t *ad1848, uint8_t val)
+{
+    switch (ad1848->index) {
+        case 17:
+            return val & 0x01;
+
+        case 22 ... 23:
+            return 0x00;
+
+        case 25:
+        case 27:
+            return 0x80;
+
+        case 26:
+            return val & 0xdf;
+
+        case 28:
+            return val & 0xf0;
+
+        default:
+            break;
+    }
+
+    return val;
+}
+
 uint8_t
 ad1848_read(uint16_t addr, void *priv)
 {
@@ -408,8 +498,17 @@ ad1848_read(uint16_t addr, void *priv)
 
         case 1:
             ret = ad1848->regs[ad1848->index];
+            if ((ad1848->type == AD1848_TYPE_INTERWAVE) && !ad1848->iw_mode3)
+                ret = ad1848_iw_mode2_read(ad1848, ret);
             switch (ad1848->index) {
                 case 11:
+                    if (ad1848->type == AD1848_TYPE_INTERWAVE) {
+                        /* The calibration bit is an emulation: up when the mode
+                           change enable bit falls with I9 bit 3 set, down once
+                           this register has been read. */
+                        ad1848->regs[11] &= ~0x20;
+                        break;
+                    }
                     ret ^= 0x20;
                     ad1848->regs[ad1848->index] = ret;
                     break;
@@ -507,13 +606,27 @@ ad1848_write(uint16_t addr, uint8_t val, void *priv)
                 ad1848->index = val & 0x0f; /* ad1848/cs4248 mode TODO: some variants/clones DO NOT mirror, just ignore the writes? */
             if (ad1848->type >= AD1848_TYPE_CS4236B)
                 ad1848->regs[23] &= ~0x08; /* clear XRAE */
+            if ((ad1848->type == AD1848_TYPE_INTERWAVE) && ad1848->mce && !(val & 0x40) && (ad1848->regs[9] & 0x08))
+                ad1848->regs[11] |= 0x20; /* the calibration that is not done */
             ad1848->trd = val & 0x20;
             ad1848->mce = val & 0x40;
             break;
 
         case 1:
+            if (ad1848->type == AD1848_TYPE_INTERWAVE) {
+                const uint8_t mask = ad1848_iw_write_mask(ad1848);
+
+                /* a format written in mode 1 has bit 7 clear */
+                if ((ad1848->index == 8) && !(ad1848->regs[12] & 0x40))
+                    val &= 0x7f;
+                val = (val & mask) | (ad1848->regs[ad1848->index] & ~mask);
+            }
             switch (ad1848->index) {
                 case 10:
+                    /* The InterWave's interrupt enable gates the line:
+                       cleared, the line falls and the status stays. */
+                    if (ad1848->type == AD1848_TYPE_INTERWAVE)
+                        ad1848_irq(ad1848, (ad1848->status & 0x01) && (val & 0x02));
                     if (ad1848->type < AD1848_TYPE_CS4232)
                         break;
                     fallthrough;
@@ -551,7 +664,14 @@ ad1848_write(uint16_t addr, uint8_t val, void *priv)
                         ad1848->adpcm_step_index[0] = ad1848->adpcm_step_index[1] = 0;
                         ad1848->rec_dma_ff = 0;
                         memset(ad1848->record_buffer, 0, sizeof(ad1848->record_buffer));
-                        if (ad1848_rec_latch(ad1848))
+                        /* The InterWave's ADC has its first sample a
+                           fraction of a period after the enable: on a real
+                           UltraSound PnP a record count of N interrupts
+                           N + 0.03 to N + 0.18 periods after it, and every
+                           N + 1 from there. */
+                        if (ad1848->type == AD1848_TYPE_INTERWAVE)
+                            timer_set_delay_u64(&ad1848->rec_timer_count, ad1848_rec_latch(ad1848) ? (ad1848_rec_latch(ad1848) >> 3) : TIMER_USEC);
+                        else if (ad1848_rec_latch(ad1848))
                             timer_set_delay_u64(&ad1848->rec_timer_count, ad1848_rec_latch(ad1848));
                         else
                             timer_set_delay_u64(&ad1848->rec_timer_count, TIMER_USEC);
@@ -572,6 +692,10 @@ ad1848_write(uint16_t addr, uint8_t val, void *priv)
                     goto readonly_i;
 
                 case 12:
+                    /* The InterWave enters its mode 3 on 6Ch alone: bit 5 is
+                       low after any other value. */
+                    if ((ad1848->type == AD1848_TYPE_INTERWAVE) && (val != 0x6c))
+                        val &= ~0x20;
                     if (ad1848->type >= AD1848_TYPE_CS4248) {
                         ad1848->regs[12] = 0x80 | (val & 0x60) | (ad1848->regs[12] & 0x0f);
                         if ((ad1848->type >= AD1848_TYPE_CS4231) && (ad1848->type < AD1848_TYPE_CS4235)) {
@@ -589,8 +713,9 @@ ad1848_write(uint16_t addr, uint8_t val, void *priv)
 
                 case 14:
                     ad1848->count = ad1848->regs[15] | (val << 8);
-                    /* Record and playback counters are shared in MODE1 */
-                    if ((!((ad1848->regs[12] & 0x40) && (ad1848->type >= AD1848_TYPE_CS4231)) && !((ad1848->type == AD1848_TYPE_OPTI930) && (ad1848->opti930_mode2))) || (ad1848->regs[9] & 0x04))
+                    /* Record and playback counters are shared in MODE1 (on
+                       the InterWave there alone, also with one DMA channel) */
+                    if ((!((ad1848->regs[12] & 0x40) && (ad1848->type >= AD1848_TYPE_CS4231)) && !((ad1848->type == AD1848_TYPE_OPTI930) && (ad1848->opti930_mode2))) || ((ad1848->regs[9] & 0x04) && (ad1848->type != AD1848_TYPE_INTERWAVE)))
                         ad1848->rec_count = ad1848->count;
                     break;
 
@@ -599,7 +724,7 @@ ad1848_write(uint16_t addr, uint8_t val, void *priv)
                         if (val & 0x40) {
                             ad1848_log("Timer Enable\n");
                             ad1848_log("Timer value: %04X\n", ((ad1848->regs[21] << 8) + (ad1848->regs[20])));
-                            i8_timebase = (ad1848->regs[8] & 1) ? 9.92 : 9.969;
+                            i8_timebase = ad1848_timer_unit(ad1848);
                             ad1848->irq_timer_count = (ad1848->regs[21] << 8) + ad1848->regs[20];
                             timer_set_delay_u64(&ad1848->cs4231a_irq_timer, (i8_timebase * TIMER_USEC));
                         }
@@ -613,6 +738,9 @@ ad1848_write(uint16_t addr, uint8_t val, void *priv)
                 case 17:
                     if (val & 0x08)
                         ad1848->adpcm_predictor[0] = ad1848->adpcm_predictor[1] = 0;
+                    /* bit 2: the InterWave's variable frequency, at once */
+                    if (ad1848->type == AD1848_TYPE_INTERWAVE)
+                        updatefreq = 1;
                     break;
 
                 case 18 ... 19:
@@ -775,6 +903,8 @@ readonly_x:
                 case 29:
                     if ((ad1848->type != AD1848_TYPE_CS4232) && (ad1848->type != AD1848_TYPE_CS4236) && (ad1848->type != AD1848_TYPE_INTERWAVE))
                         goto readonly_i;
+                    if (ad1848->type == AD1848_TYPE_INTERWAVE)
+                        updatefreq = 1;
                     break;
 
                 case 30:
@@ -856,6 +986,19 @@ ad1848_update(ad1848_t *ad1848)
         ad1848->buffer[ad1848->pos * 2]     = ad1848->out_l;
         ad1848->buffer[ad1848->pos * 2 + 1] = ad1848->out_r;
     }
+}
+
+/* The playback format as it plays. The InterWave plays its two reserved
+   formats (100 and 111) as 8-bit samples. */
+static uint8_t
+ad1848_play_format(const ad1848_t *ad1848)
+{
+    const uint8_t fmt = ad1848->regs[8] & ad1848->fmt_mask;
+
+    if ((ad1848->type == AD1848_TYPE_INTERWAVE) && (((fmt & 0xe0) == 0x80) || ((fmt & 0xe0) == 0xe0)))
+        return fmt & 0x10;
+
+    return fmt;
 }
 
 static int16_t
@@ -1003,6 +1146,63 @@ ad1848_record_resync(ad1848_t *ad1848)
     }
 }
 
+/* What the ADC hears of the board itself, on a board that says what is on
+   AUX1. A side on AUX1 (I0/I1 bits 7-6 = 01) takes that input ahead of its
+   gain and mute (I2/I3). A side on the mixer's output (11) takes what the
+   mixer plays, ahead of the output attenuation: AUX1 after its gain and the
+   DAC after its attenuation (I6/I7). The ADC's gain (1.5 dB a code) follows.
+   A real UltraSound PnP, whose synthesizer is on AUX1, records a number of
+   the synthesizer or of the DAC as the same number that way. The sides on
+   the line input and the microphone have the host's samples already. */
+static void
+ad1848_record_own(ad1848_t *ad1848)
+{
+    int16_t *frame = &ad1848->record_buffer[ad1848->record_pos_read];
+    double   aux[2];
+    double   gain[2];
+
+    if (!((ad1848->regs[0] | ad1848->regs[1]) & 0x40))
+        return;
+
+    ad1848->aux1_in(ad1848->aux1_priv, &aux[0], &aux[1]);
+    ad1848_get_input_gain(ad1848, AD1848_AUX1, &gain[0], &gain[1]);
+    for (int ch = 0; ch < 2; ch++) {
+        double val = aux[ch];
+
+        if (!(ad1848->regs[ch] & 0x40))
+            continue;
+        if (ad1848->regs[ch] & 0x80)
+            val = (val * gain[ch]) + (double) (ch ? ad1848->out_r : ad1848->out_l);
+        val *= ad1848_adc_gain[ad1848->regs[ch] & 0x0f];
+        frame[ch] = (val < -32768.0) ? -32768 : ((val > 32767.0) ? 32767 : (int16_t) lrint(val));
+    }
+}
+
+/* Index bit 5 (transfer request disable) of the InterWave's codec holds DMA
+   while the interrupt bit is up: on a real UltraSound PnP the 8237's count
+   stands from the interrupt to the write to the status register. */
+static int
+ad1848_iw_dma_held(const ad1848_t *ad1848)
+{
+    return (ad1848->type == AD1848_TYPE_INTERWAVE) && ad1848->trd && (ad1848->status & 0x01);
+}
+
+/* A sample counter has run out: its interrupt. In its mode 3 the InterWave
+   gives it only with the counter's enable in I17 (bit 6 for playback, bit 7
+   for recording), as a real UltraSound PnP shows. */
+static void
+ad1848_count_irq(ad1848_t *ad1848, const int rec)
+{
+    if ((ad1848->type == AD1848_TYPE_INTERWAVE) && ad1848->iw_mode3 && !(ad1848->regs[17] & (rec ? 0x80 : 0x40)))
+        return;
+
+    if (!(ad1848->status & 0x01)) {
+        ad1848->status |= 0x01;
+        ad1848->regs[24] |= rec ? 0x20 : 0x10;
+    }
+    ad1848_irq(ad1848, !!(ad1848->regs[10] & 2));
+}
+
 static void
 ad1848_input_poll(void *priv)
 {
@@ -1018,10 +1218,12 @@ ad1848_input_poll(void *priv)
     else
         timer_advance_u64(&ad1848->rec_timer_count, TIMER_USEC * 1000);
 
-    if (ad1848->rec_enable) {
+    if (ad1848->rec_enable && !ad1848_iw_dma_held(ad1848)) {
         const int diff = (int) (int16_t) (ad1848->record_pos_write_mic - ad1848->record_pos_read);
         if ((diff <= 0) || (diff > AD1848_REC_MAX_MARGIN))
             ad1848_record_resync(ad1848);
+        if (ad1848->aux1_in != NULL)
+            ad1848_record_own(ad1848);
 
         switch (rec_format) {
             case 0x00: /* Mono, 8-bit PCM */
@@ -1177,26 +1379,25 @@ ad1848_input_poll(void *priv)
                 break;
         }
 
+        /* The InterWave's record counter, on a real UltraSound PnP: a count
+           of N interrupts with sample N + 1, as the playback counter does,
+           and in modes 2 and 3 it is I30/I31 also with one DMA channel. */
+        const int iw = (ad1848->type == AD1848_TYPE_INTERWAVE);
+
+        if (iw && !(ad1848->adpcm_pos & 7) && !(ad1848->iw_mode3 && (ad1848->regs[16] & 0x20)))
+            ad1848->rec_count--;
+
         if (ad1848->rec_count < 0) {
-            if (fullduplex)
+            if (fullduplex || (iw && mode2_en))
                 ad1848->rec_count = ad1848->regs[31] | (ad1848->regs[30] << 8);
             else
                 ad1848->rec_count = ad1848->regs[15] | (ad1848->regs[14] << 8);
             ad1848->adpcm_pos = 0;
-            if (!(ad1848->status & 0x01)) {
-                ad1848->status |= 0x01;
-                ad1848->regs[24] |= 0x20;
-            }
-            if (ad1848->regs[10] & 2)
-                ad1848_irq(ad1848, 1);
-            else
-                ad1848_irq(ad1848, 0);
+            ad1848_count_irq(ad1848, 1);
         }
 
-        if (!(ad1848->adpcm_pos & 7)) { /* ADPCM counts down every 4 bytes */
-            if (ad1848->type != AD1848_TYPE_INTERWAVE || !ad1848->iw_mode3 || (ad1848->iw_mode3 && !(ad1848->regs[16] & 0x20)))
-                ad1848->rec_count--;
-        }
+        if (!iw && !(ad1848->adpcm_pos & 7)) /* ADPCM counts down every 4 bytes */
+            ad1848->rec_count--;
     }
 }
 
@@ -1224,7 +1425,7 @@ ad1848_pio_poll(void *priv)
         int32_t   temp;
         const int fifo_before = fifo_get_count(ad1848->play_fifo);
 
-        switch (ad1848->regs[8] & ad1848->fmt_mask) {
+        switch (ad1848_play_format(ad1848)) {
             case 0x00: /* Mono, 8-bit PCM */
                 if (!fifo_get_empty(ad1848->play_fifo))
                     ad1848->out_l = ad1848->out_r = (int16_t) ((fifo_read(ad1848->play_fifo) ^ 0x80) << 8);
@@ -1345,14 +1546,7 @@ ad1848_pio_poll(void *priv)
             /* a count of N interrupts after N + 1 samples */
             if (--ad1848->count < 0) {
                 ad1848->count = ad1848->regs[15] | (ad1848->regs[14] << 8);
-                if (!(ad1848->status & 0x01)) {
-                    ad1848->status |= 0x01;
-                    ad1848->regs[24] |= 0x10;
-                }
-                if (ad1848->regs[10] & 2)
-                    ad1848_irq(ad1848, 1);
-                else
-                    ad1848_irq(ad1848, 0);
+                ad1848_count_irq(ad1848, 0);
             }
         }
     } else {
@@ -1373,10 +1567,13 @@ ad1848_poll(void *priv)
 
     ad1848_update(ad1848);
 
+    if (ad1848->enable && ad1848_iw_dma_held(ad1848))
+        return;
+
     if (ad1848->enable) {
         int32_t temp;
 
-        switch (ad1848->regs[8] & ad1848->fmt_mask) {
+        switch (ad1848_play_format(ad1848)) {
             case 0x00: /* Mono, 8-bit PCM */
                 ad1848->out_l = ad1848->out_r = (int16_t) ((ad1848_dma_channel_read(ad1848, ad1848->dma) ^ 0x80) << 8);
                 break;
@@ -1463,14 +1660,7 @@ ad1848_poll(void *priv)
         if (ad1848->count < 0) {
             ad1848->count     = ad1848->regs[15] | (ad1848->regs[14] << 8);
             ad1848->adpcm_pos = 0;
-            if (!(ad1848->status & 0x01)) {
-                ad1848->status |= 0x01;
-                ad1848->regs[24] |= 0x10;
-            }
-            if (ad1848->regs[10] & 2)
-                ad1848_irq(ad1848, 1);
-            else
-                ad1848_irq(ad1848, 0);
+            ad1848_count_irq(ad1848, 0);
         }
     } else {
         ad1848->out_l = ad1848->out_r = 0;
@@ -1483,12 +1673,13 @@ cs4231a_irq_poll(void *priv)
 {
     ad1848_t *ad1848 = (ad1848_t *) priv;
 
-    timer_advance_u64(&ad1848->cs4231a_irq_timer, (((ad1848->regs[8] & 1) ? 9.92 : 9.969) * TIMER_USEC));
+    timer_advance_u64(&ad1848->cs4231a_irq_timer, (ad1848_timer_unit(ad1848) * TIMER_USEC));
     ad1848->irq_timer_count--;
 
     if (ad1848->irq_timer_count < 0) {
         ad1848_log("Firing timer IRQ\n");
-        ad1848_irq(ad1848, 1);
+        /* the InterWave's interrupt enable (I10 bit 1) gates the line */
+        ad1848_irq(ad1848, (ad1848->type != AD1848_TYPE_INTERWAVE) || (ad1848->regs[10] & 0x02));
         ad1848_log("Setting timer interrupt bit in I24\n");
         ad1848->regs[24] |= 0x40;
         ad1848_log("Setting global interrupt bit in Status\n");
@@ -1707,6 +1898,8 @@ ad1848_init(ad1848_t *ad1848, uint8_t type)
 
     ad1848_log("AD1848: init(%02X)\n", type);
 
+    /* the type first: the rate set below chooses the output filter by it */
+    ad1848->type   = type;
     ad1848->status = 0xcc;
     ad1848->index = ad1848->trd = 0;
     ad1848->mce                 = 0x40;
@@ -1823,7 +2016,9 @@ ad1848_init(ad1848_t *ad1848, uint8_t type)
         ad1848_vols_5bits_aux_gain[c] = (attenuation * 65536);
     }
 
-    ad1848->type = type;
+    /* the ADC's gain: 0 to +22.5 dB in 1.5 dB steps */
+    for (c = 0; c < 16; c++)
+        ad1848_adc_gain[c] = pow(10.0, (1.5 * (double) c) / 20.0);
 
     timer_add(&ad1848->timer_count, ad1848_poll, ad1848, 0);
     timer_add(&ad1848->rec_timer_count, ad1848_input_poll, ad1848, 0);

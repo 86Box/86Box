@@ -134,6 +134,12 @@ typedef struct ad1848_t {
        touched by ad1848_init. */
     uint8_t line_reg;
 
+    /* What the board has on the codec's AUX1 input, for the ADC: the sample
+       of each side now, at the DAC's scale (NULL: the ADC records the
+       host's inputs only). Not touched by ad1848_init. */
+    void (*aux1_in)(void *priv, double *l, double *r);
+    void *aux1_priv;
+
     void   *cram_priv;
     void   (*cram_write)(uint16_t addr, uint8_t val, void *priv);
     uint8_t (*cram_read)(uint16_t addr, void *priv);
