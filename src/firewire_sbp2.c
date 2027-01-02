@@ -350,7 +350,7 @@ sbp2_handle_management_orb(fw_sbp2_t *dev, uint16_t src_id, uint64_t orb_offset)
             if (login_id < SBP2_MAX_LOGINS && dev->logins[login_id].active) {
                 dev->logins[login_id].initiator_id = src_id;
                 dev->logins[login_id].state        = SBP2_STATE_RESET;
-                sbp2_write_status(dev, &dev->logins[login_id], orb_offset, 0,
+                sbp2_write_status(dev, &tmp_login, orb_offset, 0,
                                   SBP2_RESP_COMPLETE, 0, SBP2_STATUS_NO_ADD_INFO, NULL, 0);
             } else {
                 sbp2_write_status(dev, &tmp_login, orb_offset, 0,
@@ -362,9 +362,8 @@ sbp2_handle_management_orb(fw_sbp2_t *dev, uint16_t src_id, uint64_t orb_offset)
         case SBP2_MGT_LOGOUT: {
             uint16_t login_id = lun;
             if (login_id < SBP2_MAX_LOGINS && dev->logins[login_id].active) {
-                sbp2_login_t saved = dev->logins[login_id];
                 memset(&dev->logins[login_id], 0, sizeof(dev->logins[login_id]));
-                sbp2_write_status(dev, &saved, orb_offset, 0,
+                sbp2_write_status(dev, &tmp_login, orb_offset, 0,
                                   SBP2_RESP_COMPLETE, 0, SBP2_STATUS_NO_ADD_INFO, NULL, 0);
             } else {
                 sbp2_write_status(dev, &tmp_login, orb_offset, 0,

@@ -703,29 +703,41 @@ test_sbp2_end_to_end(void)
     hdr[0] = (2u << 16) | (2u << 10) | (FW_TCODE_WRITEB << 4);
     hdr[3] = (8u << 16);
 
-    /* 6. Bus reset + RECONNECT (function = 3, login_id = 0). */
+    /* 6. Bus reset + RECONNECT (function = 3, login_id = 0).
+       Use a distinct status_FIFO (NCITS 325-1998 Table 15) to verify RECONNECT
+       status is delivered to the management ORB's status_FIFO, not the login's. */
+    uint32_t mgt_status_fifo = 0x6300u;
     fw_ohci_process_bus_reset(hc);
     fw_ohci_writel(FW_REG_INT_EVENT_CLEAR, FW_INT_BUS_RESET, hc);
     fw_ohci_writel(FW_REG_ASYNC_REQ_FILT_HI_S, (1u << 31), hc);
     fw_ohci_writel(FW_REG_PHYS_REQ_FILT_HI_S, (1u << 31), hc);
     memset(test_ram + status_fifo, 0xAA, 32);
+    memset(test_ram + mgt_status_fifo, 0xAA, 32);
     put_be32(0x6010u, (1u << 31) | (3u << 16) | 0u); /* notify, RECONNECT, login_id = 0 */
+    put_be32(0x6018u, 0x0000u);
+    put_be32(0x601Cu, mgt_status_fifo);
     put_be32(0x5000u, 0x0000u);
     put_be32(0x5004u, 0x6000u);
     hdr[2] = 0xF0010000u;
     st     = run_at_req_block(hc, 0x4580u, hdr, 0x5000u, 8);
     CHECK((st & 0x1Fu) == FW_ACK_PENDING);
-    CHECK((test_ram[status_fifo] & 0x30u) == 0x00u);
+    CHECK((test_ram[mgt_status_fifo] & 0x30u) == 0x00u);
+    CHECK(get_be32(mgt_status_fifo + 4u) == 0x6000u);
+    CHECK(test_ram[status_fifo] == 0xAAu);
 
-    /* 7. LOGOUT (function = 7, login_id = 0). */
+    /* 7. LOGOUT (function = 7, login_id = 0) with its own status_FIFO. */
     memset(test_ram + status_fifo, 0xAA, 32);
+    memset(test_ram + mgt_status_fifo, 0xAA, 32);
     put_be32(0x6010u, (1u << 31) | (7u << 16) | 0u); /* notify, LOGOUT, login_id = 0 */
+    put_be32(0x601Cu, mgt_status_fifo);
     put_be32(0x5000u, 0x0000u);
     put_be32(0x5004u, 0x6000u);
     hdr[2] = 0xF0010000u;
     st     = run_at_req_block(hc, 0x4600u, hdr, 0x5000u, 8);
     CHECK((st & 0x1Fu) == FW_ACK_PENDING);
-    CHECK((test_ram[status_fifo] & 0x30u) == 0x00u);
+    CHECK((test_ram[mgt_status_fifo] & 0x30u) == 0x00u);
+    CHECK(get_be32(mgt_status_fifo + 4u) == 0x6000u);
+    CHECK(test_ram[status_fifo] == 0xAAu);
 
     firewire_sbp2_device.close(sbp2_priv);
     fw_ohci_destroy(hc);
@@ -818,6 +830,80 @@ test_pci_cards(void)
     printf("PASS: test_pci_cards\n");
 }
 
+/* Regression test for AR bufferFill exact-fill recycling: when the current
+   descriptor fills to resCount == 0 and the guest IRQ handler immediately
+   recycles it (clearing branchAddress to 0 and appending it to the tail), the
+   controller must already have advanced CommandPtr to the next descriptor. */
+static fw_ohci_t *ar_recycle_hc   = NULL;
+static int        ar_recycle_hits = 0;
+
+static void
+ar_recycle_irq_cb(UNUSED(void *priv), int level)
+{
+    if (!level || ar_recycle_hc == NULL)
+        return;
+
+    /* Descriptor 0 (0x1000) just filled to resCount == 0: simulate ohci1394.sys
+       moving D0 to the tail behind D1 (0x1010) and clearing D0.branchAddress. */
+    if ((get_u32(0x1000u + 0x0Cu) & 0xFFFFu) == 0u) {
+        ar_recycle_hits++;
+        put_u32(0x1000u + 0x08u, 0u);
+        put_u32(0x1000u + 0x0Cu, 28u);
+        put_u32(0x1010u + 0x08u, 0x1000u | 1u);
+    }
+    fw_ohci_writel(FW_REG_INT_EVENT_CLEAR, FW_INT_RQ_PKT | FW_INT_ARRQ, ar_recycle_hc);
+}
+
+static void
+test_ar_exact_fill_recycle(void)
+{
+    memset(test_ram, 0, sizeof(test_ram));
+    fw_ohci_t *hc = fw_ohci_create(0x00010010u, 0x00080028u, 0x08002802u, 0x00122605u, 3);
+    CHECK(hc != NULL);
+
+    ar_recycle_hc   = hc;
+    ar_recycle_hits = 0;
+    fw_ohci_set_bus_master(hc, 1);
+    fw_ohci_set_irq_handler(hc, ar_recycle_irq_cb, NULL);
+    fw_ohci_writel(FW_REG_HC_CONTROL_SET, FW_HC_LPS | FW_HC_LINK_ENABLE, hc);
+    fw_ohci_process_bus_reset(hc);
+    fw_ohci_writel(FW_REG_INT_EVENT_CLEAR, FW_INT_BUS_RESET, hc);
+    fw_ohci_writel(FW_REG_ASYNC_REQ_FILT_HI_S, (1u << 31), hc);
+    fw_ohci_writel(FW_REG_PHYS_REQ_FILT_HI_S, (1u << 31), hc);
+    fw_ohci_writel(FW_REG_PHYS_UPPER_BOUND, 0x00000010u, hc);
+
+    /* Two 28-byte AR descriptors: D0 (0x1000 -> buf 0x2000) -> D1 (0x1010 -> buf 0x2100). */
+    put_u32(0x1000u + 0x00u, (2u << 28) | (1u << 27) | (3u << 18) | 28u);
+    put_u32(0x1000u + 0x04u, 0x2000u);
+    put_u32(0x1000u + 0x08u, 0x1010u | 1u);
+    put_u32(0x1000u + 0x0Cu, 28u);
+
+    put_u32(0x1010u + 0x00u, (2u << 28) | (1u << 27) | (3u << 18) | 28u);
+    put_u32(0x1010u + 0x04u, 0x2100u);
+    put_u32(0x1010u + 0x08u, 0u);
+    put_u32(0x1010u + 0x0Cu, 28u);
+
+    fw_ohci_writel(FW_REG_AR_REQ_BASE + FW_CTX_COMMAND_PTR, 0x1000u | 1u, hc);
+    fw_ohci_writel(FW_REG_AR_REQ_BASE + FW_CTX_CTRL_SET, FW_CTX_RUN, hc);
+    fw_ohci_writel(FW_REG_INT_MASK_SET, FW_INT_RQ_PKT | FW_INT_ARRQ | FW_INT_MASTER_ENABLE, hc);
+
+    /* An 8-byte block write produces a 24-byte AR packet + 4-byte trailer = 28 bytes exact. */
+    uint8_t status1[8] = { 0x01, 0x00, 0x00, 0x00, 0x11, 0x22, 0x33, 0x44 };
+    uint8_t status2[8] = { 0x01, 0x00, 0x00, 0x00, 0x55, 0x66, 0x77, 0x88 };
+    CHECK(fw_host_write(hc, 0xFFC0u, 0x000300000020ULL, status1, 8) == FW_RCODE_COMPLETE);
+    CHECK(ar_recycle_hits == 1);
+    CHECK((fw_ohci_readl(FW_REG_AR_REQ_BASE + FW_CTX_COMMAND_PTR, hc) & ~0xFu) == 0x1010u);
+
+    /* Second packet must land in D1 (0x2100) rather than failing with FW_RCODE_CONFLICT. */
+    CHECK(fw_host_write(hc, 0xFFC0u, 0x000300000020ULL, status2, 8) == FW_RCODE_COMPLETE);
+    CHECK(memcmp(test_ram + 0x2010u, status1, 8) == 0);
+    CHECK(memcmp(test_ram + 0x2110u, status2, 8) == 0);
+
+    ar_recycle_hc = NULL;
+    fw_ohci_destroy(hc);
+    printf("PASS: test_ar_exact_fill_recycle\n");
+}
+
 int
 main(void)
 {
@@ -825,6 +911,7 @@ main(void)
     test_autonomous_csrs();
     test_phy_and_self_id_bus_reset();
     test_at_ar_loopback_and_phys_dma();
+    test_ar_exact_fill_recycle();
     test_sbp2_end_to_end();
     test_multi_controller_isolation();
     test_pci_cards();

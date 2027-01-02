@@ -517,23 +517,8 @@ fw_ar_deliver(fw_ohci_t *hc, int is_resp, const uint8_t *pkt_bytes, uint32_t pkt
             return 0;
     }
 
-    ctx->ctrl |= FW_CTX_ACTIVE;
-    ctx->ctrl &= ~((FW_CTX_SPD_MASK << FW_CTX_SPD_SHIFT) | FW_CTX_EVENT_MASK);
-    ctx->ctrl |= ((uint32_t) (speed & FW_CTX_SPD_MASK) << FW_CTX_SPD_SHIFT) |
-                 (event_code & FW_CTX_EVENT_MASK);
-
-    uint16_t xfer_status = (uint16_t) (ctx->ctrl & 0xFFFFu);
-    uint16_t ts          = fw_timestamp16(hc);
-    uint32_t trailer     = ((uint32_t) xfer_status << 16) | ts;
-
     /* Total bytes = pkt_len + 4-byte trailer. */
     uint32_t total = pkt_len + 4u;
-    uint8_t  trailer_bytes[4];
-    memcpy(trailer_bytes, &trailer, 4);
-    if (hc->global_swap) {
-        uint32_t sw = fw_bswap32(trailer);
-        memcpy(trailer_bytes, &sw, 4);
-    }
 
     /* Check total space across available descriptors first so we can back out cleanly. */
     uint32_t avail = ctx->cur_res;
@@ -551,6 +536,22 @@ fw_ar_deliver(fw_ohci_t *hc, int is_resp, const uint8_t *pkt_bytes, uint32_t pkt
             avail    += (uint16_t) (d[3] & 0xFFFFu);
             scan_desc = ba;
         }
+    }
+
+    ctx->ctrl |= FW_CTX_ACTIVE;
+    ctx->ctrl &= ~((FW_CTX_SPD_MASK << FW_CTX_SPD_SHIFT) | FW_CTX_EVENT_MASK);
+    ctx->ctrl |= ((uint32_t) (speed & FW_CTX_SPD_MASK) << FW_CTX_SPD_SHIFT) |
+                 (event_code & FW_CTX_EVENT_MASK);
+
+    uint16_t xfer_status = (uint16_t) (ctx->ctrl & 0xFFFFu);
+    uint16_t ts          = fw_timestamp16(hc);
+    uint32_t trailer     = ((uint32_t) xfer_status << 16) | ts;
+
+    uint8_t trailer_bytes[4];
+    memcpy(trailer_bytes, &trailer, 4);
+    if (hc->global_swap) {
+        uint32_t sw = fw_bswap32(trailer);
+        memcpy(trailer_bytes, &sw, 4);
     }
 
     uint32_t pos       = 0;
@@ -588,6 +589,14 @@ fw_ar_deliver(fw_ohci_t *hc, int is_resp, const uint8_t *pkt_bytes, uint32_t pkt
 
         if (ctx->cur_res == 0 && ctx->cur_irq == 3u)
             int_flags |= buf_int;
+    }
+
+    /* Advance to the next queued descriptor before signaling the IRQ: if the
+       current descriptor filled completely, an ISR that immediately recycles
+       it (clearing branchAddress) must not strand cur_desc on the recycled tail. */
+    if (ctx->cur_res == 0) {
+        if (!fw_ar_fetch_next(hc, ctx))
+            ctx->ctrl &= ~FW_CTX_ACTIVE;
     }
 
     fw_raise_int(hc, int_flags);
