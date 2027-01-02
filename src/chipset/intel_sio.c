@@ -565,6 +565,13 @@ sio_init(const device_t *info)
     if (dev->is_zb)
         timer_add(&dev->fast_off_timer, sio_fast_off_count, dev, 0);
 
+    /* The ZB has 4D0h and 4D1h, also on a board that does not use its IRQ
+       steering (82378ZB/82379AB data sheet, page 80). */
+    if (dev->is_zb && !pic_elcr_get_enabled()) {
+        pic_elcr_set_enabled(1);
+        pic_elcr_io_handler(1);
+    }
+
     sio_reset_hard(dev);
 
     cpu_fast_off_flags = 0x00000000;
