@@ -550,6 +550,8 @@ rage128_vga_port_write(uint16_t addr, uint8_t val, void *priv)
                 val = (svga->crtc[7] & ~0x10) | (val & 0x10);
             old                       = svga->crtc[svga->crtcreg];
             svga->crtc[svga->crtcreg] = val;
+            if (svga->crtcreg == 0x11)
+                svga_vert_int_crtc_write(svga);
             /* A VGA vertical-display-end write (CRTC[0x12] with its two high
                bits in CRTC[7]) reads back through the extended register's
                CRTC_V_DISP field (RRG: CRTC_V_TOTAL_DISP, p. 3-67 / PDF 85).

@@ -336,6 +336,8 @@ mach64_out(uint16_t addr, uint8_t val, void *priv)
                mode (a full-screen DOS box stayed blank). */
             if (MACH64_LT_REGS(mach64) && (svga->crtcreg == 0x12))
                 mach64->crtc_v_total_disp = (mach64->crtc_v_total_disp & ~0x00ff0000) | ((uint32_t) val << 16);
+            if (svga->crtcreg == 0x11)
+                svga_vert_int_crtc_write(svga);
 
             if (old != val) {
                 if (svga->crtcreg < 0xe || svga->crtcreg > 0x10) {
@@ -1021,6 +1023,10 @@ mach64_update_irqs(mach64_t *mach64)
     if ((mach64->type == MACH64_GX) && (mach64->regs[0x36] & 0x20))
         crtc_en |= 0x02;
     pending = !!((mach64->crtc_int_cntl & (crtc_en << 1)) || (mach64->bus_cntl & (bus_en << 1)));
+    /* The VGA's own, at the end of the picture (mach64_vert_int_update). Not modelled under
+       the accelerator CRTC, where it was not measured. */
+    if (((mach64->crtc_gen_cntl >> 24) & 3) != 3)
+        pending |= svga_vert_int_active(&mach64->svga);
 
     if (mach64->pci) {
         if (mach64->int_disabled)
@@ -1041,6 +1047,14 @@ mach64_update_irqs(mach64_t *mach64)
     else
         picintc(1 << mach64->isa_irq);
     mach64->isa_irq_raised = pending;
+}
+
+/* The vertical interrupt CRTC 11h bits 4 and 5 clear and enable, which the
+   Rage IIC has on INTA. 3C2h bit 7 shows it also while it is disabled. */
+static void
+mach64_vert_int_update(svga_t *svga)
+{
+    mach64_update_irqs((mach64_t *) svga->priv);
 }
 
 /* The Rage Pro's bus master reached the end of its list:
@@ -2461,6 +2475,7 @@ mach64_ext_writeb(uint32_t addr, uint8_t val, void *priv)
                                     ((svga->chain4 && (svga->packed_chain4 || svga->force_old_addr)) || svga->fb_only) &&
                                     !(svga->adv_flags & FLAG_ADDR_BY8);
                     mach64_update_dpms(mach64);
+                    mach64_update_irqs(mach64);
                     svga_recalctimings(&mach64->svga);
                     svga->fullchange = svga->monitor->mon_changeframecount;
                     break;
@@ -4319,7 +4334,8 @@ mach64gtb_init(const device_t *info)
     else
         mach64->mem_cntl = 11 + ((mach64->vram_size - 8) / 2);
     if (mach64->rage2c) {
-        svga->vga_rules = VGA_RULES_RAGE2C;
+        svga->vga_rules       = VGA_RULES_RAGE2C;
+        svga->vert_int_update = mach64_vert_int_update;
         if (info->local & MACH64_FLAG_ONBOARD)
             mach64->config_stat0 = 4 | (1 << 4); /* SDRAM; there is no BIOS list to take it from. */
         else

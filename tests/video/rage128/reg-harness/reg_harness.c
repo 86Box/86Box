@@ -14025,7 +14025,40 @@ vectors_vga_vstatus(rage128_t *dev)
     svga->vblankend   = tim[3];
     svga->vblankstart = tim[5];
     svga->vc          = tim[4];
-    svga->dispon     = dispon;
+    svga->dispon      = dispon;
+}
+
+/* The vertical interrupt of the VGA, as a real Rage 128 Pro had it: CRT_INTR
+   (3C2 bit 7) shows it also while CRT11 bit 5 disables it, INTA does not,
+   and CRT11 bit 4 clears it. The core raises it at the end of the picture. */
+static void
+vectors_vga_vert_int(rage128_t *dev)
+{
+    svga_t  *svga     = &dev->svga;
+    uint32_t gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t int_save = rd(dev, RAGE128_GEN_INT_CNTL);
+    uint8_t  misc     = svga->miscout;
+    uint8_t  crt11    = svga->crtc[0x11];
+
+    svga->miscout |= 1;
+    wr(dev, RAGE128_GEN_INT_CNTL, 0);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    rage128_vga_out(0x3d4, 0x11, dev);
+    rage128_vga_out(0x3d5, 0x20, dev);
+    rage128_vga_out(0x3d5, 0x30, dev);
+    check32("vert int: clear", (rage128_vga_in(0x3c2, dev) & 0x80) | dev->irq_state, 0x00);
+    svga->vert_int = 1;
+    svga->vert_int_update(svga);
+    check32("vert int: disabled, in 3C2 only", (rage128_vga_in(0x3c2, dev) & 0x80) | dev->irq_state, 0x80);
+    rage128_vga_out(0x3d5, 0x10, dev);
+    check32("vert int: enabled, on INTA", (rage128_vga_in(0x3c2, dev) & 0x80) | dev->irq_state, 0x81);
+    rage128_vga_out(0x3d5, 0x00, dev);
+    check32("vert int: cleared", (rage128_vga_in(0x3c2, dev) & 0x80) | dev->irq_state, 0x00);
+
+    rage128_vga_out(0x3d5, crt11, dev);
+    svga->miscout = misc;
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    wr(dev, RAGE128_GEN_INT_CNTL, int_save);
 }
 
 /* When a VGA start address reaches the scan. CRTC_GEN_CNTL bit 18 clear:
@@ -17051,6 +17084,7 @@ run_agp_32mb(void)
     vectors_dac_vga_adr_en(dev);
     vectors_palette_width(dev);
     vectors_vga_vstatus(dev);
+    vectors_vga_vert_int(dev);
     vectors_vga_start_load(dev);
     vectors_crt22_latch(dev);
     vectors_xcrt_cnt(dev);
