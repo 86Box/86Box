@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2027-01-01 14:37+0000\n"
+"PO-Revision-Date: 2027-01-02 09:50+0000\n"
 "Last-Translator: sharkbyte16 <mjacobs74@protonmail.com>\n"
 "Language-Team: Dutch <https://weblate.86box.net/projects/86box/86box/nl/>\n"
 "Language: nl-NL\n"
@@ -339,7 +339,7 @@ msgid "&Media"
 msgstr "&Media"
 
 msgid "&Tools"
-msgstr "&Tools"
+msgstr "&Extra"
 
 msgid "&Settings…"
 msgstr "&Instellingen…"
@@ -573,7 +573,7 @@ msgid "CPU:"
 msgstr "CPU:"
 
 msgid "CPU type:"
-msgstr "CPU type:"
+msgstr "CPU-type:"
 
 msgid "Frequency:"
 msgstr "Frequentie:"
@@ -3027,7 +3027,7 @@ msgid "86Box Unit Tester"
 msgstr "86Box Apparaattester"
 
 msgid "Novell NetWare 2.x Key Card"
-msgstr "Novell NetWare 2.x Key Card"
+msgstr "Novell NetWare 2.x-sleutelkaart"
 
 msgid "Renderer &options…"
 msgstr "Renderer-&opties…"
@@ -3291,7 +3291,7 @@ msgid "Chorus Waveform"
 msgstr "Chorus-golfvorm"
 
 msgid "Reverb"
-msgstr "Reverb"
+msgstr "Nagalm"
 
 msgid "Reverb Room Size"
 msgstr "Reverbkamer afmetingen"
@@ -3330,7 +3330,7 @@ msgid "Serial Port"
 msgstr "Seriële poort"
 
 msgid "RTS toggle"
-msgstr "RTS toggle"
+msgstr "RTS schakelen"
 
 msgid "Revision"
 msgstr "Revisie"
@@ -3561,7 +3561,7 @@ msgid "XGA type"
 msgstr "XGA-type"
 
 msgid "RAMDAC type"
-msgstr "RAMDAC type"
+msgstr "RAMDAC-type"
 
 msgid "Blend"
 msgstr "Mengen"
@@ -3573,7 +3573,7 @@ msgid "Bilinear filtering"
 msgstr "Bilineaire filtering"
 
 msgid "Video chroma-keying"
-msgstr "Video chroma-keying"
+msgstr "Videochromakeying"
 
 msgid "Dithering"
 msgstr "Dithering"
@@ -4466,7 +4466,7 @@ msgid "version"
 msgstr "versie"
 
 msgid "build"
-msgstr "build"
+msgstr "buildnummer"
 
 msgid "You are currently running version <b>%1</b>."
 msgstr "Je gebruikt versie <b>%1</b>."
@@ -7184,7 +7184,7 @@ msgid "PC-9801 (Classic / Katakana)"
 msgstr "PC-9801 (Classic / Katakana)"
 
 msgid "PC-9801-119 (Extended / Hiragana)"
-msgstr "PC-9801-119 (Extended / Hiragana)"
+msgstr "PC-9801-119 (Uitgebreid / Hiragana)"
 
 msgid "Plug and Play (SW1)"
 msgstr "Plug and Play (SW1)"
@@ -7352,4 +7352,4 @@ msgid "Tuner"
 msgstr "Tuner"
 
 msgid "Targets disconnect before data"
-msgstr "Targets verbreken de verbinding vóór de data"
+msgstr "Doelen verbreken de verbinding vóór de data"

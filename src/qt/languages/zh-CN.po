@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-31 12:56+0000\n"
+"PO-Revision-Date: 2027-01-02 06:32+0000\n"
 "Last-Translator: BlueRain-debug <bluerain.debug@gmail.com>\n"
 "Language-Team: Chinese (Simplified Han script) <https://weblate.86box.net/"
 "projects/86box/86box/zh_Hans/>\n"
@@ -7194,7 +7194,7 @@ msgstr ""
 "配置的几何参数 %u/%u/%u 与硬盘类型 %u (%u/%u/%u) 不匹配。未安装硬盘。"
 
 msgid "Tuner"
-msgstr ""
+msgstr "调谐器"
 
 msgid "Targets disconnect before data"
-msgstr ""
+msgstr "允许目标设备在数据传输前断开连接"
