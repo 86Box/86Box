@@ -140,6 +140,8 @@ scsi_device_present(scsi_device_t *dev)
 void
 scsi_device_command_phase0(scsi_device_t *sd, uint8_t *cdb)
 {
+    sd->sc->temp_buffer    = sim_temp_buf;
+    sd->sc->temp_buffer_sz = sizeof(sim_temp_buf);
     memset(sd->sc->sense, 0, sizeof(sd->sc->sense));
     sd->status        = SCSI_STATUS_OK;
     sd->buffer_length = 0;
@@ -156,10 +158,22 @@ scsi_device_command_phase0(scsi_device_t *sd, uint8_t *cdb)
             sd->phase         = SCSI_PHASE_DATA_IN;
             sd->buffer_length = 36;
             break;
+        case 0x25: /* READ CAPACITY(10) */
+            memset(sim_temp_buf, 0, 8);
+            sim_temp_buf[0]   = 0x00;
+            sim_temp_buf[1]   = 0x00;
+            sim_temp_buf[2]   = 0x00;
+            sim_temp_buf[3]   = 0x07; /* last LBA = 7 (8 sectors) */
+            sim_temp_buf[6]   = 0x02; /* 512 bytes/sector */
+            sd->phase         = SCSI_PHASE_DATA_IN;
+            sd->buffer_length = 8;
+            break;
         case 0x28: /* READ(10) */
             sim_pending_lba   = ((uint32_t) cdb[2] << 24) | ((uint32_t) cdb[3] << 16) |
                                 ((uint32_t) cdb[4] << 8) | cdb[5];
             sim_pending_len   = (((uint32_t) cdb[7] << 8) | cdb[8]) * 512u;
+            CHECK(sim_pending_lba * 512u + sim_pending_len <= sizeof(sim_disk_data));
+            memcpy(sim_temp_buf, sim_disk_data + sim_pending_lba * 512u, sim_pending_len);
             sd->phase         = SCSI_PHASE_DATA_IN;
             sd->buffer_length = (int32_t) sim_pending_len;
             break;
@@ -188,19 +202,22 @@ scsi_device_command_phase1(scsi_device_t *sd)
 {
     uint32_t off = sim_pending_lba * 512u;
 
-    if (sim_pending_op == 0x28) {
+    if (sim_pending_op == 0x2A) {
+        CHECK(sd->sc->temp_buffer != NULL);
         CHECK(off + sim_pending_len <= sizeof(sim_disk_data));
-        memcpy(sim_temp_buf, sim_disk_data + off, sim_pending_len);
-    } else if (sim_pending_op == 0x2A) {
-        CHECK(off + sim_pending_len <= sizeof(sim_disk_data));
-        memcpy(sim_disk_data + off, sim_temp_buf, sim_pending_len);
+        memcpy(sim_disk_data + off, sd->sc->temp_buffer, sim_pending_len);
     }
-    sd->status = SCSI_STATUS_OK;
+    /* Mirror scsi_disk.c: phase1 frees temp_buffer via command_stop(). */
+    sd->sc->temp_buffer = NULL;
+    sd->status          = SCSI_STATUS_OK;
 }
 
 void
-scsi_device_command_stop(UNUSED(scsi_device_t *sd))
+scsi_device_command_stop(scsi_device_t *sd)
 {
+    if (sd->sc != NULL)
+        sd->sc->temp_buffer = NULL;
+    sd->status = SCSI_STATUS_OK;
 }
 
 static void
@@ -560,7 +577,7 @@ test_sbp2_end_to_end(void)
     uint32_t status_fifo     = 0x6200u;
     put_be32(0x6008u, 0x0000u);
     put_be32(0x600Cu, login_resp_addr);
-    put_be32(0x6010u, (1u << 31) | (1u << 28) | (2u << 20) | (0u << 16) | 0u); /* notify, exclusive, reconnect=2, LOGIN, LUN 0 */
+    put_be32(0x6010u, (1u << 31) | (1u << 28) | (2u << 20) | (0u << 16) | 0x4000u); /* notify, exclusive, reconnect=2, LOGIN, ordered LUN 0 (0x4000) */
     put_be32(0x6014u, 16u);                                                    /* login_response_length */
     put_be32(0x6018u, 0x0000u);
     put_be32(0x601Cu, status_fifo);
@@ -603,6 +620,24 @@ test_sbp2_end_to_end(void)
     CHECK((test_ram[status_fifo] & 0x30u) == 0x00u);
     CHECK(((test_ram[status_fifo + 2] << 8) | test_ram[status_fifo + 3]) == 0x0000u);
     CHECK(get_be32(status_fifo + 4u) == 0x7000u);
+
+    /* 3b. Issue READ CAPACITY(10) Command Block ORB at 0x7140 -> data buffer 0x7180. */
+    memset(test_ram + 0x7180u, 0xCC, 8);
+    put_be32(0x7140u, 0x80000000u);
+    put_be32(0x7144u, 0x00000000u);
+    put_be32(0x7148u, 0x00000000u);
+    put_be32(0x714Cu, 0x7180u);
+    put_be32(0x7150u, (1u << 31) | (1u << 27) | 8u);
+    memset(test_ram + 0x7154u, 0, 12);
+    test_ram[0x7154u] = 0x25;       /* READ CAPACITY(10) */
+
+    put_be32(0x5000u, 0x0000u);
+    put_be32(0x5004u, 0x7140u);
+    hdr[2] = agent_lo + 0x08u;      /* ORB_POINTER */
+    st     = run_at_req_block(hc, 0x4240u, hdr, 0x5000u, 8);
+    CHECK((st & 0x1Fu) == FW_ACK_PENDING);
+    CHECK(get_be32(0x7180u) == 7u);
+    CHECK(get_be32(0x7184u) == 512u);
 
     /* 4. Issue WRITE(10) LBA 0 (512B) then READ(10) LBA 0 via unrestricted scatter-gather page table. */
     for (int i = 0; i < 512; i++)
@@ -652,9 +687,21 @@ test_sbp2_end_to_end(void)
     put_be32(0x5004u, 0x7400u);
     st = run_at_req_block(hc, 0x4500u, hdr, 0x5000u, 8);
     CHECK((st & 0x1Fu) == FW_ACK_PENDING);
+    CHECK((test_ram[status_fifo] & 0x08u) != 0);       /* dead=1 */
     CHECK(test_ram[status_fifo + 8] == SCSI_STATUS_CHECK_CONDITION);
-    CHECK(test_ram[status_fifo + 9] == 0x05); /* ILLEGAL REQUEST */
+    CHECK(test_ram[status_fifo + 9] == 0x05);          /* ILLEGAL REQUEST */
+    CHECK(test_ram[status_fifo + 10] == 0x20);         /* INVALID COMMAND OPERATION CODE */
+    CHECK(test_ram[status_fifo + 11] == 0x00);         /* ASCQ */
     CHECK(get_be32(status_fifo + 4u) == 0x7400u);
+
+    /* Reset Fetch Agent (AGENT_RESET) after dead state. */
+    hdr[0] = (2u << 16) | (3u << 10) | (FW_TCODE_WRITEQ << 4);
+    hdr[2] = agent_lo + 0x04u;
+    hdr[3] = 0;
+    st     = run_at_req_imm(hc, 0x4540u, hdr, 4);
+    CHECK((st & 0x1Fu) == FW_ACK_PENDING);
+    hdr[0] = (2u << 16) | (2u << 10) | (FW_TCODE_WRITEB << 4);
+    hdr[3] = (8u << 16);
 
     /* 6. Bus reset + RECONNECT (function = 3, login_id = 0). */
     fw_ohci_process_bus_reset(hc);

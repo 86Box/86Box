@@ -127,6 +127,7 @@ sbp2_lun_to_sd(const fw_sbp2_t *dev, int lun)
 {
     int idx = 0;
 
+    lun &= 0x07FF;
     if (dev->bus >= SCSI_BUS_MAX || lun < 0)
         return NULL;
 
@@ -438,9 +439,16 @@ sbp2_read_data_from_host(fw_sbp2_t *dev, uint64_t desc_addr, uint8_t pt_present,
             seg_len  = ((uint32_t) ent[0] << 8) | ent[1];
             seg_addr = sbp2_ptr_offset(sbp2_be32(ent + 0), sbp2_be32(ent + 4));
         } else {
-            /* Normalized page table. */
-            seg_len  = 256u << (page_size - 1u);
-            seg_addr = sbp2_ptr_offset(sbp2_be32(ent + 0), sbp2_be32(ent + 4));
+            /* Normalized page table (NCITS 325-1998 Table 19): page_bytes = 256 << page_size. */
+            uint32_t page_bytes = 256u << page_size;
+            seg_addr            = sbp2_ptr_offset(sbp2_be32(ent + 0), sbp2_be32(ent + 4));
+            if (i == 0) {
+                uint32_t seg_off = ((uint32_t) ent[0] << 8) | ent[1];
+                seg_addr        += seg_off;
+                seg_len          = (seg_off < page_bytes) ? (page_bytes - seg_off) : 0;
+            } else {
+                seg_len = page_bytes;
+            }
         }
 
         if (seg_len > max_len - pos)
@@ -478,8 +486,16 @@ sbp2_write_data_to_host(fw_sbp2_t *dev, uint64_t desc_addr, uint8_t pt_present,
             seg_len  = ((uint32_t) ent[0] << 8) | ent[1];
             seg_addr = sbp2_ptr_offset(sbp2_be32(ent + 0), sbp2_be32(ent + 4));
         } else {
-            seg_len  = 256u << (page_size - 1u);
-            seg_addr = sbp2_ptr_offset(sbp2_be32(ent + 0), sbp2_be32(ent + 4));
+            /* Normalized page table (NCITS 325-1998 Table 19): page_bytes = 256 << page_size. */
+            uint32_t page_bytes = 256u << page_size;
+            seg_addr            = sbp2_ptr_offset(sbp2_be32(ent + 0), sbp2_be32(ent + 4));
+            if (i == 0) {
+                uint32_t seg_off = ((uint32_t) ent[0] << 8) | ent[1];
+                seg_addr        += seg_off;
+                seg_len          = (seg_off < page_bytes) ? (page_bytes - seg_off) : 0;
+            } else {
+                seg_len = page_bytes;
+            }
         }
 
         if (seg_len > src_len - pos)
@@ -542,28 +558,38 @@ sbp2_process_orb_chain(fw_sbp2_t *dev, sbp2_login_t *login, uint64_t orb_offset)
                 uint8_t cdb[12];
                 memcpy(cdb, orb + 20, 12);
 
+                /* Clear redundant SCSI-2 LUN bits in CDB[1][7:5] when they match login->lun. */
+                uint16_t unit_lun = login->lun & 0x07FFu;
+                if (unit_lun != 0 && ((cdb[1] >> 5) == unit_lun))
+                    cdb[1] &= 0x1Fu;
+
                 sd->buffer_length = -1;
                 scsi_device_command_phase0(sd, cdb);
 
-                if (sd->phase == SCSI_PHASE_DATA_OUT && sd->buffer_length > 0 &&
-                    sd->sc != NULL && sd->sc->temp_buffer != NULL && dir == 0) {
-                    uint32_t max_len = (uint32_t) sd->buffer_length;
-                    if (max_len > (uint32_t) sd->sc->temp_buffer_sz)
-                        max_len = (uint32_t) sd->sc->temp_buffer_sz;
-                    sbp2_read_data_from_host(dev, desc_addr, pt_pres, page_size,
-                                             data_size, sd->sc->temp_buffer, max_len);
-                }
-
-                if (sd->phase == SCSI_PHASE_DATA_IN || sd->phase == SCSI_PHASE_DATA_OUT)
-                    scsi_device_command_phase1(sd);
-
-                if (sd->phase == SCSI_PHASE_DATA_IN && sd->buffer_length > 0 &&
-                    sd->sc != NULL && sd->sc->temp_buffer != NULL && dir == 1) {
-                    uint32_t send_len = (uint32_t) sd->buffer_length;
-                    if (send_len > (uint32_t) sd->sc->temp_buffer_sz)
-                        send_len = (uint32_t) sd->sc->temp_buffer_sz;
-                    sbp2_write_data_to_host(dev, desc_addr, pt_pres, page_size,
-                                            data_size, sd->sc->temp_buffer, send_len);
+                if (sd->phase == SCSI_PHASE_DATA_OUT) {
+                    if (dir == 0 && sd->buffer_length > 0 &&
+                        sd->sc != NULL && sd->sc->temp_buffer != NULL) {
+                        uint32_t max_len = (uint32_t) sd->buffer_length;
+                        if (max_len > (uint32_t) sd->sc->temp_buffer_sz)
+                            max_len = (uint32_t) sd->sc->temp_buffer_sz;
+                        sbp2_read_data_from_host(dev, desc_addr, pt_pres, page_size,
+                                                 data_size, sd->sc->temp_buffer, max_len);
+                        scsi_device_command_phase1(sd);
+                    } else {
+                        scsi_device_command_stop(sd);
+                    }
+                } else if (sd->phase == SCSI_PHASE_DATA_IN) {
+                    if (dir == 1 && sd->buffer_length > 0 &&
+                        sd->sc != NULL && sd->sc->temp_buffer != NULL) {
+                        uint32_t send_len = (uint32_t) sd->buffer_length;
+                        if (send_len > (uint32_t) sd->sc->temp_buffer_sz)
+                            send_len = (uint32_t) sd->sc->temp_buffer_sz;
+                        sbp2_write_data_to_host(dev, desc_addr, pt_pres, page_size,
+                                                data_size, sd->sc->temp_buffer, send_len);
+                        scsi_device_command_phase1(sd);
+                    } else {
+                        scsi_device_command_stop(sd);
+                    }
                 }
 
                 if (sd->status == SCSI_STATUS_OK) {
@@ -572,22 +598,29 @@ sbp2_process_orb_chain(fw_sbp2_t *dev, sbp2_login_t *login, uint64_t orb_offset)
                                           SBP2_RESP_COMPLETE, 0, SBP2_STATUS_NO_ADD_INFO, NULL, 0);
                     }
                 } else {
-                    /* SBP-2 s5.3: CHECK CONDITION always delivers a status block. */
-                    uint8_t extra[24];
+                    /* SBP-2 s5.3 & Table 22: CHECK CONDITION always delivers a status block
+                       with dead=1 and halts the Fetch Agent in the dead state. */
+                    uint8_t extra[16];
                     memset(extra, 0, sizeof(extra));
-                    extra[0] = (uint8_t) (sd->status & 0x3Eu); /* SFMT=0 (current), SCSI status */
                     if (sd->sc != NULL && sd->sc->sense[0] != 0) {
-                        extra[1] = sd->sc->sense[2] & 0x0Fu; /* sense key */
-                        extra[2] = sd->sc->sense[12];        /* ASC */
-                        extra[3] = sd->sc->sense[13];        /* ASCQ */
-                        memcpy(extra + 4, sd->sc->sense + 3, 4); /* info */
-                        memcpy(extra + 8, sd->sc->sense + 8, 4); /* cmd_specific */
+                        extra[0] = (uint8_t) (((sd->sc->sense[0] & 0x01u) << 6) | (sd->status & 0x3Fu));
+                        extra[1] = (uint8_t) ((sd->sc->sense[0] & 0x80u) |
+                                              ((sd->sc->sense[2] & 0xE0u) >> 1) |
+                                              (sd->sc->sense[2] & 0x0Fu));
+                        extra[2]  = sd->sc->sense[12];            /* ASC */
+                        extra[3]  = sd->sc->sense[13];            /* ASCQ */
+                        memcpy(extra + 4, sd->sc->sense + 3, 4);  /* info */
+                        memcpy(extra + 8, sd->sc->sense + 8, 4);  /* cmd_specific */
+                        extra[12] = sd->sc->sense[14];            /* FRU */
+                        memcpy(extra + 13, sd->sc->sense + 15, 3); /* sense_key_specific */
+                    } else {
+                        extra[0] = (uint8_t) (sd->status & 0x3Fu);
                     }
                     sbp2_write_status(dev, login, orb_offset, 0,
-                                      SBP2_RESP_COMPLETE, 0, SBP2_STATUS_NO_ADD_INFO, extra, 16);
+                                      SBP2_RESP_COMPLETE, 1, SBP2_STATUS_NO_ADD_INFO, extra, 16);
+                    login->state = SBP2_STATE_DEAD;
+                    return;
                 }
-
-                scsi_device_command_stop(sd);
             }
         }
 
@@ -644,7 +677,7 @@ sbp2_read_quadlet(fw_dev_t *fdev, UNUSED(uint16_t src_id), uint64_t offset, uint
 }
 
 static int
-sbp2_read_block(fw_dev_t *fdev, UNUSED(uint16_t src_id), uint64_t offset, uint8_t *buf, uint16_t len)
+sbp2_read_block(fw_dev_t *fdev, uint16_t src_id, uint64_t offset, uint8_t *buf, uint16_t len)
 {
     fw_sbp2_t *dev = (fw_sbp2_t *) fdev->priv;
 
@@ -657,6 +690,14 @@ sbp2_read_block(fw_dev_t *fdev, UNUSED(uint16_t src_id), uint64_t offset, uint8_
             memcpy(buf + i, qb, n);
         }
         return FW_RCODE_COMPLETE;
+    }
+
+    if (len == 4 && offset >= SBP2_AGENT_BASE) {
+        uint32_t val = 0;
+        int      rc  = sbp2_read_quadlet(fdev, src_id, offset, &val);
+        if (rc == FW_RCODE_COMPLETE)
+            sbp2_put_be32(buf, val);
+        return rc;
     }
 
     return FW_RCODE_ADDRESS_ERROR;
@@ -709,6 +750,9 @@ static int
 sbp2_write_block(fw_dev_t *fdev, uint16_t src_id, uint64_t offset, const uint8_t *buf, uint16_t len)
 {
     fw_sbp2_t *dev = (fw_sbp2_t *) fdev->priv;
+
+    if (len == 4)
+        return sbp2_write_quadlet(fdev, src_id, offset, sbp2_be32(buf));
 
     if (offset == SBP2_MGT_AGENT_OFFSET && len == 8) {
         uint64_t orb_addr = sbp2_ptr_offset(sbp2_be32(buf), sbp2_be32(buf + 4));
