@@ -652,6 +652,45 @@ test_sbp2_end_to_end(void)
 }
 
 static void
+test_multi_controller_isolation(void)
+{
+    memset(test_ram, 0, sizeof(test_ram));
+    fw_ohci_t *hc1 = fw_ohci_create(0x00010000u, 0x00080028u, 0x08002801u, 0x00122200u, 2);
+    fw_ohci_t *hc2 = fw_ohci_create(0x00010010u, 0x00080028u, 0x08002802u, 0x00122600u, 3);
+    CHECK(hc1 != NULL && hc2 != NULL);
+
+    fw_ohci_set_bus_master(hc1, 1);
+    fw_ohci_set_bus_master(hc2, 1);
+    fw_ohci_writel(FW_REG_HC_CONTROL_SET, FW_HC_LPS | FW_HC_LINK_ENABLE, hc1);
+    fw_ohci_writel(FW_REG_HC_CONTROL_SET, FW_HC_LPS | FW_HC_LINK_ENABLE, hc2);
+
+    /* Attach SBP-2 bridge: should attach only to primary controller hc1. */
+    void *sbp2_priv = firewire_sbp2_device.init(&firewire_sbp2_device);
+    CHECK(sbp2_priv != NULL);
+
+    fw_ohci_process_bus_reset(hc1);
+    fw_ohci_process_bus_reset(hc2);
+
+    /* hc1 sees 1 attached device (local PHY ID = 1); hc2 sees 0 (local PHY ID = 0). */
+    CHECK((fw_ohci_readl(FW_REG_NODE_ID, hc1) & FW_NODE_ID_NUM_MASK) == 1u);
+    CHECK((fw_ohci_readl(FW_REG_NODE_ID, hc2) & FW_NODE_ID_NUM_MASK) == 0u);
+
+    /* Port 0 on hc1 reports connected (0xAE); port 0 on hc2 reports disconnected (0xA0). */
+    fw_ohci_writel(FW_REG_PHY_CONTROL, FW_PHY_WR_REG | (7u << FW_PHY_REG_ADDR_SHIFT) | 0u, hc1);
+    fw_ohci_writel(FW_REG_PHY_CONTROL, FW_PHY_RD_REG | (8u << FW_PHY_REG_ADDR_SHIFT), hc1);
+    CHECK(((fw_ohci_readl(FW_REG_PHY_CONTROL, hc1) >> FW_PHY_RD_DATA_SHIFT) & 0xFFu) == 0xAEu);
+
+    fw_ohci_writel(FW_REG_PHY_CONTROL, FW_PHY_WR_REG | (7u << FW_PHY_REG_ADDR_SHIFT) | 0u, hc2);
+    fw_ohci_writel(FW_REG_PHY_CONTROL, FW_PHY_RD_REG | (8u << FW_PHY_REG_ADDR_SHIFT), hc2);
+    CHECK(((fw_ohci_readl(FW_REG_PHY_CONTROL, hc2) >> FW_PHY_RD_DATA_SHIFT) & 0xFFu) == 0xA0u);
+
+    firewire_sbp2_device.close(sbp2_priv);
+    fw_ohci_destroy(hc2);
+    fw_ohci_destroy(hc1);
+    printf("PASS: test_multi_controller_isolation\n");
+}
+
+static void
 test_pci_cards(void)
 {
     const device_t *cards[3] = {
@@ -706,6 +745,7 @@ main(void)
     test_phy_and_self_id_bus_reset();
     test_at_ar_loopback_and_phys_dma();
     test_sbp2_end_to_end();
+    test_multi_controller_isolation();
     test_pci_cards();
     printf("All FireWire tests passed!\n");
     return 0;

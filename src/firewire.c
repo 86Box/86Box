@@ -328,6 +328,19 @@ fw_init_phy_regs(fw_ohci_t *hc)
     hc->phy_regs[5] = 0x03u;                                        /* en_accel | en_multi */
 }
 
+static int
+fw_hc_device_count(const fw_ohci_t *hc)
+{
+    int count = 0;
+
+    for (int i = 0; i < fw_device_count; i++) {
+        if (fw_devices[i] != NULL && fw_devices[i]->hc == hc)
+            count++;
+    }
+
+    return count;
+}
+
 static uint8_t
 fw_phy_read_reg(const fw_ohci_t *hc, uint8_t reg)
 {
@@ -336,7 +349,7 @@ fw_phy_read_reg(const fw_ohci_t *hc, uint8_t reg)
 
     if (reg >= 8 && page == 0) {
         /* Page 0: port status (IEEE 1394a Table 4-10). */
-        int connected = (port < hc->num_ports) && (port < fw_device_count);
+        int connected = (port < hc->num_ports) && (port < fw_hc_device_count(hc));
         switch (reg) {
             case 8:
                 /* b1:0 = AStat, b3:2 = BStat, b4 = child, b5 = connected, b6 = bias, b7 = dis */
@@ -812,7 +825,7 @@ fw_find_device_by_node(const fw_ohci_t *hc, uint16_t dest_id)
         return NULL;
 
     for (int i = 0; i < fw_device_count; i++) {
-        if (fw_devices[i] != NULL && fw_devices[i]->phy_id == node)
+        if (fw_devices[i] != NULL && fw_devices[i]->hc == hc && fw_devices[i]->phy_id == node)
             return fw_devices[i];
     }
 
@@ -870,16 +883,16 @@ fw_ohci_process_bus_reset(fw_ohci_t *hc)
     /* Atomically update ConfigROMmap shadow if dirty (s5.5.6). */
     fw_reload_config_rom_shadow(hc);
 
-    /* Assign PHY IDs 0..N-1 to attached devices, N to local host (root). */
-    int n_devs = fw_device_count;
-    if (n_devs > 62)
-        n_devs = 62;
-    hc->local_phy_id = (uint8_t) n_devs;
-
-    for (int i = 0; i < n_devs; i++) {
-        fw_devices[i]->hc     = hc;
-        fw_devices[i]->phy_id = (uint8_t) i;
+    /* Assign PHY IDs 0..N-1 to devices attached to this controller, N to local host (root). */
+    fw_dev_t *hc_devs[62];
+    int       n_devs = 0;
+    for (int i = 0; i < fw_device_count && n_devs < 62; i++) {
+        if (fw_devices[i] != NULL && fw_devices[i]->hc == hc) {
+            fw_devices[i]->phy_id = (uint8_t) n_devs;
+            hc_devs[n_devs++]     = fw_devices[i];
+        }
     }
+    hc->local_phy_id = (uint8_t) n_devs;
 
     hc->phy_regs[0] = (uint8_t) ((hc->local_phy_id << 2) | 0x03u);
     hc->node_id     = FW_NODE_ID_VALID | FW_NODE_ID_ROOT | FW_NODE_ID_CPS |
@@ -920,10 +933,10 @@ fw_ohci_process_bus_reset(fw_ohci_t *hc)
     /* Signal Self-ID completion (OHCI 1.1 s11.5). */
     hc->int_event |= FW_INT_SELF_ID_COMPLETE | FW_INT_SELF_ID_COMPLETE2;
 
-    /* Notify attached devices of the new bus generation and node IDs. */
+    /* Notify devices attached to this controller of the new bus generation and node IDs. */
     uint16_t host_nid = fw_local_node_id(hc);
     for (int i = 0; i < n_devs; i++) {
-        fw_dev_t *d = fw_devices[i];
+        fw_dev_t *d = hc_devs[i];
         if (d->ops != NULL && d->ops->bus_reset != NULL)
             d->ops->bus_reset(d, hc->self_id_gen, host_nid, (uint16_t) (0xFFC0u | d->phy_id));
     }
@@ -1039,13 +1052,13 @@ fw_handle_at_request_pkt(fw_ohci_t *hc, const uint32_t *hdr, const uint8_t *payl
         return FW_ACK_TYPE_ERROR;
     }
 
-    /* Broadcast write to all attached devices (no response). */
+    /* Broadcast write to all devices attached to this controller (no response). */
     if ((dest_id & 0x3Fu) == 63u) {
         if (tcode == FW_TCODE_WRITEQ) {
             uint32_t wire = fw_data_quad_to_wire(hc, hdr[3]);
             for (int i = 0; i < fw_device_count; i++) {
                 fw_dev_t *d = fw_devices[i];
-                if (d->ops != NULL && d->ops->write_quadlet != NULL)
+                if (d != NULL && d->hc == hc && d->ops != NULL && d->ops->write_quadlet != NULL)
                     d->ops->write_quadlet(d, src_id, offset, wire);
             }
             return FW_ACK_COMPLETE;
@@ -1056,7 +1069,7 @@ fw_handle_at_request_pkt(fw_ohci_t *hc, const uint32_t *hdr, const uint8_t *payl
                 dlen = payload_len;
             for (int i = 0; i < fw_device_count; i++) {
                 fw_dev_t *d = fw_devices[i];
-                if (d->ops != NULL && d->ops->write_block != NULL)
+                if (d != NULL && d->hc == hc && d->ops != NULL && d->ops->write_block != NULL)
                     d->ops->write_block(d, src_id, offset, payload, dlen);
             }
             return FW_ACK_COMPLETE;
@@ -2069,7 +2082,8 @@ fw_ohci_hard_reset(fw_ohci_t *hc)
     fw_ohci_soft_reset(hc);
 
     for (int i = 0; i < fw_device_count; i++) {
-        if (fw_devices[i] != NULL && fw_devices[i]->ops != NULL && fw_devices[i]->ops->reset != NULL)
+        if (fw_devices[i] != NULL && fw_devices[i]->hc == hc &&
+            fw_devices[i]->ops != NULL && fw_devices[i]->ops->reset != NULL)
             fw_devices[i]->ops->reset(fw_devices[i]);
     }
 }
@@ -2165,8 +2179,13 @@ fw_ohci_create(uint32_t version, uint32_t vendor_id,
                     fw_ohci_writeb, fw_ohci_writew, fw_ohci_writel,
                     NULL, MEM_MAPPING_EXTERNAL, hc);
 
-    if (fw_primary_hc == NULL)
+    if (fw_primary_hc == NULL) {
         fw_primary_hc = hc;
+        for (int i = 0; i < fw_device_count; i++) {
+            if (fw_devices[i] != NULL && fw_devices[i]->hc == NULL)
+                fw_devices[i]->hc = fw_primary_hc;
+        }
+    }
 
     fw_ohci_hard_reset(hc);
     return hc;

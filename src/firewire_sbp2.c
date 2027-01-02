@@ -616,6 +616,7 @@ sbp2_bus_reset(fw_dev_t *fdev, UNUSED(uint8_t generation), uint16_t host_node_id
     fw_sbp2_t *dev    = (fw_sbp2_t *) fdev->priv;
     dev->host_node_id = host_node_id;
     dev->dev_node_id  = dev_node_id;
+    sbp2_build_config_rom(dev);
 }
 
 static int
