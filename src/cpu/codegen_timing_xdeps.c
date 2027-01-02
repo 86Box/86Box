@@ -27,7 +27,8 @@
    and written, the registers of the string instructions, XLAT and POPA, the
    register operands of the 0F map, with WIDE_REG, WIDE_RM and BYTE_RM where the
    opcode's parity gives the wrong width, a table per member of the 0F 00, 0F 01
-   and 0F BA groups, and the x87 stack reads and pushes.
+   and 0F BA groups, the x87 stack reads and pushes, and PACKUSWB's use of the
+   MMX shifter.
 
    The K5 reads this set, and the Pentium its two opcode maps and the 0F BA
    group. The opcode_deps tables are the ones the other models were tuned
@@ -409,7 +410,7 @@ uint64_t opcode_xdeps_0f[256] = {
         0,      0,       0,       0,
 
 /*60*/  MODRM | MMX_SHIFTPACK,  MODRM | MMX_SHIFTPACK,   MODRM | MMX_SHIFTPACK,   MODRM | MMX_SHIFTPACK,
-        MODRM,                  MODRM,                   MODRM,                   MODRM,
+        MODRM,                  MODRM,                   MODRM,                   MODRM | MMX_SHIFTPACK,
         MODRM | MMX_SHIFTPACK,  MODRM | MMX_SHIFTPACK,   MODRM | MMX_SHIFTPACK,   MODRM | MMX_SHIFTPACK,
         0,                      0,                       MODRM,                   MODRM,
 
@@ -514,7 +515,7 @@ uint64_t opcode_xdeps_0f_mod3[256] = {
         0,      0,       0,       0,
 
 /*60*/  MODRM | MMX_SHIFTPACK,  MODRM | MMX_SHIFTPACK,   MODRM | MMX_SHIFTPACK,   MODRM | MMX_SHIFTPACK,
-        MODRM,                  MODRM,                   MODRM,                   MODRM,
+        MODRM,                  MODRM,                   MODRM,                   MODRM | MMX_SHIFTPACK,
         MODRM | MMX_SHIFTPACK,  MODRM | MMX_SHIFTPACK,   MODRM | MMX_SHIFTPACK,   MODRM | MMX_SHIFTPACK,
 /*                                                       MOVD mm, r32                          MOVQ*/
         0,                      0,                       SRCDEP_RM | WIDE_RM | MODRM,          MODRM,
