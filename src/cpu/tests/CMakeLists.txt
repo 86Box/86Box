@@ -43,6 +43,7 @@ set(TIMING_MODEL_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../codegen_timing_winchip.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../codegen_timing_winchip2.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../codegen_timing_xdeps.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../x87_timings.c
 )
 
 set(K5_MODEL_SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/../codegen_timing_k5.c)
@@ -176,7 +177,8 @@ set_tests_properties(k5-rep-compile PROPERTIES SKIP_RETURN_CODE 77)
 add_executable(k5_priced_operands_test k5_priced_operands_test.c
                ${K5_MODEL_SOURCE} ${TIMING_COMMON_SOURCE}
                ${CMAKE_CURRENT_SOURCE_DIR}/../codegen_timing_486.c
-               ${CMAKE_CURRENT_SOURCE_DIR}/../codegen_timing_pentium.c)
+               ${CMAKE_CURRENT_SOURCE_DIR}/../codegen_timing_pentium.c
+               ${CMAKE_CURRENT_SOURCE_DIR}/../x87_timings.c)
 add_test(NAME k5-priced-operands COMMAND k5_priced_operands_test)
 
 # The K5's misaligned-access charge in cpu.c, against the book.

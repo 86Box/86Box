@@ -1,3 +1,4 @@
+#include <stddef.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
@@ -11,6 +12,7 @@
 #include "x86_ops.h"
 #include "x87_sf.h"
 #include "x87.h"
+#include "x87_timings.h"
 #include "codegen.h"
 #include "codegen_ops.h"
 #include "codegen_timing_common.h"
@@ -297,9 +299,50 @@ static int *opcode_timings_486_81_mod3[8] = {
     // clang-format on
 };
 
+/*The Cx486DX takes its x87 clocks from x87_timings_cx486, which the interpreter
+  uses too. These say which, by the escape and the reg field of ModR/M, and for
+  D9 E0 to FF and DB E0 to E7 by the whole byte*/
+#define X87(op)  (offsetof(x87_timings_t, op) / sizeof(int))
+#define X87_NONE 0xff
+
+static const uint8_t cx486dx_x87_mem[8][8] = {
+    // clang-format off
+/*d8*/  { X87(fadd_32),    X87(fmul_32),    X87(fcom_32),    X87(fcom_32),    X87(fadd_32),    X87(fadd_32),    X87(fdiv_32),    X87(fdiv_32)    },
+/*d9*/  { X87(fld_32),     X87_NONE,        X87(fst_32),     X87(fst_32),     X87(fldenv),     X87(fldcw),      X87(fstenv),     X87(fstcw_sw)   },
+/*da*/  { X87(fadd_i32),   X87(fmul_i32),   X87(fcom_i32),   X87(fcom_i32),   X87(fadd_i32),   X87(fadd_i32),   X87(fdiv_i32),   X87(fdiv_i32)   },
+/*db*/  { X87(fild_32),    X87_NONE,        X87(fist_32),    X87(fist_32),    X87_NONE,        X87(fld_80),     X87_NONE,        X87(fst_80)     },
+/*dc*/  { X87(fadd_64),    X87(fmul_64),    X87(fcom_64),    X87(fcom_64),    X87(fadd_64),    X87(fadd_64),    X87(fdiv_64),    X87(fdiv_64)    },
+/*dd*/  { X87(fld_64),     X87_NONE,        X87(fst_64),     X87(fst_64),     X87(frstor),     X87_NONE,        X87(fsave),      X87(fstcw_sw)   },
+/*de*/  { X87(fadd_i16),   X87(fmul_i16),   X87(fcom_i16),   X87(fcom_i16),   X87(fadd_i16),   X87(fadd_i16),   X87(fdiv_i16),   X87(fdiv_i16)   },
+/*df*/  { X87(fild_16),    X87_NONE,        X87(fist_16),    X87(fist_16),    X87(fbld),       X87(fild_64),    X87(fbstp),      X87(fist_64)    },
+    // clang-format on
+};
+static const uint8_t cx486dx_x87_mod3[8][8] = {
+    // clang-format off
+/*d8*/  { X87(fadd),       X87(fmul),       X87(fcom),       X87(fcom),       X87(fadd),       X87(fadd),       X87(fdiv),       X87(fdiv)       },
+/*d9*/  { X87(fld),        X87(fxch),       X87(fnop),       X87(fst),        X87_NONE,        X87_NONE,        X87_NONE,        X87_NONE        },
+/*da*/  { X87_NONE,        X87_NONE,        X87_NONE,        X87_NONE,        X87_NONE,        X87(fucom),      X87_NONE,        X87_NONE        },
+/*db*/  { X87_NONE,        X87_NONE,        X87_NONE,        X87_NONE,        X87_NONE,        X87_NONE,        X87_NONE,        X87_NONE        },
+/*dc*/  { X87(fadd),       X87(fmul),       X87(fcom),       X87(fcom),       X87(fadd),       X87(fadd),       X87(fdiv),       X87(fdiv)       },
+/*dd*/  { X87(ffree),      X87_NONE,        X87(fst),        X87(fst),        X87(fucom),      X87(fucom),      X87_NONE,        X87_NONE        },
+/*de*/  { X87(fadd),       X87(fmul),       X87(fcom),       X87(fcom),       X87(fadd),       X87(fadd),       X87(fdiv),       X87(fdiv)       },
+/*df*/  { X87(ffree),      X87_NONE,        X87(fst),        X87(fst),        X87(fstcw_sw),   X87_NONE,        X87_NONE,        X87_NONE        },
+    // clang-format on
+};
+static const uint8_t cx486dx_x87_single[5][8] = {
+    // clang-format off
+/*d9 e0*/  { X87(fchs),        X87(fabs),        X87_NONE,         X87_NONE,         X87(ftst),        X87(fxam),        X87_NONE,         X87_NONE         },
+/*d9 e8*/  { X87(fld_z1),      X87(fld_const),   X87(fld_const),   X87(fld_const),   X87(fld_const),   X87(fld_const),   X87(fld_z1),      X87_NONE         },
+/*d9 f0*/  { X87(f2xm1),       X87(fyl2x),       X87(fptan),       X87(fpatan),      X87(fxtract),     X87(fprem1),      X87(fincdecstp),  X87(fincdecstp)  },
+/*d9 f8*/  { X87(fprem),       X87(fyl2xp1),     X87(fsqrt),       X87(fsincos),     X87(frndint),     X87(fscale),      X87(fsin_cos),    X87(fsin_cos)    },
+/*db e0*/  { X87(fnop),        X87(fnop),        X87(fclex),       X87(finit),       X87(fnop),        X87_NONE,         X87_NONE,         X87_NONE         },
+    // clang-format on
+};
+
 static int      timing_count;
 static uint8_t  last_prefix;
 static uint32_t regmask_modified;
+static int      x87_rest; /*Clocks for which the x87 of a Cx486DX still works on its own*/
 
 static inline int
 COUNT(int *c, int op_32)
@@ -335,10 +378,9 @@ divide_clocks(int clocks, int mod3)
                 return clocks;
             return clocks - ((codegen_timing_x87_pc & 0x200) ? 11 : 38);
 
-        /*The Cyrix design, also built by ST. The longest times in the ST486 data
+        /*The Cyrix design, built by ST. The longest times in the ST486 data
           sheet, which names no precision: 28 to 34 clocks, 33 to 39 from m32,
           35 to 41 from m64, FIDIV 36 to 44 from m32 and 36 to 43 from m16*/
-        case CPU_Cx486DX:
         case CPU_STPC:
             if (mod3)
                 return 34;
@@ -356,6 +398,44 @@ divide_clocks(int clocks, int mod3)
         default:
             return clocks;
     }
+}
+
+/*The clocks of an x87 instruction on a Cx486DX. It waits for the one before it,
+  but the integer unit does not wait for it to end*/
+static int
+cx486dx_x87_clocks(uint8_t escape, uint8_t modrm)
+{
+    int     reg    = (modrm >> 3) & 7;
+    int     clocks = x87_rest;
+    uint8_t op;
+
+    if (modrm < 0xc0)
+        op = cx486dx_x87_mem[escape & 7][reg];
+    else if (escape == 0xd9 && reg >= 4)
+        op = cx486dx_x87_single[reg - 4][modrm & 7];
+    else if (escape == 0xdb && reg == 4)
+        op = cx486dx_x87_single[4][modrm & 7];
+    else
+        op = cx486dx_x87_mod3[escape & 7][reg];
+
+    x87_rest = 0;
+    if (op != X87_NONE) {
+        x87_rest = ((const int *) &x87_concurrency_cx486)[op];
+        clocks += ((const int *) &x87_timings_cx486)[op] - x87_rest;
+    }
+    return clocks;
+}
+
+/*The integer unit goes on beside the x87; only WAIT waits for it*/
+static int
+cx486dx_integer_clocks(int clocks, int wait)
+{
+    if (wait) {
+        clocks += x87_rest;
+        x87_rest = 0;
+    } else
+        x87_rest = (x87_rest > clocks) ? (x87_rest - clocks) : 0;
+    return clocks;
 }
 
 void
@@ -387,6 +467,7 @@ codegen_timing_486_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUSED(u
     const uint64_t *deps;
     int             mod3 = ((fetchdat & 0xc0) == 0xc0);
     int             bit8 = !(opcode & 1);
+    int             wait = (opcode == 0x9b) && (last_prefix != 0x0f);
 
     switch (last_prefix) {
         case 0x0f:
@@ -484,12 +565,17 @@ codegen_timing_486_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUSED(u
             }
     }
 
-    timing_count += COUNT(timings[opcode], op_32);
+    if (cpu_s->cpu_type == CPU_Cx486DX && (last_prefix & 0xf8) == 0xd8)
+        timing_count = cx486dx_x87_clocks(last_prefix, fetchdat & 0xff);
+    else
+        timing_count += COUNT(timings[opcode], op_32);
     /*/6 and /7 of D8, DA, DC and DE*/
     if ((last_prefix & 0xf9) == 0xd8 && opcode >= 6 && timings[opcode])
         timing_count = divide_clocks(timing_count, mod3);
     if (regmask_modified & get_addr_regmask(deps[opcode], fetchdat, op_32))
         timing_count++; /*AGI stall*/
+    if (x87_rest && (last_prefix & 0xf8) != 0xd8)
+        timing_count = cx486dx_integer_clocks(timing_count, wait);
     codegen_block_cycles += timing_count;
 
     regmask_modified = get_dstdep_mask(deps[opcode], fetchdat, bit8);
@@ -501,11 +587,26 @@ codegen_timing_486_block_end(void)
     //
 }
 
+/*Block start leaves the x87 as the block before left it*/
+static void
+codegen_timing_486_save(codegen_timing_state_t *state)
+{
+    state->fpu_latency = x87_rest;
+}
+
+static void
+codegen_timing_486_load(const codegen_timing_state_t *state)
+{
+    x87_rest = state ? state->fpu_latency : 0;
+}
+
 codegen_timing_t codegen_timing_486 = {
     codegen_timing_486_start,
     codegen_timing_486_prefix,
     codegen_timing_486_opcode,
     codegen_timing_486_block_start,
     codegen_timing_486_block_end,
-    NULL
+    NULL,
+    codegen_timing_486_save,
+    codegen_timing_486_load
 };
