@@ -817,6 +817,116 @@ test_start_address(void)
     }
 }
 
+/* Mode 3 with a font of blanks, except for a solid character DBh. */
+static void
+set_text(void)
+{
+    set_mode(&mode_03);
+    set_planar();
+    out_indexed(0x3c4, 2, 0x04);
+    for (int i = 0; i < 0x2000; i++)
+        write_byte(0xa0000 + i, ((i >> 5) == 0xdb) ? 0xff : 0x00);
+    set_mode(&mode_03);
+    svga->miscout |= 2;
+}
+
+static void
+put_text(int column, int row, uint8_t chr, uint8_t attr)
+{
+    write_byte(0xb8000 + (row * 160) + (column * 2), chr);
+    write_byte(0xb8001 + (row * 160) + (column * 2), attr);
+}
+
+/* The scan lines of a character row of 16 that have another color than bg at
+   dot x, as bits. */
+static uint16_t
+row_lines(int x, int row, uint8_t bg)
+{
+    uint16_t lines = 0;
+
+    for (int i = 0; i < 16; i++)
+        lines |= (pixel(x, (row * 16) + i) != svga->pallook[bg]) << i;
+    return lines;
+}
+
+static void
+test_cursor(void)
+{
+    /* CRTC 0Ah and 0Bh, and the lines the cursor had. */
+    static const struct {
+        uint8_t  start;
+        uint8_t  end;
+        uint16_t lines;
+    } shapes[] = {
+        { 0x0d, 0x0e, 0x6000 }, { 0x0d, 0x0d, 0x2000 }, { 0x0e, 0x0d, 0x0000 }, { 0x0d, 0x04, 0x0000 }, { 0x04, 0x02, 0x0000 },
+        { 0x00, 0x00, 0x0001 }, { 0x00, 0x0f, 0xffff }, { 0x0f, 0x0f, 0x8000 }, { 0x0f, 0x00, 0x0000 }, { 0x0c, 0x10, 0xf000 },
+        { 0x0c, 0x1f, 0xf000 }, { 0x10, 0x1f, 0x0000 }, { 0x10, 0x10, 0x0000 }, { 0x1f, 0x05, 0x0000 }, { 0x1f, 0x1f, 0x0000 },
+        { 0x2d, 0x0e, 0x0000 }, { 0x08, 0x07, 0x0000 }, { 0x08, 0x09, 0x0300 }, { 0x01, 0x00, 0x0000 }, { 0x00, 0x1f, 0xffff },
+        { 0x0f, 0x10, 0x8000 }
+    };
+    int bad = 0;
+
+    fill_dac();
+    set_text();
+    for (int i = 0; i < 80; i++)
+        put_text(i, 0, (i < 20) ? 0xdb : ' ', (i < 20) ? 0x84 : 0x07);
+    out_indexed(0x3d4, 0x0f, 40);
+    for (size_t i = 0; i < sizeof(shapes) / sizeof(shapes[0]); i++) {
+        uint16_t lines = 0;
+
+        out_indexed(0x3d4, 0x0a, shapes[i].start);
+        out_indexed(0x3d4, 0x0b, shapes[i].end);
+        run_frame();
+        for (int k = 0; k < 20; k++) {
+            draw_frame();
+            lines |= row_lines(40 * 9, 0, 0);
+        }
+        if (lines != shapes[i].lines)
+            printf("     cursor %02x %02x: %04x, expected %04x\n", shapes[i].start, shapes[i].end, lines, shapes[i].lines);
+        bad += lines != shapes[i].lines;
+    }
+    check(!bad, "cursor shapes");
+
+    /* CRTC 0Bh bits 6-5 move it to the right. */
+    bad = 0;
+    out_indexed(0x3d4, 0x0a, 0x00);
+    for (int skew = 0; skew < 4; skew++) {
+        int seen = 0;
+
+        out_indexed(0x3d4, 0x0b, (skew << 5) | 0x0f);
+        run_frame();
+        for (int k = 0; k < 20; k++) {
+            draw_frame();
+            for (int x = 20; x < 80; x++) {
+                if (row_lines(x * 9, 0, 0)) {
+                    bad += x != (40 + skew);
+                    seen++;
+                }
+            }
+        }
+        bad += (seen < 8) || (seen > 12);
+    }
+    check(!bad, "cursor skew and rate");
+
+    /* Bit 0 the cursor and bit 1 a blinking character, from a frame in which
+       the character appears. Nothing but the blinking asks for a redraw here. */
+    static const int phases[4] = { 2, 3, 0, 1 };
+
+    out_indexed(0x3d4, 0x0b, 0x0f);
+    for (int k = 0; k < 20; k++)
+        run_frame();
+    for (int k = 0; (k < 40) && row_lines(0, 0, 0); k++)
+        run_frame();
+    for (int k = 0; (k < 40) && !row_lines(0, 0, 0); k++)
+        run_frame();
+    bad = 0;
+    for (int k = 0; k < 32; k++) {
+        bad += ((row_lines(0, 0, 0) ? 2 : 0) | (row_lines(40 * 9, 0, 0) ? 1 : 0)) != phases[k >> 3];
+        run_frame();
+    }
+    check(!bad, "cursor and character blinking");
+}
+
 static uint8_t
 in_attr(uint8_t index)
 {
@@ -1067,6 +1177,7 @@ main(void)
     test_chain4();
     test_mode_13();
     test_start_address();
+    test_cursor();
 
     printf("%s\n", failed ? "FAILED" : "All IBM VGA checks passed.");
     return failed != 0;

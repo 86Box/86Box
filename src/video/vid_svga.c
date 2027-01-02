@@ -2045,6 +2045,10 @@ svga_poll(void *priv)
             blink_delay  = (svga->crtc[11] & 0x60) >> 5;
             if (svga->crtc[10] & 0x20)
                 svga->cursoron = 0;
+            else if (svga->ibm_vga)
+                /* Twice as fast as characters, and only skewed by CRTC 11 bits 6-5
+                   (PS/2 Model 30 286). */
+                svga->cursoron = (svga->blink + 1) & 8;
             else if (svga->cursor_noblink)
                 svga->cursoron = 1;
             else if (blink_delay == 2)
@@ -2058,7 +2062,7 @@ svga_poll(void *priv)
                was ever redrawn -- always the same one, the blink count being
                even -- and a line of the other field that missed its change
                stayed stale for good. */
-            if (!(svga->blink & 15))
+            if (svga->ibm_vga ? !((svga->blink + 1) & 7) : !(svga->blink & 15))
                 svga->fullchange = svga->interlace ? 3 : 2;
 
             svga->blink = (svga->blink + 1) & 0x7f;
@@ -2163,7 +2167,9 @@ svga_poll(void *priv)
             svga->overlay_on    = 0;
             svga->overlay_latch = svga->overlay;
         }
-        if (svga->scanline == (svga->crtc[10] & 31))
+        /* The IBM VGA shows no cursor that starts below its end (PS/2 Model 30 286). */
+        if ((svga->scanline == (svga->crtc[10] & 31)) &&
+            (!svga->ibm_vga || ((svga->crtc[10] & 31) <= (svga->crtc[11] & 31))))
             svga->cursorvisible = 1;
 
         if (svga->dispon && svga->ibm_vga)
