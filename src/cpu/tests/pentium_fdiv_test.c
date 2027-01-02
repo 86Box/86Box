@@ -159,6 +159,55 @@ run_wait(int x87, int wait)
     return codegen_block_cycles;
 }
 
+/* The opcode and the ModR/M of instructions */
+#define BLOCK_END 1
+#define FADD      0xd8c1
+#define FDIV      0xd8f1
+#define FLD_M32   0xd906
+#define NOT_MEM   0xf716 /* 3 clocks */
+#define NEG       0xf7df /* 1 clock, not held back to pair */
+
+/* At the end of a block an x87 instruction is held back to pair. It waits for no
+   result, the next block does not wait for its own, and it takes nothing off the
+   one before it */
+static const struct {
+    const char *text;
+    int         clocks;
+    uint16_t    code[6];
+} ends[] = {
+    { "FADD ; FADD ; NEG",         1 + 3 + 1,  { FADD, FADD, NEG }               },
+    { "FADD | FADD ; NEG",         1 + 1 + 1,  { FADD, BLOCK_END, FADD, NEG }    },
+    { "FADD ; FADD |",             1 + 1,      { FADD, FADD }                    },
+    { "FDIV ; FLD ; NEG",          1 + 37 + 1, { FDIV, FLD_M32, NEG }            },
+    { "FDIV | FLD ; NEG",          1 + 1 + 1,  { FDIV, BLOCK_END, FLD_M32, NEG } },
+    /* The wait for the one before it goes on in the next block */
+    { "FDIV ; FADD | FLD ; NEG",   2 + 37 + 1, { FDIV, FADD, BLOCK_END, FLD_M32, NEG } },
+    { "NOT [ESI] ; FADD |",        3 + 1,      { NOT_MEM, FADD }                 }
+};
+
+static int
+run_end(const uint16_t *code)
+{
+    codegen_timing_x87_pc = 0x300;
+    codegen_block_cycles  = 0;
+    codegen_timing_pentium.load(NULL);
+    codegen_timing_pentium.block_start();
+    for (; *code; code++) {
+        const uint8_t modrm = *code & 0xff;
+
+        if (*code == BLOCK_END) {
+            codegen_timing_pentium.block_end();
+            codegen_timing_pentium.block_start();
+        } else if ((*code >> 8) == 0xf7) {
+            codegen_timing_pentium.start();
+            codegen_timing_pentium.opcode(0xf7, modrm, 0x300, 0);
+        } else
+            feed(*code >> 8, modrm);
+    }
+    codegen_timing_pentium.block_end();
+    return codegen_block_cycles;
+}
+
 int
 main(void)
 {
@@ -236,6 +285,16 @@ main(void)
         if (run_wait(x87, 1) != run_wait(x87, 0)) {
             printf("FAIL %s waits for its address behind FDIV = %i clocks, without the wait %i\n",
                    x87 ? "FADD" : "MOV", run_wait(x87, 1), run_wait(x87, 0));
+            failures++;
+        }
+    }
+
+    for (int i = 0; i < (int) (sizeof(ends) / sizeof(ends[0])); i++) {
+        int got = run_end(ends[i].code);
+
+        cases++;
+        if (got != ends[i].clocks) {
+            printf("FAIL %s = %i clocks, expected %i\n", ends[i].text, got, ends[i].clocks);
             failures++;
         }
     }
