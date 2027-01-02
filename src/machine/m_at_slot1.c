@@ -42,6 +42,7 @@
 #include <86box/clock.h>
 #include <86box/snd_ac97.h>
 #include <86box/scsi.h>
+#include <86box/firewire.h>
 
 /* ALi ALADDiN-PRO II */
 int
@@ -2533,7 +2534,7 @@ machine_at_p2bae_init(const machine_t *model)
     pci_register_slot(0x00, PCI_CARD_NORTHBRIDGE, 0, 0, 0, 0);
     pci_register_slot(0x04, PCI_CARD_SOUTHBRIDGE, 1, 2, 3, 4);
     pci_register_slot(0x05, PCI_CARD_SOUND,       4, 1, 2, 3);
-    /* Device 0x06: onboard IEEE 1394 controller not currently emulated. */
+    pci_register_slot(0x06, PCI_CARD_FIREWIRE,    3, 4, 1, 2);
     pci_register_slot(0x09, PCI_CARD_NORMAL,      4, 1, 2, 3);
     pci_register_slot(0x0A, PCI_CARD_NORMAL,      3, 4, 1, 2);
     pci_register_slot(0x0B, PCI_CARD_NORMAL,      2, 3, 4, 1);
@@ -2541,6 +2542,7 @@ machine_at_p2bae_init(const machine_t *model)
 
     device_add(&i440bx_device);
     device_add(&piix4e_device);
+    device_add(&fw_ti_tsb12lv22_onboard_device);
     device_add_params(&w83977_device, (void *) (W83977EF | W83977_AMI | W83977_NO_NVR | W83977_PANSWOUT_PWRBTN));
     device_add(ics9xxx_get(ICS9248_39));
     device_add(&sst_flash_39sf020_device);

@@ -44,6 +44,7 @@ extern "C" {
 #include <86box/machine.h>
 #include <86box/mem.h>
 #include <86box/usb.h>
+#include <86box/firewire.h>
 #include <86box/thread.h>
 #include <86box/network.h>
 }
@@ -627,6 +628,7 @@ Harddrives::scsiPlan(bus_owner_t *owners)
     int scsi[SCSI_CARD_MAX];
     int net[NET_CARD_MAX];
     int msd = usb_msd_type;
+    int fw_msd = firewire_msd_type;
     int pccard[PCMCIA_SOCKETS];
 
     for (int i = 0; i < SOUND_CARD_MAX; i++)
@@ -648,11 +650,12 @@ Harddrives::scsiPlan(bus_owner_t *owners)
         for (int i = 0; i < NET_CARD_MAX; i++)
             net[i] = Settings::settings->currentNetCard(i);
         msd = Settings::settings->currentUsbMsd();
+        fw_msd = Settings::settings->currentFireWireMsd();
         for (int s = 0; s < PCMCIA_SOCKETS; s++)
             pccard[s] = (s < pcmcia_socket_count()) ? Settings::settings->currentPcmciaCard(s) : 0;
     }
 
-    return scsi_plan(owners, mach, snd, net, scsi, msd, pccard);
+    return scsi_plan(owners, mach, snd, net, scsi, msd, fw_msd, pccard);
 }
 
 int

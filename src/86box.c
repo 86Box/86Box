@@ -98,6 +98,7 @@
 #include <86box/hdc.h>
 #include <86box/hdc_ide.h>
 #include <86box/scsi.h>
+#include <86box/firewire.h>
 #include <86box/scsi_device.h>
 #include <86box/cdrom.h>
 #include <86box/cdrom_interface.h>
@@ -1997,6 +1998,7 @@ pc_reset_hard_init(void)
     usb_attach_defer(pcmcia_usb_card_set());
     usb_card_reset();
     usb_hub_reset();
+    firewire_card_reset();
 
     /* Reset and reconfigure the Sound Card layer. */
     sound_card_reset();
@@ -2047,6 +2049,8 @@ pc_reset_hard_init(void)
     /* Reset and reconfigure the SCSI layer. */
     scsi_card_init();
     usb_msd_hard_reset();
+    firewire_msd_hard_reset();
+    firewire_kd_hard_reset();
     usb_flash_hard_reset();
 
     scsi_disk_hard_reset();

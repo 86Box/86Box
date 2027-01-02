@@ -227,7 +227,8 @@ enum {
     PCI_CARD_UART            = 0x18,
     PCI_CARD_USB             = 0x19,
     PCI_CARD_BRIDGE          = 0x1a,
-    PCI_CARD_CARDBUS         = 0x1b  /* the one device of a CardBus bridge's bus */
+    PCI_CARD_CARDBUS         = 0x1b, /* the one device of a CardBus bridge's bus */
+    PCI_CARD_FIREWIRE        = 0x1c
 };
 
 enum {
@@ -250,7 +251,8 @@ enum {
     PCI_ADD_UART            = 0x18,
     PCI_ADD_USB             = 0x19,
     PCI_ADD_BRIDGE          = 0x1a,
-    PCI_ADD_CARDBUS         = 0x1b
+    PCI_ADD_CARDBUS         = 0x1b,
+    PCI_ADD_FIREWIRE        = 0x1c
 };
 
 typedef union {

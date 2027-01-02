@@ -144,6 +144,8 @@ pci_type_name(uint8_t type)
             return QObject::tr("Serial card");
         case PCI_CARD_USB:
             return QObject::tr("USB card");
+        case PCI_CARD_FIREWIRE:
+            return QObject::tr("FireWire card");
         case PCI_CARD_BRIDGE:
             return QObject::tr("PCI bridge");
         case PCI_CARD_CARDBUS:

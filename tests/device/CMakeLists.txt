@@ -260,3 +260,20 @@ if(BUILD_TESTING)
 
     add_test(NAME virtio COMMAND virtio_tests)
 endif()
+
+if(BUILD_TESTING)
+    add_executable(firewire_tests
+        firewire_test.c
+        ../../src/firewire.c
+        ../../src/firewire_card.c
+        ../../src/firewire_sbp2.c
+        ../../src/firewire_kd.c
+    )
+
+    target_include_directories(firewire_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+
+    add_test(NAME firewire COMMAND firewire_tests)
+endif()

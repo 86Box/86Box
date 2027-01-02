@@ -58,6 +58,10 @@ add_executable(86Box
     usb_hub.c
     usb_legacy.c
     usb_msd.c
+    firewire.c
+    firewire_card.c
+    firewire_sbp2.c
+    firewire_kd.c
     device.c
     device_list.c
     upi42.c

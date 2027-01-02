@@ -26,6 +26,8 @@ public:
 
     /* The USB mass storage choice in the dialog. */
     int usbMsd() const;
+    /* The FireWire mass storage choice in the dialog. */
+    int fireWireMsd() const;
     /**
      * @brief Whether a parallel port is enabled in the dialog, saved or not.
      *
@@ -52,6 +54,13 @@ private slots:
     void on_pushButtonUsbMsdHardDisks_clicked();
     void on_pushButtonUsbMsdCdrom_clicked();
     void on_pushButtonUsbMsdRemovable_clicked();
+    void on_comboBoxFireWireCard_currentIndexChanged(int index);
+    void on_comboBoxFireWireMsd_currentIndexChanged(int index);
+    void on_pushButtonFireWireMsdHardDisks_clicked();
+    void on_pushButtonFireWireMsdCdrom_clicked();
+    void on_pushButtonFireWireMsdRemovable_clicked();
+    void on_comboBoxFireWireKd_currentIndexChanged(int index);
+    void on_pushButtonConfigureFireWireKd_clicked();
 
     void on_comboBoxLpt1_currentIndexChanged(int index);
     void on_pushButtonConfigureLpt1_clicked();
@@ -93,8 +102,11 @@ private:
     void updateSerialBoardControls();
     void updateUsbHubList();
     void updateUsbMsdList();
+    void updateFireWireMsdList();
+    void updateFireWireKdList();
 
     int                serial_board_cfg_changed  = 0;
+    int                firewire_kd_cfg_changed   = 0;
     int                lpt_device_cfg_changed[4] = { 0, 0, 0, 0 };
     int                com_device_cfg_changed[SERIAL_MAX_UI] = { 0 };
 

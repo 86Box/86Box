@@ -46,6 +46,7 @@
 #define MACHINE_BUS_USB       0x00040000 /* sys has USB bus */
 #define MACHINE_BUS_AGP       0x00080000 /* sys has AGP bus */
 #define MACHINE_BUS_AC97      0x00100000 /* sys has AC97 bus (ACR/AMR/CNR slot) */
+#define MACHINE_BUS_FIREWIRE  0x00200000 /* sys has onboard IEEE 1394 (FireWire) bus */
 /* Aliases. */
 #define MACHINE_CASSETTE    (MACHINE_BUS_CASSETTE) /* sys has cassette port */
 /* Combined flags. */
