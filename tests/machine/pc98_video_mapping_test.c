@@ -642,6 +642,78 @@ test_text_glyph_halves(void)
 }
 
 static void
+test_cg_display_fetch(void)
+{
+    /* JIS98 F, pattern U: alternating gaiji. Only A left and B right
+     * appear. The low nibble tags the glyph scanline. */
+    pc98_86box_t *d = new_video_core();
+    attach_screen(d);
+    pc98_video_t *v = &d->core;
+    upd7220_t    *g = setup_text_display(d);
+    v->model        = PC98_MODEL_AP2;
+    v->font_rom     = calloc(1, PC98_FONT_ADDRESS_SIZE);
+    if (!v->font_rom)
+        abort();
+    v->owns_font = 1;
+    g->aw        = 80;
+    g->hfp       = 4;
+    g->hs        = 8;
+    g->hbp       = 8;
+    for (unsigned i = 0; i < 32; i++) {
+        v->font_rom[0x5621 * 32 + i] = ((i & 1) ? 0x20 : 0x10) + i / 2;
+        v->font_rom[0x5721 * 32 + i] = ((i & 1) ? 0x40 : 0x30) + i / 2;
+    }
+    for (unsigned col = 0; col < 80; col++) {
+        v->tvram[col]          = (col & 1) ? 0x2157 : 0x2156;
+        v->tvram[0x1000 + col] = (col & 1) ? 0xe5 : 0xe0; /* reversed or hidden */
+    }
+    pc98_video_out8(v, 0xa1, 0x21);
+    pc98_video_out8(v, 0xa3, 0x58);
+    for (unsigned line = 0; line < 16; line++) {
+        g->bus_hclock = 160;
+        pc98_render_text_scanline(d, g, 0, 80, 1, 16, 16, line, line, 0, 0);
+        for (unsigned col = 0; col < 80; col++) {
+            g->bus_hclock = (160 + col * 2) % 200;
+            pc98_video_out8(v, 0xa5, (col & 1) ? 0x20 : 0x0f);
+            uint8_t expected = ((col & 1) ? 0x40 : 0x10) + line;
+            CHECK(pc98_video_in8(v, 0xa9) == expected);
+            CHECK(pc98_cg_window_read(v, 1) == expected);
+            CHECK(pc98_cg_window_read(v, 0) == 0xcf);
+        }
+    }
+    /* Wrap to the start of a line during blanking. The last visible
+     * byte must survive, even if software has already replaced the tile. */
+    g->bus_hclock = 160;
+    v->tvram[79]  = 0x2156;
+    upd7220_set_retrace(g, 1, 0, 0);
+    CHECK(pc98_video_in8(v, 0xa9) == 0x4f);
+    upd7220_set_retrace(g, 0, 1, 1);
+    pc98_video_out8(v, 0xa3, 0x5d);
+    CHECK(pc98_cg_window_read(v, 31) == 0x4f);
+    pc98_video_out8(v, 0xa3, 0xff);
+    CHECK(pc98_video_in8(v, 0xa9) == 0x4f);
+    pc98_video_out8(v, 0xa3, 0x56);
+    CHECK(pc98_video_in8(v, 0xa9) == 0x10);
+
+    /* A new line restarts the half selection even after an unpaired A. */
+    upd7220_set_retrace(g, 0, 0, 0);
+    pc98_video_out8(v, 0xa3, 0x58);
+    pc98_render_text_scanline(d, g, 0, 1, 1, 16, 16, 0, 16, 0, 0);
+    pc98_render_text_scanline(d, g, 1, 2, 1, 16, 16, 0, 17, 0, 0);
+    CHECK(pc98_video_in8(v, 0xa9) == 0x30);
+    pc98_video_reset(v);
+    pc98_video_out8(v, 0xa1, 0x21);
+    pc98_video_out8(v, 0xa3, 0x58);
+    CHECK(pc98_video_in8(v, 0xa9) == 0);
+    /* VX and DA retain their original font mapping. */
+    v->model                 = PC98_MODEL_VX;
+    v->font_rom[0x5821 * 32] = 0x5a;
+    CHECK(pc98_video_in8(v, 0xa9) == 0x5a);
+    detach_screen();
+    free_video_core(d);
+}
+
+static void
 test_text_partitions(void)
 {
     pc98_86box_t *d = new_video_core();
@@ -1775,6 +1847,7 @@ main(void)
     test_e_plane_window(&pc9801bx4_video_device);
     test_ide_bios_window();
     test_text_glyph_halves();
+    test_cg_display_fetch();
     test_text_partitions();
     test_raster_page_switch();
     test_pic_special_fully_nested_mode();

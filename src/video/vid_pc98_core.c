@@ -55,6 +55,7 @@ pc98_video_reset(pc98_video_t *v)
     v->font_addr                  = 0;
     v->font_line                  = 0;
     v->font_lr                    = 0;
+    v->cg_columns                 = 0;
     v->kac                        = 0;
     memset(v->palette, 0, sizeof(v->palette));
     v->palette_index = 0;

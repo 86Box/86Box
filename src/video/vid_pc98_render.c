@@ -231,6 +231,11 @@ pc98_render_text_scanline(pc98_86box_t *d, const upd7220_t *g,
     unsigned       right_pending  = 0;
     uint16_t       last_pcg       = 0xffffu;
 
+    if (pc9821_cg) {
+        v->cg_columns    = (uint8_t) pitch;
+        v->cg_line_start = g->bus_hclock;
+    }
+
     for (unsigned col = 0; col < pitch;) {
         const uint32_t ta         = (base + col * widthmul) & 0x0fffu;
         const uint16_t tw         = v->tvram[ta];
@@ -280,17 +285,17 @@ pc98_render_text_scanline(pc98_86box_t *d, const upd7220_t *g,
 
             uint8_t bits = 0;
 
-            if (!hidden) {
-                if (semigraphics) {
-                    bits = pc98_semigraphics_bits(lo, sy, char_size);
-                } else if (pc9821_cg && hi && (lo & 0x7f) == 0x58) {
-                    /* JIS98 page 1: the V200 displays blank cells here.
-                     * A CG dump can contain arbitrary readback data. */
-                    bits = 0;
-                } else if (sy < (hi ? 16u : char_size)) {
-                    bits = pc98_text_glyph_row(v, tw, sy, first_half + half, lr);
-                }
-            }
+            /* JIS98 page 1: row 58h displays blank on the V200 even if the
+             * font dump captured nonzero data from the display bus there. */
+            if (sy < (hi ? 16u : char_size) && !(pc9821_cg && hi && (lo & 0x7f) == 0x58))
+                bits = pc98_text_glyph_row(v, tw, sy, first_half + half, lr);
+            if (pc9821_cg)
+                v->cg_scan[col + half] = bits;
+
+            if (hidden)
+                bits = 0;
+            else if (semigraphics)
+                bits = pc98_semigraphics_bits(lo, sy, char_size);
 
             if (sy == lr - 1u) {
                 if (underline)
@@ -337,9 +342,9 @@ pc98_render_text(pc98_86box_t *d, const upd7220_t *g,
 
     if (!g->de || !v->font_rom)
         return;
-    pitch = g->pitch ? g->pitch : 80u;
-    if (pitch > 80u)
-        pitch = 80u;
+    pitch = g->pitch ? g->pitch : PC98_TEXT_COLUMNS;
+    if (pitch > PC98_TEXT_COLUMNS)
+        pitch = PC98_TEXT_COLUMNS;
     lr = g->lr ? g->lr : 16u;
     if (lr > 32u)
         lr = 32u;
