@@ -4092,10 +4092,15 @@ blit_fbitblt(mystique_t *mystique)
         mystique->dwgreg.ar[0] += mystique->dwgreg.ar[5];
         mystique->dwgreg.ar[3] += mystique->dwgreg.ar[5];
 
-        if (mystique->dwgreg.sgn.sdy)
+        /* The row of the patterns and of the dither matrix goes on as in BITBLT: an image load that
+           follows without a new YDST takes the row below the copy. */
+        if (mystique->dwgreg.sgn.sdy) {
             mystique->dwgreg.ydst_lin -= (mystique->dwgreg.pitch & PITCH_MASK);
-        else
+            mystique->dwgreg.selline = (mystique->dwgreg.selline - 1) & 7;
+        } else {
             mystique->dwgreg.ydst_lin += (mystique->dwgreg.pitch & PITCH_MASK);
+            mystique->dwgreg.selline = (mystique->dwgreg.selline + 1) & 7;
+        }
     }
 
     mystique->blitter_complete_refcount++;
