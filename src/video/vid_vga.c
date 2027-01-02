@@ -70,23 +70,27 @@ vga_ibm_crtc_bits(uint8_t index)
 
 /* The vertical retrace interrupt of the onboard VGAs, IRQ 2 of the bus. It was
    requested at the end of the display if CRTC 11h enabled it by then. Enabling
-   it later set bit 7 of 3C2h but made no request, and a request stayed in the
-   interrupt controller when the VGA was cleared (PS/2 Model 30 286). On Micro
-   Channel the line is level sensitive, and is released then. */
+   it later set bit 7 of 3C2h but made no request, nor did the frames after
+   that until it had been cleared, and a request stayed in the interrupt
+   controller when the VGA was cleared (PS/2 Model 30 286). On Micro Channel the
+   line is level sensitive, and is released then. */
 static void
 ps1vga_vert_int_update(svga_t *svga)
 {
     vga_t *vga = (vga_t *) svga->priv;
 
-    if (!svga_vert_int_active(svga) || vga->irq_state)
+    /* Called at every event, of which only the first after it is cleared counts. */
+    if (vga->irq_latched)
+        return;
+    vga->irq_latched = 1;
+
+    if (!svga_vert_int_active(svga))
         return;
 
     if (svga->info->flags & DEVICE_MCA)
         picintlevel(1 << 2, &vga->irq_state);
-    else {
+    else
         picint(1 << 2);
-        vga->irq_state = 1;
-    }
 }
 
 static void
@@ -94,16 +98,13 @@ ps1vga_vert_int_crtc_write(vga_t *vga)
 {
     svga_t *svga = &vga->svga;
 
-    if (!(svga->crtc[0x11] & 0x10))
-        svga->vert_int = 0;
+    if (!(svga->crtc[0x11] & 0x10)) {
+        svga->vert_int   = 0;
+        vga->irq_latched = 0;
+    }
 
-    if (svga_vert_int_active(svga) || !vga->irq_state)
-        return;
-
-    if (svga->info->flags & DEVICE_MCA)
+    if (!svga_vert_int_active(svga) && vga->irq_state)
         picintclevel(1 << 2, &vga->irq_state);
-    else
-        vga->irq_state = 0;
 }
 
 void

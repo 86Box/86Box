@@ -1238,6 +1238,7 @@ test_interrupt(void)
         { 0x3e, 0, 0x00, 0, "interrupt armed, disabled"             },
         { 0x3e, 2, 0x00, 0, "interrupt disabled for two frames"     },
         { 0x1e, 0, 0x80, 0, "interrupt enabled after the event"     },
+        { 0x1e, 2, 0x80, 0, "interrupt not cleared for two frames"  },
         { 0x0e, 0, 0x00, 0, "interrupt cleared"                     },
         { 0x1e, 0, 0x00, 0, "interrupt armed again"                 },
         { 0x1e, 2, 0x80, 1, "interrupt requested at the next event" },
