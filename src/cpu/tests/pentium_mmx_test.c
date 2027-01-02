@@ -461,6 +461,13 @@ main(void)
         check("A block", behind_x87[i].text, round_clocks(bytes, 1), behind_x87[i].clocks);
     }
 
+    /* The clock behind a pair with FXCH passes for the x87 too, so behind a
+       divide it adds nothing (assumed) */
+    check("A block", "FDIV ; FXCH ; PADDW",
+          round_clocks((const uint8_t[32]) { 0xd8, 0xf1, 0xd9, 0xca, 0x0f, 0xfd, 0xc1 }, 1), 64 - 38);
+    check("A block", "FADD ; FXCH ; PADDW",
+          round_clocks((const uint8_t[32]) { 0xd8, 0xc1, 0xd9, 0xca, 0x0f, 0xfd, 0xc1 }, 1), 3);
+
     /* Integer work of more clocks runs beside an x87 instruction as BSWAP does
        (assumed): 20 MOVSX EAX,DX of 3 clocks are longer than an FDIV */
     {

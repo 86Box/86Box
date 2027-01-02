@@ -82,6 +82,11 @@ static int pair_timings[4][4] = {
   f_overlap = cycles that overlap with subsequent FPU*/
 #define FPU_CYCLES(comp_time, i_overlap, f_overlap) ((uint64_t) comp_time) | ((uint64_t) i_overlap << 41) | ((uint64_t) f_overlap << 49) | PAIR_FPU
 
+/*MUL and IMUL. They wait for the x87, whose multiplier they use*/
+#define INT_MUL (1ull << 58)
+/*FWAIT. Waits like an x87 instruction that needs no result*/
+#define FPU_WAIT (1ull << 59)
+
 #define FPU_COMP_TIME(timing)                       (timing & 0xff)
 #define FPU_I_OVERLAP(timing)                       ((timing >> 41) & 0xff)
 #define FPU_F_OVERLAP(timing)                       ((timing >> 49) & 0xff)
@@ -131,6 +136,9 @@ static uint8_t mmx_latency[8];
   loop would pay in every round*/
 static int x87_clocks;
 #define X87_MMX_OVERLAP 14
+
+/*An integer instruction behind a pair with FXCH waits a clock*/
+static int fxch_pair;
 
 static uint64_t opcode_timings_p6[256] = {
     // clang-format off
@@ -192,7 +200,7 @@ static uint64_t opcode_timings_p6[256] = {
 /*60*/  PAIR_NP | CYCLES(5),                            PAIR_NP | CYCLES(5),                            PAIR_NP | CYCLES(8),                            PAIR_NP | CYCLES(7),
         INVALID,                                        INVALID,                                        INVALID,                                        INVALID,
 /*      PUSH imm                                        IMUL                                            PUSH imm                                        IMUL*/
-        PAIR_UV | CYCLES_REG,                           PAIR_NP | CYCLES(9),                            PAIR_UV | CYCLES_REG,                           PAIR_NP | CYCLES(9),
+        PAIR_UV | CYCLES_REG,                           PAIR_NP | INT_MUL | CYCLES(9),                  PAIR_UV | CYCLES_REG,                           PAIR_NP | INT_MUL | CYCLES(9),
 /*      INSB                                            INSW                                            OUTSB                                           OUTSW*/
         PAIR_NP | CYCLES(9),                            PAIR_NP | CYCLES(9),                            PAIR_NP | CYCLES(13),                           PAIR_NP | CYCLES(13),
 
@@ -215,7 +223,7 @@ static uint64_t opcode_timings_p6[256] = {
 /*      XCHG                                            XCHG                                            XCHG                                            XCHG*/
         PAIR_NP | CYCLES(2),                            PAIR_NP | CYCLES(2),                            PAIR_NP | CYCLES(2),                            PAIR_NP | CYCLES(2),
 /*      CBW                                             CWD                                             CALL far                                        WAIT*/
-        PAIR_NP | CYCLES(3),                            PAIR_NP | CYCLES(2),                            PAIR_NP | CYCLES(0),                            PAIR_NP | CYCLES(1),
+        PAIR_NP | CYCLES(3),                            PAIR_NP | CYCLES(2),                            PAIR_NP | CYCLES(0),                            PAIR_NP | FPU_WAIT | CYCLES(1),
 /*      PUSHF                                           POPF                                            SAHF                                            LAHF*/
         PAIR_NP | CYCLES(3),                            PAIR_NP | CYCLES(4),                            PAIR_NP | CYCLES(2),                            PAIR_NP | CYCLES(2),
 
@@ -329,7 +337,7 @@ static uint64_t opcode_timings_p6_mod3[256] = {
 /*60*/  PAIR_NP | CYCLES(5),                            PAIR_NP | CYCLES(5),                            PAIR_NP | CYCLES(8),                            PAIR_NP | CYCLES(7),
         INVALID,                                        INVALID,                                        INVALID,                                        INVALID,
 /*      PUSH imm                                        IMUL                                            PUSH imm                                        IMUL*/
-        PAIR_UV | CYCLES_REG,                           PAIR_NP | CYCLES(9),                            PAIR_UV | CYCLES_REG,                           PAIR_NP | CYCLES(9),
+        PAIR_UV | CYCLES_REG,                           PAIR_NP | INT_MUL | CYCLES(9),                  PAIR_UV | CYCLES_REG,                           PAIR_NP | INT_MUL | CYCLES(9),
 /*      INSB                                            INSW                                            OUTSB                                           OUTSW*/
         PAIR_NP | CYCLES(9),                            PAIR_NP | CYCLES(9),                            PAIR_NP | CYCLES(13),                           PAIR_NP | CYCLES(13),
 
@@ -352,7 +360,7 @@ static uint64_t opcode_timings_p6_mod3[256] = {
 /*      XCHG                                            XCHG                                            XCHG                                            XCHG*/
         PAIR_NP | CYCLES(2),                            PAIR_NP | CYCLES(2),                            PAIR_NP | CYCLES(2),                            PAIR_NP | CYCLES(2),
 /*      CBW                                             CWD                                             CALL far                                        WAIT*/
-        PAIR_NP | CYCLES(3),                            PAIR_NP | CYCLES(2),                            PAIR_NP | CYCLES(0),                            PAIR_NP | CYCLES(1),
+        PAIR_NP | CYCLES(3),                            PAIR_NP | CYCLES(2),                            PAIR_NP | CYCLES(0),                            PAIR_NP | FPU_WAIT | CYCLES(1),
 /*      PUSHF                                           POPF                                            SAHF                                            LAHF*/
         PAIR_NP | CYCLES(3),                            PAIR_NP | CYCLES(4),                            PAIR_NP | CYCLES(2),                            PAIR_NP | CYCLES(2),
 
@@ -462,7 +470,7 @@ static uint64_t opcode_timings_p6_0f[256] = {
 /*a0*/  PAIR_NP | CYCLES(3),    PAIR_NP | CYCLES(3),            PAIR_NP | CYCLES(14),           PAIR_NP | CYCLES(8),
         PAIR_NP | CYCLES(3),    PAIR_NP | CYCLES(4),            INVALID,                        INVALID,
         PAIR_NP | CYCLES(3),    PAIR_NP | CYCLES(3),            INVALID,                        PAIR_NP | CYCLES(13),
-        PAIR_NP | CYCLES(3),    PAIR_NP | CYCLES(3),            INVALID,                        PAIR_NP | CYCLES(9),
+        PAIR_NP | CYCLES(3),    PAIR_NP | CYCLES(3),            INVALID,                        PAIR_NP | INT_MUL | CYCLES(9),
 
 /*b0*/  PAIR_NP | CYCLES(10),   PAIR_NP | CYCLES(10),           PAIR_NP | CYCLES(6),            PAIR_NP | CYCLES(13),
         PAIR_NP | CYCLES(6),    PAIR_NP | CYCLES(6),            PAIR_NP | CYCLES(3),            PAIR_NP | CYCLES(3),
@@ -545,7 +553,7 @@ static uint64_t opcode_timings_p6_0f_mod3[256] = {
 /*a0*/  PAIR_NP | CYCLES(3),    PAIR_NP | CYCLES(3),            PAIR_NP | CYCLES(14),           PAIR_NP | CYCLES(8),
         PAIR_NP | CYCLES(3),    PAIR_NP | CYCLES(4),            INVALID,                        INVALID,
         PAIR_NP | CYCLES(3),    PAIR_NP | CYCLES(3),            INVALID,                        PAIR_NP | CYCLES(13),
-        PAIR_NP | CYCLES(3),    PAIR_NP | CYCLES(3),            INVALID,                        PAIR_NP | CYCLES(9),
+        PAIR_NP | CYCLES(3),    PAIR_NP | CYCLES(3),            INVALID,                        PAIR_NP | INT_MUL | CYCLES(9),
 
 /*b0*/  PAIR_NP | CYCLES(10),   PAIR_NP | CYCLES(10),           PAIR_NP | CYCLES(6),            PAIR_NP | CYCLES(13),
         PAIR_NP | CYCLES(6),    PAIR_NP | CYCLES(6),            PAIR_NP | CYCLES(3),            PAIR_NP | CYCLES(3),
@@ -610,7 +618,7 @@ static uint64_t opcode_timings_p6_f6[8] = {
 /*      TST                                             NOT                     NEG*/
         PAIR_NP | CYCLES(2),    INVALID,                PAIR_NP | CYCLES(3),    PAIR_NP | CYCLES(3),
 /*      MUL                     IMUL                    DIV                     IDIV*/
-        PAIR_NP | CYCLES(11),   PAIR_NP | CYCLES(11),   PAIR_NP | CYCLES(17),   PAIR_NP | CYCLES(22)
+        PAIR_NP | INT_MUL | CYCLES(11),  PAIR_NP | INT_MUL | CYCLES(11),  PAIR_NP | CYCLES(17),   PAIR_NP | CYCLES(22)
     // clang-format on
 };
 static uint64_t opcode_timings_p6_f6_mod3[8] = {
@@ -618,7 +626,7 @@ static uint64_t opcode_timings_p6_f6_mod3[8] = {
 /*      TST                                             NOT                     NEG*/
         PAIR_NP | CYCLES(1),    INVALID,                PAIR_NP | CYCLES(1),    PAIR_NP | CYCLES(1),
 /*      MUL                     IMUL                    DIV                     IDIV*/
-        PAIR_NP | CYCLES(11),   PAIR_NP | CYCLES(11),   PAIR_NP | CYCLES(17),   PAIR_NP | CYCLES(22)
+        PAIR_NP | INT_MUL | CYCLES(11),  PAIR_NP | INT_MUL | CYCLES(11),  PAIR_NP | CYCLES(17),   PAIR_NP | CYCLES(22)
     // clang-format on
 };
 static uint64_t opcode_timings_p6_f7[8] = {
@@ -626,7 +634,7 @@ static uint64_t opcode_timings_p6_f7[8] = {
 /*      TST                                                             NOT                             NEG*/
         PAIR_NP | CYCLES(2),            INVALID,                        PAIR_NP | CYCLES(3),            PAIR_NP | CYCLES(3),
 /*      MUL                             IMUL                            DIV                             IDIV*/
-        PAIR_NP | CYCLES_MULTI(11,9),   PAIR_NP | CYCLES_MULTI(11,9),   PAIR_NP | CYCLES_MULTI(25,41),  PAIR_NP | CYCLES_MULTI(30,46)
+        PAIR_NP | INT_MUL | CYCLES_MULTI(11,9),  PAIR_NP | INT_MUL | CYCLES_MULTI(11,9),  PAIR_NP | CYCLES_MULTI(25,41),  PAIR_NP | CYCLES_MULTI(30,46)
     // clang-format on
 };
 static uint64_t opcode_timings_p6_f7_mod3[8] = {
@@ -634,7 +642,7 @@ static uint64_t opcode_timings_p6_f7_mod3[8] = {
 /*      TST                                                             NOT                             NEG*/
         PAIR_NP | CYCLES(1),            INVALID,                        PAIR_NP | CYCLES(1),            PAIR_NP | CYCLES(1),
 /*      MUL                             IMUL                            DIV                             IDIV*/
-        PAIR_NP | CYCLES_MULTI(11,9),   PAIR_NP | CYCLES_MULTI(11,9),   PAIR_NP | CYCLES_MULTI(25,41),  PAIR_NP | CYCLES_MULTI(30,46)
+        PAIR_NP | INT_MUL | CYCLES_MULTI(11,9),  PAIR_NP | INT_MUL | CYCLES_MULTI(11,9),  PAIR_NP | CYCLES_MULTI(25,41),  PAIR_NP | CYCLES_MULTI(30,46)
     // clang-format on
 };
 static uint64_t opcode_timings_p6_ff[8] = {
@@ -696,7 +704,7 @@ static uint64_t opcode_timings_p6_d9_mod3[64] = {
 /*      opFCHS                                            opFABS*/
         PAIR_FX | FPU_CYCLES(1,0,0),                      PAIR_FX | FPU_CYCLES(1,0,0),                      INVALID,                                          INVALID,
 /*      opFTST                                            opFXAM*/
-        PAIR_NP | FPU_CYCLES(1,0,0),                      PAIR_NP | FPU_CYCLES(21,4,0),                     INVALID,                                          INVALID,
+        PAIR_NP | FPU_CYCLES(1,0,0),                      PAIR_NP | FPU_CYCLES(18,0,0),                     INVALID,                                          INVALID,
 /*      opFLD1                                            opFLDL2T                                          opFLDL2E                                          opFLDPI*/
         PAIR_NP | FPU_CYCLES(2,0,0),                      PAIR_NP | FPU_CYCLES(5,2,2),                      PAIR_NP | FPU_CYCLES(5,2,2),                      PAIR_NP | FPU_CYCLES(5,2,2),
 /*      opFLDEG2                                          opFLDLN2                                          opFLDZ*/
@@ -708,7 +716,7 @@ static uint64_t opcode_timings_p6_d9_mod3[64] = {
 /*      opFPREM                                                                                             opFSQRT                                           opFSINCOS*/
         PAIR_NP | FPU_CYCLES(64,2,2),                     INVALID,                                          PAIR_NP | FPU_CYCLES(70,69,2),                    PAIR_NP | FPU_CYCLES(89,2,2),
 /*      opFRNDINT                                         opFSCALE                                          opFSIN                                            opFCOS*/
-        PAIR_NP | FPU_CYCLES(19,0,0),                     PAIR_NP | FPU_CYCLES(20,5,0),                     PAIR_NP | FPU_CYCLES(65,2,2),                     PAIR_NP | FPU_CYCLES(65,2,2)
+        PAIR_NP | FPU_CYCLES(19,0,0),                     PAIR_NP | FPU_CYCLES(20,0,0),                     PAIR_NP | FPU_CYCLES(65,2,2),                     PAIR_NP | FPU_CYCLES(65,2,2)
     // clang-format on
 };
 
@@ -943,6 +951,16 @@ codegen_fpu_latency_clock(int count)
     SUB_AND_CLAMP(fpu_st_latency[7], count);
 }
 
+/*FXCH ST(reg)*/
+static void
+codegen_fpu_latency_swap(int reg)
+{
+    int temp = fpu_st_latency[reg];
+
+    fpu_st_latency[reg] = fpu_st_latency[0];
+    fpu_st_latency[0]   = temp;
+}
+
 static inline int
 codegen_timing_has_displacement(uint32_t fetchdat, int op_32)
 {
@@ -1009,7 +1027,7 @@ codegen_timing_instr_length(uint64_t timing, uint32_t fetchdat, int op_32)
 void
 codegen_timing_pentium_block_start(void)
 {
-    u_pipe_full = decode_delay = decode_delay_offset = x87_clocks = 0;
+    u_pipe_full = decode_delay = decode_delay_offset = x87_clocks = fxch_pair = 0;
 }
 
 void
@@ -1221,48 +1239,39 @@ get_wait_regmask(uint8_t prefix, uint8_t opcode, uint64_t deps, uint32_t fetchda
 static void
 codegen_instruction(uint64_t *timings, uint64_t *deps, uint8_t opcode, uint32_t fetchdat, int decode_delay_offset, int op_32, int exec_delay, uint64_t mmx)
 {
-    int       instr_cycles;
-    int       latency = 0;
-    const int decode  = ((decode_delay + decode_delay_offset) > 0) ? (decode_delay + decode_delay_offset) : 0;
-    const int wait    = mmx_wait(mmx) - decode;
+    const uint64_t timing = timings[opcode];
+    const int      decode = ((decode_delay + decode_delay_offset) > 0) ? (decode_delay + decode_delay_offset) : 0;
+    const int      wait   = mmx_wait(mmx) - decode;
+    int            delay;
+    int            instr_cycles;
+    int            latency = 0;
 
     /*That a wait for an address and one for an MMX register run side by side is
       an assumption: no measured sequence has both*/
     if (wait > exec_delay)
         exec_delay = wait;
+    delay = exec_delay + decode;
 
-    /*The x87 goes on during a wait for an address*/
-    codegen_fpu_latency_clock(exec_delay);
+    /*The x87 goes on while the instruction is decoded or waits for its address*/
+    codegen_fpu_latency_clock(delay);
 
-    if ((timings[opcode] & PAIR_FPU) && !(deps[opcode] & FPU_FXCH))
-        instr_cycles = latency = codegen_fpu_latencies(deps[opcode], fetchdat & 7);
-    else {
-#if 0
-        if (timings[opcode] & FPU_WRITE_ST0)
-            fatal("FPU_WRITE_ST0\n");
-        if (timings[opcode] & FPU_WRITE_ST1)
-            fatal("FPU_WRITE_ST1\n");
-        if (timings[opcode] & FPU_WRITE_STREG)
-            fatal("FPU_WRITE_STREG\n");*/
-#endif
-        instr_cycles = 0;
-    }
+    if ((timing & PAIR_FPU) && !(deps[opcode] & FPU_FXCH))
+        latency = codegen_fpu_latencies(deps[opcode], fetchdat & 7);
+    else if ((deps[opcode] & FPU_FXCH) || (timing & FPU_WAIT))
+        latency = fpu_latency;
+    else if ((timing & INT_MUL) && fpu_latency)
+        latency = fpu_latency - 1;
 
-    if ((decode_delay + decode_delay_offset) > 0)
-        codegen_fpu_latency_clock(decode_delay + decode_delay_offset + instr_cycles);
-    else
-        codegen_fpu_latency_clock(instr_cycles);
-    instr_cycles += COUNT(timings[opcode], deps[opcode], op_32);
-    instr_cycles += exec_delay;
-    if ((decode_delay + decode_delay_offset) > 0)
-        codegen_block_cycles += instr_cycles + decode_delay + decode_delay_offset;
-    else
-        codegen_block_cycles += instr_cycles;
+    /*And while integer instructions run*/
+    instr_cycles = latency + COUNT(timing, deps[opcode], op_32);
+    codegen_fpu_latency_clock(instr_cycles);
 
-    mmx_latency_clock(instr_cycles + decode, mmx);
+    codegen_block_cycles += instr_cycles + delay;
+    mmx_latency_clock(instr_cycles + delay, mmx);
+    decode_delay = (-(instr_cycles + exec_delay)) + 1;
 
-    decode_delay = (-instr_cycles) + 1;
-
+    if (deps[opcode] & FPU_FXCH)
+        codegen_fpu_latency_swap(fetchdat & 7);
     if (deps[opcode] & FPU_POP) {
         for (uint8_t c = 0; c < 7; c++)
             fpu_st_latency[c] = fpu_st_latency[c + 1];
@@ -1273,9 +1282,9 @@ codegen_instruction(uint64_t *timings, uint64_t *deps, uint8_t opcode, uint32_t 
             fpu_st_latency[c] = fpu_st_latency[c + 2];
         fpu_st_latency[6] = fpu_st_latency[7] = 0;
     }
-    if ((timings[opcode] & PAIR_FPU) && !(deps[opcode] & FPU_FXCH)) {
-        fpu_latency = FPU_F_LATENCY(timings[opcode]);
-        x87_clocks  = FPU_I_OVERLAP(timings[opcode]);
+    if ((timing & PAIR_FPU) && !(deps[opcode] & FPU_FXCH)) {
+        fpu_latency = FPU_F_LATENCY(timing);
+        x87_clocks  = FPU_I_OVERLAP(timing);
     }
 
     if (deps[opcode] & FPU_PUSH) {
@@ -1435,6 +1444,13 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
 
     mmx = get_mmx_regs(last_prefix, byte, deps[opcode], fetchdat);
 
+    if (fxch_pair && !(timings[opcode] & (PAIR_FPU | FPU_WAIT))) {
+        codegen_fpu_latency_clock(1);
+        mmx_latency_clock(1, 0);
+        codegen_block_cycles++;
+    }
+    fxch_pair = 0;
+
     if (u_pipe_full) {
         uint8_t  regmask = get_srcdep_mask(deps[opcode], fetchdat, bit8, op_32);
         uint32_t written = get_dstdep_mask(deps[opcode], fetchdat, bit8);
@@ -1452,16 +1468,13 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
             goto nopair;
 
         if ((u_pipe_timings[u_pipe_opcode] & PAIR_MASK) == PAIR_FX && (timings[opcode] & PAIR_MASK) == PAIR_FXCH) {
-            int temp;
-
             if (check_agi(u_pipe_deps, u_pipe_opcode, u_pipe_fetchdat, u_pipe_op_32))
                 agi_stall = 1;
 
             codegen_instruction(u_pipe_timings, u_pipe_deps, u_pipe_opcode, u_pipe_fetchdat, u_pipe_decode_delay_offset, u_pipe_op_32, agi_stall, 0);
 
-            temp                         = fpu_st_latency[fetchdat & 7];
-            fpu_st_latency[fetchdat & 7] = fpu_st_latency[0];
-            fpu_st_latency[0]            = temp;
+            codegen_fpu_latency_swap(fetchdat & 7);
+            fxch_pair = 1;
 
             u_pipe_full         = 0;
             decode_delay_offset = 0;
@@ -1558,16 +1571,7 @@ codegen_timing_pentium_block_end(void)
         int agi_stall = !!check_agi(u_pipe_deps, u_pipe_opcode, u_pipe_fetchdat, u_pipe_op_32);
 
         /*Run previous now*/
-        if ((u_pipe_timings[u_pipe_opcode] & PAIR_MASK) == PAIR_FX) {
-            /*An x87 instruction waits for no result here, and the next block not for
-              its own. Integer instructions run beside the x87 on the chip, but not in
-              this model: the wait would be added to them*/
-            const int clocks = COUNT(u_pipe_timings[u_pipe_opcode], u_pipe_deps[u_pipe_opcode], u_pipe_op_32) + agi_stall;
-
-            codegen_block_cycles += clocks;
-            mmx_latency_clock(clocks, 0);
-        } else
-            codegen_instruction(u_pipe_timings, u_pipe_deps, u_pipe_opcode, u_pipe_fetchdat, u_pipe_decode_delay_offset, u_pipe_op_32, agi_stall, u_pipe_mmx);
+        codegen_instruction(u_pipe_timings, u_pipe_deps, u_pipe_opcode, u_pipe_fetchdat, u_pipe_decode_delay_offset, u_pipe_op_32, agi_stall, u_pipe_mmx);
         u_pipe_full      = 0;
         regmask_modified = u_pipe_regmask; /*The next block may wait for it*/
     }

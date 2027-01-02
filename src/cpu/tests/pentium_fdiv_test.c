@@ -16,8 +16,13 @@
  *          an FLD behind it must not change what the precision saves. No
  *          other instruction may follow the precision, FSQRT neither.
  *
- *          FBLD and FRNDINT, which the precision does not change, are held to
- *          the clocks measured on a Pentium MMX.
+ *          FBLD, FRNDINT, FSCALE and FXAM, which the precision does not change,
+ *          are held to the clocks measured on a Pentium MMX.
+ *
+ *          Rows of x87 and integer instructions are held to the rules found on
+ *          a Pentium MMX: integer work runs beside the x87, MUL and IMUL wait
+ *          for it. Most rows were measured there in this or a like form, those
+ *          in two blocks were not.
  *
  *          The precision is set by hand here. That codegen.c passes on the
  *          one of the guest is outside this test.
@@ -90,10 +95,13 @@ static const form_t divides[] = {
 #define NR_DIVIDES ((int) (sizeof(divides) / sizeof(divides[0])))
 
 /* The clocks depend on the value: FBLD 49 to 53 (the manual: 48 to 58),
-   FRNDINT 19, and 9 for a number too large to have a fraction (9 to 20) */
+   FRNDINT 19, and 9 for a number too large to have a fraction (9 to 20), FXAM
+   18 with every kind of number (21) */
 static const form_t others[] = {
+    {  "FXAM",           0xd9, 0xe5, 0, 18 },
     {  "FBLD",           0xdf, 0x26, 0, 49 },
-    {  "FRNDINT",        0xd9, 0xfc, 0, 19 }
+    {  "FRNDINT",        0xd9, 0xfc, 0, 19 },
+    {  "FSCALE",         0xd9, 0xfd, 0, 20 }
 };
 
 /* Behind a divide: FXCH pairs with FDIV, and FLD can start before the divide
@@ -167,22 +175,21 @@ run_wait(int x87, int wait)
 #define NOT_MEM   0xf716 /* 3 clocks */
 #define NEG       0xf7df /* 1 clock, not held back to pair */
 
-/* At the end of a block an x87 instruction is held back to pair. It waits for no
-   result, the next block does not wait for its own, and it takes nothing off the
-   one before it */
+/* At the end of a block an x87 instruction is held back to pair. It waits
+   for its results and is waited for as inside a block, and it takes nothing off
+   the one before it */
 static const struct {
     const char *text;
     int         clocks;
     uint16_t    code[6];
 } ends[] = {
-    { "FADD ; FADD ; NEG",         1 + 3 + 1,  { FADD, FADD, NEG }               },
-    { "FADD | FADD ; NEG",         1 + 1 + 1,  { FADD, BLOCK_END, FADD, NEG }    },
-    { "FADD ; FADD |",             1 + 1,      { FADD, FADD }                    },
-    { "FDIV ; FLD ; NEG",          1 + 37 + 1, { FDIV, FLD_M32, NEG }            },
-    { "FDIV | FLD ; NEG",          1 + 1 + 1,  { FDIV, BLOCK_END, FLD_M32, NEG } },
-    /* The wait for the one before it goes on in the next block */
-    { "FDIV ; FADD | FLD ; NEG",   2 + 37 + 1, { FDIV, FADD, BLOCK_END, FLD_M32, NEG } },
-    { "NOT [ESI] ; FADD |",        3 + 1,      { NOT_MEM, FADD }                 }
+    { "FADD ; FADD ; NEG",       1 + 3 + 1,      { FADD, FADD, NEG }                     },
+    { "FADD | FADD ; NEG",       1 + 3 + 1,      { FADD, BLOCK_END, FADD, NEG }          },
+    { "FADD ; FADD |",           1 + 3,          { FADD, FADD }                          },
+    { "FDIV ; FLD ; NEG",        1 + 37 + 1,     { FDIV, FLD_M32, NEG }                  },
+    { "FDIV | FLD ; NEG",        1 + 37 + 1,     { FDIV, BLOCK_END, FLD_M32, NEG }       },
+    { "FDIV ; FADD | FLD ; NEG", 1 + 39 + 1 + 1, { FDIV, FADD, BLOCK_END, FLD_M32, NEG } },
+    { "NOT [ESI] ; FADD |",      3 + 1,          { NOT_MEM, FADD }                       }
 };
 
 static int
@@ -204,6 +211,81 @@ run_end(const uint16_t *code)
         } else
             feed(*code >> 8, modrm);
     }
+    codegen_timing_pentium.block_end();
+    return codegen_block_cycles;
+}
+
+/* Rows of instructions, run some times with an FWAIT at the end, and the
+   clocks of it all on a Pentium MMX, by precision: 24, 53 and 64 bits. NEG
+   stands for any integer instruction of one clock that does not pair */
+typedef struct {
+    uint8_t escape; /* 0 for an integer instruction or FWAIT */
+    uint8_t opcode; /* ModR/M for an escape */
+    uint8_t modrm;  /* for FWAIT the byte behind it */
+    uint8_t count;
+} step_t;
+
+#define X87(escape, modrm) { escape, modrm, modrm, 1 }
+#define NEG_EDI(count)     { 0, 0xf7, 0xdf, count }
+
+static const struct {
+    const char *text;
+    int         times;
+    int         clocks[3];
+    step_t      steps[6];
+} rows[] = {
+    { "FDIV",                                 4, { 75, 131, 155 },  { X87(0xd8, 0xf1) } },
+    { "FDIV ; 17 NEG",                        4, { 76, 131, 155 },  { X87(0xd8, 0xf1), NEG_EDI(17) } },
+    { "FDIV ; 18 NEG",                        4, { 77, 131, 155 },  { X87(0xd8, 0xf1), NEG_EDI(18) } },
+    { "FDIV ; 32 NEG",                        4, { 133, 133, 155 }, { X87(0xd8, 0xf1), NEG_EDI(32) } },
+    { "FDIV ; 38 NEG",                        4, { 157, 157, 157 }, { X87(0xd8, 0xf1), NEG_EDI(38) } },
+    { "FDIV ; FWAIT ; 37 NEG",                4, { 221, 277, 301 }, { X87(0xd8, 0xf1), { 0, 0x9b, 0, 1 }, NEG_EDI(37) } },
+    { "FDIV ; FSTCW ; 37 NEG",                4, { 229, 285, 309 }, { X87(0xd8, 0xf1), { 0, 0x9b, 0xd9, 1 }, X87(0xd9, 0x3e), NEG_EDI(37) } },
+    { "FDIV ; 10 NEG ; FWAIT ; 27 NEG",       4, { 181, 237, 261 }, { X87(0xd8, 0xf1), NEG_EDI(10), { 0, 0x9b, 0, 1 }, NEG_EDI(27) } },
+    { "FDIV ; MUL ; 37 NEG",                  4, { 249, 305, 329 }, { X87(0xd8, 0xf1), { 0, 0xf7, 0xe1, 1 }, NEG_EDI(37) } },
+    { "FDIV ; IMUL ; 37 NEG",                 4, { 249, 305, 329 }, { X87(0xd8, 0xf1), { 0, 0x6b, 0xc1, 1 }, NEG_EDI(37) } },
+    { "FDIV ; 10 NEG ; MUL ; 27 NEG",         4, { 209, 265, 289 }, { X87(0xd8, 0xf1), NEG_EDI(10), { 0, 0xf7, 0xe1, 1 }, NEG_EDI(27) } },
+    { "FDIV ; 10 NEG ; FLD ; FSTP ; 27 NEG",  4, { 185, 241, 265 }, { X87(0xd8, 0xf1), NEG_EDI(10), X87(0xd9, 0x06), X87(0xdd, 0xd8), NEG_EDI(27) } },
+    { "FDIV ; FXCH ; 20 NEG ; FLD ; FSTP",    4, { 97, 133, 157 },  { X87(0xd8, 0xf1), X87(0xd9, 0xc9), NEG_EDI(20), X87(0xd9, 0x06), X87(0xdd, 0xd8) } },
+    { "FSQRT ; 69 NEG",                       4, { 281, 281, 281 }, { X87(0xd9, 0xfa), NEG_EDI(69) } },
+    { "FADD ; 2 NEG",                        16, { 49, 49, 49 },    { X87(0xd8, 0xc1), NEG_EDI(2) } },
+    { "FMUL ; FXCH ; 4 NEG",                 16, { 97, 97, 97 },    { X87(0xd8, 0xc9), X87(0xd9, 0xca), NEG_EDI(4) } },
+    { "FLD ; FISTP m32",                     16, { 113, 113, 113 }, { X87(0xd9, 0xc0), X87(0xdb, 0x1e) } }
+};
+
+static void
+feed_step(const step_t *step)
+{
+    for (int i = 0; i < step->count; i++) {
+        if (step->escape)
+            feed(step->escape, step->modrm);
+        else {
+            codegen_timing_pentium.start();
+            codegen_timing_pentium.opcode(step->opcode, step->modrm, 0x300, 0);
+        }
+    }
+}
+
+/* With split, the block ends behind the first step of each row */
+static int
+run_row(int row, int pc, int split)
+{
+    const step_t fwait = { 0, 0x9b, 0, 1 };
+
+    codegen_timing_x87_pc = pc << 8;
+    codegen_block_cycles  = 0;
+    codegen_timing_pentium.load(NULL);
+    codegen_timing_pentium.block_start();
+    for (int i = 0; i < rows[row].times; i++) {
+        for (int j = 0; j < 6; j++) {
+            feed_step(&rows[row].steps[j]);
+            if (split && !j) {
+                codegen_timing_pentium.block_end();
+                codegen_timing_pentium.block_start();
+            }
+        }
+    }
+    feed_step(&fwait);
     codegen_timing_pentium.block_end();
     return codegen_block_cycles;
 }
@@ -252,7 +334,7 @@ main(void)
     }
 
     /* Integer work cannot run beside them, so one alone costs all its clocks */
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < (int) (sizeof(others) / sizeof(others[0])); i++) {
         int alone = run(&others[i], 0, 1, 3);
         int next  = run(&others[i], 0, 9, 3) - run(&others[i], 0, 8, 3);
 
@@ -296,6 +378,25 @@ main(void)
         if (got != ends[i].clocks) {
             printf("FAIL %s = %i clocks, expected %i\n", ends[i].text, got, ends[i].clocks);
             failures++;
+        }
+    }
+
+    for (int i = 0; i < (int) (sizeof(rows) / sizeof(rows[0])); i++) {
+        static const int precision[3] = { 0, 2, 3 };
+        /* An FXCH in the next block can not pair */
+        const int splits = (rows[i].steps[1].escape == 0xd9) ? 1 : 2;
+
+        for (int j = 0; j < 3; j++) {
+            for (int split = 0; split < splits; split++) {
+                int got = run_row(i, precision[j], split);
+
+                cases++;
+                if (got != rows[i].clocks[j]) {
+                    printf("FAIL %i times %s, precision control %i%s = %i clocks, expected %i\n",
+                           rows[i].times, rows[i].text, precision[j], split ? ", in two blocks" : "", got, rows[i].clocks[j]);
+                    failures++;
+                }
+            }
         }
     }
 
