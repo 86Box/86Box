@@ -243,6 +243,44 @@ test_retrace(void)
     test_retrace_flag(&mode_12, 0x89, 11.02, 15.0);
 }
 
+/* 3DAh bit 0 is clear in the lines that are displayed, and only in those. The
+   retrace flag and the interrupt are that far from the first of them. */
+static void
+test_display_flag(void)
+{
+    static const bios_mode_t *const modes[2] = { &mode_03, &mode_12 };
+    static const double             rise[2]  = { 412.8, 490.8 };
+    static const double             irq[2]   = { 399.2, 479.2 };
+
+    for (int i = 0; i < 2; i++) {
+        int    bad     = 0;
+        double flag    = -1.0;
+        double request = -1.0;
+
+        set_mode(modes[i]);
+        run_frame();
+        out_indexed(0x3d4, 0x11, (modes[i]->crtc[0x11] & 0x4f) | 0x20);
+        out_indexed(0x3d4, 0x11, (modes[i]->crtc[0x11] & 0x4f) | 0x10);
+        do {
+            const uint8_t old = svga->cgastat;
+
+            bad += !(svga->cgastat & 1) != (svga->vc < svga->dispend);
+            if ((request < 0.0) && (inp(0x3c2) & 0x80))
+                request = svga->vc;
+            svga_poll(svga);
+            bad += !(svga->cgastat & 1);
+            if (!(old & 8) && (svga->cgastat & 8))
+                flag = svga->vc + 0.8;
+            svga_poll(svga);
+        } while (svga->vc);
+        check(!bad, "display flag in step with the picture");
+        check_near(flag, rise[i], 0.1, modes[i]->name, "line the retrace flag rises in");
+        check_near(request, irq[i], 0.5, modes[i]->name, "line the interrupt is requested in");
+        out_indexed(0x3d4, 0x11, 0x0e);
+    }
+    irq_requests = 0;
+}
+
 /* The display is one character wider than CRTC 1, even or odd. */
 static void
 test_display_width(void)
@@ -973,6 +1011,7 @@ main(void)
     svga = &vga->svga;
 
     test_retrace();
+    test_display_flag();
     test_display_width();
     test_dac();
     test_undocumented();

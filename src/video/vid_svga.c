@@ -1895,10 +1895,10 @@ svga_poll(void *priv)
         }
         /* On the IBM VGA the flag follows the line counter: it is set at the end of the display
            time of the line CRTC 10 selects, and cleared at the same point of the first line after
-           it with the low bits CRTC 11 has. vc is one more than that line (PS/2 Model 30 286). */
-        if (svga->ibm_vga && (svga->vc == svga->vsyncstart))
+           it with the low bits CRTC 11 has (PS/2 Model 30 286). */
+        if (svga->ibm_vga && (svga->vc == (svga->vsyncstart - 1)))
             svga->cgastat |= 8;
-        const int retrace_end = svga->ibm_vga ? ((svga->vc != svga->vsyncstart) && !(((svga->vc ? svga->vc : svga->vtotal) - 1 - svga->crtc[0x11]) & 15)) :
+        const int retrace_end = svga->ibm_vga ? ((svga->vc != (svga->vsyncstart - 1)) && !((svga->vc - svga->crtc[0x11]) & 15)) :
                                                 (((svga->displine & 15) == (svga->crtc[0x11] & 15)) && svga->vslines);
         if ((svga->cgastat & 8) && retrace_end) {
             svga->cgastat &= ~8;
@@ -1953,7 +1953,8 @@ svga_poll(void *priv)
             }
         }
 
-        if (svga->dispon)
+        /* The IBM VGA's is below, when it is known whether the line that begins is displayed. */
+        if (svga->dispon && !svga->ibm_vga)
             svga->cgastat &= ~1;
         svga->hdisp_on = 0;
 
@@ -1986,8 +1987,11 @@ svga_poll(void *priv)
 
         svga->hsync_divisor ^= 1;
 
-        if (svga->hsync_divisor && (svga->crtc[0x17] & 4))
+        if (svga->hsync_divisor && (svga->crtc[0x17] & 4)) {
+            if (svga->dispon && svga->ibm_vga)
+                svga->cgastat &= ~1;
             return;
+        }
 
         svga->vc++;
         svga->vc &= 0x7ff;
@@ -2022,12 +2026,15 @@ svga_poll(void *priv)
                 }
             }
         }
-        if (svga->vc == svga->dispend) {
+        /* On the IBM VGA the interrupt came within half a line of the start of the last line
+           displayed (PS/2 Model 30 286). */
+        if (svga->vc == (svga->dispend - svga->ibm_vga)) {
             if (svga->vert_int_update && (svga->crtc[0x11] & 0x10)) {
                 svga->vert_int = 1;
                 svga->vert_int_update(svga);
             }
-
+        }
+        if (svga->vc == svga->dispend) {
             if (svga->vblank_start)
                 svga->vblank_start(svga);
 
@@ -2153,6 +2160,9 @@ svga_poll(void *priv)
         }
         if (svga->scanline == (svga->crtc[10] & 31))
             svga->cursorvisible = 1;
+
+        if (svga->dispon && svga->ibm_vga)
+            svga->cgastat &= ~1;
     }
 }
 
