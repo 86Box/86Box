@@ -4,10 +4,10 @@
         - Prefix decode delay (including shadowing)
         - FPU latencies
         - AGI stalls
+        - MMX pairing and latencies
   Elements not taken into account :
         - Branch prediction (beyond most simplistic approximation)
         - PMMX decode queue
-        - MMX latencies
 */
 #include <stdio.h>
 #include <stdint.h>
@@ -102,6 +102,7 @@ static uint32_t  u_pipe_regmask;
 static uint32_t  u_pipe_fetchdat;
 static int       u_pipe_decode_delay_offset;
 static uint64_t *u_pipe_deps;
+static uint64_t  u_pipe_mmx;
 
 static uint32_t regmask_modified;
 
@@ -109,6 +110,27 @@ static int lock_prefix;
 
 static int fpu_latency;
 static int fpu_st_latency[8];
+
+/*The MMX registers an instruction or a pair uses, a bit for each. 0 if it is no
+  MMX instruction*/
+#define MMX_READ(reg)    (1u << (reg))
+/*Read to go to memory or to an integer register*/
+#define MMX_STORED(reg)  (1u << (8 + (reg)))
+#define MMX_WRITTEN(reg) (1u << (16 + (reg)))
+/*Written by a multiply, along with MMX_WRITTEN*/
+#define MMX_PRODUCT(reg) (1u << (24 + (reg)))
+#define MMX_EMMS         (1ull << 32)
+
+/*Clocks until the register can be stored. Others can read it a clock earlier*/
+static uint8_t mmx_latency[8];
+
+/*Clocks until the last x87 instruction is over. The first MMX instruction
+  behind it, and the change to MMX, go beside its last 14: measured behind FDIV
+  and FSQRT in 64 bits on a Pentium MMX, assumed for 24 and 53. Only inside a
+  block: the one compiled before need not be the one that ran before, and an MMX
+  loop would pay in every round*/
+static int x87_clocks;
+#define X87_MMX_OVERLAP 14
 
 static uint64_t opcode_timings_p6[256] = {
     // clang-format off
@@ -417,15 +439,15 @@ static uint64_t opcode_timings_p6_0f[256] = {
         INVALID,                INVALID,                        INVALID,                        INVALID,
         INVALID,                INVALID,                        INVALID,                        INVALID,
 
-/*60*/  PAIR_U | CYCLES_RM,          PAIR_U | CYCLES_RM,  PAIR_U | CYCLES_RM,  PAIR_U | CYCLES_RM,
-        PAIR_U | CYCLES_RM,          PAIR_U | CYCLES_RM,  PAIR_U | CYCLES_RM,  PAIR_U | CYCLES_RM,
-        PAIR_U | CYCLES_RM,          PAIR_U | CYCLES_RM,  PAIR_U | CYCLES_RM,  PAIR_U | CYCLES_RM,
-        INVALID,                     INVALID,             PAIR_U | CYCLES_RM,  PAIR_U | CYCLES_RM,
+/*60*/  PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,
+        PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,
+        PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,
+        INVALID,                INVALID,                PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,
 
-/*70*/  INVALID,                PAIR_U | CYCLES_RM,  PAIR_U | CYCLES_RM,  PAIR_U | CYCLES_RM,
-        PAIR_U | CYCLES_RM,     PAIR_U | CYCLES_RM,  PAIR_U | CYCLES_RM,  PAIR_NP | CYCLES(1),
+/*70*/  INVALID,                PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,
+        PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,    PAIR_NP | CYCLES(1),
         INVALID,                INVALID,             INVALID,             INVALID,
-        INVALID,                INVALID,             PAIR_U | CYCLES_RM,  PAIR_U | CYCLES_RM,
+        INVALID,                INVALID,                PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,
 
 /*80*/  PAIR_NP | CYCLES(2),    PAIR_NP | CYCLES(2),            PAIR_NP | CYCLES(2),            PAIR_NP | CYCLES(2),
         PAIR_NP | CYCLES(2),    PAIR_NP | CYCLES(2),            PAIR_NP | CYCLES(2),            PAIR_NP | CYCLES(2),
@@ -452,20 +474,20 @@ static uint64_t opcode_timings_p6_0f[256] = {
         PAIR_NP | CYCLES(1),    PAIR_NP | CYCLES(1),            PAIR_NP | CYCLES(1),            PAIR_NP | CYCLES(1),
         PAIR_NP | CYCLES(1),    PAIR_NP | CYCLES(1),            PAIR_NP | CYCLES(1),            PAIR_NP | CYCLES(1),
 
-/*d0*/  INVALID,                PAIR_U | CYCLES_RM,     PAIR_U | CYCLES_RM,     PAIR_U | CYCLES_RM,
-        INVALID,                PAIR_U | CYCLES_RM,     INVALID,                INVALID,
-        PAIR_U | CYCLES_RM,     PAIR_U | CYCLES_RM,     INVALID,                PAIR_U | CYCLES_RM,
-        PAIR_U | CYCLES_RM,     PAIR_U | CYCLES_RM,     INVALID,                PAIR_U | CYCLES_RM,
+/*d0*/  INVALID,                PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,
+        INVALID,                PAIR_U | CYCLES_REG,    INVALID,                INVALID,
+        PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,    INVALID,                PAIR_U | CYCLES_REG,
+        PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,    INVALID,                PAIR_U | CYCLES_REG,
 
-/*e0*/  INVALID,                PAIR_U | CYCLES_RM,     PAIR_U | CYCLES_RM,     INVALID,
-        INVALID,                PAIR_U | CYCLES_RM,     INVALID,                INVALID,
-        PAIR_U | CYCLES_RM,     PAIR_U | CYCLES_RM,     INVALID,                PAIR_U | CYCLES_RM,
-        PAIR_U | CYCLES_RM,     PAIR_U | CYCLES_RM,     INVALID,                PAIR_U | CYCLES_RM,
+/*e0*/  INVALID,                PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,    INVALID,
+        INVALID,                PAIR_U | CYCLES_REG,    INVALID,                INVALID,
+        PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,    INVALID,                PAIR_U | CYCLES_REG,
+        PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,    INVALID,                PAIR_U | CYCLES_REG,
 
-/*f0*/  INVALID,                PAIR_U | CYCLES_RM,     PAIR_U | CYCLES_RM,     PAIR_U | CYCLES_RM,
-        INVALID,                PAIR_U | CYCLES_RM,     INVALID,                INVALID,
-        PAIR_U | CYCLES_RM,     PAIR_U | CYCLES_RM,     PAIR_U | CYCLES_RM,     INVALID,
-        PAIR_U | CYCLES_RM,     PAIR_U | CYCLES_RM,     PAIR_U | CYCLES_RM,     INVALID,
+/*f0*/  INVALID,                PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,
+        INVALID,                PAIR_U | CYCLES_REG,    INVALID,                INVALID,
+        PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,    INVALID,
+        PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,    PAIR_U | CYCLES_REG,    INVALID,
     // clang-format on
 };
 static uint64_t opcode_timings_p6_0f_mod3[256] = {
@@ -503,12 +525,12 @@ static uint64_t opcode_timings_p6_0f_mod3[256] = {
 /*60*/  PAIR_UV | CYCLES_REG,   PAIR_UV | CYCLES_REG,   PAIR_UV | CYCLES_REG,   PAIR_UV | CYCLES_REG,
         PAIR_UV | CYCLES_REG,   PAIR_UV | CYCLES_REG,   PAIR_UV | CYCLES_REG,   PAIR_UV | CYCLES_REG,
         PAIR_UV | CYCLES_REG,   PAIR_UV | CYCLES_REG,   PAIR_UV | CYCLES_REG,   PAIR_UV | CYCLES_REG,
-        INVALID,                INVALID,                PAIR_UV | CYCLES_REG,   PAIR_UV | CYCLES_REG,
+        INVALID,                INVALID,                PAIR_U | CYCLES_REG,    PAIR_UV | CYCLES_REG,
 
 /*70*/  INVALID,                PAIR_UV | CYCLES_REG,   PAIR_UV | CYCLES_REG,   PAIR_UV | CYCLES_REG,
         PAIR_UV | CYCLES_REG,   PAIR_UV | CYCLES_REG,   PAIR_UV | CYCLES_REG,   PAIR_NP | CYCLES(1),
         INVALID,                INVALID,                INVALID,                INVALID,
-        INVALID,                INVALID,                PAIR_UV | CYCLES_REG,   PAIR_UV | CYCLES_REG,
+        INVALID,                INVALID,                PAIR_U | CYCLES_REG,    PAIR_UV | CYCLES_REG,
 
 /*80*/  PAIR_NP | CYCLES(2),    PAIR_NP | CYCLES(2),            PAIR_NP | CYCLES(2),            PAIR_NP | CYCLES(2),
         PAIR_NP | CYCLES(2),    PAIR_NP | CYCLES(2),            PAIR_NP | CYCLES(2),            PAIR_NP | CYCLES(2),
@@ -987,7 +1009,7 @@ codegen_timing_instr_length(uint64_t timing, uint32_t fetchdat, int op_32)
 void
 codegen_timing_pentium_block_start(void)
 {
-    u_pipe_full = decode_delay = decode_delay_offset = 0;
+    u_pipe_full = decode_delay = decode_delay_offset = x87_clocks = 0;
 }
 
 void
@@ -1028,6 +1050,95 @@ codegen_timing_pentium_prefix(uint8_t prefix, uint32_t fetchdat)
       by execution of previous instructions*/
     decode_delay_offset++;
     last_prefix = prefix;
+}
+
+static uint64_t
+get_mmx_regs(uint8_t prefix, uint8_t opcode, uint64_t deps, uint32_t fetchdat)
+{
+    const int mod3 = (fetchdat & 0xc0) == 0xc0;
+    const int reg  = (fetchdat >> 3) & 7;
+    const int rm   = fetchdat & 7;
+    uint32_t  regs;
+
+    if (prefix != 0x0f || !((opcode >= 0x60 && opcode <= 0x7f) || opcode >= 0xd0))
+        return 0;
+
+    switch (opcode) {
+        case 0x6e: /*MOVD mm, r/m32*/
+            return MMX_WRITTEN(reg);
+        case 0x6f: /*MOVQ mm, mm/m64*/
+            return MMX_WRITTEN(reg) | (mod3 ? MMX_READ(rm) : 0);
+        case 0x71: /*Shifts by an immediate*/
+        case 0x72:
+        case 0x73:
+            return MMX_WRITTEN(rm) | MMX_READ(rm);
+        case 0x77: /*EMMS*/
+            return MMX_EMMS;
+        case 0x7e: /*MOVD r/m32, mm*/
+            return MMX_STORED(reg);
+        case 0x7f: /*MOVQ mm/m64, mm*/
+            return mod3 ? (MMX_WRITTEN(rm) | MMX_READ(reg)) : MMX_STORED(reg);
+
+        default:
+            regs = MMX_WRITTEN(reg) | MMX_READ(reg) | (mod3 ? MMX_READ(rm) : 0);
+            return (deps & MMX_MULTIPLY) ? (regs | MMX_PRODUCT(reg)) : regs;
+    }
+}
+
+/*Whether an instruction can go beside the one in the U pipe, as far as MMX
+  decides it. Intel Architecture Optimization Manual (242816), 2.3.1 and 4.3.1,
+  and measured on a Pentium MMX. Left out: the first MMX instruction behind x87
+  goes into the U pipe only*/
+static int
+mmx_can_pair(uint64_t deps, uint64_t mmx)
+{
+    if (!u_pipe_mmx)
+        return 1;
+    /*An integer instruction only behind one that uses MMX registers alone*/
+    if (!mmx)
+        return !!(u_pipe_timings[u_pipe_opcode] & PAIR_V);
+    /*There is one shifter, which packs and unpacks too, and one multiplier*/
+    if (u_pipe_deps[u_pipe_opcode] & deps & (MMX_SHIFTPACK | MMX_MULTIPLY))
+        return 0;
+    /*What stores an MMX register never gets here, it is for U alone*/
+    return !((u_pipe_mmx >> 16) & (mmx | (mmx >> 16)) & 0xff);
+}
+
+/*The clocks until every MMX register that is read is there, and the x87 about
+  done*/
+static int
+mmx_wait(uint64_t mmx)
+{
+    int wait = (mmx && x87_clocks > X87_MMX_OVERLAP) ? (x87_clocks - X87_MMX_OVERLAP) : 0;
+
+    for (int c = 0; c < 8; c++) {
+        int latency = mmx_latency[c];
+
+        if (latency && !(mmx & MMX_STORED(c)))
+            latency = (mmx & MMX_READ(c)) ? (latency - 1) : 0;
+        if (latency > wait)
+            wait = latency;
+    }
+
+    return wait;
+}
+
+static void
+mmx_latency_clock(int count, uint64_t mmx)
+{
+    SUB_AND_CLAMP(x87_clocks, count);
+    if (mmx) {
+        /*The change to MMX takes longer than what was left*/
+        x87_clocks = 0;
+        codegen_fpu_latency_clock(0xff);
+    }
+
+    for (int c = 0; c < 8; c++) {
+        if (mmx & MMX_WRITTEN(c))
+            mmx_latency[c] = (mmx & MMX_PRODUCT(c)) ? 3 : 1;
+        else
+            mmx_latency[c] = (mmx_latency[c] > count) ? (mmx_latency[c] - count) : 0;
+    }
 }
 
 /*POP of a register, the only POP that can pair*/
@@ -1108,10 +1219,17 @@ get_wait_regmask(uint8_t prefix, uint8_t opcode, uint64_t deps, uint32_t fetchda
 }
 
 static void
-codegen_instruction(uint64_t *timings, uint64_t *deps, uint8_t opcode, uint32_t fetchdat, int decode_delay_offset, int op_32, int exec_delay)
+codegen_instruction(uint64_t *timings, uint64_t *deps, uint8_t opcode, uint32_t fetchdat, int decode_delay_offset, int op_32, int exec_delay, uint64_t mmx)
 {
-    int instr_cycles;
-    int latency = 0;
+    int       instr_cycles;
+    int       latency = 0;
+    const int decode  = ((decode_delay + decode_delay_offset) > 0) ? (decode_delay + decode_delay_offset) : 0;
+    const int wait    = mmx_wait(mmx) - decode;
+
+    /*That a wait for an address and one for an MMX register run side by side is
+      an assumption: no measured sequence has both*/
+    if (wait > exec_delay)
+        exec_delay = wait;
 
     /*The x87 goes on during a wait for an address*/
     codegen_fpu_latency_clock(exec_delay);
@@ -1141,6 +1259,8 @@ codegen_instruction(uint64_t *timings, uint64_t *deps, uint8_t opcode, uint32_t 
     else
         codegen_block_cycles += instr_cycles;
 
+    mmx_latency_clock(instr_cycles + decode, mmx);
+
     decode_delay = (-instr_cycles) + 1;
 
     if (deps[opcode] & FPU_POP) {
@@ -1155,6 +1275,7 @@ codegen_instruction(uint64_t *timings, uint64_t *deps, uint8_t opcode, uint32_t 
     }
     if ((timings[opcode] & PAIR_FPU) && !(deps[opcode] & FPU_FXCH)) {
         fpu_latency = FPU_F_LATENCY(timings[opcode]);
+        x87_clocks  = FPU_I_OVERLAP(timings[opcode]);
     }
 
     if (deps[opcode] & FPU_PUSH) {
@@ -1197,6 +1318,7 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
     uint8_t   byte      = opcode; /*opcode may become the index into a group*/
     uint64_t  addr_deps;
     int       locked;
+    uint64_t  mmx;
 
     switch (last_prefix) {
         case 0x0f:
@@ -1311,6 +1433,8 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
         timings = ((last_prefix & 2) && !mod3) ? opcode_timings_p6_fidiv[pc53] : opcode_timings_p6_fdiv[pc53];
     }
 
+    mmx = get_mmx_regs(last_prefix, byte, deps[opcode], fetchdat);
+
     if (u_pipe_full) {
         uint8_t  regmask = get_srcdep_mask(deps[opcode], fetchdat, bit8, op_32);
         uint32_t written = get_dstdep_mask(deps[opcode], fetchdat, bit8);
@@ -1333,7 +1457,7 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
             if (check_agi(u_pipe_deps, u_pipe_opcode, u_pipe_fetchdat, u_pipe_op_32))
                 agi_stall = 1;
 
-            codegen_instruction(u_pipe_timings, u_pipe_deps, u_pipe_opcode, u_pipe_fetchdat, u_pipe_decode_delay_offset, u_pipe_op_32, agi_stall);
+            codegen_instruction(u_pipe_timings, u_pipe_deps, u_pipe_opcode, u_pipe_fetchdat, u_pipe_decode_delay_offset, u_pipe_op_32, agi_stall, 0);
 
             temp                         = fpu_st_latency[fetchdat & 7];
             fpu_st_latency[fetchdat & 7] = fpu_st_latency[0];
@@ -1345,7 +1469,7 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
             return;
         }
 
-        if ((timings[opcode] & PAIR_V) && !locked && !(u_pipe_regmask & regmask) && (decode_delay + decode_delay_offset + u_pipe_decode_delay_offset) <= 0) {
+        if ((timings[opcode] & PAIR_V) && !locked && !(u_pipe_regmask & regmask) && mmx_can_pair(deps[opcode], mmx) && (decode_delay + decode_delay_offset + u_pipe_decode_delay_offset) <= 0) {
             int has_displacement;
 
             if (timings[opcode] & CYCLES_HASIMM)
@@ -1376,7 +1500,7 @@ codegen_timing_pentium_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUS
                 temp_timing = t_pair;
                 if (check_agi(deps, opcode, fetchdat, op_32) || check_agi(u_pipe_deps, u_pipe_opcode, u_pipe_fetchdat, u_pipe_op_32))
                     agi_stall = 1;
-                codegen_instruction(&temp_timing, &temp_deps, 0, 0, 0, 0, agi_stall);
+                codegen_instruction(&temp_timing, &temp_deps, 0, 0, 0, 0, agi_stall, u_pipe_mmx | mmx);
                 u_pipe_full         = 0;
                 decode_delay_offset = 0;
 
@@ -1389,7 +1513,7 @@ nopair:
         /*Run previous now*/
         if (check_agi(u_pipe_deps, u_pipe_opcode, u_pipe_fetchdat, u_pipe_op_32))
             agi_stall = 1;
-        codegen_instruction(u_pipe_timings, u_pipe_deps, u_pipe_opcode, u_pipe_fetchdat, u_pipe_decode_delay_offset, u_pipe_op_32, agi_stall);
+        codegen_instruction(u_pipe_timings, u_pipe_deps, u_pipe_opcode, u_pipe_fetchdat, u_pipe_decode_delay_offset, u_pipe_op_32, agi_stall, u_pipe_mmx);
         u_pipe_full      = 0;
         regmask_modified = u_pipe_regmask;
         agi_stall        = 0; /*Paid by the previous instruction*/
@@ -1413,6 +1537,7 @@ nopair:
             u_pipe_fetchdat            = fetchdat;
             u_pipe_decode_delay_offset = decode_delay_offset;
             u_pipe_deps                = deps;
+            u_pipe_mmx                 = mmx;
             decode_delay_offset        = 0;
             return;
         }
@@ -1421,7 +1546,7 @@ nopair:
     addr_deps = get_addr_deps(last_prefix, byte, deps[opcode]);
     if (check_agi(&addr_deps, 0, fetchdat, op_32))
         agi_stall = 1;
-    codegen_instruction(timings, deps, opcode, fetchdat, decode_delay_offset, op_32, agi_stall + (locked ? timing_lock : 0));
+    codegen_instruction(timings, deps, opcode, fetchdat, decode_delay_offset, op_32, agi_stall + (locked ? timing_lock : 0), mmx);
     decode_delay_offset = 0;
     regmask_modified    = get_wait_regmask(last_prefix, byte, deps[opcode], fetchdat, op_32);
 }
@@ -1430,23 +1555,33 @@ void
 codegen_timing_pentium_block_end(void)
 {
     if (u_pipe_full) {
+        int agi_stall = !!check_agi(u_pipe_deps, u_pipe_opcode, u_pipe_fetchdat, u_pipe_op_32);
+
         /*Run previous now*/
-        if (check_agi(u_pipe_deps, u_pipe_opcode, u_pipe_fetchdat, u_pipe_op_32))
-            codegen_block_cycles++;
-        codegen_block_cycles += COUNT(u_pipe_timings[u_pipe_opcode], u_pipe_deps[u_pipe_opcode], u_pipe_op_32) + decode_delay + decode_delay_offset;
+        if ((u_pipe_timings[u_pipe_opcode] & PAIR_MASK) == PAIR_FX) {
+            /*An x87 instruction waits for no result here, and the next block not for
+              its own. Integer instructions run beside the x87 on the chip, but not in
+              this model: the wait would be added to them*/
+            const int clocks = COUNT(u_pipe_timings[u_pipe_opcode], u_pipe_deps[u_pipe_opcode], u_pipe_op_32) + agi_stall;
+
+            codegen_block_cycles += clocks;
+            mmx_latency_clock(clocks, 0);
+        } else
+            codegen_instruction(u_pipe_timings, u_pipe_deps, u_pipe_opcode, u_pipe_fetchdat, u_pipe_decode_delay_offset, u_pipe_op_32, agi_stall, u_pipe_mmx);
         u_pipe_full      = 0;
         regmask_modified = u_pipe_regmask; /*The next block may wait for it*/
     }
 }
 
-/*Block start leaves the register mask and the x87 latencies as the block
-  before left them*/
+/*Block start leaves the register mask and the x87 and MMX latencies as the
+  block before left them*/
 static void
 codegen_timing_pentium_save(codegen_timing_state_t *state)
 {
     state->regmask_modified = regmask_modified;
     state->fpu_latency      = fpu_latency;
     memcpy(state->fpu_st_latency, fpu_st_latency, sizeof(fpu_st_latency));
+    memcpy(state->mmx_latency, mmx_latency, sizeof(mmx_latency));
 }
 
 static void
@@ -1456,10 +1591,12 @@ codegen_timing_pentium_load(const codegen_timing_state_t *state)
         regmask_modified = state->regmask_modified;
         fpu_latency      = state->fpu_latency;
         memcpy(fpu_st_latency, state->fpu_st_latency, sizeof(fpu_st_latency));
+        memcpy(mmx_latency, state->mmx_latency, sizeof(mmx_latency));
     } else {
         regmask_modified = 0;
         fpu_latency      = 0;
         memset(fpu_st_latency, 0, sizeof(fpu_st_latency));
+        memset(mmx_latency, 0, sizeof(mmx_latency));
     }
 }
 

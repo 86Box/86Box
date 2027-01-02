@@ -266,6 +266,18 @@ typedef struct {
     int         clocks;
 } priced_t;
 
+/* An instruction with LOCK, 0F or both in front of its opcode, or with none */
+static void
+pentium_feed(uint32_t addr)
+{
+    const codegen_timing_t *timing = &codegen_timing_pentium;
+
+    timing->start();
+    for (; image[addr] == 0xf0 || image[addr] == 0x0f; addr++)
+        timing->prefix(image[addr], read32(addr + 1));
+    timing->opcode(image[addr], read32(addr + 1), OP_32, addr + 1);
+}
+
 /* The cycles of one or two instructions on the Pentium. They stand between
    two CDQ, which pair with nothing and hide the clock of a 0F prefix. */
 static int
@@ -288,16 +300,9 @@ pentium_clocks(const insn_t *ins)
     timing->block_start();
     addr = BLOCK_BASE;
     for (int i = 0; i < 4; i++) {
-        int prefix = 0;
-
         if (!all[i]->len)
             continue;
-        timing->start();
-        while (image[addr + prefix] == 0xf0 || image[addr + prefix] == 0x0f) {
-            timing->prefix(image[addr + prefix], read32(addr + prefix + 1));
-            prefix++;
-        }
-        timing->opcode(image[addr + prefix], read32(addr + prefix + 1), OP_32, addr + prefix + 1);
+        pentium_feed(addr);
         addr += all[i]->len;
     }
     timing->block_end();
@@ -1045,6 +1050,42 @@ check_wait_across_blocks(void)
     printf("Pentium, a wait across blocks: %i cases\n", (int) (sizeof(rows) / sizeof(rows[0])));
 }
 
+/* The last instruction of a block can be held back to pair. It must not take
+   anything off what the one before it costs. */
+static void
+check_pentium_block_end(void)
+{
+    static const priced_t rows[] = {
+        { "LOCK ADD [ESI],EBX ; MOV EDX,ECX", { { 3, { 0xf0, 0x01, 0x1e } }, { 2, { 0x8b, 0xd1 } } }, 1 + 19 + 1 },
+        { "XCHG [ESI],EBX ; MOV EDX,ECX",     { { 2, { 0x87, 0x1e } }, { 2, { 0x8b, 0xd1 } } },       19 + 1     },
+        { "MUL ECX ; MOV EBX,EDI",            { { 2, { 0xf7, 0xe1 } }, { 2, { 0x8b, 0xdf } } },       9 + 1      },
+        { "NOT [ESI] ; MOV EBX,EDI",          { { 2, { 0xf7, 0x16 } }, { 2, { 0x8b, 0xdf } } },       3 + 1      }
+    };
+    const codegen_timing_t *timing = &codegen_timing_pentium;
+
+    harness_cpu.cpu_type = CPU_PENTIUM;
+    for (int i = 0; i < (int) (sizeof(rows) / sizeof(rows[0])); i++) {
+        const insn_t *ins = rows[i].ins;
+
+        memset(image, 0x90, sizeof(image));
+        memcpy(&image[BLOCK_BASE], ins[0].bytes, ins[0].len);
+        memcpy(&image[BLOCK_BASE + ins[0].len], ins[1].bytes, ins[1].len);
+
+        codegen_block_cycles = 0;
+        timing->load(NULL);
+        timing->block_start();
+        pentium_feed(BLOCK_BASE);
+        pentium_feed(BLOCK_BASE + ins[0].len);
+        timing->block_end();
+
+        if (codegen_block_cycles != rows[i].clocks)
+            fail("FAIL pentium: a block of %s = %i cycles, expected %i\n",
+                 rows[i].text, codegen_block_cycles, rows[i].clocks);
+    }
+
+    printf("Pentium, the end of a block: %i cases\n", (int) (sizeof(rows) / sizeof(rows[0])));
+}
+
 int
 main(void)
 {
@@ -1063,6 +1104,7 @@ main(void)
     check_sib();
     check_wait_once();
     check_wait_across_blocks();
+    check_pentium_block_end();
 
     if (failures) {
         printf("%i failure(s)\n", failures);
