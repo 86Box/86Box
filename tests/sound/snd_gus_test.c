@@ -4092,6 +4092,58 @@ dma_upload(void)
     port_out(0x200, 0x08);
 }
 
+/* The end of an upload, as a real UltraSound PnP shows it on DMA 7: the
+   sampling control register (49h) neither shows nor takes it, 41h does
+   (64h, then 24h). A second start that the DMA controller does not serve
+   (its channel has reached its count) brings no second end, and its enable
+   bit stays (41h reads 25h). gf1.v has the same acknowledge for the GF1: a
+   read of 41h and nothing else. */
+static void
+dma_upload_end(void)
+{
+    static const uint8_t data[8] = { 0x35, 0x32, 0x3b, 0x20, 0x29, 0x16, 0x1f, 0x04 };
+
+    card_reset();
+    for (int iw = 0; iw < 2; iw++) {
+        /* what the InterWave's read-only width bit adds on DMA 7 */
+        const uint8_t wide = iw ? 0x04 : 0x00;
+
+        port_out(0x200, 0x0b);
+        port_out(0x20b, iw ? 0x45 : 0x41);
+        if (iw)
+            card_is_interwave();
+        test_dma_data = data;
+        test_dma_len  = sizeof(data);
+        test_dma_pos  = 0;
+        test_dma_wide = iw;
+        reg16(0x42, 0x0100);
+        reg8(0x41, 0x21);
+        run_frames(8);
+        CHECK(port_in(0x206) & 0x80);
+        if (iw)
+            CHECK(global8(0x49) == 0x00);
+        else
+            (void) global8(0x49);
+        CHECK(port_in(0x206) & 0x80);
+        CHECK(global8(0x41) == (0x60 | wide));
+        CHECK(!(port_in(0x206) & 0x80));
+        CHECK(global8(0x41) == (0x20 | wide));
+
+        /* the second start: the controller has nothing more to hand over */
+        reg8(0x41, 0x21);
+        run_frames(8);
+        CHECK(!(port_in(0x206) & 0x80));
+        CHECK(!(global8(0x49) & 0x40));
+        CHECK(global8(0x41) == (0x21 | wide));
+        reg8(0x41, 0x00);
+    }
+    gus->type = GUS_CLASSIC;
+
+    port_out(0x200, 0x0b);
+    port_out(0x20b, 0x00);
+    port_out(0x200, 0x08);
+}
+
 /* The MIDI port: what a real UltraSound (board 3.7) answers at its status
    port (3x0), its data port (3x1) and in the IRQ status (2x6, bit 0 transmit,
    bit 1 receive), with the card looping its MIDI output to its input (mix
@@ -4315,6 +4367,7 @@ main(void)
     midi_port();
     dma_upload();
     timers();
+    dma_upload_end();
     voice_irqs();
     data_ports();
     interwave_voices();

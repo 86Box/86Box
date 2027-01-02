@@ -1615,12 +1615,13 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                             gus->dmactrl = val & ~0x40;
                             /* at the terminal count the enable bit falls,
                                as after an upload: 41h reads 66h and then
-                               26h on a real UltraSound PnP */
+                               26h on a real UltraSound PnP. Only a
+                               terminal count is an end (see the upload). */
                             if (gus->dmaover) {
                                 gus->dmaover = 0;
                                 gus->dmactrl &= 0xfe;
+                                gus->irqnext = 1;
                             }
-                            gus->irqnext = 1;
                         } else {
                             c = 0;
                             while (c < 65536) {
@@ -1672,11 +1673,20 @@ gus_write(uint16_t addr, uint8_t val, void *priv)
                                 }
                             }
                             gus->dmactrl = val & ~0x40;
+                            /* Only a terminal count is an end. A start
+                               that the DMA controller does not serve (its
+                               channel has reached its count and is
+                               masked) moves nothing and raises nothing,
+                               and the enable bit stays: on a real
+                               UltraSound PnP 41h = 21h written again after
+                               an upload's end leaves 2x6 at 00h and reads
+                               back 25h. Thunder Zone's IRQ handler does
+                               that after every upload. */
                             if (gus->dmaover) {
                                 gus->dmaover = 0;
                                 gus->dmactrl &= 0xfe;
+                                gus->irqnext = 1;
                             }
-                            gus->irqnext = 1;
                         }
                     } else
                         gus->dmactrl = val & ~0x40;
@@ -2544,8 +2554,15 @@ gus_read(uint16_t addr, void *priv)
                     gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, gus->tctrl);
                     return gus->tctrl;
                 case 0x49: /*ADC Sampling control*/
-                    val = gus->adc_ctrl | (((gus->irqstatus & 0x80) || gus->adc_irq) ? 0x40 : 0);
-                    gus->irqstatus &= ~0x80;
+                    /* Bit 6 is the end of a sampling transfer, and the
+                       read takes that one. The end of an upload is
+                       41h's: a real UltraSound PnP reads 00h here with
+                       an upload's end standing, 2x6 stays 80h, and 41h
+                       then reads its bit 6 (gf1.v: only a read of 41h
+                       acknowledges it). */
+                    val = gus->adc_ctrl | (gus->adc_irq ? 0x40 : 0);
+                    if (gus->adc_irq)
+                        gus->irqstatus &= ~0x80;
                     gus->adc_irq = 0;
                     gus_log(gus->log, "GUS read: port = %04X, val = %02X\n", addr, val);
                     return val;
