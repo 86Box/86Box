@@ -22,6 +22,9 @@
 typedef struct vga_t {
     uint8_t  port_102;
     uint16_t ctl;
+    uint8_t  crtc_index; /* bit 7 of the CRTC index, which the IBM VGA keeps */
+    uint8_t  irq_state;   /* of the level sensitive line on Micro Channel */
+    uint8_t  irq_latched; /* the event came since the interrupt was last cleared */
 
     svga_t   svga;
 

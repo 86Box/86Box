@@ -79,11 +79,13 @@ offsets before multiplying by four.
 | Condition | Plane offset |
 | --- | --- |
 | SR04.1 and GC06.1 both set | `(a & 0xfffe) \| ((a >> 16) & 1)` |
-| Otherwise, odd/even | `a & 0xfffe` |
-| Otherwise, sequential | `a & 0xffff` |
+| Otherwise | `a & 0xffff` |
 
 Odd/even still uses the original A0 to select a read plane or gate the
-write mask. Only the offset within a plane substitutes A16 for A0.
+write mask. Only the offset within a plane substitutes A16 for A0. The
+words above do not show whether odd/even itself drops A0 from the offset;
+the later measurements [below](#odd-even-offsets-and-latches) say that it
+does not.
 Sequential addressing has no A0 plane selection, so the substitution
 also explains the duplicate bytes in cases 11 and 15. This is a model
 consistent with the samples. The physical VRAM wiring was not probed.
@@ -92,9 +94,8 @@ consistent with the samples. The physical VRAM wiring was not probed.
 planar writes, reads and the memory viewer. Reads load the latches from
 the same decoded group in this window. Doing the substitution in
 `svga_decode_addr()` would lose A0 before plane selection. Changing the
-global decode mask would also affect unrelated mappings. Chain-4,
-linear accesses, other aperture selections and clone page selection
-retain their existing paths.
+global decode mask would also affect unrelated mappings. Linear accesses
+and clone page selection retain their existing paths.
 
 ## 256-color shift with AC10.6 clear
 
@@ -133,6 +134,137 @@ with isolated transitions and a dot-resolving acquisition path could
 discriminate those cases. The pixel test pins the chosen model,
 including carry across a fetch boundary.
 
+## Registers, timing and addressing
+
+A second probe of the same Model 30 286 (BIOS of 08/25/88) recorded
+register bits, status timing, DAC sequences and memory layouts on its
+boot diskette, each record with a CRC. Two runs agree apart from sampled
+values. A third probe, run once, sampled Input Status 1 over whole frames
+to follow the picture: its bits 5-4 are two bits of the color displayed,
+and bit 0 shows where the lines are. `Svga.IbmVga` repeats the accesses
+through the card's ports and compares them with the records. Numbers are
+hexadecimal unless they count lines, characters, dots or frames.
+
+### Status and interrupt
+
+* Input Status 1 bit 3 is set for the 2 lines CR11 asks for in all BIOS
+  modes. It rises at the end of the display time of the line CR10
+  selects: 11.02 lines after the display ends in mode 12, 13.03 in modes
+  03 and 13, and 38.02 in mode 10.
+* CR01 values 4F, 4E, 4D and 4C display 80, 79, 78 and 77 characters.
+* Input Status 0 bit 7 is set at the vertical retrace event while CR11
+  bit 4 is set, reads 1 only while CR11 bit 5 is clear, and is cleared
+  with CR11 bit 4. IRQ 9 is requested if bit 5 is clear as the event
+  comes. Clearing bit 5 afterwards made no request in the interrupt
+  controller, and clearing bit 4 did not withdraw one. While bit 7 stayed
+  set the next frames made no request either.
+* The event is 513.4 lines after the retrace flag rises in mode 12, which
+  puts it in the last line displayed. The time the probe needed to start
+  sampling is only known to about half a line. It follows CR12, not CR15.
+* Input Status 1 bit 0 is clear in exactly the lines that are displayed.
+  The flag rises 34.2 lines before the first of them in mode 12.
+
+### Start address and panning
+
+A start address written half a line before the retrace flag rose was used
+for the next frame, and one written as it rose only for the one after.
+Panning written 1.5 lines after that still counted, and 2.5 lines after it
+did not: it is taken as the flag falls.
+
+### Row scan, split and doubled lines
+
+* A preset row scan above the maximum scan line counts on to 1F and then
+  from 0, through the 32 lines of the font. This already matched.
+* The line after the one in CR18 and CR07.4 is the first with address 0.
+  Lines doubled by CR09.7 start anew there, except that with a compare
+  value of 0 the first row was displayed only once. Rows of two scan
+  lines start anew with every value.
+
+### Text
+
+* The underline is in scan line CR14 for attributes with
+  `(attr & 77) == 01`, in mode 3 as well as in mode 7. The samples fit a
+  gap at the ninth dot of blanks: about 10 of 78 showed the background.
+* The cursor is on for 8 frames and off for 8, characters for 16. In the
+  first 8 frames of each of the two halves of the characters' period it is
+  off. It also blinks on a character that blinks.
+* No cursor is displayed if its start is greater than its end or than the
+  maximum scan line. An end greater than that is the last line. The skew
+  moves the cursor and does nothing else.
+
+### Palette in mode 13
+
+Both nibbles of a pixel go through AR00-0F, of which bits 3-0 are used.
+With AR01=06 and AR02=09 a pixel of 12 had DAC entry 69. AR12 masks the
+nibbles before that. AR14 has no effect, with AR10.7 clear or set. With
+AR10.3 set, bit 3 of both nibbles is treated as in the planar modes: set
+if it was clear, and blinking if it was set. This already matched.
+
+### Odd/even offsets and latches
+
+In the 64 KiB and 32 KiB windows the offset in the planes is:
+
+| Condition | Plane offset |
+| --- | --- |
+| GC06.1 clear | `a` |
+| GC06.1 set, SR04.1 set | `(a & ~1) \| !misc.5` |
+| GC06.1 set, SR04.1 clear | `a & ~1` |
+
+This does not depend on odd/even mode, which only makes A0 select the
+plane. The latches are loaded from the same offset. In the 128 KiB window
+GC06.1 has A16 replace A0, but only with SR04.1 set; with it clear A0 is
+kept. Writes and reads with all sixteen combinations of SR04.1, odd/even
+mode, GC06.1 and the page select agree in all four windows.
+
+### Chain-4 and doubleword mode
+
+The plane is A1:A0 and the offset `(a & 0xfffc) | ((a >> 14) & 3)`. A16
+is not decoded in the 128 KiB window, and SR04.1 and GC06.1 change
+nothing. As mode 13 displays correctly, the CRTC's doubleword mode has to
+put MA13:MA12 in the low address bits. That is inferred, not measured.
+
+### DAC
+
+The color read is held in a register. It is loaded by a write of 3C7 and
+after every third read of 3C9, and the index then advances. A write of
+3C8 changes neither the register nor the component to be read next.
+
+### Register access
+
+* Bits that exist: SR00-04 `03 3F 0F 3F 0E`; GC00-08
+  `0F 0F 0F 1F F3 FB 0F 0F FF`; CR08 `7F`, CR0A `3F`, CR0B `7F`,
+  CR14 `7F`, CR17 without bit 4; AR00-0F `3F`, AR10-14
+  `EF FF 3F 0F 0F`; Miscellaneous Output without bit 4; Feature Control
+  `3B`. Other bits read 0. SR05-07 and GC09-0F read 0F.
+* The index registers hold `07`, `0F`, and `BF` for the CRTC. AR18-1F are
+  AR10-17 again.
+* Writes of 3C1 do nothing. With bit 5 of the attribute index set, AR00-0F
+  read 3F and ignore writes.
+* CR22 is a latch, of the plane a read at address 3D5 would use. CR24 has
+  the flip-flop in bit 7, 1 in bit 4 and the low index bits in bits 3-0.
+  CR19-27 give other values that are not understood, some of them
+  changing.
+* 3C3 bit 0 clear makes all registers and the memory read FF, and 3C3
+  itself 0.
+
+### Known differences
+
+* Input Status 0 bit 4 follows the color on the screen on the PS/2, in
+  86Box DAC entry 0.
+* Input Status 1 bits 5-4 are the selected bits of the color on the
+  screen on the PS/2. 86Box only approximates them.
+* 86Box uses a constant time for accesses to video memory. On the PS/2 a
+  byte written by `rep stosb` took 1.05 us outside of the display time of a
+  line, and 2.45 us within it with a character clock of 8 or 9 dots of
+  640 or 720. That was so for each of 80, 60 and 40 characters in a line,
+  in text, planar and 256-color modes. It was 1.25 us with the dot clock
+  halved (modes 1, 4 and D), and 1.05 us throughout with SR01.5 set.
+  Reads took 1.21 us and 2.4 us. Words took twice as long as bytes.
+* CR19-27 are read only on the PS/2, and CR1A and CR1B follow the address
+  counters. 86Box stores CR19-1F.
+* Panning values of 8 to F gave a mixture of shifts in mode 12 on the PS/2,
+  and 86Box ignores bit 3.
+
 ## Scope and controls
 
 The opt-in lives in the standalone IBM VGA and integrated PS/1 VGA
@@ -165,8 +297,8 @@ GB1024, so it does not enable the IBM behavior itself.
 Build with `BUILD_TESTING=ON` and run the focused regression tests.
 
 ```sh
-cmake --build build --target svga_core_tests gb1024_tests
-ctest --test-dir build -R '^(Svga[.]Core[.](IBM|Memory|Render)|GB1024([.]PlainVGA)?)$' --output-on-failure
+cmake --build build --target ibm_vga_tests svga_core_tests gb1024_tests
+ctest --test-dir build -R '^(Svga[.]IbmVga|Svga[.]Core[.](IBM|Memory|Render)|GB1024([.]PlainVGA)?)$' --output-on-failure
 ```
 
 `Svga.Core.IBM` encodes the measured table independently of the frozen
