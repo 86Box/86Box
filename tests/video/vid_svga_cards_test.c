@@ -795,6 +795,37 @@ test_start_address(void)
     set_mode(&mode_12);
 }
 
+/* The rows of the picture in the lines around a split, with lines doubled by CRTC
+   9 bit 7. Row 0 is in two lines again, whether the split is at an even line or not. */
+static void
+test_split(void)
+{
+    int bad = 0;
+
+    if (!(svga->vga_rules & VGA_RULE_SPLIT))
+        return;
+    set_mode(&mode_12);
+    out_indexed(0x3ce, 1, 0x0f);
+    for (int addr = 0; addr < (240 * 80); addr++) {
+        out_indexed(0x3ce, 0, ((addr / 80) % 15) + 1);
+        write_byte(0xa0000 + addr, 0x00);
+    }
+    out_indexed(0x3d4, 0x07, 0x2e);
+    out_indexed(0x3d4, 0x09, 0x80);
+    for (int split = 100; split < 106; split++) {
+        out_indexed(0x3d4, 0x18, split);
+        run_frame();
+        draw_frame();
+        for (int y = 0; y < 140; y++) {
+            const int row = (y <= split) ? (y / 2) : ((y - split - 1) / 2);
+
+            bad += pixel(0, y) != svga->pallook[(row % 15) + 1];
+        }
+    }
+    check(!bad, "split, doubled scan lines");
+    set_mode(&mode_12);
+}
+
 int
 main(void)
 {
@@ -839,6 +870,7 @@ main(void)
         test_dac();
         test_blink();
         test_start_address();
+        test_split();
     }
 
     printf("%s\n", failed ? "FAILED" : "All card checks passed.");
