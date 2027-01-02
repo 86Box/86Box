@@ -64,6 +64,18 @@ vga_out(uint16_t addr, uint8_t val, void *priv)
                     vga_enable(priv, addr);
             }
             return;
+        case 0x3c0:
+            /* The palette of the IBM VGA cannot be written while it belongs to the display. */
+            if (svga->ibm_vga && svga->attrff && svga->attr_palette_enable && (svga->attraddr < 0x10)) {
+                svga->attrff = 0;
+                return;
+            }
+            break;
+        case 0x3c1:
+            /* And 3C1h is only for reading (PS/2 Model 30 286). */
+            if (svga->ibm_vga)
+                return;
+            break;
         case 0x3ce:
             /* The IBM VGA only has four bits of the index, so F8h to FBh are not the latches. */
             if (svga->ibm_vga)
@@ -165,6 +177,8 @@ vga_in(uint16_t addr, void *priv)
             break;
         default:
             temp = svga_in(addr, svga);
+            if (svga->ibm_vga && (addr == 0x3c1) && svga->attr_palette_enable && (svga->attraddr < 0x10))
+                temp = 0x3f;
             break;
     }
 

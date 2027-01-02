@@ -722,6 +722,37 @@ test_mode_13(void)
     }
 }
 
+static uint8_t
+in_attr(uint8_t index)
+{
+    inp(0x3da);
+    outp(0x3c0, index);
+    return inp(0x3c1);
+}
+
+/* 3C1h is not written, and the palette is out of reach while the display
+   has it. */
+static void
+test_palette_access(void)
+{
+    uint8_t got[5];
+
+    set_mode(&mode_12);
+    inp(0x3da);
+    outp(0x3c0, 0x01);
+    outp(0x3c1, 0x3e);
+    outp(0x3d4, 0x24);
+    got[0] = inp(0x3d5);
+    got[1] = 0x01;
+    got[2] = in_attr(0x01);
+    inp(0x3da);
+    outp(0x3c0, 0x21);
+    got[3] = inp(0x3c1);
+    outp(0x3c0, 0x3e);
+    got[4] = in_attr(0x01);
+    check_bytes(got, 5, "9101013f01", "3C1h and the palette");
+}
+
 int
 main(void)
 {
@@ -750,6 +781,7 @@ main(void)
     test_display_width();
     test_dac();
     test_undocumented();
+    test_palette_access();
     test_odd_even();
     test_chain4();
     test_mode_13();
