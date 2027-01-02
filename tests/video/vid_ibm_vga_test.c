@@ -22,6 +22,7 @@
 #include <86box/device.h>
 #include <86box/machine.h>
 #include <86box/mem.h>
+#include <86box/pic.h>
 #include <86box/rom.h>
 #include <86box/timer.h>
 #include <86box/pit.h>
@@ -104,6 +105,16 @@ const char *
 machine_get_internal_name(void)
 {
     return "ibmps2_m30_286";
+}
+
+static int irq_requests;
+
+void
+picint_common(uint16_t num, int level, int set, uint8_t *irq_state)
+{
+    if ((num != (1 << 2)) || level || !set || irq_state)
+        abort();
+    irq_requests++;
 }
 
 extern void *ps1vga_init(const device_t *info);
@@ -893,6 +904,50 @@ test_video_enable(void)
     check((got[0] == 0xff) && (got[1] == 0x5a) && (got[2] == 0xff), "3C3h with monochrome addresses");
 }
 
+/* The vertical retrace interrupt, as far as it was seen on the PS/2: bit 7 of
+   3C2h and the requests made after each write of CRTC 11h. */
+static void
+test_interrupt(void)
+{
+    static const struct {
+        uint8_t     crtc11;
+        int         frames;
+        uint8_t     bit7;
+        int         requests;
+        const char *what;
+    } steps[] = {
+        { 0x2e, 2, 0x00, 0, "interrupt held clear and disabled"     },
+        { 0x3e, 0, 0x00, 0, "interrupt armed, disabled"             },
+        { 0x3e, 2, 0x00, 0, "interrupt disabled for two frames"     },
+        { 0x1e, 0, 0x80, 0, "interrupt enabled after the event"     },
+        { 0x0e, 0, 0x00, 0, "interrupt cleared"                     },
+        { 0x1e, 0, 0x00, 0, "interrupt armed again"                 },
+        { 0x1e, 2, 0x80, 1, "interrupt requested at the next event" },
+        { 0x0e, 2, 0x00, 1, "interrupt cleared after the request"   }
+    };
+
+    set_mode(&mode_03);
+    run_frame();
+    check(!(inp(0x3c2) & 0x80) && !irq_requests, "no interrupt in the BIOS modes");
+    for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+        out_indexed(0x3d4, 0x11, steps[i].crtc11);
+        for (int k = 0; k < steps[i].frames; k++)
+            run_frame();
+        check(((inp(0x3c2) & 0x80) == steps[i].bit7) && (irq_requests == steps[i].requests), steps[i].what);
+    }
+
+    /* Once for each time it is cleared, as a handler does. */
+    irq_requests = 0;
+    for (int i = 0; i < 5; i++) {
+        out_indexed(0x3d4, 0x11, 0x0e);
+        out_indexed(0x3d4, 0x11, 0x1e);
+        run_frame();
+    }
+    run_frame();
+    check(irq_requests == 5, "one request for each time it is cleared");
+    out_indexed(0x3d4, 0x11, 0x0e);
+}
+
 int
 main(void)
 {
@@ -924,6 +979,7 @@ main(void)
     test_palette_access();
     test_register_bits();
     test_video_enable();
+    test_interrupt();
     test_odd_even();
     test_chain4();
     test_mode_13();

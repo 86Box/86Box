@@ -22,6 +22,7 @@
 #include <86box/86box.h>
 #include <86box/io.h>
 #include <86box/mem.h>
+#include <86box/pic.h>
 #include <86box/rom.h>
 #include <86box/device.h>
 #include <86box/machine.h>
@@ -65,6 +66,44 @@ vga_ibm_crtc_bits(uint8_t index)
         default:
             return 0xff;
     }
+}
+
+/* The vertical retrace interrupt of the onboard VGAs, IRQ 2 of the bus. It was
+   requested at the end of the display if CRTC 11h enabled it by then. Enabling
+   it later set bit 7 of 3C2h but made no request, and a request stayed in the
+   interrupt controller when the VGA was cleared (PS/2 Model 30 286). On Micro
+   Channel the line is level sensitive, and is released then. */
+static void
+ps1vga_vert_int_update(svga_t *svga)
+{
+    vga_t *vga = (vga_t *) svga->priv;
+
+    if (!svga_vert_int_active(svga) || vga->irq_state)
+        return;
+
+    if (svga->info->flags & DEVICE_MCA)
+        picintlevel(1 << 2, &vga->irq_state);
+    else {
+        picint(1 << 2);
+        vga->irq_state = 1;
+    }
+}
+
+static void
+ps1vga_vert_int_crtc_write(vga_t *vga)
+{
+    svga_t *svga = &vga->svga;
+
+    if (!(svga->crtc[0x11] & 0x10))
+        svga->vert_int = 0;
+
+    if (svga_vert_int_active(svga) || !vga->irq_state)
+        return;
+
+    if (svga->info->flags & DEVICE_MCA)
+        picintclevel(1 << 2, &vga->irq_state);
+    else
+        vga->irq_state = 0;
 }
 
 void
@@ -152,6 +191,12 @@ vga_out(uint16_t addr, uint8_t val, void *priv)
                 val &= vga_ibm_crtc_bits(svga->crtcreg);
             old                       = svga->crtc[svga->crtcreg];
             svga->crtc[svga->crtcreg] = val;
+            if ((svga->crtcreg == 0x11) && (svga->vert_int_update == ps1vga_vert_int_update)) {
+                ps1vga_vert_int_crtc_write(vga);
+                /* The interrupt bits don't affect the timings. */
+                if (!((old ^ val) & ~0x30))
+                    return;
+            }
             if (old != val) {
                 if (svga->crtcreg < 0xe || svga->crtcreg > 0x10) {
                     if ((svga->crtcreg == 0xc) || (svga->crtcreg == 0xd)) {
@@ -197,7 +242,10 @@ vga_ibm_read(const svga_t *svga, uint16_t addr, uint8_t temp)
                 return 0x3f;
             return svga->attrregs[(svga->attraddr >= 0x18) ? (svga->attraddr - 8) : svga->attraddr];
         case 0x3c2:
-            /* The feature connector's inputs are not driven. */
+            /* The interrupt only shows while it is enabled. The feature connector's inputs are not
+               driven. */
+            if (!svga_vert_int_active(svga))
+                temp &= 0x7f;
             return temp | 0x60;
         case 0x3c5:
             return ibm_seq_bits[svga->seqaddr] ? temp : 0x0f;
@@ -411,7 +459,8 @@ ps1vga_init(const device_t *info)
         video_inform_card(&vga->svga.timing, &timing_ps1_svga_isa, VIDEO_FLAG_TYPE_SPECIAL, video_monitor_pending);
 
     vga_init(info, vga, 1);
-    vga->svga.ibm_vga = 1;
+    vga->svga.ibm_vga         = 1;
+    vga->svga.vert_int_update = ps1vga_vert_int_update;
 
     io_sethandler(0x03a0, 0x0040, vga_in, NULL, NULL, vga_out, NULL, NULL, vga);
     if (!(info->flags & DEVICE_MCA))
