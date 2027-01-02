@@ -139,9 +139,11 @@ including carry across a fetch boundary.
 A second probe of the same Model 30 286 (BIOS of 08/25/88) recorded
 register bits, status timing, DAC sequences and memory layouts on its
 boot diskette, each record with a CRC. Two runs agree apart from sampled
-values. `Svga.IbmVga` repeats the accesses through the card's ports and
-compares them with the bytes of the record. Numbers are hexadecimal
-unless they count lines, characters or dots.
+values. A third probe, run once, sampled Input Status 1 over whole frames
+to follow the picture: its bits 5-4 are two bits of the color displayed,
+and bit 0 shows where the lines are. `Svga.IbmVga` repeats the accesses
+through the card's ports and compares them with the records. Numbers are
+hexadecimal unless they count lines, characters, dots or frames.
 
 ### Status and interrupt
 
@@ -154,7 +156,49 @@ unless they count lines, characters or dots.
   bit 4 is set, reads 1 only while CR11 bit 5 is clear, and is cleared
   with CR11 bit 4. IRQ 9 is requested if bit 5 is clear as the event
   comes. Clearing bit 5 afterwards made no request in the interrupt
-  controller, and clearing bit 4 did not withdraw one.
+  controller, and clearing bit 4 did not withdraw one. While bit 7 stayed
+  set the next frames made no request either.
+* The event is 513.4 lines after the retrace flag rises in mode 12, which
+  puts it in the last line displayed. The time the probe needed to start
+  sampling is only known to about half a line. It follows CR12, not CR15.
+* Input Status 1 bit 0 is clear in exactly the lines that are displayed.
+  The flag rises 34.2 lines before the first of them in mode 12.
+
+### Start address and panning
+
+A start address written half a line before the retrace flag rose was used
+for the next frame, and one written as it rose only for the one after.
+Panning written 1.5 lines after that still counted, and 2.5 lines after it
+did not: it is taken as the flag falls.
+
+### Row scan, split and doubled lines
+
+* A preset row scan above the maximum scan line counts on to 1F and then
+  from 0, through the 32 lines of the font. This already matched.
+* The line after the one in CR18 and CR07.4 is the first with address 0.
+  Lines doubled by CR09.7 start anew there, except that with a compare
+  value of 0 the first row was displayed only once. Rows of two scan
+  lines start anew with every value.
+
+### Text
+
+* The underline is in scan line CR14 for attributes with
+  `(attr & 77) == 01`, in mode 3 as well as in mode 7. The samples fit a
+  gap at the ninth dot of blanks: about 10 of 78 showed the background.
+* The cursor is on for 8 frames and off for 8, characters for 16. In the
+  first 8 frames of each of the two halves of the characters' period it is
+  off. It also blinks on a character that blinks.
+* No cursor is displayed if its start is greater than its end or than the
+  maximum scan line. An end greater than that is the last line. The skew
+  moves the cursor and does nothing else.
+
+### Palette in mode 13
+
+Both nibbles of a pixel go through AR00-0F, of which bits 3-0 are used.
+With AR01=06 and AR02=09 a pixel of 12 had DAC entry 69. AR12 masks the
+nibbles before that. AR14 has no effect, with AR10.7 clear or set. With
+AR10.3 set, bit 3 of both nibbles is treated as in the planar modes: set
+if it was clear, and blinking if it was set. This already matched.
 
 ### Odd/even offsets and latches
 
@@ -164,12 +208,13 @@ In the 64 KiB and 32 KiB windows the offset in the planes is:
 | --- | --- |
 | GC06.1 clear | `a` |
 | GC06.1 set, SR04.1 set | `(a & ~1) \| !misc.5` |
-| GC06.1 set, SR04.1 clear (writes only) | `a & ~1` |
+| GC06.1 set, SR04.1 clear | `a & ~1` |
 
 This does not depend on odd/even mode, which only makes A0 select the
-plane. The latches are loaded from the same offset. With SR04.1 clear the
-128 KiB window kept adjacent sequential bytes apart and the 64 KiB window
-did not; that difference is unexplained.
+plane. The latches are loaded from the same offset. In the 128 KiB window
+GC06.1 has A16 replace A0, but only with SR04.1 set; with it clear A0 is
+kept. Writes and reads with all sixteen combinations of SR04.1, odd/even
+mode, GC06.1 and the page select agree in all four windows.
 
 ### Chain-4 and doubleword mode
 
@@ -208,8 +253,17 @@ after every third read of 3C9, and the index then advances. A write of
   86Box DAC entry 0.
 * Input Status 1 bits 5-4 are the selected bits of the color on the
   screen on the PS/2. 86Box only approximates them.
-* A byte written to video memory took 1.9 us while the display was active
-  and 1.05 us otherwise. 86Box uses a constant time.
+* 86Box uses a constant time for accesses to video memory. On the PS/2 a
+  byte written by `rep stosb` took 1.05 us outside of the display time of a
+  line, and 2.45 us within it with a character clock of 8 or 9 dots of
+  640 or 720. That was so for each of 80, 60 and 40 characters in a line,
+  in text, planar and 256-color modes. It was 1.25 us with the dot clock
+  halved (modes 1, 4 and D), and 1.05 us throughout with SR01.5 set.
+  Reads took 1.21 us and 2.4 us. Words took twice as long as bytes.
+* CR19-27 are read only on the PS/2, and CR1A and CR1B follow the address
+  counters. 86Box stores CR19-1F.
+* Panning values of 8 to F gave a mixture of shifts in mode 12 on the PS/2,
+  and 86Box ignores bit 3.
 
 ## Scope and controls
 
