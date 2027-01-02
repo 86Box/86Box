@@ -329,10 +329,33 @@ extern const char     *firewire_msd_get_internal_name(int msd);
 extern int             firewire_msd_get_from_internal_name(const char *s);
 extern void            firewire_msd_hard_reset(void);
 
+/* FireWire Windows Kernel Debugger (1394 KD -> WinDbg pipe) registry. */
+typedef struct fw_kd_t fw_kd_t;
+
+typedef struct fw_kd_transport_ops_t {
+    int    (*poll_connect)(void *ctx); /* returns 1 if connected, 0 if not */
+    size_t (*read)(void *ctx, uint8_t *buf, size_t len);
+    size_t (*write)(void *ctx, const uint8_t *buf, size_t len);
+    void   (*disconnect)(void *ctx);
+    void   (*close)(void *ctx);
+} fw_kd_transport_ops_t;
+
+extern int             firewire_kd_type;
+extern int             firewire_kd_get_ndev(void);
+extern const device_t *firewire_kd_get_device(int kd);
+extern const char     *firewire_kd_get_internal_name(int kd);
+extern int             firewire_kd_get_from_internal_name(const char *s);
+extern void            firewire_kd_hard_reset(void);
+
 extern const device_t  fw_ti_tsb12lv22_onboard_device;
 extern const device_t  fw_ti_tsb12lv26_device;
 extern const device_t  fw_via_vt6306_device;
 extern const device_t  firewire_sbp2_device;
+extern const device_t  firewire_kd_device;
+
+/* Helpers for unit testing and synchronous stepping. */
+extern void            fw_kd_set_transport(fw_kd_t *kd, const fw_kd_transport_ops_t *ops, void *ctx);
+extern void            fw_kd_poll_now(fw_kd_t *kd);
 
 #ifdef __cplusplus
 }

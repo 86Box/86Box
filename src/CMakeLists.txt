@@ -62,6 +62,7 @@ add_executable(86Box
     firewire.c
     firewire_card.c
     firewire_sbp2.c
+    firewire_kd.c
     device.c
     upi42.c
     nvr.c

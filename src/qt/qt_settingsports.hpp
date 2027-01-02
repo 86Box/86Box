@@ -59,6 +59,8 @@ private slots:
     void on_pushButtonFireWireMsdHardDisks_clicked();
     void on_pushButtonFireWireMsdCdrom_clicked();
     void on_pushButtonFireWireMsdRemovable_clicked();
+    void on_comboBoxFireWireKd_currentIndexChanged(int index);
+    void on_pushButtonConfigureFireWireKd_clicked();
 
     void on_comboBoxLpt1_currentIndexChanged(int index);
     void on_pushButtonConfigureLpt1_clicked();
@@ -101,8 +103,10 @@ private:
     void updateUsbHubList();
     void updateUsbMsdList();
     void updateFireWireMsdList();
+    void updateFireWireKdList();
 
     int                serial_board_cfg_changed  = 0;
+    int                firewire_kd_cfg_changed   = 0;
     int                lpt_device_cfg_changed[4] = { 0, 0, 0, 0 };
     int                com_device_cfg_changed[SERIAL_MAX_UI] = { 0 };
 

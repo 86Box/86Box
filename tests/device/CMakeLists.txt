@@ -268,6 +268,7 @@ if(BUILD_TESTING)
         ../../src/firewire.c
         ../../src/firewire_card.c
         ../../src/firewire_sbp2.c
+        ../../src/firewire_kd.c
     )
 
     target_include_directories(firewire_tests PRIVATE

@@ -261,6 +261,8 @@ SettingsPorts::changed()
     has_changed |= (usb_msd_type != ui->comboBoxUsbMsd->currentData().toInt());
     has_changed |= (firewire_card_type != ui->comboBoxFireWireCard->currentData().toInt());
     has_changed |= (firewire_msd_type != ui->comboBoxFireWireMsd->currentData().toInt());
+    has_changed |= firewire_kd_cfg_changed;
+    has_changed |= (firewire_kd_type != ui->comboBoxFireWireKd->currentData().toInt());
 
     for (int i = 0; i < PARALLEL_MAX; i++) {
         auto *checkBox = findChild<QCheckBox *>(QString("checkBoxParallel%1").arg(i + 1));
@@ -335,6 +337,7 @@ SettingsPorts::save(int soft)
     usb_msd_type              = ui->comboBoxUsbMsd->currentData().toInt();
     firewire_card_type        = ui->comboBoxFireWireCard->currentData().toInt();
     firewire_msd_type         = ui->comboBoxFireWireMsd->currentData().toInt();
+    firewire_kd_type          = ui->comboBoxFireWireKd->currentData().toInt();
     for (int i = 0; i < USB_HUB_MAX; i++)
         usb_hub_type[i] = findChild<QComboBox *>(QString("comboBoxUsbHub%1").arg(i + 1))->currentData().toInt();
 }
@@ -733,6 +736,7 @@ SettingsPorts::on_comboBoxFireWireCard_currentIndexChanged(int index)
 
     firewire_card_pending = ui->comboBoxFireWireCard->currentData().toInt();
     updateFireWireMsdList();
+    updateFireWireKdList();
 }
 
 void
@@ -765,6 +769,52 @@ void
 SettingsPorts::on_pushButtonFireWireMsdRemovable_clicked()
 {
     emit drivePageRequested(DrivePage::Removable);
+}
+
+void
+SettingsPorts::updateFireWireKdList()
+{
+    auto *fwKdModel   = ui->comboBoxFireWireKd->model();
+    auto  removeRows  = fwKdModel->rowCount();
+    int   curFwKd     = (removeRows > 0) ? ui->comboBoxFireWireKd->currentData().toInt() : firewire_kd_type;
+    int   selectedRow = 0;
+    bool  hasBus      = firewire_has_bus(machineId) != 0;
+
+    Models::Batch fwKdRows(fwKdModel);
+    for (const auto &kd : Models::Devices(firewire_kd_get_device, firewire_kd_get_internal_name, nullptr, 0)) {
+        if (kd.id > 0 && !hasBus)
+            continue;
+
+        int row = fwKdRows.add(kd.name, kd.id);
+        if (kd.id == curFwKd)
+            selectedRow = row - removeRows;
+    }
+    fwKdRows.commit();
+    fwKdModel->removeRows(0, removeRows);
+    ui->comboBoxFireWireKd->setEnabled(fwKdModel->rowCount() > 1);
+    ui->comboBoxFireWireKd->setCurrentIndex(-1);
+    ui->comboBoxFireWireKd->setCurrentIndex(selectedRow);
+}
+
+void
+SettingsPorts::on_comboBoxFireWireKd_currentIndexChanged(int index)
+{
+    if (index < 0)
+        return;
+
+    const int kd = ui->comboBoxFireWireKd->currentData().toInt();
+    ui->pushButtonConfigureFireWireKd->setEnabled((kd > 0) && device_has_config(firewire_kd_get_device(kd)));
+}
+
+void
+SettingsPorts::on_pushButtonConfigureFireWireKd_clicked()
+{
+    const int kd = ui->comboBoxFireWireKd->currentData().toInt();
+    if (kd <= 0 || kd >= firewire_kd_get_ndev())
+        return;
+
+    if (DeviceConfig::ConfigureDevice(firewire_kd_get_device(kd)))
+        firewire_kd_cfg_changed = 1;
 }
 
 void

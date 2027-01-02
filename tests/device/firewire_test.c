@@ -24,7 +24,12 @@
 #include <86box/scsi_device.h>
 #include <86box/timer.h>
 #include <86box/firewire.h>
+#include <86box/plat.h>
 #include <86box/plat_unused.h>
+#ifdef _WIN32
+#    define WIN32_LEAN_AND_MEAN
+#    include <windows.h>
+#endif
 
 /* Simulated 2 MB guest RAM. */
 #define TEST_RAM_SIZE (2 * 1024 * 1024)
@@ -113,6 +118,38 @@ void *
 device_add(const device_t *dev)
 {
     return (dev->init != NULL) ? dev->init(dev) : NULL;
+}
+
+static const char *test_cfg_path      = "";
+static int         test_cfg_mode      = 1;
+static int         test_cfg_channel   = 0;
+static int         test_cfg_reconnect = 1;
+static uint32_t    test_ticks         = 1000;
+
+const char *
+device_get_config_string(const char *s)
+{
+    if (!strcmp(s, "path"))
+        return test_cfg_path;
+    return "";
+}
+
+int
+device_get_config_int(const char *s)
+{
+    if (!strcmp(s, "mode"))
+        return test_cfg_mode;
+    if (!strcmp(s, "channel"))
+        return test_cfg_channel;
+    if (!strcmp(s, "reconnect"))
+        return test_cfg_reconnect;
+    return 0;
+}
+
+uint32_t
+plat_get_ticks(void)
+{
+    return test_ticks;
 }
 
 /* Simulated SCSI target for SBP-2 tests. */
@@ -904,6 +941,490 @@ test_ar_exact_fill_recycle(void)
     printf("PASS: test_ar_exact_fill_recycle\n");
 }
 
+/* --- KD1394 protocol & Win32 named pipe tests --- */
+
+typedef struct kd_ring_t {
+    uint8_t  data[16384];
+    uint32_t head;
+    uint32_t tail;
+} kd_ring_t;
+
+static void
+kd_ring_reset(kd_ring_t *r)
+{
+    r->head = 0;
+    r->tail = 0;
+}
+
+static uint32_t
+kd_ring_avail(const kd_ring_t *r)
+{
+    return r->head - r->tail;
+}
+
+static size_t
+kd_ring_push(kd_ring_t *r, const uint8_t *buf, size_t len)
+{
+    for (size_t i = 0; i < len; i++)
+        r->data[r->head++ % sizeof(r->data)] = buf[i];
+    return len;
+}
+
+static size_t
+kd_ring_pop(kd_ring_t *r, uint8_t *buf, size_t len)
+{
+    size_t avail = kd_ring_avail(r);
+    if (len > avail)
+        len = avail;
+    for (size_t i = 0; i < len; i++)
+        buf[i] = r->data[r->tail++ % sizeof(r->data)];
+    return len;
+}
+
+typedef struct kd_mock_transport_t {
+    int       connected;
+    kd_ring_t to_dev;   /* WinDbg -> firewire_kd */
+    kd_ring_t from_dev; /* firewire_kd -> WinDbg */
+} kd_mock_transport_t;
+
+static int
+mock_poll_connect(void *ctx)
+{
+    return ((kd_mock_transport_t *) ctx)->connected;
+}
+
+static size_t
+mock_read(void *ctx, uint8_t *buf, size_t len)
+{
+    kd_mock_transport_t *m = (kd_mock_transport_t *) ctx;
+    if (!m->connected)
+        return 0;
+    return kd_ring_pop(&m->to_dev, buf, len);
+}
+
+static size_t
+mock_write(void *ctx, const uint8_t *buf, size_t len)
+{
+    kd_mock_transport_t *m = (kd_mock_transport_t *) ctx;
+    if (!m->connected)
+        return 0;
+    return kd_ring_push(&m->from_dev, buf, len);
+}
+
+static void
+mock_disconnect(void *ctx)
+{
+    ((kd_mock_transport_t *) ctx)->connected = 0;
+}
+
+static const fw_kd_transport_ops_t mock_kd_ops = {
+    .poll_connect = mock_poll_connect,
+    .read         = mock_read,
+    .write        = mock_write,
+    .disconnect   = mock_disconnect,
+    .close        = NULL
+};
+
+static uint32_t
+test_kd_checksum(const uint8_t *data, uint32_t len)
+{
+    uint32_t s = 0;
+    for (uint32_t i = 0; i < len; i++)
+        s += data[i];
+    return s;
+}
+
+static void
+kd_write_hdr(uint8_t *dst, uint32_t leader, uint16_t type, uint16_t count, uint32_t id, uint32_t csum)
+{
+    memcpy(dst + 0, &leader, 4);
+    memcpy(dst + 4, &type, 2);
+    memcpy(dst + 6, &count, 2);
+    memcpy(dst + 8, &id, 4);
+    memcpy(dst + 12, &csum, 4);
+}
+
+static void
+kd_push_ctrl(kd_mock_transport_t *m, uint16_t type, uint32_t id)
+{
+    uint8_t raw[16];
+    kd_write_hdr(raw, 0x69696969u, type, 0, id, 0);
+    kd_ring_push(&m->to_dev, raw, 16);
+}
+
+static void
+kd_push_data(kd_mock_transport_t *m, uint16_t type, uint32_t id, const uint8_t *payload, uint16_t len, uint32_t csum_xor)
+{
+    uint8_t raw[16];
+    kd_write_hdr(raw, 0x30303030u, type, len, id, test_kd_checksum(payload, len) ^ csum_xor);
+    kd_ring_push(&m->to_dev, raw, 16);
+    if (len > 0) {
+        kd_ring_push(&m->to_dev, payload, len);
+        uint8_t tr = 0xAAu;
+        kd_ring_push(&m->to_dev, &tr, 1);
+    }
+}
+
+static void
+kd_setup_guest_rom_and_cfg(uint32_t rom_addr, uint32_t crom_entry, uint32_t cfg_addr,
+                           uint32_t channel, uint32_t send_addr, uint32_t recv_addr)
+{
+    put_be32(rom_addr + 0x04u, 0x31333934u); /* "1394" */
+    put_be32(rom_addr + 0x14u, (5u << 16));  /* root dir len = 5 */
+    put_be32(rom_addr + 0x28u, crom_entry);  /* quadlet 10 */
+
+    put_u32(cfg_addr + 0x00u, 0xBABABABAu);  /* Tag */
+    put_u32(cfg_addr + 0x04u, 0x00000001u);  /* Major=1, Minor=0 */
+    put_u32(cfg_addr + 0x08u, channel);      /* Id */
+    put_u32(cfg_addr + 0x0Cu, 1u);           /* BusPresent */
+    put_u32(cfg_addr + 0x10u, send_addr);    /* SendPacketAddressLowPart */
+    put_u32(cfg_addr + 0x14u, 0u);           /* SendPacketAddressHighPart */
+    put_u32(cfg_addr + 0x18u, recv_addr);    /* ReceivePacketAddressLowPart */
+    put_u32(cfg_addr + 0x1Cu, 0u);           /* ReceivePacketAddressHighPart */
+}
+
+static void
+kd_guest_post_send(uint32_t send_addr, uint32_t leader, uint16_t type, uint32_t id,
+                   const uint8_t *payload, uint16_t len)
+{
+    uint8_t hdr[16];
+    kd_write_hdr(hdr, leader, type, len, id, (leader == 0x30303030u) ? test_kd_checksum(payload, len) : 0u);
+    memcpy(test_ram + send_addr + 0x04u, hdr, 16);
+    put_u32(send_addr + 0x14u, len);
+    if (len > 0)
+        memcpy(test_ram + send_addr + 0x18u, payload, len);
+    put_u32(send_addr + 0x00u, 0x00000103u); /* STATUS_PENDING */
+}
+
+static void
+test_kd1394_discovery_and_protocol(void)
+{
+    const uint32_t rom_addr  = 0x002000u;
+    const uint32_t cfg_xp    = 0x004000u;
+    const uint32_t send_addr = 0x006000u;
+    const uint32_t recv_addr = 0x008000u;
+    const uint32_t cfg_pfn   = 0x010000u; /* PFN 0x10 -> 0x10000 */
+
+    CHECK(firewire_kd_get_ndev() == 2);
+    CHECK(firewire_kd_get_from_internal_name("firewire_kd") == 1);
+
+    memset(test_ram, 0, sizeof(test_ram));
+    test_ticks         = 1000;
+    test_cfg_path      = "";
+    test_cfg_mode      = 1;
+    test_cfg_channel   = 0;
+    test_cfg_reconnect = 1;
+
+    fw_ohci_t *hc = fw_ohci_create(0x00010010u, 0x00080028u, 0x08002802u, 0x00122609u, 3);
+    CHECK(hc != NULL);
+    fw_ohci_set_bus_master(hc, 1);
+    fw_ohci_writel(FW_REG_HC_CONTROL_SET, FW_HC_LPS | FW_HC_LINK_ENABLE, hc);
+    fw_ohci_writel(FW_REG_ASYNC_REQ_FILT_HI_S, (1u << 31), hc);
+    fw_ohci_writel(FW_REG_PHYS_REQ_FILT_HI_S, (1u << 31), hc);
+    fw_ohci_writel(FW_REG_PHYS_UPPER_BOUND, 0x00000020u, hc);
+
+    /* XP/2003 raw 24-bit Config ROM pointer at quadlet 10. */
+    kd_setup_guest_rom_and_cfg(rom_addr, 0x1E000000u | cfg_xp, cfg_xp, 7, send_addr, recv_addr);
+    fw_ohci_writel(FW_REG_CONFIG_ROM_MAP, rom_addr, hc);
+
+    fw_kd_t *kd = (fw_kd_t *) firewire_kd_device.init(&firewire_kd_device);
+    CHECK(kd != NULL);
+
+    kd_mock_transport_t mock;
+    memset(&mock, 0, sizeof(mock));
+    mock.connected = 1;
+    fw_kd_set_transport(kd, &mock_kd_ops, &mock);
+
+    fw_ohci_process_bus_reset(hc);
+    fw_ohci_writel(FW_REG_INT_EVENT_CLEAR, FW_INT_BUS_RESET, hc);
+
+    /* Verify remote KD node Config ROM is readable from host via AT/AR loopback. */
+    uint8_t rom_quad[4];
+    put_u32(0x1000u, (1u << 28) | (2u << 24) | (3u << 18) | 12u);
+    put_u32(0x1004u, 0u);
+    put_u32(0x1008u, 0u);
+    put_u32(0x100Cu, 0u);
+    put_u32(0x1010u, (0x01u << 10) | (FW_TCODE_READQ << 4));
+    put_u32(0x1014u, (0xFFC0u << 16) | 0xFFFFu);
+    put_u32(0x1018u, 0xF0000404u);
+    put_u32(0x101Cu, 0u);
+    put_u32(0x1200u, (2u << 28) | (1u << 27) | (3u << 18) | 256u);
+    put_u32(0x1204u, 0x1400u);
+    put_u32(0x1208u, 0u);
+    put_u32(0x120Cu, 256u);
+    fw_ohci_writel(FW_REG_AR_RESP_BASE + FW_CTX_COMMAND_PTR, 0x1200u | 1u, hc);
+    fw_ohci_writel(FW_REG_AR_RESP_BASE + FW_CTX_CTRL_SET, FW_CTX_RUN, hc);
+    fw_ohci_writel(FW_REG_AT_REQ_BASE + FW_CTX_COMMAND_PTR, 0x1000u | 2u, hc);
+    fw_ohci_writel(FW_REG_AT_REQ_BASE + FW_CTX_CTRL_SET, FW_CTX_RUN, hc);
+    memcpy(rom_quad, test_ram + 0x140Cu, 4);
+    CHECK(get_be32(0x140Cu) == 0x31333934u);
+    (void) rom_quad;
+
+    /* 1. Guest -> WinDbg data packet + resend + timeout + ACK toggle. */
+    const uint8_t tx1[] = "HelloKD!";
+    const uint8_t tx2[] = "Second!";
+    /* Guest uses a monotonic counter (e.g. 2048 == 0x800); must not trigger SYNC_PACKET_ID. */
+    kd_guest_post_send(send_addr, 0x30303030u, 3, 0x00000800u, tx1, 8);
+    fw_kd_poll_now(kd);
+    CHECK(get_u32(send_addr + 0x00u) == 0x00000000u); /* STATUS_SUCCESS */
+    CHECK(kd_ring_avail(&mock.from_dev) == 16 + 8 + 1);
+
+    uint8_t out[128];
+    kd_ring_pop(&mock.from_dev, out, 25);
+    uint32_t out_leader = 0, out_id = 0;
+    memcpy(&out_leader, out + 0, 4);
+    memcpy(&out_id, out + 8, 4);
+    CHECK(out_leader == 0x30303030u);
+    CHECK(out_id == 0x80800000u);
+    CHECK(memcmp(out + 16, tx1, 8) == 0);
+    CHECK(out[24] == 0xAAu);
+
+    /* Second guest packet must wait while waiting_for_ack == 1. */
+    kd_guest_post_send(send_addr, 0x30303030u, 3, 0x88888000u, tx2, 7);
+    fw_kd_poll_now(kd);
+    CHECK(get_u32(send_addr + 0x00u) == 0x00000103u);
+    CHECK(kd_ring_avail(&mock.from_dev) == 0);
+
+    /* WinDbg sends RESEND -> retransmits tx1. */
+    kd_push_ctrl(&mock, 5, 0);
+    fw_kd_poll_now(kd);
+    CHECK(kd_ring_avail(&mock.from_dev) == 25);
+    kd_ring_pop(&mock.from_dev, out, 25);
+    CHECK(memcmp(out + 16, tx1, 8) == 0);
+
+    /* Timeout -> retransmits tx1. */
+    test_ticks += 600;
+    fw_kd_poll_now(kd);
+    CHECK(kd_ring_avail(&mock.from_dev) == 25);
+    kd_ring_pop(&mock.from_dev, out, 25);
+    CHECK(memcmp(out + 16, tx1, 8) == 0);
+
+    /* ACK clears waiting_for_ack and toggles next_tx_id to 0x80800001 for tx2. */
+    kd_push_ctrl(&mock, 4, 0x80800000u);
+    fw_kd_poll_now(kd);
+    CHECK(get_u32(send_addr + 0x00u) == 0x00000000u);
+    CHECK(kd_ring_avail(&mock.from_dev) == 16 + 7 + 1);
+    kd_ring_pop(&mock.from_dev, out, 24);
+    memcpy(&out_id, out + 8, 4);
+    CHECK(out_id == 0x80800001u);
+    CHECK(memcmp(out + 16, tx2, 7) == 0);
+    kd_push_ctrl(&mock, 4, 0x80800001u);
+    fw_kd_poll_now(kd);
+
+    /* 2. Guest -> WinDbg RESET control packet (no 0xAA, no waiting_for_ack). */
+    kd_guest_post_send(send_addr, 0x69696969u, 6, 0, NULL, 0);
+    fw_kd_poll_now(kd);
+    CHECK(get_u32(send_addr + 0x00u) == 0x00000000u);
+    CHECK(kd_ring_avail(&mock.from_dev) == 16);
+    kd_ring_pop(&mock.from_dev, out, 16);
+    uint16_t out_type = 0;
+    memcpy(&out_leader, out + 0, 4);
+    memcpy(&out_type, out + 4, 2);
+    CHECK(out_leader == 0x69696969u && out_type == 6);
+
+    /* 3. WinDbg -> Guest: garbage + bad checksum (RESEND) + valid packet (ACK + deliver) + dup + backpressure. */
+    const uint8_t rx1[] = "FromWinDbg";
+    const uint8_t rx2[] = "QueuedNext";
+    const uint8_t noise[] = { 0xFF, 0x00, 0x30, 0x30, 0x11 };
+    kd_ring_push(&mock.to_dev, noise, sizeof(noise));
+    kd_push_data(&mock, 2, 0x80800000u, rx1, 10, 0x1234u); /* bad checksum */
+    fw_kd_poll_now(kd);
+    CHECK(kd_ring_avail(&mock.from_dev) == 16);
+    kd_ring_pop(&mock.from_dev, out, 16);
+    memcpy(&out_type, out + 4, 2);
+    CHECK(out_type == 5); /* KD_PKT_RESEND */
+    CHECK(get_u32(recv_addr + 0x00u) == 0x00000000u);
+
+    /* Valid packet delivered immediately when guest recv buffer is free. */
+    kd_push_data(&mock, 2, 0x80800000u, rx1, 10, 0);
+    fw_kd_poll_now(kd);
+    CHECK(get_u32(recv_addr + 0x00u) == 0x00000103u);
+    CHECK(get_u32(recv_addr + 0x04u) == 26u);
+    CHECK(memcmp(test_ram + recv_addr + 0x18u, rx1, 10) == 0);
+    CHECK(kd_ring_avail(&mock.from_dev) == 16); /* ACK for rx1 */
+    kd_ring_pop(&mock.from_dev, out, 16);
+    memcpy(&out_type, out + 4, 2);
+    memcpy(&out_id, out + 8, 4);
+    CHECK(out_type == 4 && out_id == 0x80800000u);
+
+    /* Duplicate + next packet queued behind backpressure while guest recv is PENDING. */
+    kd_push_data(&mock, 2, 0x80800000u, rx1, 10, 0); /* duplicate */
+    kd_push_data(&mock, 2, 0x80800001u, rx2, 10, 0); /* queued until guest clears */
+    fw_kd_poll_now(kd);
+    /* Guest buffer still holds rx1 (not overwritten). */
+    CHECK(get_u32(recv_addr + 0x00u) == 0x00000103u);
+    CHECK(memcmp(test_ram + recv_addr + 0x18u, rx1, 10) == 0);
+    /* Duplicate ACKed (0x80800000), rx2 buffered in rx_deliver_buf and ACKed (0x80800001). */
+    CHECK(kd_ring_avail(&mock.from_dev) == 32);
+    kd_ring_pop(&mock.from_dev, out, 16);
+    memcpy(&out_type, out + 4, 2);
+    memcpy(&out_id, out + 8, 4);
+    CHECK(out_type == 4 && out_id == 0x80800000u);
+    kd_ring_pop(&mock.from_dev, out, 16);
+    memcpy(&out_type, out + 4, 2);
+    memcpy(&out_id, out + 8, 4);
+    CHECK(out_type == 4 && out_id == 0x80800001u);
+
+    /* Guest clears recv -> buffered rx2 delivered immediately. */
+    put_u32(recv_addr + 0x00u, 0u);
+    fw_kd_poll_now(kd);
+    CHECK(get_u32(recv_addr + 0x00u) == 0x00000103u);
+    CHECK(get_u32(recv_addr + 0x04u) == 26u);
+    CHECK(memcmp(test_ram + recv_addr + 0x18u, rx2, 10) == 0);
+    CHECK(kd_ring_avail(&mock.from_dev) == 0);
+
+    /* 4. WinDbg -> Guest BREAKIN (0x62). */
+    put_u32(recv_addr + 0x00u, 0u);
+    uint8_t brk = 0x62u;
+    kd_ring_push(&mock.to_dev, &brk, 1);
+    fw_kd_poll_now(kd);
+    CHECK(get_u32(recv_addr + 0x00u) == 0x00000103u);
+    CHECK(get_u32(recv_addr + 0x04u) == 1u);
+    CHECK(test_ram[recv_addr + 0x08u] == 0x62u);
+
+    /* 5. WinDbg -> Guest RESET reflects RESET (6) to pipe and delivers synthetic RESEND (5) to guest. */
+    put_u32(recv_addr + 0x00u, 0u);
+    kd_push_ctrl(&mock, 6, 0);
+    fw_kd_poll_now(kd);
+    CHECK(kd_ring_avail(&mock.from_dev) == 16);
+    kd_ring_pop(&mock.from_dev, out, 16);
+    memcpy(&out_type, out + 4, 2);
+    CHECK(out_type == 6);
+    CHECK(get_u32(recv_addr + 0x00u) == 0x00000103u);
+    CHECK(get_u32(recv_addr + 0x04u) == 16u);
+    CHECK(get_u32(recv_addr + 0x08u) == 0x69696969u);
+    CHECK((get_u32(recv_addr + 0x0Cu) & 0xFFFFu) == 5u);
+
+    /* Unconsumed synthetic RESEND must be overwritten by a subsequent 0x62 break-in. */
+    kd_ring_push(&mock.to_dev, &brk, 1);
+    fw_kd_poll_now(kd);
+    CHECK(get_u32(recv_addr + 0x00u) == 0x00000103u);
+    CHECK(get_u32(recv_addr + 0x04u) == 1u);
+    CHECK(test_ram[recv_addr + 0x08u] == 0x62u);
+
+    /* 6. Disconnect mid-waiting_for_ack and reconnect cleanly. */
+    put_u32(recv_addr + 0x00u, 0u);
+    kd_guest_post_send(send_addr, 0x30303030u, 3, 0, tx1, 8);
+    fw_kd_poll_now(kd);
+    kd_ring_reset(&mock.from_dev);
+    mock.connected = 0;
+    fw_kd_poll_now(kd);
+    mock.connected = 1;
+    fw_kd_poll_now(kd);
+    kd_guest_post_send(send_addr, 0x30303030u, 3, 0, tx2, 7);
+    fw_kd_poll_now(kd);
+    CHECK(kd_ring_avail(&mock.from_dev) == 24);
+    kd_ring_pop(&mock.from_dev, out, 24);
+    memcpy(&out_id, out + 8, 4);
+    CHECK(out_id == 0x80800000u); /* reset back to initial ID */
+
+    firewire_kd_device.close(kd);
+
+    /* 7. Vista/7 PFN-shifted Config ROM entry + channel filter check. */
+    memset(test_ram, 0, sizeof(test_ram));
+    kd_setup_guest_rom_and_cfg(rom_addr, 0x1E000010u, cfg_pfn, 12, send_addr, recv_addr);
+    fw_ohci_writel(FW_REG_CONFIG_ROM_MAP, rom_addr, hc);
+
+    /* Mismatched channel (5 != 12) must not attach. */
+    test_cfg_channel = 5;
+    kd = (fw_kd_t *) firewire_kd_device.init(&firewire_kd_device);
+    kd_ring_reset(&mock.to_dev);
+    kd_ring_reset(&mock.from_dev);
+    mock.connected = 1;
+    fw_kd_set_transport(kd, &mock_kd_ops, &mock);
+    fw_ohci_process_bus_reset(hc);
+    kd_guest_post_send(send_addr, 0x30303030u, 3, 0, tx1, 8);
+    fw_kd_poll_now(kd);
+    CHECK(get_u32(send_addr + 0x00u) == 0x00000103u); /* still pending */
+    firewire_kd_device.close(kd);
+
+    /* Matching channel (12 == 12) attaches via PFN shift and forwards packet. */
+    test_cfg_channel = 12;
+    kd = (fw_kd_t *) firewire_kd_device.init(&firewire_kd_device);
+    fw_kd_set_transport(kd, &mock_kd_ops, &mock);
+    fw_ohci_process_bus_reset(hc);
+    fw_kd_poll_now(kd);
+    CHECK(get_u32(send_addr + 0x00u) == 0x00000000u);
+    CHECK(kd_ring_avail(&mock.from_dev) == 25);
+    firewire_kd_device.close(kd);
+
+    fw_ohci_destroy(hc);
+    printf("PASS: test_kd1394_discovery_and_protocol\n");
+}
+
+#ifdef _WIN32
+static void
+test_kd1394_win32_named_pipe(void)
+{
+    char pipe_short[64];
+    char pipe_full[96];
+    snprintf(pipe_short, sizeof(pipe_short), "86BoxKD1394Test_%lu", (unsigned long) GetCurrentProcessId());
+    snprintf(pipe_full, sizeof(pipe_full), "\\\\.\\pipe\\%s", pipe_short);
+
+    const uint32_t rom_addr  = 0x002000u;
+    const uint32_t cfg_addr  = 0x004000u;
+    const uint32_t send_addr = 0x006000u;
+    const uint32_t recv_addr = 0x008000u;
+
+    memset(test_ram, 0, sizeof(test_ram));
+    test_ticks         = 1000;
+    test_cfg_path      = pipe_short;
+    test_cfg_mode      = 1; /* Server */
+    test_cfg_channel   = 0;
+    test_cfg_reconnect = 1;
+
+    fw_ohci_t *hc = fw_ohci_create(0x00010010u, 0x00080028u, 0x08002802u, 0x0012260Au, 3);
+    CHECK(hc != NULL);
+    fw_ohci_set_bus_master(hc, 1);
+    fw_ohci_writel(FW_REG_HC_CONTROL_SET, FW_HC_LPS | FW_HC_LINK_ENABLE, hc);
+    fw_ohci_writel(FW_REG_ASYNC_REQ_FILT_HI_S, (1u << 31), hc);
+    fw_ohci_writel(FW_REG_PHYS_REQ_FILT_HI_S, (1u << 31), hc);
+    fw_ohci_writel(FW_REG_PHYS_UPPER_BOUND, 0x00000020u, hc);
+
+    kd_setup_guest_rom_and_cfg(rom_addr, 0x1E000000u | cfg_addr, cfg_addr, 1, send_addr, recv_addr);
+    fw_ohci_writel(FW_REG_CONFIG_ROM_MAP, rom_addr, hc);
+
+    fw_kd_t *kd = (fw_kd_t *) firewire_kd_device.init(&firewire_kd_device);
+    CHECK(kd != NULL);
+    fw_ohci_process_bus_reset(hc);
+    fw_kd_poll_now(kd); /* creates server pipe */
+
+    /* First client connection: exchange packet + ACK over real Win32 named pipe. */
+    HANDLE cli = CreateFileA(pipe_full, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    CHECK(cli != INVALID_HANDLE_VALUE);
+    const uint8_t msg1[] = "Pipe1!";
+    kd_guest_post_send(send_addr, 0x30303030u, 3, 0, msg1, 6);
+    fw_kd_poll_now(kd);
+
+    uint8_t buf[64];
+    DWORD   got = 0, wr = 0;
+    CHECK(ReadFile(cli, buf, 23, &got, NULL) && got == 23);
+    CHECK(memcmp(buf + 16, msg1, 6) == 0 && buf[22] == 0xAAu);
+
+    uint8_t ack[16];
+    kd_write_hdr(ack, 0x69696969u, 4, 0, 0x80800000u, 0);
+    CHECK(WriteFile(cli, ack, 16, &wr, NULL) && wr == 16);
+    fw_kd_poll_now(kd);
+
+    /* Disconnect first client and reconnect a second client. */
+    CloseHandle(cli);
+    fw_kd_poll_now(kd);
+
+    cli = CreateFileA(pipe_full, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    CHECK(cli != INVALID_HANDLE_VALUE);
+    const uint8_t msg2[] = "Pipe2!";
+    kd_guest_post_send(send_addr, 0x30303030u, 3, 0, msg2, 6);
+    fw_kd_poll_now(kd);
+    CHECK(ReadFile(cli, buf, 23, &got, NULL) && got == 23);
+    CHECK(memcmp(buf + 16, msg2, 6) == 0 && buf[22] == 0xAAu);
+    CloseHandle(cli);
+
+    firewire_kd_device.close(kd);
+    fw_ohci_destroy(hc);
+    printf("PASS: test_kd1394_win32_named_pipe\n");
+}
+#endif
+
 int
 main(void)
 {
@@ -915,6 +1436,10 @@ main(void)
     test_sbp2_end_to_end();
     test_multi_controller_isolation();
     test_pci_cards();
+    test_kd1394_discovery_and_protocol();
+#ifdef _WIN32
+    test_kd1394_win32_named_pipe();
+#endif
     printf("All FireWire tests passed!\n");
     return 0;
 }

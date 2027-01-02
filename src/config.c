@@ -1908,6 +1908,8 @@ load_ports(void)
     firewire_card_type = firewire_card_get_from_internal_name(p);
     p                  = ini_section_get_string(cat, "firewire_msd", "none");
     firewire_msd_type  = firewire_msd_get_from_internal_name(p);
+    p                  = ini_section_get_string(cat, "firewire_kd", "none");
+    firewire_kd_type   = firewire_kd_get_from_internal_name(p);
 
     for (int i = 0; i < USB_SLOTS; i++) {
         sprintf(temp, "%s_connected", usb_slot_internal_name(i));
@@ -5160,6 +5162,11 @@ save_ports(void)
         ini_section_delete_var(cat, "firewire_msd");
     else
         ini_section_set_string(cat, "firewire_msd", firewire_msd_get_internal_name(firewire_msd_type));
+
+    if (firewire_kd_type == 0)
+        ini_section_delete_var(cat, "firewire_kd");
+    else
+        ini_section_set_string(cat, "firewire_kd", firewire_kd_get_internal_name(firewire_kd_type));
 
     /* Written only for a device the user unplugged, or moved to a port. */
     for (int i = 0; i < USB_SLOTS; i++) {
