@@ -826,8 +826,11 @@ RendererStack::event(QEvent *event)
                 mouse_y_abs       = (mouse_event->localPos().y()) / (long double)height();
 #endif
 #endif
-                if (!mouse_tablet_in_proximity)
+                if (!mouse_tablet_in_proximity) {
                     mouse_set_input_monitor(mousedata.hovered_monitor == m_monitor ? m_monitor : nullptr);
+                    /* Proximity is only known now; the enter event came before it. */
+                    qt_update_tablet_cursor();
+                }
                 mouse_x_abs -= rendererWindow->destinationF.left();
                 mouse_y_abs -= rendererWindow->destinationF.top();
 
