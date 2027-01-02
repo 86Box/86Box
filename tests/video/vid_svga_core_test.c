@@ -1164,6 +1164,9 @@ run_ibm_shifter(svga_t *s)
     static const uint8_t dots[]  = { 0x01, 0x11, 0x11, 0x11, 0x12, 0x22, 0x21, 0x12,
                                      0x23, 0x34, 0x41, 0x12, 0x21, 0x12, 0x22, 0x21 };
 
+    /* The palette of the BIOS, which changes nothing in 256-color modes. */
+    for (int i = 0; i < 16; i++)
+        s->attrregs[i] = i;
     s->gdcreg[5]    = 0x40;
     s->gdcreg[6]    = 5;
     s->crtc[0x17]   = 0x43;

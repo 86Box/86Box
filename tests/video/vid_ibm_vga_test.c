@@ -1009,6 +1009,50 @@ test_split(void)
     }
 }
 
+/* The DAC entry a screen of one byte had in mode 13h, with changes of the
+   attribute controller: pairs of index and value. */
+static void
+test_palette_13(void)
+{
+    static const struct {
+        uint8_t     attrs[10];
+        uint8_t     entries[3]; /* for 12h, 33h and C5h */
+        const char *what;
+    } tests[] = {
+        { { 0xff }, { 0x12, 0x33, 0xc5 }, "mode 13h, palette of the BIOS" },
+        { { 0x01, 0x06, 0x02, 0x09, 0x03, 0x0a, 0x05, 0x0b, 0x0c, 0x01 }, { 0x69, 0xaa, 0x1b }, "mode 13h, palette changed" },
+        { { 0x01, 0x31, 0x02, 0x32, 0x03, 0x33, 0x05, 0x35, 0x0c, 0x3c }, { 0x12, 0x33, 0xc5 }, "mode 13h, palette bits 5 and 4" },
+        { { 0x14, 0x0c, 0xff }, { 0x12, 0x33, 0xc5 }, "mode 13h, color select" },
+        { { 0x14, 0x07, 0x10, 0xc1, 0xff }, { 0x12, 0x33, 0xc5 }, "mode 13h, color select for bits 5 and 4" },
+        { { 0x12, 0x05, 0xff }, { 0x10, 0x11, 0x45 }, "mode 13h, color plane enable" }
+    };
+    static const uint8_t fill[3] = { 0x12, 0x33, 0xc5 };
+
+    fill_dac();
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        int bad = 0;
+
+        for (int k = 0; k < 3; k++) {
+            set_mode(&mode_13);
+            for (int addr = 0; addr < 1280; addr++)
+                write_byte(0xa0000 + addr, fill[k]);
+            for (int n = 0; (n < 10) && (tests[i].attrs[n] != 0xff); n += 2)
+                out_attr(tests[i].attrs[n], tests[i].attrs[n + 1]);
+            outp(0x3c0, 0x20);
+            /* The DAC mask comes after the palette. */
+            for (int dac_mask = 0xff; dac_mask >= 0xf0; dac_mask -= 0x0f) {
+                outp(0x3c6, dac_mask);
+                run_frame();
+                draw_frame();
+                for (int x = 0; x < 640; x++)
+                    bad += pixel(x, 0) != svga->pallook[tests[i].entries[k] & dac_mask];
+            }
+            outp(0x3c6, 0xff);
+        }
+        check(!bad, tests[i].what);
+    }
+}
+
 static uint8_t
 in_attr(uint8_t index)
 {
@@ -1262,6 +1306,7 @@ main(void)
     test_cursor();
     test_underline();
     test_split();
+    test_palette_13();
 
     printf("%s\n", failed ? "FAILED" : "All IBM VGA checks passed.");
     return failed != 0;
