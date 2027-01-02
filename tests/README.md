@@ -128,6 +128,10 @@ PC-98 graphics fixtures. The mapping test checks both PC-98 GDCs after
 reset. Without a dump it checks fallback using a synthetic ROM with a
 valid layout and an unrecognized CRC32.
 
+With a dump, `Upd7220` runs the same partial register and timing loads,
+PIO aliases, WDAT mask steps, FIGD pattern and area checks, and RDAT
+addressing tests through both command processors on the 7220 and 7220A.
+
 Checks for reserved commands cover the paths selected by this ROM.
 For example, `A8h` returns two bytes per word in both the ROM and
 high-level paths. This has not been verified on a physical uPD7220 or

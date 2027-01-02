@@ -1028,9 +1028,10 @@ slave_sync(upd7220_t *g)
 static void
 reset_command(upd7220_t *g, uint8_t cr)
 {
-    /* RESET3 enables the display on the uPD7220A (manual appendix E). */
+    /* RESET ignores DB0 on the 7220. On the 7220A, DB0 inhibits
+     * resync and only RESET3 enables the display (manual appendix E). */
     g->de     = (cr == CMD_RESET3);
-    g->resync = (cr == CMD_RESET);
+    g->resync = (g->model == upd7220) || !(cr & 1);
     if (g->resync && !g->master && (g->wmask_control & WMASK_TM))
         slave_sync(g);
     /* On the V200 an idle RESET retains both CURD registers. */
@@ -1462,7 +1463,7 @@ upd7220_set_microcode(upd7220_t *g, const uint8_t *rom, size_t size)
 {
     if ((g->model != upd7220 && g->model != upd7220a) || g->busy_clocks ||
         g->command_active || g->work_kind || g->fifo_count || g->read_ready ||
-        g->transfer_words_left || (g->sr & UPD7220_SR_DMA))
+        g->read_clocks || g->seq.roa || g->transfer_words_left || (g->sr & UPD7220_SR_DMA))
         return false;
 
     if (!rom && !size) {
@@ -1576,10 +1577,7 @@ micro_write(upd7220_t *g, unsigned reg, uint8_t data)
                 g->timing_changed(g->opaque);
             break;
         }
-        case 0x43:
-            g->ra[g->ra_addr & 15] = data;
-            g->pattern = g->ra[8] | ((uint16_t) g->ra[9] << 8);
-            break;
+        case 0x43: g->ra[g->ra_addr & 15] = data; break;
         case 0x45: g->ra_addr = data & 15; break;
         case 0x47: /* DB -> ROA overrides the normal next address. */
             u->roa = ((data & 63) << 1) | ((data >> 6) & 1);
