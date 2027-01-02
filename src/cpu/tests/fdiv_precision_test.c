@@ -114,7 +114,7 @@ static const processor_t processors[] = {
     { "Am486DX",           &codegen_timing_486,      CPU_Am486DX,      { 35, 62, 73 }, { 0, 0, 0, 0 }  },
     { "Am486DXL",          &codegen_timing_486,      CPU_Am486DXL,     { 35, 62, 73 }, { 0, 0, 0, 0 }  },
     { "Enhanced Am486DX",  &codegen_timing_486,      CPU_ENH_Am486DX,  { 35, 62, 73 }, { 0, 0, 0, 0 }  },
-    { "Cx486DX",           &codegen_timing_486,      CPU_Cx486DX,      { 34, 34, 34 }, { 5, 7, 10, 9 } },
+    { "Cx486DX",           &codegen_timing_486,      CPU_Cx486DX,      { 29, 29, 29 }, { 2, 5, 5, 5 }  },
     { "STPC",              &codegen_timing_486,      CPU_STPC,         { 34, 34, 34 }, { 5, 7, 10, 9 } },
     { "WinChip C6",        &codegen_timing_winchip,  CPU_WINCHIP,      { 38, 72, 72 }, { 6, 2, 6, 6 }  },
     { "Cyrix III",         &codegen_timing_winchip,  CPU_CYRIX3S,      { 37, 65, 72 }, { 6, 2, 6, 6 }  },
@@ -220,6 +220,50 @@ check_others(const processor_t *cpu, int divides_too)
     }
 }
 
+/* On a Cx486DX the integer unit goes on during the last 27 of the 29 clocks of an
+   FDIV: what it does there is free, and WAIT or the next FDIV waits for the rest */
+static void
+check_overlap(void)
+{
+    static const struct {
+        int     adds;
+        uint8_t last; /* WAIT, or F1h for FDIV ST,ST(1) */
+        int     clocks;
+    } rows[] = {
+        { 0, 0xf1, 58 }, { 10, 0xf1, 58 }, { 27, 0xf1, 58 }, { 30, 0xf1, 61 },
+        { 0, 0x9b, 33 }, { 10, 0x9b, 33 }, { 30, 0x9b, 36 }
+    };
+    const codegen_timing_t *timing = &codegen_timing_486;
+
+    harness_cpu.cpu_type = CPU_Cx486DX;
+    for (int i = 0; i < COUNT_OF(rows); i++) {
+        codegen_block_cycles = 0;
+        timing->load(NULL);
+        timing->block_start();
+        timing->start();
+        timing->prefix(0xd8, 0xf1);
+        timing->opcode(0xf1, 0xf1, 0x300, 0);
+        for (int j = 0; j < rows[i].adds; j++) {
+            timing->start();
+            timing->opcode(0x01, 0xc0, 0x300, 0); /* ADD EAX,EAX */
+        }
+        timing->start();
+        if (rows[i].last == 0xf1)
+            timing->prefix(0xd8, 0xf1);
+        timing->opcode(rows[i].last, 0xf1, 0x300, 0);
+        timing->block_end();
+        /* The second FDIV still has 27 clocks to go */
+        if (rows[i].last == 0xf1)
+            codegen_block_cycles += 27;
+
+        cases++;
+        if (codegen_block_cycles != rows[i].clocks) {
+            printf("FAIL Cx486DX: FDIV, %i ADD and %s = %i clocks, expected %i\n", rows[i].adds, (rows[i].last == 0xf1) ? "FDIV" : "WAIT", codegen_block_cycles, rows[i].clocks);
+            failures++;
+        }
+    }
+}
+
 int
 main(void)
 {
@@ -229,6 +273,7 @@ main(void)
     }
     for (int i = 0; i < COUNT_OF(others); i++)
         check_others(&others[i], 1);
+    check_overlap();
 
     printf("divides by precision, other processors: %i cases, %i failure(s)\n", cases, failures);
     return !!failures;
