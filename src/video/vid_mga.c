@@ -4170,6 +4170,19 @@ blit_iload_step(mystique_t *mystique)
     return 1;
 }
 
+/* The row of the dither matrix for the line an image load is on. A load that goes up (sdy) starts
+   on its first line's own row, but from there the row counts up while the lines go up; the next
+   load starts on its own first line's row again. Read off a real Millennium II (loads of 1 to 5
+   lines from a 32-bit RGB source, at 8 and 16 bits per pixel). */
+static __inline int
+blit_iload_dither_row(const mystique_t *mystique)
+{
+    if (mystique->dwgreg.sgn.sdy)
+        return mystique->dwgreg.selline + 2 * (mystique->dwgreg.length - mystique->dwgreg.length_cur);
+
+    return mystique->dwgreg.selline;
+}
+
 /* One pixel of an image load from a true colour or YUV source: made into a pixel of the frame
    buffer's format like a Gouraud pixel, combined with the destination, and on to the next one.
    Returns 1 at the end of a line. */
@@ -4181,7 +4194,7 @@ blit_iload_colour(mystique_t *mystique, int r, int g, int b)
     const int x         = mystique->dwgreg.xdst;
 
     if (x >= mystique->dwgreg.cxleft && x <= mystique->dwgreg.cxright && mystique->dwgreg.ydst_lin >= mystique->dwgreg.ytop && mystique->dwgreg.ydst_lin <= mystique->dwgreg.ybot && trans_masks[trans_sel][((mystique->dwgreg.selline & 3) * 4) + (x & 3)]) {
-        const uint32_t src = mystique_colour_pixel(mystique, r, g, b, x, mystique->dwgreg.selline);
+        const uint32_t src = mystique_colour_pixel(mystique, r, g, b, x, blit_iload_dither_row(mystique));
         uint32_t       addr;
         uint32_t       dst;
 
