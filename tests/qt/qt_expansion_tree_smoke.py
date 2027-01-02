@@ -128,7 +128,8 @@ md_01_scsi_location = 1:04
     "schematic": ("ap5s", "", []),
     "pcjr": ("ibmpcjr", "\n[Storage controllers]\ncassette_enabled = 1\n", ["Cassette recorder", "Cartridge slot 2 | Empty"]),
     "onboard": ("optiplexgxl", "\n[Video]\ngfxcard = internal\n[Sound]\nmidi_device = system_midi\n", ["MIDI out", "Onboard video", "Onboard sound", "Onboard network"]),
-    "weitek": ("martin_scsi", "", ["Weitek socket", "Coprocessor | Empty"]),
+    # The processor is given, as not every one has a Weitek socket.
+    "weitek": ("martin_scsi", "cpu_family = i486sx\ncpu_speed = 25000000\n", ["Weitek socket", "Coprocessor | Empty"]),
     "5161": ("ibmxt", f"""
 [Expansion ibmxt]
 {slot("isa_8-8")} = ibm_5161|ibm_5161
@@ -204,19 +205,19 @@ hdc_3 = ide_ter
 """, ["PC/AT XTIDE · XT-IDE: channels 0, 1 in use", "Tertiary IDE controller · ISA IDE #2: channels 2 in use", "IDE 2:0 · Tertiary Master | Empty"]),
     "ide_internal": ("portableiii", "\n[Storage controllers]\nhdc_1 = internal\n", ["IDE 0:0 · Primary Master"]),
     "ide_off": ("portableiii", "\n[Storage controllers]\nhdc_1 = none\n", []),
-    # The IDE of an onboard sound chip goes with the sound. It is off by default,
-    # and read as a decimal number: 0xf170 is port 170h, IRQ 15.
+    # The IDE of an onboard sound chip goes with the sound. It is off by default;
+    # this is port 168h, IRQ 9, as Settings saves it.
     "ide_sound": ("lpm30", """
 [Sound]
 sndcard = internal
 [ESS AudioDrive ES688 #1]
-ide_ctrl = 61808
+ide_ctrl = 9168
 """, ["(Onboard IDE 3) | ", "IDE 3:0 · Quaternary Master", "| Always on for this machine"]),
     "ide_sound_off": ("lpm30", """
 [Sound]
 sndcard = none
 [ESS AudioDrive ES688 #1]
-ide_ctrl = 61808
+ide_ctrl = 9168
 """, ["Onboard sound | ", "| Always on for this machine"]),
     # A drive goes by its model, its own or that of its preset, and a hard
     # disk by its image as well.
