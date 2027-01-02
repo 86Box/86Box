@@ -14,6 +14,38 @@
 	<string>net.86Box.86Box</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>ca-ES</string>
+		<string>cs-CZ</string>
+		<string>de-DE</string>
+		<string>el-GR</string>
+		<string>en-CA</string>
+		<string>en-US</string>
+		<string>en-GB</string>
+		<string>es-ES</string>
+		<string>fi-FI</string>
+		<string>fr-FR</string>
+		<string>hr-HR</string>
+		<string>it-IT</string>
+		<string>ja-JP</string>
+		<string>ko-KR</string>
+		<string>nb-NO</string>
+		<string>nl-NL</string>
+		<string>pl-PL</string>
+		<string>pt-BR</string>
+		<string>pt-PT</string>
+		<string>ro-RO</string>
+		<string>ru-RU</string>
+		<string>sk-SK</string>
+		<string>sl-SI</string>
+		<string>sv-SE</string>
+		<string>tr-TR</string>
+		<string>uk-UA</string>
+		<string>vi-VN</string>
+		<string>zh-Hans</string>
+		<string>zh-Hant</string>
+	</array>
 	<key>CFBundleLongVersionString</key>
 	<string>@LONG_VER_STRING@</string>
 	<key>CFBundleName</key>
