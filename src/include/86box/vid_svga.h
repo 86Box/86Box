@@ -482,6 +482,7 @@ extern int  svga_init(const device_t *info, svga_t *svga, void *priv, int memsiz
 extern void svga_recalctimings(svga_t *svga);
 extern void svga_vert_int_crtc_write(svga_t *svga);
 extern int  svga_vert_int_active(const svga_t *svga);
+extern uint8_t svga_vga_bits(const svga_t *svga, uint16_t addr);
 extern void svga_close(svga_t *svga);
 
 uint8_t  svga_read(uint32_t addr, void *priv);

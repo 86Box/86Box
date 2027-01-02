@@ -80,6 +80,7 @@ static int     failed;
 static void
 card_out(uint16_t addr, uint8_t val, void *priv)
 {
+    val &= svga_vga_bits(svga, addr);
     switch (addr) {
         case 0x3d4:
             svga->crtcreg = val & 0x3f;
@@ -541,6 +542,52 @@ test_chain4_64k(void)
     set_mode(&mode_12);
 }
 
+/* The bits of the registers that can be changed, and the indexes. */
+static void
+test_register_bits(void)
+{
+    static const uint8_t seq[3]      = { 0x0f, 0x3f, 0x0e };
+    static const uint8_t gdc[9]      = { 0x0f, 0x0f, 0x0f, 0x1f, 0x03, 0x7b, 0x0f, 0x0f, 0xff };
+    static const uint8_t crtc[9][2]  = { { 0x08, 0x7f }, { 0x0a, 0x3f }, { 0x0b, 0x7f }, { 0x0c, 0xff }, { 0x0d, 0xff },
+                                         { 0x0e, 0xff }, { 0x0f, 0xff }, { 0x13, 0xff }, { 0x14, 0x7f } };
+    static const uint8_t attr[5]     = { 0xef, 0xff, 0x3f, 0x0f, 0x0f };
+    static const uint8_t latches[4]  = { 0xff, 0x00, 0x00, 0x00 };
+    int                  bad         = 0;
+
+    set_mode(&mode_12);
+    for (int i = 0; i < 3; i++) {
+        out_indexed(0x3c4, i + 2, 0xff);
+        bad += inp(0x3c5) != seq[i];
+    }
+    for (int i = 0; i < 9; i++) {
+        out_indexed(0x3ce, i, 0xff);
+        bad += inp(0x3cf) != gdc[i];
+    }
+    for (int i = 0; i < 9; i++) {
+        out_indexed(0x3d4, crtc[i][0], 0xff);
+        bad += inp(0x3d5) != crtc[i][1];
+    }
+    for (int i = 0; i < 0x15; i++) {
+        out_attr(i, 0xff);
+        bad += in_attr(i) != ((i < 0x10) ? 0x3f : attr[i - 0x10]);
+    }
+    check(!bad, "register bits");
+
+    set_mode(&mode_12);
+    write_byte(0xa0005, 0x55);
+    read_byte(0xa0005);
+    bad = 0;
+    for (int i = 0; i < 4; i++) {
+        outp(0x3ce, 0xf8 + i);
+        bad += inp(0x3cf) != latches[i];
+    }
+    outp(0x3ce, 0xff);
+    bad += inp(0x3ce) != 0x0f;
+    outp(0x3c4, 0xff);
+    bad += inp(0x3c4) != 0x07;
+    check(!bad, "register indexes");
+}
+
 int
 main(void)
 {
@@ -579,6 +626,7 @@ main(void)
         test_window();
         test_chain4();
         test_chain4_64k();
+        test_register_bits();
     }
 
     printf("%s\n", failed ? "FAILED" : "All card checks passed.");

@@ -187,6 +187,10 @@ mach64_out(uint16_t addr, uint8_t val, void *priv)
             return;
     }
 
+    /* The Rage IIC keeps bit 4 of attribute register 10h as well. */
+    if (mach64->rage2c && ((addr != 0x3c0) || (svga->attraddr != 0x10)))
+        val &= svga_vga_bits(svga, addr);
+
     switch (addr) {
         case 0x1ce:
             mach64->index = val;
@@ -390,8 +394,13 @@ mach64_in(uint16_t addr, void *priv)
                 return 0xff; /* write only */
             break;
         case 0x3D4:
-            return svga->crtcreg;
+            return mach64->rage2c ? (svga->crtcreg & 0x1f) : svga->crtcreg;
         case 0x3D5:
+            /* CRTC 22h is the latch of the plane GDC 4 selects; 24h and 26h read 0 (Rage IIC). */
+            if (mach64->rage2c && (svga->crtcreg == 0x22))
+                return svga->latch.b[svga->gdcreg[4] & 3];
+            if (mach64->rage2c && ((svga->crtcreg == 0x24) || (svga->crtcreg == 0x26)))
+                return 0x00;
             if (svga->crtcreg > 0x20)
                 return 0xff;
             if (mach64_lt_vga_shadowed(mach64, svga->crtcreg))

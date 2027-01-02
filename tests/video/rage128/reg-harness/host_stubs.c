@@ -965,6 +965,13 @@ svga_set_ramdac_type(svga_t *svga, int type)
     harness_svga_call(&harness_svga_ramdac_calls);
 }
 
+uint8_t
+svga_vga_bits(const svga_t *svga, uint16_t addr)
+{
+    (void) svga; (void) addr;
+    return 0xff;
+}
+
 /* Banked A0000 access: raw vram bytes only (no plane logic). */
 uint8_t
 svga_read(uint32_t addr, void *priv)

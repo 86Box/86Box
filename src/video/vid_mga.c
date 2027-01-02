@@ -776,6 +776,9 @@ mystique_out(uint16_t addr, uint8_t val, void *priv)
     if ((((addr & 0xFFF0) == 0x3D0 || (addr & 0xFFF0) == 0x3B0) && addr < 0x3de) && !(svga->miscout & 1))
         addr ^= 0x60;
 
+    if (mystique->type == MGA_2064W)
+        val &= svga_vga_bits(svga, addr);
+
     switch (addr) {
         case 0x3c8:
             mystique->xreg_idx = val;

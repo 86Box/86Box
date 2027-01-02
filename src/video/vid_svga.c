@@ -879,6 +879,45 @@ svga_set_ramdac_type(svga_t *svga, int type)
     }
 }
 
+/* The bits a write to addr can change, as far as the cards that were measured have
+   them in common (Millennium, Rage IIC, Rage 128 Pro): the others read 0. For the
+   cards to use, in their own writes. */
+uint8_t
+svga_vga_bits(const svga_t *svga, uint16_t addr)
+{
+    static const uint8_t attr_bits[5] = { 0xef, 0xff, 0x3f, 0x0f, 0x0f }; /* 10h-14h */
+    static const uint8_t seq_bits[3]  = { 0x0f, 0x3f, 0x0e };             /* 2-4 */
+    static const uint8_t gdc_bits[9]  = { 0x0f, 0x0f, 0x0f, 0x1f, 0x03, 0x7b, 0x0f, 0x0f, 0xff };
+
+    switch (addr) {
+        case 0x3c0:
+            if (!svga->attrff || (svga->attraddr > 0x14))
+                return 0xff;
+            return (svga->attraddr < 0x10) ? 0x3f : attr_bits[svga->attraddr - 0x10];
+        case 0x3c4:
+            return 0x07;
+        case 0x3c5:
+            return ((svga->seqaddr >= 2) && (svga->seqaddr <= 4)) ? seq_bits[svga->seqaddr - 2] : 0xff;
+        case 0x3ce: /* F8h to FBh are not the latches. */
+            return 0x0f;
+        case 0x3cf:
+            return (svga->gdcaddr < 9) ? gdc_bits[svga->gdcaddr] : 0x00;
+        case 0x3d5:
+            switch (svga->crtcreg) {
+                case 0x08:
+                case 0x0b:
+                case 0x14:
+                    return 0x7f;
+                case 0x0a:
+                    return 0x3f;
+                default:
+                    return 0xff;
+            }
+        default:
+            return 0xff;
+    }
+}
+
 /* To be called after a write to CRTC register 11. Bit 4 clear clears the
    vertical retrace interrupt and holds it clear. */
 void

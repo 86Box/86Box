@@ -446,6 +446,8 @@ rage128_vga_in(uint16_t addr, void *priv)
                falls under the index limit in rage128_vga_out. */
             if (svga->crtcreg == 0x22)
                 return svga->latch.b[svga->gdcreg[4] & 3];
+            if (dev->is_agp && ((svga->crtcreg == 0x24) || (svga->crtcreg == 0x26)))
+                return 0x00; /* measured on a Rage 128 Pro */
             if (svga->crtcreg > 0x20)
                 return 0xff;
             return svga->crtc[svga->crtcreg];
@@ -475,6 +477,9 @@ rage128_vga_port_write(uint16_t addr, uint8_t val, void *priv)
 
     if (rage128_dac_io_gated(dev, addr))
         return;
+
+    if (dev->is_agp)
+        val &= svga_vga_bits(svga, addr); /* measured on a Rage 128 Pro */
 
     switch (addr) {
         case 0x3c0:
