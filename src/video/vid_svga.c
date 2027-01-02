@@ -1778,7 +1778,9 @@ svga_latch_panning(svga_t *svga)
             svga->scrollcache = (svga->scrollcache & 0x06) >> 1;
         }
 
-        if (!svga->doubling_swapped && ((svga->dots_per_clock >= 16) || (svga->render == svga_render_8bpp_lowres)))
+        /* The plasma panel of the PS/2 Model P70 puts a renderer of its own around this one. */
+        if (!svga->doubling_swapped && ((svga->dots_per_clock >= 16) || (svga->render == svga_render_8bpp_lowres) ||
+                                        ((svga->plasma != NULL) && svga->lowres && (svga->gdcreg[5] & 0x40))))
             svga->scrollcache <<= 1;
 
         svga->x_add = svga->left_overscan - svga->scrollcache;

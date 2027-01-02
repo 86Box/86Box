@@ -1267,6 +1267,39 @@ test_interrupt(void)
     out_indexed(0x3d4, 0x11, 0x0e);
 }
 
+/* A renderer that stands in for that of the P70's panel. */
+static void
+panel_render(svga_t *dev)
+{
+    svga_render_8bpp_lowres(dev);
+}
+
+/* The panel's renderer must not change how far mode 13h is panned. */
+static void
+test_panel_panning(void)
+{
+    void (*render)(svga_t *dev);
+    int  panned[2];
+
+    set_mode(&mode_13);
+    out_attr(0x33, 0x02);
+    run_frame();
+    run_frame();
+    panned[0] = svga->scrollcache;
+
+    render       = svga->render;
+    svga->plasma = vga;
+    svga->render = panel_render;
+    run_frame();
+    run_frame();
+    panned[1]    = svga->scrollcache;
+    svga->render = render;
+    svga->plasma = NULL;
+    out_attr(0x33, 0x00);
+
+    check((panned[0] == 2) && (panned[1] == 2), "mode 13h is panned as far with the panel of the P70");
+}
+
 int
 main(void)
 {
@@ -1308,6 +1341,7 @@ main(void)
     test_underline();
     test_split();
     test_palette_13();
+    test_panel_panning();
 
     printf("%s\n", failed ? "FAILED" : "All IBM VGA checks passed.");
     return failed != 0;
