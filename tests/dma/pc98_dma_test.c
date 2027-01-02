@@ -3,12 +3,6 @@
 #include <stdlib.h>
 #include "../../src/dma.c"
 
-#ifdef DMA_FORCE_REWRITE
-enum { precise = 1 };
-#else
-enum { precise = 0 };
-#endif
-
 int         machine, is_nec, is386, is286 = 1;
 cpu_state_t cpu_state;
 double      cpu_busspeed;
@@ -54,26 +48,6 @@ xtce_active(void)
 {
     return false;
 }
-bool
-xtce_dma_try_request_ex(unsigned n, void (*cb)(void *), void *p)
-{
-    (void) n;
-    (void) cb;
-    (void) p;
-    abort();
-}
-bool
-xtce_dma_cancel_request_ex(void (*cb)(void *), void *p)
-{
-    (void) cb;
-    (void) p;
-    abort();
-}
-void
-sub_cycles(int n)
-{
-    bus_cycles += n;
-}
 void
 cpu_bus_stall(int n)
 {
@@ -82,14 +56,6 @@ cpu_bus_stall(int n)
 void
 ibm5140_clock_wake(void)
 {
-    abort();
-}
-bool
-m808x_86box_dma_try_request_ex(unsigned n, void (*cb)(void *), void *p)
-{
-    (void) n;
-    (void) cb;
-    (void) p;
     abort();
 }
 #define CHECK(expr)                                                    \
@@ -178,18 +144,6 @@ mem_read_phys(void *dest, uint32_t addr, int size)
     (void) size;
     abort();
 }
-bool
-m808x_86box_active(void)
-{
-    return false;
-}
-bool
-m808x_86box_dma_cancel_request_ex(void (*cb)(void *), void *p)
-{
-    (void) cb;
-    (void) p;
-    return false;
-}
 void
 refreshread(void)
 {
@@ -217,12 +171,11 @@ reset_defaults(void)
         CHECK(!dma[2].ac && !dma[3].ac);
         CHECK(!dma[2].page_l && !dma[3].page_l);
         CHECK(!dma_command[0] && !dma_sw_req);
-        CHECK(dma_xt8237_active() == precise && dma_e == 0xff && (dma_m & 15) == 15);
+        CHECK(dma_e == 0xff && (dma_m & 15) == 15);
     }
     machine = 1;
     dma_reset();
-    CHECK(dma_mask == 0x00ffffff);
-    CHECK(!dma_xt8237_active());
+    CHECK(dma_mask == 0x00ffffff && dma_e == 0xff);
     /* EISA must retain its extended controller properties on reset. */
     dma_eisa = 1;
     dma_reset();
@@ -287,8 +240,8 @@ transfer_occupancy(void)
     CHECK(bus_cycles == 18 && dma[2].cc == 5); /* No double charge. */
     dma[2].mode = 0x44;
     CHECK(dma_channel_write(2, 0xa5) == 0);
-    /* Only the precise controller drops the address latch on a split read. */
-    const unsigned after_write = precise ? 26 : 24;
+    /* The split read retains the address latch for the next transfer. */
+    const unsigned after_write = 24;
     CHECK(host_ram[0x102] == 0xa5 && bus_cycles == after_write);
     dma[2].mode = 0x40; /* Verify ignores READY and does not write memory. */
     CHECK(dma_channel_write(2, 0xff) == 0);
@@ -337,84 +290,63 @@ address_latch_timing(void)
                         dma_set_drq(2, 1);
                         unsigned before = bus_cycles;
                         CHECK(dma_channel_write(2, 0xa5) == 0);
-                        /* Only the precise controller releases ownership on DRQ falling. */
-                        CHECK(bus_cycles - before == 2 * (base + precise));
+                        /* Toggling DRQ leaves the latched address valid. */
+                        CHECK(bus_cycles - before == 2 * base);
                     }
                 }
 }
 
 static void
-precise_controller(void)
+controller_transfers(void)
 {
     machine = 0;
     is386   = 0;
     dma_init_pc98();
-    CHECK(dma_xt8237_active() && dma_e == 0xff && dma_m == 15);
+    CHECK(dma_e == 0xff && dma_m == 15);
+    host_ram[0x100] = 0x42;
+    host_ram[0x101] = 0x17;
     dma[2].mode = 0x48;
     dma[2].ac = dma[2].ab = 0x100;
     dma[2].cc = dma[2].cb = 1;
     dma_pc98_write(0x15, 2, NULL);
-    CHECK(dma_channel_read(2) == DMA_NODATA); /* No physical DREQ. */
+    CHECK((dma_pc98_read(0x11, NULL) & 0xf0) == 0);
     dma_set_drq(2, 1);
     CHECK((dma_pc98_read(0x11, NULL) & 0xf0) == 0x40);
     dma_pc98_write(0x11, 4, NULL); /* Controller disabled. */
     unsigned before = bus_cycles;
     CHECK(dma_channel_read(2) == DMA_NODATA && bus_cycles == before);
     dma_pc98_write(0x11, 0, NULL);
-    CHECK(!(dma_channel_read(2) & DMA_OVER));
-    CHECK(dma_channel_read(2) & DMA_OVER);
+    CHECK(dma_channel_read(2) == 0x42);
+    CHECK(dma_channel_read(2) == (0x17 | DMA_OVER));
     CHECK(dma_m & 4);
     CHECK((dma_pc98_read(0x11, NULL) & 0x4f) == 0x44);
     CHECK((dma_pc98_read(0x11, NULL) & 0x4f) == 0x40); /* TC read-clear. */
     CHECK(dma_channel_read(2) == DMA_NODATA);
 
-    /* Auto-init reloads address/count; external EOP also terminates. */
+    /* Auto-init reloads the address and count at terminal count. */
     dma_pc98_write(0x17, 0x5a, NULL);
     dma[2].ac = dma[2].ab = 0x100;
     dma[2].cc = dma[2].cb = 0;
     dma_pc98_write(0x15, 2, NULL);
-    CHECK(dma_channel_read(2) & DMA_OVER);
+    CHECK(dma_channel_read(2) == (0x42 | DMA_OVER));
     CHECK(dma[2].ac == 0x100 && dma[2].cc == 0 && !(dma_m & 4));
-    dma[2].cc = dma[2].cb = 9;
-    dma_set_eop(2, 1);
-    CHECK(dma_channel_read(2) & DMA_OVER);
-    CHECK(dma[2].cc == 9 && !dma_xt8237.external_eop);
 
-    /* A split data/count API must not sneak a second byte past TC. */
+    /* The split API accounts for the last byte on advance. */
     dma_pc98_write(0x17, 0x4a, NULL);
     dma[2].cc = 0;
-    CHECK(dma_channel_read_only(2) != DMA_NODATA);
+    CHECK(dma_channel_read_only(2) == 0x42);
+    CHECK(dma_channel_advance(2) == 1);
     before = bus_cycles;
     CHECK(dma_channel_read_only(2) == DMA_NODATA);
     CHECK(bus_cycles == before && (dma_m & 4));
 
-    /* Demand releases on falling DREQ; block retains ownership until EOP. */
-    for (unsigned mode = 0; mode <= 2; mode += 2) {
-        dma_reset();
-        dma_m       = 0;
-        dma[2].mode = (mode << 6) | 8;
-        dma[2].cc   = 3;
-        dma_set_drq(2, 1);
-        CHECK(dma_channel_read(2) != DMA_NODATA);
-        dma_set_drq(2, 0);
-        CHECK(!!dma_xt8237.dack == (mode == 2));
-        CHECK(dma_channel_readable(2) == (mode == 2));
-    }
-
-    /* Software verify follows fixed/rotating arbitration without host I/O. */
-    dma_reset();
-    dma_m       = 0;
-    dma[1].mode = dma[2].mode = 0x80;
-    dma_xt8237.sw_request     = 6;
-    CHECK(dma_xt8237_priority_pick(6) == 1);
-    dma_command[0]          = 0x10;
-    dma_xt8237.last_service = 1;
-    CHECK(dma_xt8237_priority_pick(6) == 2);
+    /* Master clear drops software requests but leaves DREQ asserted. */
+    dma_pc98_write(0x1d, 0, NULL);
+    dma_sw_req = 6;
     dma_pc98_write(0x1b, 0, NULL);
-    CHECK(dma_xt8237.sw_request == 0 && dma_m == 15 && !dma_xt8237.dack);
+    CHECK(!dma_sw_req && dma_m == 15 && dma_get_drq(2));
 
-    /* Exercise page carry through actual precise-core transfers, not just
-     * the external latch helper. Channel zero never becomes refresh DMA. */
+    /* Exercise page carry through transfers as well as the latch helper. */
     for (unsigned mode = 0; mode < 4; mode++)
         for (unsigned decrement = 0; decrement < 2; decrement++) {
             dma_reset();
@@ -432,11 +364,6 @@ precise_controller(void)
             CHECK(dma[2].page_l == expected);
             CHECK(dma[2].ac == (((uint32_t) expected << 16 & dma_mask) | (decrement ? 0xffffu : 0u)));
         }
-    machine = 1;
-    dma_init();
-    CHECK(!dma_xt8237_active() && dma_e == 255); /* Architecture switch. */
-    machine = 0;
-    dma_init_pc98();
 }
 
 static void
@@ -465,8 +392,6 @@ sasi_channel_zero(void)
         dma_pc98_write(0x15, 0x01, NULL);
         dma_set_drq(1, 1);
         CHECK(dma_channel_read(1) != DMA_NODATA);
-        if (precise)
-            CHECK(dma_xt8237.block_active & 2);
         dma_set_drq(0, 1); /* Effective synchronous DACK cannot lose a byte. */
         bus_cycles = 0;
         for (unsigned i = 0; i < 256; i++) {
@@ -591,8 +516,7 @@ main(void)
     ext_page_32bit_wrap();
     transfer_occupancy();
     address_latch_timing();
-    if (precise)
-        precise_controller();
+    controller_transfers();
     sasi_channel_zero();
     ct2720_word_dma();
     printf("%u checks, %u failures\n", checks, failures);

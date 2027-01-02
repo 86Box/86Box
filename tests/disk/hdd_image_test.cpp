@@ -423,6 +423,43 @@ TEST_F(HddImage, Pc98IdeFlagLoads256ByteHdiAs512)
     hdd_image_close(0);
 }
 
+TEST_F(HddImage, Pc98Scsi256ByteHdiKeepsItsSectors)
+{
+    const auto hdi_path = directory / "pc98_scsi_256.hdi";
+    const auto hdi_str  = hdi_path.string();
+
+    hdd_image_create_params_t params = {};
+    params.path        = hdi_str.c_str();
+    params.format      = IMG_FMT_HDI;
+    params.cylinders   = 10;
+    params.heads       = 4;
+    params.spt         = 33;
+    params.sector_size = 256;
+    ASSERT_EQ(hdd_image_create(&params), HDD_IMAGE_OK);
+
+    std::memcpy(hdd[0].fn, hdi_str.c_str(), hdi_str.size() + 1);
+    hdd[0].bus_type = HDD_BUS_SCSI;
+    ASSERT_EQ(hdd_image_load(0), 1);
+    EXPECT_STREQ(hdd[0].fn, hdi_str.c_str());
+    EXPECT_EQ(hdd_image_get_sector_size(0), 256u);
+    EXPECT_EQ(hdd[0].spt, 33u);
+    EXPECT_EQ(hdd[0].hpc, 4u);
+    EXPECT_EQ(hdd[0].tracks, 10u);
+    EXPECT_EQ(hdd_image_get_last_sector(0), (10u * 4u * 33u) - 1u);
+
+    std::vector<uint8_t> wr(256), rd(256, 0);
+    for (size_t i = 0; i < wr.size(); ++i)
+        wr[i] = static_cast<uint8_t>((i * 11 + 5) & 0xff);
+    const uint32_t last = hdd_image_get_last_sector(0);
+    ASSERT_EQ(hdd_image_write(0, last, 1, wr.data()), 0);
+    ASSERT_EQ(hdd_image_read(0, last, 1, rd.data()), 0);
+    EXPECT_EQ(wr, rd);
+    hdd_image_close(0);
+
+    /* The write landed at the end of the file, which did not grow. */
+    EXPECT_EQ(std::filesystem::file_size(hdi_path), 4096u + 10u * 4u * 33u * 256u);
+}
+
 TEST_F(HddImage, Linear512RawImageSupportsSasiBlockAccess)
 {
     ASSERT_EQ(hdd_image_load(0), 1);

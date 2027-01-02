@@ -76,9 +76,9 @@
    subgroup size, only packing efficiency does.
 
    Depth: every renderer models depth as the same fixed-point plane
-   (r128_zfx in vid_ati_rage128.h), so a pixel's depth is the
+   (R128_ZFX_BITS in vid_ati_rage128.h), so a pixel's depth is the
    triangle's plane seed plus y row steps and x column steps in 64-bit
-   integers, the value the interpreter reaches by stepping. zfx_at
+   integers, the value the interpreter reaches by stepping. zfx_hi
    computes it per pixel.
 
    Bit-exactness rules:
@@ -1346,22 +1346,25 @@ edge_i64(uvec2 e)
     return int64_t(uint64_t(e.x) | (uint64_t(e.y) << 32));
 }
 
-/* Fixed-point depth (r128_zfx) of pixel (px, py) from the triangle's
-   plane seed, clamped to [0, 1.0] = [0, 2^39] (r128_zfx_clamp). */
-uint64_t
-zfx_at(int ti, int px, int py)
+/* Upper half of the fixed-point depth of pixel (px, py) from the
+   triangle's plane seed, limited to the range of a depth
+   (R128_ZFX_HI_MAX). Everything a pixel uses is in that half, and this
+   is the kernel's only place for the limit. */
+uint
+zfx_hi(int ti, int px, int py)
 {
     int64_t z = edge_i64(tris[ti].zo) + int64_t(py) * edge_i64(tris[ti].dzy)
               + int64_t(px) * edge_i64(tris[ti].dZdx);
 
-    return (z < 0L) ? 0UL : ((z > (1L << 39)) ? (1UL << 39) : uint64_t(z));
+    return uint(clamp(int(z >> 32), 0, 0x07ffffff));
 }
 
-/* Depth cell value: zc * zmax rounded to nearest (r128_zfx_quant). */
+/* Depth cell value: the upper 16 or 24 bits of the limited depth
+   (r128_zfx_quant, R128_ZFX_HI_SHIFT). */
 uint
-zfx_quant(uint64_t zc, uint zmax)
+zfx_quant(uint zh, uint zmax)
 {
-    return uint((zc * uint64_t(zmax) + (1UL << 38)) >> 39);
+    return zh >> ((zmax == 0xffffu) ? 11 : 3);
 }
 
 void
@@ -1434,7 +1437,7 @@ pixel(int si, int ti, uint i)
     }
 
     /* ---- Z and stencil tests (runtime selectors; depth from
-       zfx_at) ---- zbpp 2 reads the u16 cell whole; zbpp 4 reads the
+       zfx_hi) ---- zbpp 2 reads the u16 cell whole; zbpp 4 reads the
        word and shifts the depth field out from beside the stencil byte.
        zcell is the resolved byte address, so the writebacks below hit
        the same cell. With stencil on, a failed test cannot discard yet:
@@ -1451,7 +1454,7 @@ pixel(int si, int ti, uint i)
     if (V_Z != 0) {
         uint zrw = spans[si].zrow;
 
-        zi    = zfx_quant(zfx_at(ti, px, py), zmax);
+        zi    = zfx_quant(zfx_hi(ti, px, py), zmax);
         zstg  = (zrw & 0x80000000u) != 0u;
         zcell = zstg ? ((zrw & 0x7fffffffu) + row_xoff(span_ztiled(si), uint(px) * zbpp))
                      : ((zrw + row_xoff(span_ztiled(si), uint(px) * zbpp)) & pc.vram_mask);
@@ -1676,14 +1679,10 @@ pixel(int si, int ti, uint i)
         if (DS(ti).ftab_en != 0u) {
             /* The position comes from the pixel's depth, computed here
                without a live depth cell, so the texture stages do not
-               keep the operands live, as with Z writeback. It is 12
-               bits, entry and sixteenths; depth 1.0 is lowered to the
-               last position. Byte 256 of the table is what entry 255 is
-               blended with. */
-            uint pos = uint(zfx_at(ti, px, py) >> 27);
-
-            pos -= pos >> 12;
-
+               keep the operands live, as with Z writeback. It is the
+               depth's upper 12 bits, entry and sixteenths. Byte 256 of
+               the table is what entry 255 is blended with. */
+            uint pos = zfx_hi(ti, px, py) >> 15;
             uint fi = pos >> 4;
             uint fr = pos & 15u;
             uint fn = fi + 1u;
@@ -1885,7 +1884,7 @@ pixel(int si, int ti, uint i)
             wcell = wstg ? ((wrw & 0x7fffffffu) + row_xoff(span_ztiled(si), uint(px) * wbpp))
                          : ((wrw + row_xoff(span_ztiled(si), uint(px) * wbpp)) & pc.vram_mask);
             wua   = !wstg && (wcell & (wbpp - 1u)) != 0u;
-            wzi   = zfx_quant(zfx_at(ti, px, py), wmax);
+            wzi   = zfx_quant(zfx_hi(ti, px, py), wmax);
         } else {
             wbpp = zbpp;  wshf = zshift; wmax = zmax; wstg = zstg;
             wcell = zcell; wua = zua;    wzi  = zi;

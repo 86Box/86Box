@@ -314,6 +314,50 @@ COUNT(int *c, int op_32)
     return *c;
 }
 
+/*The clocks of FDIV, FDIVR, FIDIV or FIDIVR, by the processor and the x87
+  precision control; the tables have those of an Intel 486 in 64 bits*/
+static int
+divide_clocks(int clocks, int mod3)
+{
+    switch (cpu_s->cpu_type) {
+        /*Every divide saves 38 clocks in 24 bits (00b) and 11 in 53 (10b): a note
+          to the clock tables of the Embedded Intel486 Processor Family
+          Developer's Manual (273021). AMD's (18497) has the same for FDIV*/
+        case CPU_i486SX:
+        case CPU_i486DX:
+        case CPU_i486SX_SLENH:
+        case CPU_i486DX_SLENH:
+        case CPU_Am486SX:
+        case CPU_Am486DX:
+        case CPU_Am486DXL:
+        case CPU_ENH_Am486DX:
+            if (codegen_timing_x87_pc & 0x100)
+                return clocks;
+            return clocks - ((codegen_timing_x87_pc & 0x200) ? 11 : 38);
+
+        /*The Cyrix design, also built by ST. The longest times in the ST486 data
+          sheet, which names no precision: 28 to 34 clocks, 33 to 39 from m32,
+          35 to 41 from m64, FIDIV 36 to 44 from m32 and 36 to 43 from m16*/
+        case CPU_Cx486DX:
+        case CPU_STPC:
+            if (mod3)
+                return 34;
+            switch (last_prefix) {
+                case 0xd8:
+                    return 39;
+                case 0xda:
+                    return 44;
+                case 0xdc:
+                    return 41;
+                default:
+                    return 43;
+            }
+
+        default:
+            return clocks;
+    }
+}
+
 void
 codegen_timing_486_block_start(void)
 {
@@ -441,6 +485,9 @@ codegen_timing_486_opcode(uint8_t opcode, uint32_t fetchdat, int op_32, UNUSED(u
     }
 
     timing_count += COUNT(timings[opcode], op_32);
+    /*/6 and /7 of D8, DA, DC and DE*/
+    if ((last_prefix & 0xf9) == 0xd8 && opcode >= 6 && timings[opcode])
+        timing_count = divide_clocks(timing_count, mod3);
     if (regmask_modified & get_addr_regmask(deps[opcode], fetchdat, op_32))
         timing_count++; /*AGI stall*/
     codegen_block_cycles += timing_count;

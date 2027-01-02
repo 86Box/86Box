@@ -259,7 +259,7 @@ test_da_cpus(void)
     config_set_int(pc9801da_device.name, "skip_timer_checks", 1);
     const int modes[] = { 8, 16, 20 };
     for (unsigned i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
-        const int mhz = modes[i] == 20 ? 20 : 16;
+        const uint32_t board_hz = modes[i] == 20 ? 19660800u : 15974400u;
         config_set_int(pc9801da_device.name, "cpu_clock", modes[i]);
         for (cpu_override = 0; cpu_override <= 2; cpu_override++) {
             for (const cpu_family_t *f = cpu_families; f->package; f++) {
@@ -269,10 +269,10 @@ test_da_cpus(void)
                     if (!cpu_is_eligible(f, c, da))
                         continue;
                     count++;
-                    const uint32_t hz = mhz * (doubled ? 2000000u : 1000000u);
+                    const uint32_t hz = board_hz * (doubled ? 2u : 1u);
                     CHECK(cpu_board_speed(da, &f->cpus[c]) == hz);
                     if (doubled || !strcmp(f->internal_name, "i386dx"))
-                        CHECK(f->cpus[c].rspeed == hz);
+                        CHECK(f->cpus[c].rspeed == (modes[i] == 20 ? 20000000u : 16000000u) * (doubled ? 2u : 1u));
                 }
                 CHECK(count == !!(f->package & CPU_PKG_386DX));
             }
@@ -288,13 +288,13 @@ test_da_cpus(void)
     config_set_int(pc9801da_device.name, "cpu_clock", 8);
     cpu_cache_ext_enabled = cpu_cache_int_enabled = 1;
     cpu_update_waitstates();
-    CHECK(cpu_s->cpu_type == CPU_386DX && cpu_s->rspeed == 16000000);
+    CHECK(cpu_s->cpu_type == CPU_386DX && cpu_s->rspeed == 15974400);
     CHECK(!cpu_cache_ext_enabled && !cpu_cache_int_enabled);
     CHECK(cpu_cycles_read == cpu_s->mem_read_cycles);
     config_set_int(pc9801da_device.name, "cpu_clock", 20);
     cpu_cache_ext_enabled = 1;
     cpu_update_waitstates();
-    CHECK(cpu_s->rspeed == 20000000 && cpu_cache_ext_enabled);
+    CHECK(cpu_s->rspeed == 19660800 && cpu_cache_ext_enabled);
     CHECK(cpu_cycles_read == cpu_s->cache_read_cycles);
     cpu_cache_ext_enabled = 0;
     cpu_f = NULL;

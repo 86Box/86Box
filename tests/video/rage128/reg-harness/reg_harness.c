@@ -10468,73 +10468,64 @@ check64(const char *what, uint64_t got, uint64_t want)
 }
 
 /* The fixed-point depth helpers every lane shares, against values worked
-   out by hand from the format (depth times 2^39, rounded to nearest with
-   halves away from zero). The lane tests compare the lanes with each
-   other through these helpers, so this is the check that the helpers
-   themselves round, clamp, quantize and split the fog position as
-   specified. The quantize and fog rows also pin the raw fog fraction,
-   whose low bits a pixel comparison cannot always see. */
+   out by hand from the format: a vertex depth is z * 2^24 cut to a whole
+   number, a plane value is depth times 2^59, and a depth cell and a table
+   fog position are its upper bits. The z-plane unit checks the triangle
+   setup that forms the plane. */
 static void
 vectors_zfx_helpers(void)
 {
-    const int64_t S = R128_ZFX_SEED_LIM, G = R128_ZFX_GRAD_LIM;
-    const int64_t one = R128_ZFX_ONE;
-    volatile double zero = 0.0;
+    const int64_t  one  = 1ll << 59;
+    volatile float zero = 0.0f;
 
-    check64("zfx: 0.5 is 2^38", (uint64_t) r128_zfx(0.5, S), 1ull << 38);
-    check64("zfx: 1.0 is 2^39", (uint64_t) r128_zfx(1.0, G), 1ull << 39);
-    check64("zfx: 2^-40 (half a unit) rounds up to 1",
-            (uint64_t) r128_zfx(1.0 / (double) (1ll << 40), S), 1);
-    check64("zfx: -2^-40 rounds away from zero to -1",
-            (uint64_t) r128_zfx(-1.0 / (double) (1ll << 40), S), (uint64_t) -1ll);
-    check64("zfx: 2^-41 (a quarter unit) rounds to 0",
-            (uint64_t) r128_zfx(1.0 / (double) (1ll << 41), S), 0);
-    check64("zfx: 3 * 2^-41 rounds to 1",
-            (uint64_t) r128_zfx(3.0 / (double) (1ll << 41), S), 1);
-    check64("zfx: -2^-41 rounds to 0",
-            (uint64_t) r128_zfx(-1.0 / (double) (1ll << 41), S), 0);
-    check64("zfx: -3 * 2^-41 rounds to -1",
-            (uint64_t) r128_zfx(-3.0 / (double) (1ll << 41), S), (uint64_t) -1ll);
-    check64("zfx: -0.0 is 0", (uint64_t) r128_zfx(-zero, S), 0);
-    check64("zfx: NaN is 0", (uint64_t) r128_zfx(zero / zero, S), 0);
-    check64("zfx: +inf clamps to the limit",
-            (uint64_t) r128_zfx(1.0 / zero, S), (uint64_t) S);
-    check64("zfx: -inf clamps to minus the limit",
-            (uint64_t) r128_zfx(-1.0 / zero, S), (uint64_t) -S);
-    check64("zfx: 512.0 as a gradient clamps to 2^47",
-            (uint64_t) r128_zfx(512.0, G), 1ull << 47);
-    check64("zfx: 1e300 as a seed clamps to 2^60",
-            (uint64_t) r128_zfx(1e300, S), 1ull << 60);
+    check32("z24: 0.0 is 0", r128_z24(0.0f), 0);
+    check32("z24: 0.5 is 2^23", r128_z24(0.5f), 0x800000u);
+    check32("z24: 2^-24 is 1", r128_z24(0x1p-24f), 1);
+    check32("z24: just below 2^-24 is cut to 0", r128_z24(0x1.fffffep-25f), 0);
+    check32("z24: 3 * 2^-25 is cut to 1", r128_z24(0x1.8p-24f), 1);
+    check32("z24: the largest float below 1.0 is 0xffffff", r128_z24(0x1.fffffep-1f), 0xffffffu);
+    check32("z24: 1.0 is 0xffffff", r128_z24(1.0f), 0xffffffu);
+    check32("z24: 2.0 is limited to 0xffffff", r128_z24(2.0f), 0xffffffu);
+    check32("z24: -0.25 is limited to 0", r128_z24(-0.25f), 0);
+    check32("z24: infinity is limited to 0xffffff", r128_z24(1.0f / zero), 0xffffffu);
+    check32("z24: NaN is 0", r128_z24(zero / zero), 0);
 
     check64("zfx clamp: negative is 0", r128_zfx_clamp(-5), 0);
-    check64("zfx clamp: past 1.0 is 1.0", r128_zfx_clamp(one + 1), (uint64_t) one);
+    check64("zfx clamp: 1.0 is the largest value below it", r128_zfx_clamp(one),
+            (uint64_t) one - 1);
+    check64("zfx clamp: the most positive value", r128_zfx_clamp(INT64_MAX), (uint64_t) one - 1);
+    check64("zfx clamp: the most negative value", r128_zfx_clamp(INT64_MIN), 0);
     check64("zfx clamp: in range is unchanged", r128_zfx_clamp(7), 7);
+    check64("zfx clamp: the last value in range is unchanged", r128_zfx_clamp(one - 1),
+            (uint64_t) one - 1);
 
-    /* (2^38 * (2^16 - 1) + 2^38) >> 39 = 2^54 >> 39 = 2^15, and the same
-       with 2^24 - 1 gives 2^23; 1.0 gives zmax exactly. */
-    check32("zfx quant: 0.5 at 16 bits", r128_zfx_quant(1ull << 38, 0xffffu), 0x8000u);
-    check32("zfx quant: 0.5 at 24 bits", r128_zfx_quant(1ull << 38, 0xffffffu), 0x800000u);
-    check32("zfx quant: 1.0 at 16 bits", r128_zfx_quant((uint64_t) one, 0xffffu), 0xffffu);
-    check32("zfx quant: 1.0 at 24 bits", r128_zfx_quant((uint64_t) one, 0xffffffu), 0xffffffu);
-    check32("zfx quant: one unit at 24 bits rounds to 0", r128_zfx_quant(1, 0xffffffu), 0);
-    /* 0.75 * (2^16 - 1) = 49151.25 and 0.75 * (2^24 - 1) = 12582911.25
-       round down; a multiplier of zmax + 1 would give 49152 and
-       12582912, which the rows above cannot tell apart. */
-    check32("zfx quant: 0.75 at 16 bits", r128_zfx_quant(3ull << 37, 0xffffu), 0xbfffu);
-    check32("zfx quant: 0.75 at 24 bits", r128_zfx_quant(3ull << 37, 0xffffffu), 0xbfffffu);
+    /* one 16-bit step is 2^43 and one 24-bit step 2^35 */
+    check32("zfx quant: 0.5 at 16 bits", r128_zfx_quant(1ull << 58, 0xffffu), 0x8000u);
+    check32("zfx quant: 0.5 at 24 bits", r128_zfx_quant(1ull << 58, 0xffffffu), 0x800000u);
+    check32("zfx quant: one unit below 0.5 at 16 bits",
+            r128_zfx_quant((1ull << 58) - 1, 0xffffu), 0x7fffu);
+    check32("zfx quant: one unit below 0.5 at 24 bits",
+            r128_zfx_quant((1ull << 58) - 1, 0xffffffu), 0x7fffffu);
+    check32("zfx quant: the last value at 16 bits",
+            r128_zfx_quant((uint64_t) one - 1, 0xffffu), 0xffffu);
+    check32("zfx quant: the last value at 24 bits",
+            r128_zfx_quant((uint64_t) one - 1, 0xffffffu), 0xffffffu);
+    check32("zfx quant: 0.75 at 16 bits", r128_zfx_quant(3ull << 57, 0xffffu), 0xc000u);
+    check32("zfx quant: 0.75 at 24 bits", r128_zfx_quant(3ull << 57, 0xffffffu), 0xc00000u);
+    check32("zfx quant: one 24-bit step", r128_zfx_quant(1ull << 35, 0xffffffu), 1);
+    check32("zfx quant: one unit below a 24-bit step", r128_zfx_quant((1ull << 35) - 1, 0xffffffu), 0);
 
     /* z * 256 with four fraction bits, cut: 0.5 is 128.0 = 0x800, one unit
-       below it is 0x7ff, 255/256 is 0xff0, and 1.0 is the last position. */
+       below it is 0x7ff, 255/256 is 0xff0. */
     check32("zfx fog: 0 is position 0", r128_zfx_fogpos(0), 0);
-    check32("zfx fog: 0.5 is entry 128", r128_zfx_fogpos(1ull << 38), 0x800);
+    check32("zfx fog: 0.5 is entry 128", r128_zfx_fogpos(1ull << 58), 0x800);
     check32("zfx fog: just below 0.5 is entry 127 and 15/16",
-            r128_zfx_fogpos((1ull << 38) - 1), 0x7ff);
-    check32("zfx fog: 1/4096 is one sixteenth", r128_zfx_fogpos(1ull << 27), 1);
-    check32("zfx fog: just below 1/4096 is cut to 0", r128_zfx_fogpos((1ull << 27) - 1), 0);
-    check32("zfx fog: 255/256 is entry 255", r128_zfx_fogpos(255ull << 31), 0xff0);
-    check32("zfx fog: just below 1.0 is the last position",
+            r128_zfx_fogpos((1ull << 58) - 1), 0x7ff);
+    check32("zfx fog: 1/4096 is one sixteenth", r128_zfx_fogpos(1ull << 47), 1);
+    check32("zfx fog: just below 1/4096 is cut to 0", r128_zfx_fogpos((1ull << 47) - 1), 0);
+    check32("zfx fog: 255/256 is entry 255", r128_zfx_fogpos(255ull << 51), 0xff0);
+    check32("zfx fog: the last value is the last position",
             r128_zfx_fogpos((uint64_t) one - 1), 0xfff);
-    check32("zfx fog: 1.0 is the last position", r128_zfx_fogpos((uint64_t) one), 0xfff);
 }
 
 /* Seeds of rows whose coverage starts and ends inside the triangle's
@@ -13833,6 +13824,11 @@ vectors_overscan(rage128_t *dev)
 static void
 dac_port_index(rage128_t *dev, uint16_t port, uint8_t idx)
 {
+    if (dev->is_agp) {
+        rage128_vga_out(port, idx, dev);
+        return;
+    }
+    /* svga_out() is a stub. */
     dev->svga.dac_pos    = 0;
     dev->svga.dac_status = port & 0x03;
     dev->svga.dac_addr   = (idx + (port & 0x01)) & 0xff;
@@ -13956,8 +13952,10 @@ vstatus_lines(rage128_t *dev, uint32_t *first)
     return n;
 }
 
-/* VGA_VSTATUS (3DA bit 3) runs from the start of vertical sync to
-   vcount = vtotal, or to the end of vertical blank with CRTC_GEN_CNTL
+/* VGA_VSTATUS (3DA bit 3) ran from vertical blank start to vcount = vtotal
+   in the VGA modes of a real Rage 128 Pro, 42 lines in this mode. In
+   extended modes it runs from the start of vertical sync, as the guide has
+   it, and to the end of vertical blank with CRTC_GEN_CNTL
    bit 17 set (RRG: CRTC_GEN_CNTL, p. 3-62 / PDF 80). The numbers are the
    standard 80x25 text mode: CRT06 BF, CRT07 1F, CRT10 9C, CRT12 8F,
    CRT15 96, CRT16 B9, in the form the svga core derives from them. */
@@ -13971,41 +13969,43 @@ vectors_vga_vstatus(rage128_t *dev)
     int       dispon   = svga->dispon;
     uint32_t  vga      = gen_save & ~(RAGE128_CRTC_EXT_DISP_EN | (1u << 17));
     uint32_t  first;
-    int       tim[5]   = { svga->vtotal, svga->dispend, svga->vsyncstart,
-                           svga->vblankend, svga->vc };
+    int       tim[6]   = { svga->vtotal, svga->dispend, svga->vsyncstart,
+                           svga->vblankend, svga->vc, svga->vblankstart };
 
     svga->miscout |= 1;
     svga->fcr = 0;
     wr(dev, RAGE128_CRTC_GEN_CNTL, vga);
-    svga->vtotal     = 449;
-    svga->dispend    = 400;
-    svga->vsyncstart = 413;
-    svga->vblankend  = 441;
-    check32("vstatus: 37 of 449 lines in 80x25 text", vstatus_lines(dev, &first), 37);
-    check32("vstatus: it starts on the CRT10 line", first, 412);
+    svga->vtotal      = 449;
+    svga->dispend     = 400;
+    svga->vsyncstart  = 413;
+    svga->vblankstart = 407;
+    svga->vblankend   = 441;
+    check32("vstatus: 42 of 449 lines in 80x25 text", vstatus_lines(dev, &first), 42);
+    check32("vstatus: it starts with vertical blank", first, 407);
 
     wr(dev, RAGE128_CRTC_GEN_CNTL, vga | (1u << 17));
-    svga->vtotal     = 449;
-    svga->dispend    = 400;
-    svga->vsyncstart = 413;
-    svga->vblankend  = 441;
+    svga->vtotal      = 449;
+    svga->dispend     = 400;
+    svga->vsyncstart  = 413;
+    svga->vblankstart = 407;
+    svga->vblankend   = 441;
     check32("vstatus: with bit 17 it ends with vertical blank",
-            vstatus_lines(dev, &first), 30);
-    check32("vstatus: and still starts with vertical sync", first, 412);
+            vstatus_lines(dev, &first), 35);
+    check32("vstatus: and still starts with it", first, 407);
     svga->vblankend = 412;
-    check32("vstatus: a blank ending on the sync line gives one line",
-            vstatus_lines(dev, &first), 1);
+    check32("vstatus: a blank ending on the sync line",
+            vstatus_lines(dev, &first), 6);
     svga->vblankend = 460;
     check32("vstatus: a blank past the total ends at the total",
-            vstatus_lines(dev, &first), 37);
+            vstatus_lines(dev, &first), 42);
     svga->vblankend = 410;
-    check32("vstatus: a blank that ended before sync leaves the total as the end",
-            vstatus_lines(dev, &first), 37);
+    check32("vstatus: a blank ending before sync",
+            vstatus_lines(dev, &first), 4);
 
     /* GENFC_WT bit 3 ORs display enable into the status. */
     svga->fcr = 0x08;
     check32("vstatus: VSYNC_SEL adds the displayed lines",
-            vstatus_lines(dev, &first), 437);
+            vstatus_lines(dev, &first), 404);
     svga->fcr = 0;
 
     /* Extended mode: 1024x768 at 60 Hz, sync start line 771, total 806.
@@ -14024,12 +14024,118 @@ vectors_vga_vstatus(rage128_t *dev)
     svga->miscout = misc;
     svga->fcr     = fcr;
     wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
-    svga->vtotal     = tim[0];
-    svga->dispend    = tim[1];
-    svga->vsyncstart = tim[2];
-    svga->vblankend  = tim[3];
-    svga->vc         = tim[4];
-    svga->dispon     = dispon;
+    svga->vtotal      = tim[0];
+    svga->dispend     = tim[1];
+    svga->vsyncstart  = tim[2];
+    svga->vblankend   = tim[3];
+    svga->vblankstart = tim[5];
+    svga->vc          = tim[4];
+    svga->dispon      = dispon;
+}
+
+/* Sequences of accesses to the DAC, in the order they were made on a real
+   Rage 128 Pro, and the bytes it gave. Rnn writes the read index, Wnn the
+   write index and Dnn the data port; rn reads n bytes of data, s reads the
+   write index, and F fills the DAC with n, n + 21 and (n >> 2) ^ 42. */
+static void
+dac_fill(rage128_t *dev)
+{
+    rage128_vga_out(0x3c8, 0, dev);
+    for (int i = 0; i < 256; i++) {
+        rage128_vga_out(0x3c9, i & 0x3f, dev);
+        rage128_vga_out(0x3c9, (i + 21) & 0x3f, dev);
+        rage128_vga_out(0x3c9, ((i >> 2) ^ 42) & 0x3f, dev);
+    }
+}
+
+static void
+vectors_dac_sequences(rage128_t *dev)
+{
+    static const char *const tests[][2] = {
+        { "R10 s r1 s r2 s r3 s", "101010252e1111262e12" },
+        { "R10 W40 s r9 s", "4000153a01163a02173a43" },
+        { "R10 r3 W40 s r9 s", "10252e4000153a01163a02173a43" },
+        { "R10 r1 W40 r9 s", "10252e01163a02173a0343" },
+        { "R10 W40 D2a r8 s", "00153a01163a021742" },
+        { "F W40 D01 D02 R40 r6 s", "00153a01163a42" },
+        { "F W10 r9 s", "10252e11262e12272e13" },
+        { "Rff r6 s", "3f141500152a01" },
+        { "R10 D01 D02 D03 s R0e r9 r6", "110e23290f242901020311262e12272e" },
+        { "F R10 r3 D01 D02 D03 s R0e r9 r9", "10252e120e23290f242910252e01020312272e13282e" },
+        { "F W20 Dff Dff Dff R20 r3", "3f3f3f" }
+    };
+    uint32_t    dac_save = rd(dev, RAGE128_DAC_CNTL);
+    uint32_t    gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    svga_t      saved    = dev->svga;
+
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    wr(dev, RAGE128_DAC_CNTL, dac_save & ~RAGE128_DAC_8BIT_EN);
+    dac_fill(dev);
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        char got[64] = "";
+        int  n       = 0;
+
+        for (const char *op = tests[i][0]; *op; op++) {
+            const int val = (int) strtol(op + 1, NULL, 16);
+
+            if (*op == 'r') {
+                for (int k = 0; k < val; k++)
+                    n += snprintf(got + n, sizeof(got) - n, "%02x", rage128_vga_in(0x3c9, dev));
+                op++;
+            } else if (*op == 's')
+                n += snprintf(got + n, sizeof(got) - n, "%02x", (unsigned) dev->svga.dac_addr);
+            else if (*op == 'F')
+                dac_fill(dev);
+            else if (*op != ' ') {
+                rage128_vga_out((*op == 'R') ? 0x3c7 : ((*op == 'W') ? 0x3c8 : 0x3c9), val, dev);
+                op += 2;
+            }
+        }
+        if (strcmp(got, tests[i][1]))
+            printf("dac sequence %s: %s, expected %s\n", tests[i][0], got, tests[i][1]);
+        check_true("dac: sequence of a real card", !strcmp(got, tests[i][1]));
+    }
+
+    memcpy(dev->svga.vgapal, saved.vgapal, sizeof(saved.vgapal));
+    memcpy(dev->svga.pallook, saved.pallook, sizeof(saved.pallook));
+    dev->svga.dac_addr   = saved.dac_addr;
+    dev->svga.dac_status = saved.dac_status;
+    dev->svga.dac_pos    = 0;
+    wr(dev, RAGE128_DAC_CNTL, dac_save);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+}
+
+/* The vertical interrupt of the VGA, as a real Rage 128 Pro had it: CRT_INTR
+   (3C2 bit 7) shows it also while CRT11 bit 5 disables it, INTA does not,
+   and CRT11 bit 4 clears it. The core raises it at the end of the picture. */
+static void
+vectors_vga_vert_int(rage128_t *dev)
+{
+    svga_t  *svga     = &dev->svga;
+    uint32_t gen_save = rd(dev, RAGE128_CRTC_GEN_CNTL);
+    uint32_t int_save = rd(dev, RAGE128_GEN_INT_CNTL);
+    uint8_t  misc     = svga->miscout;
+    uint8_t  crt11    = svga->crtc[0x11];
+
+    svga->miscout |= 1;
+    wr(dev, RAGE128_GEN_INT_CNTL, 0);
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save & ~RAGE128_CRTC_EXT_DISP_EN);
+    rage128_vga_out(0x3d4, 0x11, dev);
+    rage128_vga_out(0x3d5, 0x20, dev);
+    rage128_vga_out(0x3d5, 0x30, dev);
+    check32("vert int: clear", (rage128_vga_in(0x3c2, dev) & 0x80) | dev->irq_state, 0x00);
+    svga->vert_int = 1;
+    svga->vert_int_update(svga);
+    check32("vert int: disabled, in 3C2 only", (rage128_vga_in(0x3c2, dev) & 0x80) | dev->irq_state, 0x80);
+    rage128_vga_out(0x3d5, 0x10, dev);
+    check32("vert int: enabled, on INTA", (rage128_vga_in(0x3c2, dev) & 0x80) | dev->irq_state, 0x81);
+    rage128_vga_out(0x3d5, 0x00, dev);
+    check32("vert int: cleared", (rage128_vga_in(0x3c2, dev) & 0x80) | dev->irq_state, 0x00);
+
+    rage128_vga_out(0x3d5, crt11, dev);
+    svga->miscout = misc;
+    wr(dev, RAGE128_CRTC_GEN_CNTL, gen_save);
+    wr(dev, RAGE128_GEN_INT_CNTL, int_save);
 }
 
 /* When a VGA start address reaches the scan. CRTC_GEN_CNTL bit 18 clear:
@@ -17055,6 +17161,8 @@ run_agp_32mb(void)
     vectors_dac_vga_adr_en(dev);
     vectors_palette_width(dev);
     vectors_vga_vstatus(dev);
+    vectors_vga_vert_int(dev);
+    vectors_dac_sequences(dev);
     vectors_vga_start_load(dev);
     vectors_crt22_latch(dev);
     vectors_xcrt_cnt(dev);
@@ -39943,18 +40051,20 @@ run_palette16(int verbose)
    2 lg q and LOD_BIAS / 128, lg being exponent plus mantissa less one,
    rounded up to a sixteenth. Minification codes 2 and 3 round it up again
    to a whole level; 4 and 5 blend by the sixteenths. filt holds the
-   minification code in bits 0 to 2 and the magnification filter in bit 3,
-   and s0 is the S coordinate at the origin. */
+   minification code in bits 0 to 2, the magnification filter in bit 3 and
+   PRIM_MIP_MAP_DIS or SEC_MIP_MAP_DIS in bit 4, and s0 is the S coordinate
+   at the origin. */
 static uint32_t
 mip_draw(rage128_t *dev, int st, uint32_t filt, uint32_t bias, float s0,
          float step_s, float step_t, int along_y, float q)
 {
     static rage128_raster_state_t rs;
-    r3d_vtx_t v[3];
+    uint32_t                      cntl = (6u << 16) | ((filt & 0x10u) << 3) | ((filt & 0xfu) << 1);
+    r3d_vtx_t                     v[3];
 
-    wr(dev, RAGE128_PRIM_TEX_CNTL_C, (6u << 16) | (st ? 1u << 7 : filt << 1));
+    wr(dev, RAGE128_PRIM_TEX_CNTL_C, st ? (6u << 16) | (1u << 7) : cntl);
     if (st)
-        wr(dev, RAGE128_SEC_TEX_CNTL_C, (6u << 16) | (filt << 1) | 1u);
+        wr(dev, RAGE128_SEC_TEX_CNTL_C, cntl | 1u);
     wr(dev, RAGE128_TEX_CNTL_C, (bias << 24) | (st ? 0x30u : 0x10u));
     memset(v, 0, sizeof(v));
     for (int k = 0; k < 3; k++) {
@@ -40109,6 +40219,27 @@ vectors_mip_level(rage128_t *dev)
             printf("%s: %02x (want %02x)\n", what, px, fr[i].want);
             check32(what, px, fr[i].want);
         }
+    /* Every MIN code with both MAG filters on the same columns. Without
+       mip mapping bit 0 of the MIN code is the filter at one texel a pixel
+       and above, whatever the MAG filter is, and the largest level is the
+       only one used. With mip mapping on the two smaller steps stay in the
+       largest level and follow the same rule; the third is left out there,
+       as it selects other levels. */
+    for (int st = 0; st < 2; st++)
+        for (uint32_t filt = 0; filt < 32; filt++)
+            for (int i = 0; i < ((filt & 0x10u) ? 3 : 2); i++) {
+                static const float step_t[3] = { 0.9f, 1.0f, 3.0f };
+                uint32_t           want, px;
+
+                if ((filt & 7u) > 5u)
+                    continue;
+                want = ((i ? filt : filt >> 3) & 1u) ? 0x30 : 0x20;
+                px   = mip_draw(dev, st, filt, 0, 8.25f / 16.0f, 0.0f, step_t[i], 0, 1.0f);
+                snprintf(what, sizeof(what), "mip-filter st=%d mip %s MIN %u MAG %u step %g", st,
+                         (filt & 0x10u) ? "off" : "on", filt & 7u, (filt >> 3) & 1u, step_t[i]);
+                printf("%s: %02x (want %02x)\n", what, px, want);
+                check32(what, px, want);
+            }
     wr(dev, RAGE128_TEX_CNTL_C, 0);
     wr(dev, RAGE128_SCALE_3D_CNTL, 0);
     wr(dev, 0x16c4, 0x00000006);
@@ -41489,7 +41620,8 @@ vectors_tfog_rule(rage128_t *dev, int gl)
     wr(dev, RAGE128_FOG_COLOR_C, 0);
     wr(dev, RAGE128_MISC_3D_STATE_CNTL, 1u << 14);
 
-    /* A reset leaves every entry alike, the last one's partner included. */
+    /* The device starts with every entry alike, the last one's partner
+       included. */
     wr(dev, RAGE128_TEX_CNTL_C, 0x80);
     tfr_draw(dev, 0.0, 0.0);
     z0 = px[5];
@@ -41630,6 +41762,399 @@ run_tfog_rule(int verbose)
         vectors_tfog_rule(dev, gl);
         close_dev(dev);
     }
+    harness_log_quiet = quiet;
+}
+
+/* Fog table contents over the resets. The device starts with every entry
+   at 0xff, unfogged (modeled: the chip's power-on contents are not
+   defined). A PCI reset and a SOFT_RESET_GUI pulse both keep the table as
+   it was last written, which was measured on a Rage 128 GL and is modeled
+   for the Pro. White is drawn through black table fog, so a pixel shows
+   the factor itself. */
+static void
+tfs_check(rage128_t *dev, const uint8_t *t, int gl, const char *when)
+{
+    const char     *chip  = gl ? "GL" : "Pro";
+    const uint32_t *px;
+    uint32_t        wrong = 0;
+    uint64_t        gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+    uint64_t        jr0, jr1, jt, js, jm0, jm1;
+    char            row[128];
+
+    x64l_context(dev);
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+    px = (const uint32_t *) &dev->svga.vram[X64L_A];
+    wr(dev, RAGE128_FOG_COLOR_C, 0);
+    wr(dev, RAGE128_MISC_3D_STATE_CNTL, 1u << 14);
+    wr(dev, RAGE128_TEX_CNTL_C, 0x80);
+    for (int e = 0; e < 256; e++) {
+        tfr_draw(dev, e / 256.0, e / 256.0);
+        if (px[5] != tfr_want(t, gl, e * 16)) {
+            if (!wrong)
+                printf("tfog-reset %s, %s: entry %d: got %08x want %08x\n", chip, when, e,
+                       px[5], tfr_want(t, gl, e * 16));
+            wrong++;
+        }
+    }
+    snprintf(row, sizeof(row), "tfog-reset %s, %s: wrong entries of 256", chip, when);
+    check32(row, wrong, 0);
+    snprintf(row, sizeof(row), "tfog-reset %s, %s: last entry, wrong pixels", chip, when);
+    check32(row, tfr_last_entry(dev, px, t, gl), 0);
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (rage128_jit_verify_mode(dev)) {
+        snprintf(row, sizeof(row), "tfog-reset %s, %s: compiled rows, none mismatched", chip, when);
+        check_true(row, jr1 > jr0 && jm1 == jm0);
+    }
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        snprintf(row, sizeof(row), "tfog-reset %s, %s: GPU segments, none mismatched", chip, when);
+        check_true(row, gs1 > gs0 && gb1 == gb0);
+    }
+}
+
+static void
+run_tfog_reset(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    for (int gl = 0; gl < 2; gl++) {
+        rage128_t *dev = rage128_init(gl ? &ati_xpert128_pci_device : &ati_rage128_pro_device);
+        uint8_t    t[256];
+
+        memset(t, 0xff, sizeof(t));
+        tfs_check(dev, t, gl, "at the start");
+        rage128_reset(dev);
+        tfs_check(dev, t, gl, "PCI reset, no upload yet");
+        for (int e = 0; e < 256; e++)
+            t[e] = (uint8_t) e;
+        t[254] = 200;
+        t[255] = 40;
+        tfr_load(dev, t, 0, 256);
+        tfs_check(dev, t, gl, "uploaded");
+        wr(dev, RAGE128_GEN_RESET_CNTL, RAGE128_GEN_SOFT_RESET_GUI);
+        wr(dev, RAGE128_GEN_RESET_CNTL, 0);
+        tfs_check(dev, t, gl, "soft reset");
+        rage128_reset(dev);
+        tfs_check(dev, t, gl, "PCI reset");
+        /* The index starts at 0 again: one write replaces entry 0. */
+        rage128_reset(dev);
+        t[0] = 77;
+        wr(dev, RAGE128_FOG_TABLE_DATA, t[0]);
+        tfs_check(dev, t, gl, "one write after a PCI reset");
+        close_dev(dev);
+    }
+    harness_log_quiet = quiet;
+}
+
+/* The depth plane of a triangle (r3d_z_plane), against a reference that
+   works in integers only and shares no code with the device. zpr_t holds
+   a number as mant * 2^exp. */
+typedef struct zpr_t {
+    int64_t mant;
+    int     exp;
+} zpr_t;
+
+/* v cut to its upper 24 significant bits */
+static zpr_t
+zpr_cut(int64_t v, int exp)
+{
+    uint64_t m = v < 0 ? 0 - (uint64_t) v : (uint64_t) v;
+    zpr_t    r;
+
+    while (m >> 24) {
+        m >>= 1;
+        exp++;
+    }
+    r.mant = v < 0 ? -(int64_t) m : (int64_t) m;
+    r.exp  = exp;
+    return r;
+}
+
+/* 1/a cut to 24 bits, for a nonzero whole number a */
+static zpr_t
+zpr_recip(int64_t a)
+{
+    zpr_t   c = zpr_cut(a, 0);
+    int64_t m = c.mant < 0 ? -c.mant : c.mant;
+    int64_t q;
+
+    while (m < (1ll << 23)) {
+        m *= 2;
+        c.exp--;
+    }
+    q = (1ll << 47) / m;
+    return zpr_cut(a < 0 ? -q : q, -47 - c.exp);
+}
+
+/* dz * cut(side * s) in whole units of 2^-lsb, cut toward zero. A product
+   past 64 bits wraps, as the plane does. */
+static uint64_t
+zpr_term(int64_t dz, int64_t side, zpr_t s, int lsb)
+{
+    zpr_t    p   = zpr_cut(side * s.mant, s.exp);
+    int64_t  v   = dz * p.mant;
+    uint64_t m   = v < 0 ? 0 - (uint64_t) v : (uint64_t) v;
+    int      exp = p.exp + lsb;
+
+    m = exp >= 64 || exp <= -64 ? 0 : exp >= 0 ? m << exp : m >> -exp;
+    return v < 0 ? 0 - m : m;
+}
+
+/* v lowered to a multiple of 2^17 */
+static uint64_t
+zpr_floor17(uint64_t v)
+{
+    return v - v % 131072u;
+}
+
+/* The cell of width bits (16 or 24) at pixel (px, py) of the triangle
+   with corners x, y in 1/sub pixel, depths z and vertex slots sl. */
+static uint32_t
+zpr_cell(const int32_t x[3], const int32_t y[3], const float z[3], const int sl[3], int sub,
+         int bits, int px, int py)
+{
+    int      t = 0, m = 0, p, q;
+    int64_t  zi[3], xp, yp, xq, yq, w;
+    uint64_t sx, sy, v;
+    zpr_t    s;
+
+    for (int k = 0; k < 3; k++) {
+        double d = z[k];
+
+        zi[k] = d >= 1.0 ? 16777215 : d > 0.0 ? (int64_t) (d * 16777216.0) : 0;
+        if (y[k] * 4 + sl[k] < y[t] * 4 + sl[t])
+            t = k;
+        if (y[k] * 4 + sl[k] > y[m] * 4 + sl[m])
+            m = k;
+    }
+    p  = t == 0 ? 1 : 0;
+    q  = 3 - t - p;
+    xp = x[p] - x[t];
+    yp = y[p] - y[t];
+    xq = x[q] - x[t];
+    yq = y[q] - y[t];
+    s  = zpr_recip(xp * yq - xq * yp);
+    /* depths are in 2^-24 and the corners in 1/sub pixel, so a step per
+       pixel in 2^-44 takes 2^20 * sub */
+    p  = sub == 16 ? 24 : 22;
+    sx = zpr_term(zi[t == 0 ? 1 : 0] - zi[t], yq, s, p) - zpr_term(zi[q] - zi[t], yp, s, p);
+    sy = zpr_term(zi[q] - zi[t], xp, s, p) - zpr_term(zi[t == 0 ? 1 : 0] - zi[t], xq, s, p);
+    if (bits == 16) {
+        sx = x[m] < x[t] ? 0 - zpr_floor17(0 - sx) : zpr_floor17(sx);
+        sy = zpr_floor17(sy);
+    }
+    /* depth in 2^-59 at the pixel's center */
+    v = (uint64_t) zi[t] * (1ull << 35)
+        + (uint64_t) (int64_t) (px * sub + sub / 2 - x[t]) * (32768u / (uint32_t) sub) * sx
+        + (uint64_t) (int64_t) (py * sub + sub / 2 - y[t]) * (32768u / (uint32_t) sub) * sy;
+    w = (int64_t) v;
+    if (w < 0)
+        return 0;
+    if (w >= 576460752303423488ll)
+        return (1u << bits) - 1;
+    return (uint32_t) (w / (576460752303423488ll / (1 << bits)));
+}
+
+/* Inside (1), outside (0) or on an edge (-1) of the triangle; pixels on
+   an edge belong to the fill rule, which this unit does not test. */
+static int
+zpr_inside(const int32_t x[3], const int32_t y[3], int sub, int px, int py)
+{
+    int64_t cx = px * sub + sub / 2, cy = py * sub + sub / 2;
+    int     pos = 0, neg = 0;
+
+    for (int k = 0; k < 3; k++) {
+        int     n = (k + 1) % 3;
+        int64_t e = (int64_t) (x[n] - x[k]) * (cy - y[k]) - (int64_t) (y[n] - y[k]) * (cx - x[k]);
+
+        pos += e > 0;
+        neg += e < 0;
+    }
+    return (pos == 3 || neg == 3) ? 1 : (pos && neg) ? 0 : -1;
+}
+
+static uint32_t zpr_seed;
+
+static uint32_t
+zpr_rand(uint32_t n)
+{
+    zpr_seed = zpr_seed * 1664525u + 1013904223u;
+    return (uint32_t) (((uint64_t) (zpr_seed >> 4) * n) >> 28);
+}
+
+static float
+zpr_depth(void)
+{
+    static const float ends[8] = { 0.0f, 1.0f, 0x1.fffffep-1f, 0x1p-24f, -0.25f, 1.5f, 0.5f, 0x1.fffp-1f };
+    uint32_t           k = zpr_rand(24);
+
+    return k < 8 ? ends[k] : (float) zpr_rand(1u << 28) / 268435456.0f;
+}
+
+/* One draw packet with n vertices of format xyz + color; prim 4 list,
+   5 fan, 6 strip. */
+static void
+zpr_draw(rage128_t *dev, int prim, int n, const int32_t *x, const int32_t *y, const float *z,
+         int sub)
+{
+    uint32_t pl[2 + 6 * 4];
+
+    pl[0] = 0x00000008;
+    pl[1] = ((uint32_t) n << 16) | 0x30u | (uint32_t) prim;
+    for (int k = 0; k < n; k++) {
+        float fx = (float) x[k] / (float) sub, fy = (float) y[k] / (float) sub;
+
+        memcpy(&pl[2 + k * 4], &fx, 4);
+        memcpy(&pl[3 + k * 4], &fy, 4);
+        memcpy(&pl[4 + k * 4], &z[k], 4);
+        pl[5 + k * 4] = 0xff00ff00u;
+    }
+    rage128_3d_packet3(dev, 0xc0002500u | ((uint32_t) (1 + n * 4) << 16), pl, 2 + n * 4);
+    flush_sync(dev);
+}
+
+static void
+vectors_z_plane(rage128_t *dev)
+{
+    static const char *name[3] = { "list", "fan", "strip" };
+    uint64_t           jr0, jr1, jt, js, jm0, jm1, gs0 = 0, gs1 = 0, gb0 = 0, gb1 = 0;
+    const uint32_t    *px;
+    char               row[128];
+
+    harness_gpu_verify_stats(dev, &gs0, &gb0);
+    rage128_jit_verify_stats(dev, &jr0, &jt, &js, &jm0);
+    x64l_context(dev);
+    px = (const uint32_t *) &dev->svga.vram[X64L_A];
+    wr(dev, 0x16f0, 0x003f003f);
+    wr(dev, RAGE128_TEX_CNTL_C, 0x3); /* Z test and write */
+    for (int c = 0; c < 12; c++) {
+        int      prim = c / 4, sub = (c & 2) ? 16 : 4, bits = (c & 1) ? 24 : 16;
+        uint32_t wrong = 0, seen = 0, ties = 0, thin = 0;
+
+        zpr_seed = 0x1217u + (uint32_t) c;
+        wr(dev, RAGE128_SETUP_CNTL, 0x00000020u | (sub == 16 ? 1u << 19 : 0));
+        wr(dev, RAGE128_Z_STEN_CNTL_C, bits == 24 ? 0x72 : 0x70); /* ALWAYS */
+        for (int it = 0; it < 250; it++) {
+            int     n = prim ? 6 : 3, reach = it % 3 ? 64 : 160;
+            int32_t x[6], y[6];
+            float   z[6];
+
+            for (int k = 0; k < n; k++) {
+                x[k] = (int32_t) zpr_rand((uint32_t) (reach * sub)) - (reach - 64) / 2 * sub;
+                y[k] = (int32_t) zpr_rand((uint32_t) (reach * sub)) - (reach - 64) / 2 * sub;
+                z[k] = zpr_depth();
+                /* two corners of one height, and corners a few subpixels
+                   apart, which make slivers */
+                if (k && zpr_rand(4) == 0)
+                    y[k] = y[k - 1];
+                if (k && zpr_rand(6) == 0) {
+                    x[k] = x[k - 1] + (int32_t) zpr_rand(2 * (uint32_t) sub) - sub;
+                    y[k] = y[k - 1] + (int32_t) zpr_rand(2 * (uint32_t) sub) - sub;
+                }
+            }
+            memset(&dev->svga.vram[X64L_A], 0, 64 * 64 * 4);
+            memset(&dev->svga.vram[X64L_Z], 0x5a, 64 * 64 * 4);
+            zpr_draw(dev, 4 + prim, n, x, y, z, sub);
+            for (int i = 0; i < 64 * 64; i++) {
+                int      sx = i % 64, sy = i / 64, in = 0, h = -1, a[3] = { 0, 0, 0 };
+                uint32_t got, want;
+                int32_t  tx[3], ty[3];
+                float    tz[3];
+                int      sl[3];
+
+                /* the last triangle over the pixel wins */
+                for (int t = 0; t + 2 < n; t++) {
+                    int id[3] = { prim == 1 ? 0 : t, t + 1, t + 2 }, e;
+
+                    for (int k = 0; k < 3; k++) {
+                        tx[k] = x[id[k]];
+                        ty[k] = y[id[k]];
+                    }
+                    if ((int64_t) (tx[1] - tx[0]) * (ty[2] - ty[0])
+                        == (int64_t) (tx[2] - tx[0]) * (ty[1] - ty[0]))
+                        continue;
+                    e = zpr_inside(tx, ty, sub, sx, sy);
+                    if (e < 0)
+                        in = -1;
+                    if (e > 0) {
+                        h = t;
+                        memcpy(a, id, sizeof(a));
+                    }
+                }
+                if (in < 0 || h < 0)
+                    continue;
+                for (int k = 0; k < 3; k++) {
+                    tx[k] = x[a[k]];
+                    ty[k] = y[a[k]];
+                    tz[k] = z[a[k]];
+                    /* list and strip: vertex i in slot i mod 3; fan: the
+                       first in 0, then 1 and 2 in turn */
+                    sl[k] = prim == 1 ? (a[k] ? 2 - a[k] % 2 : 0) : a[k] % 3;
+                }
+                want = zpr_cell(tx, ty, tz, sl, sub, bits, sx, sy);
+                got  = bits == 16 ? *(const uint16_t *) &dev->svga.vram[X64L_Z + i * 2]
+                                  : *(const uint32_t *) &dev->svga.vram[X64L_Z + i * 4] & 0xffffffu;
+                seen++;
+                ties += ty[0] == ty[1] || ty[1] == ty[2] || ty[0] == ty[2];
+                if (px[i] != 0xff00ff00u || got != want) {
+                    if (wrong++ < 2)
+                        printf("z-plane %s sub %d, %d-bit, draw %d pixel %d,%d: color %08x cell %x want %x\n",
+                               name[prim], sub, bits, it, sx, sy, px[i], got, want);
+                }
+            }
+            thin += abs(x[1] - x[0]) <= sub && abs(y[1] - y[0]) <= sub;
+        }
+        snprintf(row, sizeof(row), "z-plane %s, 1/%d pixel, %d-bit: wrong pixels", name[prim], sub, bits);
+        check32(row, wrong, 0);
+        snprintf(row, sizeof(row), "z-plane %s, 1/%d pixel, %d-bit: pixels, ties and slivers drawn",
+                 name[prim], sub, bits);
+        check_true(row, seen > 10000 && ties > 1000 && thin > 0);
+    }
+
+    /* A line from z = 0 to 0.5 over 16 pixels: 1/32 of the range a pixel,
+       so the 16-bit cell of pixel k is k * 2048. */
+    {
+        const int32_t x[2] = { 2 * 4 + 2, 18 * 4 + 2 }, y[2] = { 5 * 4 + 2, 5 * 4 + 2 };
+        const float   z[2] = { 0.0f, 0.5f };
+        uint32_t      wrong = 0;
+
+        wr(dev, RAGE128_SETUP_CNTL, 0x00000020u);
+        wr(dev, RAGE128_Z_STEN_CNTL_C, 0x70);
+        memset(&dev->svga.vram[X64L_Z], 0x5a, 64 * 64 * 4);
+        zpr_draw(dev, 2, 2, x, y, z, 4);
+        for (int k = 0; k < 16; k++)
+            wrong += *(const uint16_t *) &dev->svga.vram[X64L_Z + (5 * 64 + 2 + k) * 2] != k * 2048;
+        check32("z-plane line: 16 pixels, wrong cells", wrong, 0);
+    }
+
+    wr(dev, 0x16f0, 0x001f003f);
+    wr(dev, RAGE128_TEX_CNTL_C, 0);
+    rage128_jit_verify_stats(dev, &jr1, &jt, &js, &jm1);
+    if (rage128_jit_verify_mode(dev)) {
+        check_true("z-plane: rows compiled", jr1 > jr0);
+        check32("z-plane: compiled rows mismatched", (uint32_t) (jm1 - jm0), 0);
+    }
+    if (harness_gpu_verify_stats(dev, &gs1, &gb1)) {
+        check_true("z-plane: legs reach GPU segments", gs1 > gs0);
+        check32("z-plane: GPU segments mismatched", (uint32_t) (gb1 - gb0), 0);
+    }
+}
+
+static void
+run_z_plane(int verbose)
+{
+    int quiet = harness_log_quiet;
+
+    if (verbose)
+        harness_log_quiet = 0;
+    harness_cfg_memory_mb = 32;
+    rage128_t *dev = rage128_init(&ati_rage128_pro_device);
+
+    vectors_z_plane(dev);
+    close_dev(dev);
     harness_log_quiet = quiet;
 }
 
@@ -44499,7 +45024,7 @@ static const char *const shard_units[] = {
     "stipple-fast", "lanegap-expectedfail", "gpu-carry", "gpu-r2d", "tex-keep",
     "tex-batch", "tex-cache-store", "gpu-stage-modes", "lfb-marks", "subpic-x0", "subpic-hli",
     "maxx-secondary", "tex-keep-wrap", "tex-cache-wrap",
-    "tfog-rule"
+    "tfog-rule", "tfog-reset", "z-plane"
 };
 static char *selected_units;
 
@@ -45272,6 +45797,10 @@ main(int argc, char **argv)
         run_tex_cache_wrap();
     if (unit_selected("tfog-rule"))
         run_tfog_rule(argc > 1 && !strcmp(argv[1], "-v"));
+    if (unit_selected("tfog-reset"))
+        run_tfog_reset(argc > 1 && !strcmp(argv[1], "-v"));
+    if (unit_selected("z-plane"))
+        run_z_plane(argc > 1 && !strcmp(argv[1], "-v"));
     if (unit_selected("lfb-marks"))
         run_lfb_marks();
     if (unit_selected("subpic-x0"))

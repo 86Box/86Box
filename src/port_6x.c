@@ -90,9 +90,11 @@ port_6x_write(uint16_t port, uint8_t val, void *priv)
 static uint8_t
 port_61_read_simple(UNUSED(uint16_t port), UNUSED(void *priv))
 {
-    uint8_t ret = ppi.pb & 0x1f;
+    uint8_t ret;
 
     cycles -= cycles_sub;
+    pit_refresh_sync();
+    ret = ppi.pb & 0x1f;
 
     if (ppispeakon)
         ret |= 0x20;
@@ -113,8 +115,10 @@ port_61_read(UNUSED(uint16_t port), void *priv)
 
         if (dev->refresh)
             ret |= 0x10;
-    } else
+    } else {
+        pit_refresh_sync();
         ret = ppi.pb & 0x1f;
+    }
 
     if (dev->flags & PORT_6X_FAILSAFE)
         ret |= ppi.pb & 0x80;

@@ -371,6 +371,7 @@ typedef union {
 #else
 #    define FP_ENTER()                         \
         do {                                   \
+            x87_from_mmx();                    \
             if (cr0 & 0xc) {                   \
                 x86_int(7);                    \
                 x87_op |= X87_OP_NOT_EXECUTED; \

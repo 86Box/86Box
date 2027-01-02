@@ -67,6 +67,7 @@ extern "C" {
 #include <86box/serial.h>
 #include <86box/char_courier.h>
 #include <86box/char.h>
+#include <86box/vid_philips_tuner.h>
 }
 
 #include "qt_filefield.hpp"
@@ -737,6 +738,26 @@ DeviceConfig::ConfigureDevice(const _device_ *device, int instance, Settings *se
     const _device_config_ *config = device->config;
 
     const bool has_pages = dc.ProcessConfig(&device_context, config, false);
+
+    /* An explicit tuner model owns its FM-radio capability; the board option
+       only applies while the generic automatic tuner is selected. */
+    auto *tuner_combo = dc.findChild<QComboBox *>("tuner");
+    auto *fm_check    = dc.findChild<QCheckBox *>("fm_radio");
+    if ((tuner_combo != nullptr) && (fm_check != nullptr)) {
+        const auto update_fm = [tuner_combo, fm_check] {
+            const auto model = static_cast<philips_tuner_model_t>(tuner_combo->currentData().toInt());
+            if (model == PHILIPS_TUNER_AUTO) {
+                fm_check->setEnabled(true);
+                return;
+            }
+            fm_check->setChecked(philips_tuner_model_has_fm(model));
+            fm_check->setEnabled(false);
+        };
+        QObject::connect(tuner_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), &dc,
+                         [update_fm](int) { update_fm(); });
+        update_fm();
+    }
+
     if (device == &pc98_118_device)
         pc98_118_ui::configure(&dc, tr("PnP assigned"), tr("Not applicable (PnP off)"), tr("Not applicable (machine group)"));
 

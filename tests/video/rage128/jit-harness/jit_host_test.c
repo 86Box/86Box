@@ -1000,6 +1000,38 @@ ref_aux_pass(const rage128_draw_state_t *d, int x, int y)
     return have_add ? in_add : 1;
 }
 
+/* Depth in the references. A plane value is depth times 2^59 in a signed
+   64-bit integer. ref_z makes one from a double, cut toward zero: NaN
+   gives 0, and a value the integer cannot hold gives the nearest end.
+   ref_z_step gives the place of a plane value on a scale of n equal steps
+   from 0 to 1.0: 65536 or 2^24 for a depth cell, 4096 for a table-fog
+   position. Values outside the range take the first or the last step. It
+   compares and divides, where the device shifts the upper half of the
+   value, so a mistake there does not repeat here. */
+#define REF_Z_ONE 576460752303423488ll /* 2^59 */
+
+static inline int64_t
+ref_z(double v)
+{
+    if (!(v == v))
+        return 0;
+    if (v >= 16.0)
+        return INT64_MAX;
+    if (v <= -16.0)
+        return INT64_MIN;
+    return (int64_t) (v * (double) REF_Z_ONE);
+}
+
+static inline uint32_t
+ref_z_step(int64_t z, int64_t n)
+{
+    if (z < 0)
+        return 0;
+    if (z >= REF_Z_ONE)
+        return (uint32_t) (n - 1);
+    return (uint32_t) (z / (REF_Z_ONE / n));
+}
+
 static uint64_t
 ref_span(const r128_jit_tri_t *t, const rage128_draw_state_t *d,
          int64_t e0, int64_t e1, int64_t e2, int64_t zline,
@@ -1008,7 +1040,8 @@ ref_span(const r128_jit_tri_t *t, const rage128_draw_state_t *d,
     int32_t rx0 = -1, rx1 = -1;
 
     for (int32_t px = t->x0; px <= t->x1;
-         px++, e0 += t->e0dxi, e1 += t->e1dxi, e2 += t->e2dxi, zline += t->dzx) {
+         px++, e0 += t->e0dxi, e1 += t->e1dxi, e2 += t->e2dxi,
+         zline = (int64_t) ((uint64_t) zline + (uint64_t) t->dzx)) {
         if (e0 < 0 || e1 < 0 || e2 < 0)
             continue;
         if (d->aux_on && !ref_aux_pass(d, px, py))
@@ -1024,15 +1057,13 @@ ref_span(const r128_jit_tri_t *t, const rage128_draw_state_t *d,
         float w1 = (float) (e1 + t->e1b) * t->invs;
         float w2 = (float) (e2 + t->e2b) * t->invs;
 
-        uint64_t zc = r128_zfx_clamp(zline);
-
         uint32_t zi = 0;
         uint8_t *zcell = NULL;
         int      zres = 1, sres = 1;
         uint32_t sbuf = 0;
 
         if (d->z_en || d->sten_on) {
-            zi = r128_zfx_quant(zc, d->zmax);
+            zi = ref_z_step(zline, (int64_t) d->zmax + 1);
             uint32_t zaddr = zrow + (uint32_t) px * d->zbpp;
             if (t->zptr) {
                 uint32_t zoff = zaddr - t->z_base;
@@ -1085,7 +1116,7 @@ ref_span(const r128_jit_tri_t *t, const rage128_draw_state_t *d,
                 /* the interpreter's rule, written out: z * 256 with four
                    fraction bits, two entries blended in sixteenths; entry
                    256 is the last one's partner */
-                uint32_t pos = zc >= (uint64_t) R128_ZFX_ONE ? 4095 : (uint32_t) (zc >> 27);
+                uint32_t pos = ref_z_step(zline, 4096);
                 uint32_t i   = pos / 16;
                 uint32_t i1  = i + 1;
 
@@ -1497,7 +1528,7 @@ run_config(uint8_t *code, const rage128_draw_state_t *d, int iters, size_t ci)
         tj.e1dxi = (int64_t) (int32_t) (rng() % 20000) - 10000;
         tj.e2dxi = -(tj.e0dxi + tj.e1dxi);
         tj.invs  = 1.0f / (float) area;
-        tj.dzx   = r128_zfx((double) (int32_t) rng() / 4e12, R128_ZFX_GRAD_LIM);
+        tj.dzx   = ref_z((double) (int32_t) rng() / 4e12);
         for (int k = 0; k < 4; k++) {
             tj.vca[k] = (float) (rng() & 0xff) / 255.0f;
             tj.vcb[k] = (float) (rng() & 0xff) / 255.0f;
@@ -1628,27 +1659,30 @@ run_config(uint8_t *code, const rage128_draw_state_t *d, int iters, size_t ci)
         int64_t e0 = (int64_t) (rng() % (uint32_t) area) - area / 8;
         int64_t e1 = (int64_t) (rng() % (uint32_t) area) - area / 8;
         int64_t e2 = area - e0 - e1 - (int64_t) (rng() % 4); /* fill-rule bias */
-        int64_t zl = r128_zfx((double) (int32_t) (rng() % 3000) / 2000.0 - 0.2,
-                              R128_ZFX_SEED_LIM);
+        int64_t zl = ref_z((double) (int32_t) (rng() % 3000) / 2000.0 - 0.2);
 
-        if (d->fog_en && d->fog_table_en && !d->z_en) {
-            /* Z-off table fog follows the fixed-point depth through
-               clamp endpoints, the conversion's NaN and infinity cases
-               and fractional entries. Select fixed probes without
-               changing other states' RNG. */
+        if (d->z_en || (d->fog_en && d->fog_table_en)) {
+            /* Fixed probes, chosen without a random draw so that other
+               states keep theirs. Table fog without the Z test takes all
+               of them: both ends of the depth range, a full 64-bit
+               value, and fractional entries. With the Z test only the
+               last four run, which start on a step boundary and go one
+               unit below it, or go past the end of the integer. */
             static const double depth[][2] = {
                 { 0.0, 0.125 }, { 1.0, -0.125 },
                 { -0.25, 0.125 }, { 1.25, -0.125 },
                 { NAN, 0.001 }, { INFINITY, -INFINITY },
                 { -INFINITY, INFINITY }, { 0.5, NAN },
                 { 0x1p-1074, 0x1p-1074 }, { 0.5, 0x1p-54 },
-                { 0x1.fffffffffffffp-1, 0.0 }, { 1.0 / 255.0, 0x1p-40 }
+                { 0x1.fffffffffffffp-1, 0.0 }, { 1.0 / 255.0, 0x1p-40 },
+                { 0.5, -0x1p-59 }, { 1.0, -0x1p-59 },
+                { 0x1p-58, -0x1p-59 }, { 15.75, 0.0625 }
             };
             unsigned probe = (unsigned) it % 16u;
 
-            if (probe < sizeof(depth) / sizeof(depth[0])) {
-                zl     = r128_zfx(depth[probe][0], R128_ZFX_SEED_LIM);
-                tj.dzx = r128_zfx(depth[probe][1], R128_ZFX_GRAD_LIM);
+            if (!d->z_en || probe >= 12) {
+                zl     = ref_z(depth[probe][0]);
+                tj.dzx = ref_z(depth[probe][1]);
             }
         }
 
@@ -2917,7 +2951,7 @@ bench_main(uint8_t *code, uint64_t npx)
         int64_t          area = 1 << 20;
         int64_t          e0 = 1000, e1 = 500000;
         int64_t          e2 = area - e0 - e1 - 1;
-        int64_t          zl = R128_ZFX_ONE / 2;
+        int64_t          zl = REF_Z_ONE / 2;
         uint32_t         drow = 0x1000, zrow = 0x40000;
 
         memset(&tj, 0, sizeof(tj));
@@ -2929,7 +2963,7 @@ bench_main(uint8_t *code, uint64_t npx)
         tj.e1dxi     = -1200;
         tj.e2dxi     = -1800;
         tj.invs      = 1.0f / (float) area;
-        tj.dzx       = r128_zfx(1e-6, R128_ZFX_GRAD_LIM);
+        tj.dzx       = ref_z(1e-6);
         for (int k = 0; k < 4; k++) {
             tj.vca[k] = 0.9f - 0.1f * (float) k;
             tj.vcb[k] = 0.2f + 0.2f * (float) k;
@@ -3035,7 +3069,7 @@ ct_worker_run(void *arg)
     w->tj.texctx    = &w->tctx;
     while (!atomic_load_explicit(w->stop, memory_order_relaxed)) {
         w->tctx.tta = 0.20f + (float) (row & 31) * 0.02f;
-        w->fn(&w->tj, 1000, 500000, (1 << 20) - 501001, R128_ZFX_ONE / 2,
+        w->fn(&w->tj, 1000, 500000, (1 << 20) - 501001, REF_Z_ONE / 2,
               row * CT_PITCH, CT_ZBASE + row * CT_PITCH,
               (int32_t) (row & 31));
         row += (uint32_t) w->wcnt;
@@ -3109,7 +3143,7 @@ contend_main(uint8_t *code)
     tj.x1    = s.span - 1;
     tj.e0dxi = 3000; tj.e1dxi = -1200; tj.e2dxi = -1800;
     tj.invs  = 1.0f / (float) (1 << 20);
-    tj.dzx   = r128_zfx(1e-6, R128_ZFX_GRAD_LIM);
+    tj.dzx   = ref_z(1e-6);
     for (int k = 0; k < 4; k++) {
         tj.vca[k] = 0.9f - 0.1f * (float) k;
         tj.vcb[k] = 0.2f + 0.2f * (float) k;
@@ -3124,7 +3158,7 @@ contend_main(uint8_t *code)
     memset(&vram_j[0x40000], 0xff, (size_t) s.span * 4);
     uint64_t rx = ((r128_jit_span_fn) (void *) code)(&tj, 1000, 500000,
                                                      (1 << 20) - 501001,
-                                                     R128_ZFX_ONE / 2, 0x1000, 0x40000, 0);
+                                                     REF_Z_ONE / 2, 0x1000, 0x40000, 0);
     if ((uint32_t) rx != 0 || (uint32_t) (rx >> 32) != (uint32_t) (s.span - 1)) {
         printf("contend: span not fully shaded -- shape bug\n");
         return 2;

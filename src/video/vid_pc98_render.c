@@ -225,46 +225,50 @@ pc98_render_text_scanline(pc98_86box_t *d, const upd7220_t *g,
 {
     const unsigned ox             = d->layout.text_dx;
     const unsigned width          = d->layout.width;
-    pc98_video_t *v              = &d->core;
-    unsigned      last_underline = 0;
-    uint16_t      last_pcg       = 0xffffu;
+    pc98_video_t  *v              = &d->core;
+    const int      pc9821_cg      = pc98_has(v->model, PC98_FEAT_9821_CG);
+    unsigned       last_underline = 0;
+    unsigned       right_pending  = 0;
+    uint16_t       last_pcg       = 0xffffu;
+
+    if (pc9821_cg) {
+        v->cg_columns    = (uint8_t) pitch;
+        v->cg_line_start = g->bus_hclock;
+    }
 
     for (unsigned col = 0; col < pitch;) {
-        const uint32_t ta       = (base + col * widthmul) & 0x0fffu;
-        uint16_t       tw       = v->tvram[ta];
-        uint8_t        lo       = (uint8_t) tw;
-        uint8_t        hi       = (uint8_t) (tw >> 8);
-        uint16_t       code     = lo;
-        unsigned       halves   = 1;
-        unsigned       pcg_half = 0;
+        const uint32_t ta         = (base + col * widthmul) & 0x0fffu;
+        const uint16_t tw         = v->tvram[ta];
+        const uint8_t  lo         = (uint8_t) tw;
+        const uint8_t  hi         = (uint8_t) (tw >> 8);
+        unsigned       halves     = 1;
+        unsigned       first_half = 0;
 
-        if (hi) {
-            code = pc98_text_kanji_code(tw);
-            /* 56xx/57xx programmable gaiji are stored as 16-pixel strips,
-             * but software commonly writes the same code into two adjacent
-             * text cells with LR clear in both.  The second occurrence is
-             * the right half.  Treating every 56xx/57xx cell as left-half
-             * only is what made symbols such as the return-key glyph show
-             * the first 8 pixels twice.  This matches the real-PC-98/MAME
-             * pairing rule while keeping the attribute address per cell. */
-            if ((code & 0x7e00u) == 0x5600u) {
-                if (last_pcg == code) {
-                    pcg_half = 1;
-                    last_pcg = 0xffffu;
-                } else {
-                    pcg_half = 0;
-                    last_pcg = code;
-                }
-                halves = 1;
-            } else if ((code & 0x7c00u) == 0x0800u) {
-                halves   = 1;
-                last_pcg = 0xffffu;
+        if (!hi) {
+            right_pending = 0;
+            last_pcg      = 0xffffu;
+        } else if (pc9821_cg) {
+            /* PC-9821 V200 (JIS98): a split glyph selects the next
+             * splittable cell's right half, even across fullwidth pairs.
+             * A forced pair uses both attributes but only its first code.
+             * Rows 09h-0Bh consume a pending half without starting one. */
+            const unsigned ku = lo & 0x7fu;
+            if ((ku >= 0x08u && ku <= 0x0fu) || ku >= 0x56u) {
+                first_half    = right_pending;
+                right_pending = (ku >= 0x09u && ku <= 0x0bu) ? 0 : !first_half;
             } else {
-                halves   = 2;
-                last_pcg = 0xffffu;
+                halves = 2;
             }
         } else {
-            last_pcg = 0xffffu;
+            /* Keep the VX/DA pairing rule for adjacent identical gaiji. */
+            const uint16_t code = pc98_text_kanji_code(tw);
+            if ((code & 0x7e00u) == 0x5600u) {
+                first_half = last_pcg == code;
+                last_pcg   = first_half ? 0xffffu : code;
+            } else {
+                halves   = (code & 0x7c00u) == 0x0800u ? 1 : 2;
+                last_pcg = 0xffffu;
+            }
         }
 
         for (unsigned half = 0; half < halves && col + half < pitch; half++) {
@@ -281,14 +285,17 @@ pc98_render_text_scanline(pc98_86box_t *d, const upd7220_t *g,
 
             uint8_t bits = 0;
 
-            if (!hidden) {
-                if (semigraphics) {
-                    bits = pc98_semigraphics_bits(lo, sy, char_size);
-                } else if (sy < (hi ? 16u : char_size)) {
-                    const unsigned glyph_half = ((code & 0x7e00u) == 0x5600u) ? pcg_half : half;
-                    bits                      = pc98_text_glyph_row(v, tw, sy, glyph_half, lr);
-                }
-            }
+            /* JIS98 page 1: row 58h displays blank on the V200 even if the
+             * font dump captured nonzero data from the display bus there. */
+            if (sy < (hi ? 16u : char_size) && !(pc9821_cg && hi && (lo & 0x7f) == 0x58))
+                bits = pc98_text_glyph_row(v, tw, sy, first_half + half, lr);
+            if (pc9821_cg)
+                v->cg_scan[col + half] = bits;
+
+            if (hidden)
+                bits = 0;
+            else if (semigraphics)
+                bits = pc98_semigraphics_bits(lo, sy, char_size);
 
             if (sy == lr - 1u) {
                 if (underline)
@@ -335,9 +342,9 @@ pc98_render_text(pc98_86box_t *d, const upd7220_t *g,
 
     if (!g->de || !v->font_rom)
         return;
-    pitch = g->pitch ? g->pitch : 80u;
-    if (pitch > 80u)
-        pitch = 80u;
+    pitch = g->pitch ? g->pitch : PC98_TEXT_COLUMNS;
+    if (pitch > PC98_TEXT_COLUMNS)
+        pitch = PC98_TEXT_COLUMNS;
     lr = g->lr ? g->lr : 16u;
     if (lr > 32u)
         lr = 32u;

@@ -88,41 +88,16 @@ static struct dma_ps2_t {
     int is_ps2;
 } dma_ps2;
 
-/* 86BOX_XT8237_EXACT_INSTALLER_V1
- * NOCONA_XT_DMA_CONSOLIDATED_V1
- *
- * Cycle-aware Intel 8237 path for native PC-98 and selected PC/XT machines.
- *
- * The public 86Box DMA API is peripheral-pull rather than pin-clocked, so the
- * controller cannot expose every intermediate S0-S4 bus state. This state
- * machine nevertheless preserves the externally observable 8237 semantics:
- * request arbitration, fixed/rotating priority, demand/single/block service,
- * software requests, terminal count, EOP, auto-init, verify, address wrapping,
- * masks, status, the temporary register, and board-specific bus occupancy.
- */
-typedef struct dma_xt8237_state_t {
-    uint8_t sw_request;
-    uint8_t demand_active;
-    uint8_t block_active;
-    uint8_t external_eop;
-    uint8_t last_service;
-    uint8_t temp;
-    uint8_t dack;
-    uint8_t in_mem_to_mem;
-    uint8_t pc98_address_valid;
-    uint8_t pc98_bus_channel;
-    uint8_t pc98_address_high;
-} dma_xt8237_state_t;
+/* PC-98 address-phase latch: S1 can be skipped only while the same channel
+   keeps the same A8-A15. */
+typedef struct dma_pc98_state_t {
+    uint8_t address_valid;
+    uint8_t bus_channel;
+    uint8_t address_high;
+} dma_pc98_state_t;
 
-static dma_xt8237_state_t dma_xt8237;
+static dma_pc98_state_t dma_pc98;
 
-/* 86BOX_MACHINE_EXACT_V1: PIT1 request latch, cleared by DACK0. */
-static bool dma_xt_refresh_queued = false;
-static bool dma_xt_refresh_scheduled = false;
-static void dma_xt_refresh_try_schedule(void);
-static void dma_xt_refresh_reconcile(void);
-
-static int dma_xt8237_mem_to_mem(void);
 static void dma_pc98_adjust_page(int channel, uint32_t old_ac);
 static void dma_pc98_bus_occupancy(int channel);
 
@@ -132,8 +107,8 @@ static void dma_pc98_bus_occupancy(int channel);
 static void
 dma_pc98_release_address(int channel)
 {
-    if (IS_ARCH(machine, MACHINE_PC98) && (dma_xt8237.pc98_bus_channel == channel))
-        dma_xt8237.pc98_address_valid = 0;
+    if (IS_ARCH(machine, MACHINE_PC98) && (dma_pc98.bus_channel == channel))
+        dma_pc98.address_valid = 0;
 }
 
 /* Persistent override for machines where the usual is286-driven AT/XT DMA
@@ -160,257 +135,6 @@ static int
 dma_page_is_xt(void)
 {
     return dma_force_xt || !dma_at;
-}
-
-/*
-   This function does NOT decide XT vs. AT mode, it decides whether Clara's
-   unfinished DMA rewrite is used (return 1) or the old, legacy DMA, inherited
-   from PCem is used (return 0).
-
-   Return 0 for now.
- */
-int
-dma_xt8237_active(void)
-{
-#ifdef DMA_FORCE_REWRITE
-    /* Native PC-98 has one 8-bit 8237, even with a 286/486 CPU. Opt in
-     * by motherboard architecture, never by the global XT rewrite option. */
-    if (IS_ARCH(machine, MACHINE_PC98))
-        return !dma_advanced && !dma_ps2.is_ps2;
-    if (dma_ibm5140)
-        return 1;
-    if (dma_force_xt)
-        return !dma_advanced && !dma_ps2.is_ps2;
-#endif
-    return 0;
-}
-
-static uint8_t
-dma_xt8237_raw_requests(void)
-{
-    return (dma_stat_rq_pc | dma_xt8237.sw_request) & 0x0f;
-}
-
-static uint8_t
-dma_xt8237_service_requests(void)
-{
-    return (dma_xt8237_raw_requests() |
-            dma_xt8237.demand_active |
-            dma_xt8237.block_active) & 0x0f;
-}
-
-static int
-dma_xt8237_priority_pick(uint8_t requests)
-{
-    int i;
-    uint8_t owner;
-
-    /* Software requests bypass the DREQ mask, but retain normal priority. */
-    requests &= (uint8_t) (~dma_m | dma_xt8237.sw_request);
-    requests &= dma_e & 0x0f;
-
-    if (!requests || (dma_command[0] & 0x04))
-        return -1;
-
-    owner = requests &
-            (dma_xt8237.demand_active | dma_xt8237.block_active);
-    if (owner) {
-        for (i = 0; i < 4; i++) {
-            if (owner & (1 << i))
-                return i;
-        }
-    }
-
-    if (dma_command[0] & 0x10) {
-        for (i = 1; i <= 4; i++) {
-            int channel = (dma_xt8237.last_service + i) & 3;
-            if (requests & (1 << channel))
-                return channel;
-        }
-    } else {
-        for (i = 0; i < 4; i++) {
-            if (requests & (1 << i))
-                return i;
-        }
-    }
-
-    return -1;
-}
-
-static int
-dma_xt8237_can_service(int channel)
-{
-    uint8_t requests;
-
-    if ((channel < 0) || (channel > 3))
-        return 0;
-    if (dma_command[0] & 0x04)
-        return 0;
-    if (!(dma_e & (1 << channel)))
-        return 0;
-    if ((dma_m & ~dma_xt8237.sw_request) & (1 << channel))
-        return 0;
-
-    requests = dma_xt8237_service_requests();
-
-    /*
-     * Channel 0 refresh is the only request whose arbitration and DACK phase
-     * are driven by the clocked Marty 8088 adapter. Existing 86Box devices
-     * still use a synchronous peripheral-pull API: by the time a floppy,
-     * sound, or storage device calls dma_channel_read/write(), that call
-     * already represents its effective DACK/data phase and cannot be rejected
-     * and retried later.
-     *
-     * Do not let another queued hardware request (especially PIT refresh on
-     * channel 0) make a synchronous peripheral callback return DMA_NODATA.
-     * PC-98 channel 0 is also available to peripherals.
-     * Software requests retain actual 8237 priority arbitration.
-     */
-    if (((channel != 0) || IS_ARCH(machine, MACHINE_PC98)) && !dma_req_is_soft)
-        requests &= (uint8_t) (1u << channel);
-
-    if (!(requests & (1u << channel)))
-        return 0;
-    if (((dma[channel].mode >> 6) & 3) == 3)
-        return 0;
-
-    return dma_xt8237_priority_pick(requests) == channel;
-}
-
-static void
-dma_xt8237_release_owner(int channel)
-{
-    uint8_t bit = 1 << channel;
-
-    dma_xt8237.demand_active &= ~bit;
-    dma_xt8237.block_active &= ~bit;
-    dma_xt8237.dack &= ~bit;
-    if (dma_xt8237.pc98_bus_channel == channel)
-        dma_xt8237.pc98_address_valid = 0;
-
-    if (dma_command[0] & 0x10)
-        dma_xt8237.last_service = channel;
-}
-
-static void
-dma_xt8237_begin_service(int channel)
-{
-    uint8_t bit = 1 << channel;
-    int service_mode = (dma[channel].mode >> 6) & 3;
-
-    dma_xt8237.dack = bit;
-
-    if (service_mode == 0)
-        dma_xt8237.demand_active |= bit;
-    else if (service_mode == 2)
-        dma_xt8237.block_active |= bit;
-}
-
-static void
-dma_xt8237_charge_bus(int channel)
-{
-    if (IS_ARCH(machine, MACHINE_PC98)) {
-        dma_pc98_bus_occupancy(channel);
-        return; /* No IBM channel-zero refresh or XT four/five-clock charge. */
-    }
-    if (channel == 0) {
-        /* The XTCE bus model owns HOLD/HLDA and DMAWAIT. Calling
-         * refreshread() here would add a second fixed four-clock charge. */
-        if (!xtce_active())
-            is_nec ? refreshread_vx0() : refreshread();
-    } else {
-        /* Peripheral APIs remain synchronous. Preserve their established
-         * occupancy until their data phases can be deferred to DACK. */
-        sub_cycles((dma_command[0] & 0x08) ? 4 : 5);
-    }
-}
-
-
-static void
-dma_xt8237_advance_address(int channel)
-{
-    dma_t *dma_c = &dma[channel];
-    uint32_t old_ac = dma_c->ac;
-
-    if (dma_c->mode & 0x20)
-        dma_c->ac = (dma_c->ac & 0xffff0000 & dma_mask) |
-                    ((dma_c->ac - 1) & 0xffff);
-    else
-        dma_c->ac = (dma_c->ac & 0xffff0000 & dma_mask) |
-                    ((dma_c->ac + 1) & 0xffff);
-    if (IS_ARCH(machine, MACHINE_PC98))
-        dma_pc98_adjust_page(channel, old_ac);
-}
-
-static int
-dma_xt8237_finish_transfer(int channel)
-{
-    dma_t *dma_c = &dma[channel];
-    uint8_t bit = 1 << channel;
-    int service_mode = (dma_c->mode >> 6) & 3;
-    int terminal = 0;
-
-    dma_c->cc--;
-    if (dma_c->cc < 0)
-        terminal = 1;
-    if (dma_xt8237.external_eop & bit)
-        terminal = 1;
-
-    if (terminal) {
-        dma_stat |= bit;
-        dma_xt8237.sw_request &= ~bit;
-        dma_xt8237.external_eop &= ~bit;
-        dma_stat_adv_pend &= ~bit;
-
-        if (dma_c->mode & 0x10) {
-            dma_c->cc = dma_c->cb;
-            dma_c->ac = dma_c->ab;
-        } else {
-            dma_m |= bit;
-        }
-
-        dma_xt8237_release_owner(channel);
-        return 1;
-    }
-
-    if (service_mode == 1) {
-        dma_xt8237.dack &= ~bit;
-        if (IS_ARCH(machine, MACHINE_PC98))
-            dma_xt8237.pc98_address_valid = 0;
-        if (dma_command[0] & 0x10)
-            dma_xt8237.last_service = channel;
-    }
-
-    return 0;
-}
-
-static void
-dma_xt8237_master_clear(void)
-{
-    dma_wp[0] = 0;
-    dma_command[0] = 0;
-    dma_stat &= 0xf0;
-    dma_stat_rq &= 0xf0;
-    dma_stat_adv_pend &= 0xf0;
-    dma_m |= 0x0f;
-
-    memset(&dma_xt8237, 0, sizeof(dma_xt8237));
-    dma_xt8237.last_service = 3;
-    if (dma_ibm5140) {
-        /* The integrated controller clears its standard channel registers,
-         * unlike the discrete 8237 whose mode registers survive master clear. */
-        for (int channel = 1; channel < 4; channel++) {
-            dma[channel].mode = 0;
-            dma[channel].ab = dma[channel].ac = 0;
-            dma[channel].cb = dma[channel].cc = 0;
-        }
-    }
-
-    /* Master clear resets the 8237, not external DREQ pins. Keep the physical
-     * request bitmap and PIT1 latch intact; the caller reconciles/cancels any
-     * pre-DACK CPU arbitration after masks and command state have changed. */
-    if (dma_xt_refresh_queued)
-        dma_stat_rq_pc |= 0x01;
 }
 
 #define DMA_PS2_IOA            (1 << 0)
@@ -591,16 +315,6 @@ dma_set_drq(int channel, int set)
         dma_stat_rq_pc |= bit;
     if (dma_ibm5140 && set && channel > 0 && channel < 4)
         ibm5140_clock_wake();
-
-    if (dma_xt8237_active() && (channel < 4) && !set &&
-        (dma_xt8237.demand_active & bit)) {
-        dma_xt8237_release_owner(channel);
-    }
-
-    /* A request/owner change may make refresh serviceable or invalidate a
-     * pre-DACK schedule. Reconcile both directions, not only retries. */
-    if (dma_xt8237_active() && dma_xt_refresh_queued)
-        dma_xt_refresh_reconcile();
 }
 
 static void (*dma_service_handler[8])(void *);
@@ -623,21 +337,6 @@ dma_set_service_handler(int channel, void (*handler)(void *), void *priv)
 
     dma_service_handler[channel] = handler;
     dma_service_priv[channel]    = priv;
-}
-
-void
-dma_set_eop(int channel, int set)
-{
-    uint8_t bit;
-
-    if ((channel < 0) || (channel > 3))
-        return;
-
-    bit = 1 << channel;
-    if (set)
-        dma_xt8237.external_eop |= bit;
-    else
-        dma_xt8237.external_eop &= ~bit;
 }
 
 static int
@@ -1105,12 +804,11 @@ dma_sg_int_status_read(UNUSED(uint16_t addr), UNUSED(void *priv))
 static uint8_t dma_read_legacy(uint16_t addr, void *priv);
 static void dma_write_legacy(uint16_t addr, uint8_t val, void *priv);
 
-/* The software request latches: the 8237 rewrite keeps its own, the legacy
-   path uses dma_sw_req. */
+/* The software request latches of the 5140. */
 static uint8_t
 dma_ibm5140_sw_requests(void)
 {
-    return dma_xt8237_active() ? dma_xt8237.sw_request : dma_sw_req;
+    return dma_sw_req;
 }
 
 static uint8_t
@@ -1138,9 +836,6 @@ dma_ibm5140_diag_read(void)
 static int
 dma_ibm5140_pick(uint8_t requests)
 {
-    if (dma_xt8237_active())
-        return dma_xt8237_priority_pick(requests);
-
     requests &= dma_e & 0x0f;
     if (!requests || (dma_command[0] & 0x04))
         return -1;
@@ -1184,34 +879,15 @@ dma_ibm5140_service(void)
 static uint8_t
 dma_read(uint16_t addr, void *priv)
 {
-    uint8_t ret;
-
     if (dma_ibm5140 && ((addr & 0x0f) < 2))
         return (addr & 1) ? dma_ibm5140_diag_read() : 0xff;
 
-    if (!dma_xt8237_active())
-        return dma_read_legacy(addr, priv);
-
-    switch (addr & 0x0f) {
-        case 0x08:
-            ret = (dma_xt8237_raw_requests() << 4) | (dma_stat & 0x0f);
-            dma_stat &= ~0x0f;
-            return ret;
-
-        case 0x0d:
-            return dma_xt8237.temp;
-
-        default:
-            return dma_read_legacy(addr, priv);
-    }
+    return dma_read_legacy(addr, priv);
 }
 
 static void
 dma_write(uint16_t addr, uint8_t val, void *priv)
 {
-    int channel;
-    uint8_t bit;
-
     if (dma_ibm5140) {
         switch (addr & 0x0f) {
             case 0:
@@ -1231,96 +907,7 @@ dma_write(uint16_t addr, uint8_t val, void *priv)
         }
     }
 
-    if (!dma_xt8237_active()) {
-        dma_write_legacy(addr, val, priv);
-        if (dma_ibm5140) {
-            dma_m |= 1;
-            dma_ibm5140_service();
-        }
-        return;
-    }
-
-    dmaregs[0][addr & 0x0f] = val;
-
-    switch (addr & 0x0f) {
-        case 0x08:
-            dma_command[0] = val;
-            if (val & 0x04) {
-                dma_xt8237.demand_active = 0;
-                dma_xt8237.block_active = 0;
-                dma_xt8237.dack = 0;
-                dma_xt8237.pc98_address_valid = 0;
-            }
-            break;
-
-        case 0x09:
-            channel = val & 3;
-            bit = (uint8_t)(1u << channel);
-            if (val & 4) {
-                dma_xt8237.sw_request |= bit;
-                if ((channel == 0) && (dma_command[0] & 0x01))
-                    (void)dma_xt8237_mem_to_mem();
-                else if (!dma_ibm5140)
-                    dma_block_transfer(channel);
-            } else {
-                dma_xt8237.sw_request &= (uint8_t)~bit;
-                if (dma_xt8237.demand_active & bit)
-                    dma_xt8237_release_owner(channel);
-            }
-            break;
-
-        case 0x0a:
-            channel = val & 3;
-            bit = (uint8_t)(1u << channel);
-            if (val & 4) {
-                dma_m |= bit;
-                dma_xt8237_release_owner(channel);
-            } else {
-                dma_m &= (uint8_t)~bit;
-            }
-            break;
-
-        case 0x0b:
-            channel = val & 3;
-            bit = (uint8_t)(1u << channel);
-            dma[channel].mode = val;
-            dma_xt8237.demand_active &= (uint8_t)~bit;
-            dma_xt8237.block_active &= (uint8_t)~bit;
-            dma_xt8237.external_eop &= (uint8_t)~bit;
-            dma_xt8237.dack &= (uint8_t)~bit;
-            if (dma_xt8237.pc98_bus_channel == channel)
-                dma_xt8237.pc98_address_valid = 0;
-            break;
-
-        case 0x0c:
-            dma_wp[0] = 0;
-            break;
-
-        case 0x0d:
-            dma_xt8237_master_clear();
-            break;
-
-        case 0x0e:
-            dma_m &= 0xf0;
-            break;
-
-        case 0x0f:
-            dma_m = (dma_m & 0xf0) | (val & 0x0f);
-            dma_xt8237.demand_active &= (uint8_t)~dma_m;
-            dma_xt8237.block_active &= (uint8_t)~dma_m;
-            dma_xt8237.dack &= (uint8_t)~dma_m;
-            if (dma_m & (1u << dma_xt8237.pc98_bus_channel))
-                dma_xt8237.pc98_address_valid = 0;
-            break;
-
-        default:
-            dma_write_legacy(addr, val, priv);
-            break;
-    }
-
-    /* The previous dispatcher returned from every arm, so its refresh retry
-     * was unreachable. Reconcile after every programming write. */
-    dma_xt_refresh_reconcile();
+    dma_write_legacy(addr, val, priv);
     if (dma_ibm5140) {
         dma_m |= 1;
         dma_ibm5140_service();
@@ -1512,7 +1099,7 @@ dma_write_legacy(uint16_t addr, uint8_t val, UNUSED(void *priv))
         case 8: /*Control register*/
             dma_command[0] = val;
             if ((val & 0x04) && IS_ARCH(machine, MACHINE_PC98))
-                dma_xt8237.pc98_address_valid = 0;
+                dma_pc98.address_valid = 0;
 #ifdef ENABLE_DMA_LOG
             if (val & 0x01)
                 dma_log("[%08X:%04X] Memory-to-memory enable\n", CS, cpu_state.pc);
@@ -1579,7 +1166,7 @@ dma_write_legacy(uint16_t addr, uint8_t val, UNUSED(void *priv))
                 dma_addr_compat(&dma[c]);
             dma_m |= 0xf;
             dma_sw_req &= ~0x0f;
-            dma_xt8237.pc98_address_valid = 0;
+            dma_pc98.address_valid = 0;
             if (dma_ibm5140) {
                 /* The integrated controller clears its standard channel
                    registers, unlike the discrete 8237. */
@@ -1614,8 +1201,8 @@ dma_write_legacy(uint16_t addr, uint8_t val, UNUSED(void *priv))
             {
                 const uint8_t was = dma_m;
                 dma_m = (dma_m & 0xf0) | (val & 0xf);
-                if (dma_m & (1u << dma_xt8237.pc98_bus_channel))
-                    dma_pc98_release_address(dma_xt8237.pc98_bus_channel);
+                if (dma_m & (1u << dma_pc98.bus_channel))
+                    dma_pc98_release_address(dma_pc98.bus_channel);
 
                 if (dma_ibm5550_family())
                     dma_ibm5550_unmasked((uint8_t) (was & ~dma_m));
@@ -2503,10 +2090,7 @@ dma_reset(void)
         dma_m |= 0x0f; /* Discrete 8237 RESET sets all four mask bits. */
 
     dma_command[0] = dma_command[1] = 0;
-    memset(&dma_xt8237, 0, sizeof(dma_xt8237));
-    dma_xt8237.last_service = 3;
-    dma_xt_refresh_queued = false;
-    dma_xt_refresh_scheduled = false;
+    memset(&dma_pc98, 0, sizeof(dma_pc98));
 
     if (dma_ps2.is_ps2) {
         dma_m               = 0xff;
@@ -2930,70 +2514,16 @@ dma_pc98_bus_occupancy(int channel)
     if (!IS_ARCH(machine, MACHINE_PC98))
         return;
     uint8_t high   = (uint8_t) (dma[channel].ac >> 8);
-    int     s1     = !dma_xt8237.pc98_address_valid || dma_xt8237.pc98_bus_channel != channel || dma_xt8237.pc98_address_high != high;
+    int     s1     = !dma_pc98.address_valid || dma_pc98.bus_channel != channel || dma_pc98.address_high != high;
     int     states = (dma_command[0] & 8) ? 2 : 3; /* S2/S3/S4 or S2/S4. */
     states += s1;
     if (dma[channel].mode & 0x0c)
         states++; /* Board READY wait for data. */
-    dma_xt8237.pc98_address_valid = 1;
-    dma_xt8237.pc98_bus_channel   = (uint8_t) channel;
-    dma_xt8237.pc98_address_high  = high;
+    dma_pc98.address_valid = 1;
+    dma_pc98.bus_channel   = (uint8_t) channel;
+    dma_pc98.address_high  = high;
     if (is286 && !is386)
         cpu_bus_stall(states * 2);
-}
-
-static int
-dma_xt8237_mem_to_mem(void)
-{
-    dma_t *source = &dma[0];
-    dma_t *dest = &dma[1];
-    int terminal = 0;
-
-    if (dma_xt8237.in_mem_to_mem)
-        return 0;
-    if (!(dma_command[0] & 0x01))
-        return 0;
-    if (!dma_xt8237_can_service(0))
-        return 0;
-
-    dma_xt8237.in_mem_to_mem = 1;
-    dma_xt8237_begin_service(0);
-
-    do {
-        sub_cycles((dma_command[0] & 0x08) ? 8 : 10);
-        dma_xt8237.temp = _dma_read(source->ac, source);
-        _dma_write(dest->ac, dma_xt8237.temp, dest);
-
-        if (!(dma_command[0] & 0x02))
-            dma_xt8237_advance_address(0);
-        dma_xt8237_advance_address(1);
-
-        dest->cc--;
-        if ((dest->cc < 0) || (dma_xt8237.external_eop & 0x02)) {
-            terminal = 1;
-            dma_stat |= 0x02;
-            dma_xt8237.external_eop &= ~0x02;
-            dma_xt8237.sw_request &= ~0x01;
-
-            if (dest->mode & 0x10) {
-                dest->cc = dest->cb;
-                dest->ac = dest->ab;
-                source->ac = source->ab;
-            } else {
-                dma_m |= 0x02;
-            }
-
-            dma_xt8237_release_owner(0);
-        }
-    } while (!terminal &&
-             (((source->mode >> 6) & 3) == 2) &&
-             dma_xt8237_can_service(0));
-
-    if (((source->mode >> 6) & 3) == 1)
-        dma_xt8237_release_owner(0);
-
-    dma_xt8237.in_mem_to_mem = 0;
-    return terminal;
 }
 
 int
@@ -3001,20 +2531,12 @@ dma_channel_readable(int channel)
 {
     const dma_ctrl_t *ops;
     void             *priv;
-    int               type;
 
     ops = dma_owner_ops(channel, &priv);
     if ((ops != NULL) && (ops->channel_readable != NULL))
         return ops->channel_readable(channel, priv);
 
-    if (!dma_xt8237_active())
-        return dma_channel_readable_legacy(channel);
-
-    if (!dma_xt8237_can_service(channel))
-        return 0;
-
-    type = dma[channel].mode & 0x0c;
-    return (type == 0x08) || (type == 0x00);
+    return dma_channel_readable_legacy(channel);
 }
 
 int
@@ -3022,144 +2544,25 @@ dma_channel_writable(int channel)
 {
     const dma_ctrl_t *ops;
     void             *priv;
-    int               type;
 
     ops = dma_owner_ops(channel, &priv);
     if ((ops != NULL) && (ops->channel_writable != NULL))
         return ops->channel_writable(channel, priv);
 
-    if (!dma_xt8237_active())
-        return dma_channel_writable_legacy(channel);
-
-    if (!dma_xt8237_can_service(channel))
-        return 0;
-
-    type = dma[channel].mode & 0x0c;
-    return (type == 0x04) || (type == 0x00);
-}
-
-/* Execute the channel-0 address-only refresh transfer at physical DACK0. */
-static void
-dma_xt_refresh_dack(void *opaque)
-{
-    (void)opaque;
-
-    if (!xtce_active()) {
-        /* Legacy CPU paths receive their established refresh charge through
-         * dma_channel_read(0). */
-        (void)dma_channel_read(0);
-    } else {
-        /* PC/XT DRAM refresh is RAS/address-only. The XTCE bus model already owns
-         * HOLD/HLDA/DMAWAIT; do not perform a fake host memory read or charge
-         * a second synthetic bus delay. */
-        if (dma_stat_adv_pend & 0x01)
-            (void)dma_channel_advance(0);
-
-        dma_xt8237_begin_service(0);
-        dma_xt8237_advance_address(0);
-        dma_stat_rq |= 0x01;
-        dma_stat_adv_pend &= (uint8_t)~0x01;
-        (void)dma_xt8237_finish_transfer(0);
-    }
-
-    /* DACK0 resets the external request latch. Clear queue state before the
-     * DRQ helper reconciles, so the falling edge cannot resubmit this transfer. */
-    dma_xt_refresh_queued = false;
-    dma_xt_refresh_scheduled = false;
-    dma_set_drq(0, 0);
-}
-
-static void
-dma_xt_refresh_try_schedule(void)
-{
-    if (!dma_xt_refresh_queued || dma_xt_refresh_scheduled)
-        return;
-    if (!dma_xt8237_active() || !dma_xt8237_can_service(0))
-        return;
-
-    if (xtce_active()) {
-        if (xtce_dma_try_request_ex(6u, dma_xt_refresh_dack, NULL))
-            dma_xt_refresh_scheduled = true;
-    } else {
-        dma_xt_refresh_scheduled = true;
-        dma_xt_refresh_dack(NULL);
-    }
-}
-
-static void
-dma_xt_refresh_reconcile(void)
-{
-    const bool serviceable = dma_xt_refresh_queued &&
-                             dma_xt8237_active() &&
-                             dma_xt8237_can_service(0);
-
-    if (dma_xt_refresh_scheduled && !serviceable &&
-        xtce_active()) {
-        if (xtce_dma_cancel_request_ex(dma_xt_refresh_dack, NULL))
-            dma_xt_refresh_scheduled = false;
-    }
-
-    if (serviceable && !dma_xt_refresh_scheduled)
-        dma_xt_refresh_try_schedule();
-}
-
-void
-dma_xt_refresh_request(void)
-{
-    /* PIT1 sets an external request latch; DACK0 clears it. Repeated PIT edges
-     * while the latch is already set do not accumulate transfers. */
-    if (!dma_xt_refresh_queued) {
-        dma_xt_refresh_queued = true;
-        /* dma_set_drq() performs the first reconciliation. */
-        dma_set_drq(0, 1);
-    } else {
-        dma_xt_refresh_reconcile();
-    }
+    return dma_channel_writable_legacy(channel);
 }
 
 int
 dma_channel_read_only(int channel)
 {
     const dma_ctrl_t *ops;
-    dma_t            *dma_c;
     void             *priv;
-    int               temp;
-    int               type;
 
     ops = dma_owner_ops(channel, &priv);
     if ((ops != NULL) && (ops->channel_read_only != NULL))
         return ops->channel_read_only(channel, priv);
 
-    if (!dma_xt8237_active())
-        return dma_channel_read_only_legacy(channel);
-
-    if ((channel < 0) || (channel > 3))
-        return DMA_NODATA;
-
-    if (dma_stat_adv_pend & (1 << channel))
-        (void) dma_channel_advance(channel);
-
-    if (!dma_xt8237_can_service(channel))
-        return DMA_NODATA;
-
-    type = dma[channel].mode & 0x0c;
-    if ((type != 0x08) && (type != 0x00))
-        return DMA_NODATA;
-
-    dma_c = &dma[channel];
-    dma_xt8237_begin_service(channel);
-    dma_xt8237_charge_bus(channel);
-
-    if (type == 0x00)
-        temp = DMA_VERIFY;
-    else
-        temp = _dma_read(dma_c->ac, dma_c);
-
-    dma_xt8237_advance_address(channel);
-    dma_stat_rq |= 1 << channel;
-    dma_stat_adv_pend |= 1 << channel;
-
-    return temp;
+    return dma_channel_read_only_legacy(channel);
 }
 
 int
@@ -3167,80 +2570,25 @@ dma_channel_advance(int channel)
 {
     const dma_ctrl_t *ops;
     void             *priv;
-    int               tc = 0;
 
     ops = dma_owner_ops(channel, &priv);
     if ((ops != NULL) && (ops->channel_advance != NULL))
         return ops->channel_advance(channel, priv);
 
-    if (!dma_xt8237_active())
-        return dma_channel_advance_legacy(channel);
-
-    if ((channel < 0) || (channel > 3))
-        return 0;
-
-    if (dma_stat_adv_pend & (1 << channel)) {
-        dma_stat_adv_pend &= ~(1 << channel);
-        tc = dma_xt8237_finish_transfer(channel);
-    }
-
-    if ((channel != 0) && dma_xt_refresh_queued)
-        dma_xt_refresh_reconcile();
-
-    return tc;
+    return dma_channel_advance_legacy(channel);
 }
 
 static int
 dma_channel_read_ext(int channel, int pc98_word)
 {
     const dma_ctrl_t *ops;
-    dma_t            *dma_c;
     void             *priv;
-    int               temp;
-    int               type;
-    int               tc;
 
     ops = dma_owner_ops(channel, &priv);
     if ((ops != NULL) && (ops->channel_read != NULL))
         return ops->channel_read(channel, priv);
 
-    if (!dma_xt8237_active())
-        return dma_channel_read_legacy(channel, pc98_word);
-
-    if ((channel < 0) || (channel > 3))
-        return DMA_NODATA;
-
-    if (dma_stat_adv_pend & (1 << channel))
-        (void) dma_channel_advance(channel);
-
-    if (!dma_xt8237_can_service(channel))
-        return DMA_NODATA;
-
-    type = dma[channel].mode & 0x0c;
-    if ((type != 0x08) && (type != 0x00))
-        return DMA_NODATA;
-
-    dma_c = &dma[channel];
-    dma_xt8237_begin_service(channel);
-    dma_xt8237_charge_bus(channel);
-
-    if (type == 0x00)
-        temp = DMA_VERIFY;
-    else if (pc98_word)
-        temp = _dma_readw((dma_c->ac & 0xffff0000) | ((dma_c->ac << 1) & 0xffff), dma_c);
-    else
-        temp = _dma_read(dma_c->ac, dma_c);
-
-    dma_xt8237_advance_address(channel);
-    dma_stat_rq |= 1 << channel;
-    tc = dma_xt8237_finish_transfer(channel);
-
-    if ((channel != 0) && dma_xt_refresh_queued)
-        dma_xt_refresh_reconcile();
-
-    if (tc)
-        return temp | DMA_OVER;
-    return temp;
+    return dma_channel_read_legacy(channel, pc98_word);
 }
 
 int
@@ -3253,47 +2601,13 @@ static int
 dma_channel_write_ext(int channel, uint16_t val, int pc98_word)
 {
     const dma_ctrl_t *ops;
-    dma_t            *dma_c;
     void             *priv;
-    int               type;
-    int               tc;
 
     ops = dma_owner_ops(channel, &priv);
     if ((ops != NULL) && (ops->channel_write != NULL))
         return ops->channel_write(channel, val, priv);
 
-    if (!dma_xt8237_active())
-        return dma_channel_write_legacy(channel, val, pc98_word);
-
-    if ((channel < 0) || (channel > 3))
-        return DMA_NODATA;
-    if (!dma_xt8237_can_service(channel))
-        return DMA_NODATA;
-
-    type = dma[channel].mode & 0x0c;
-    if ((type != 0x04) && (type != 0x00))
-        return DMA_NODATA;
-
-    dma_c = &dma[channel];
-    dma_xt8237_begin_service(channel);
-    dma_xt8237_charge_bus(channel);
-
-    if (type == 0x04) {
-        if (pc98_word)
-            _dma_writew((dma_c->ac & 0xffff0000) | ((dma_c->ac << 1) & 0xffff), val, dma_c);
-        else
-            _dma_write(dma_c->ac, val & 0xff, dma_c);
-    }
-
-    dma_xt8237_advance_address(channel);
-    dma_stat_rq |= 1 << channel;
-    dma_stat_adv_pend &= ~(1 << channel);
-    tc = dma_xt8237_finish_transfer(channel);
-
-    if ((channel != 0) && dma_xt_refresh_queued)
-        dma_xt_refresh_reconcile();
-
-    return tc ? DMA_OVER : 0;
+    return dma_channel_write_legacy(channel, val, pc98_word);
 }
 
 int

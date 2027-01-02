@@ -22,6 +22,7 @@
 #define VAR_MODE_MASK      (3 << 0)
 #define VAR_ROW0_MA13      (1 << 2)
 #define VAR_ROW1_MA14      (1 << 3)
+#define VAR_DWORD_MA12     (1 << 4) /* VGA_RULE_CHAIN4: MA13 and MA12 in the low bits, not MA15 and MA14 */
 
 #define ADDRESS_REMAP_FUNC(nr)                                                                          \
     static uint32_t address_remap_func_##nr(svga_t *svga, uint32_t in_addr)                             \
@@ -42,7 +43,8 @@
                 break;                                                                                  \
                                                                                                         \
             case VAR_DWORD_MODE:                                                                        \
-                out_addr = ((in_addr << 2) & 0x3fff0) | ((in_addr >> 14) & 0xc) | (in_addr & ~0x3ffff); \
+                out_addr = ((in_addr << 2) & 0x3fff0) | (in_addr & ~0x3ffff) |                          \
+                           ((in_addr >> ((nr & VAR_DWORD_MA12) ? 12 : 14)) & 0xc);                      \
                 break;                                                                                  \
         }                                                                                               \
                                                                                                         \
@@ -70,8 +72,12 @@ ADDRESS_REMAP_FUNC(12)
 ADDRESS_REMAP_FUNC(13)
 ADDRESS_REMAP_FUNC(14)
 ADDRESS_REMAP_FUNC(15)
+ADDRESS_REMAP_FUNC(19)
+ADDRESS_REMAP_FUNC(23)
+ADDRESS_REMAP_FUNC(27)
+ADDRESS_REMAP_FUNC(31)
 
-static uint32_t (*address_remap_funcs[16])(svga_t *svga, uint32_t in_addr) = {
+static uint32_t (*address_remap_funcs[20])(svga_t *svga, uint32_t in_addr) = {
     address_remap_func_0,
     address_remap_func_1,
     address_remap_func_2,
@@ -87,7 +93,12 @@ static uint32_t (*address_remap_funcs[16])(svga_t *svga, uint32_t in_addr) = {
     address_remap_func_12,
     address_remap_func_13,
     address_remap_func_14,
-    address_remap_func_15
+    address_remap_func_15,
+    /* VAR_DWORD_MA12, which is for the doubleword mode only. */
+    address_remap_func_19,
+    address_remap_func_23,
+    address_remap_func_27,
+    address_remap_func_31
 };
 
 void
@@ -116,7 +127,10 @@ svga_recalc_remap_func(svga_t *svga)
     }
 
     svga->remap_required = (func_nr != 0);
-    svga->remap_func     = address_remap_funcs[func_nr];
+    if (svga_vga_rule(svga, VGA_RULE_CHAIN4) && ((func_nr & VAR_MODE_MASK) == VAR_DWORD_MODE))
+        svga->remap_func = address_remap_funcs[16 + (func_nr >> 2)];
+    else
+        svga->remap_func = address_remap_funcs[func_nr];
 }
 
 #endif /*VIDEO_RENDER_REMAP_H*/

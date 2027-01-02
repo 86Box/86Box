@@ -180,6 +180,7 @@ void xga_recalctimings(svga_t *svga) { (void) svga; abort(); }
 
 const char *machine_get_internal_name(void) { return "test"; }
 int rom_present(const char *fn) { (void) fn; return 1; }
+void picint_common(uint16_t num, int level, int set, uint8_t *irq_state) { (void) num; (void) level; (void) set; (void) irq_state; }
 
 void *device_add(const device_t *dev) { return dev->init(dev); }
 

@@ -126,14 +126,14 @@ pc98_font_window_offset(const pc98_video_t *v)
  * Ordinary kanji use the CPU byte lane to select the glyph half.
  * A5h bit 5 selects the half for special and programmable characters.
  * On the PC-9821V200 this also selects the odd lane's data for rows
- * 09h-0Bh and 58h-5Ch.
+ * 09h-0Bh and 59h-5Ch.
  */
 static uint32_t
 pc98_cg_window_offset(const pc98_video_t *v, uint32_t window_off,
                       int *writable)
 {
     const unsigned row      = v->font_addr >> 8;
-    const bool     extended = (row >= 0x09 && row <= 0x0b) || (row >= 0x58 && row <= 0x5c);
+    const bool     extended = (row >= 0x09 && row <= 0x0b) || (row >= 0x59 && row <= 0x5c);
     const bool     latched  = (row & 0x7c) == 0x0c || row == 0x56 || row == 0x57 ||
                               (extended && (window_off & 1u) && pc98_has(v->model, PC98_FEAT_9821_CG));
 
@@ -159,12 +159,39 @@ pc98_cg_backup_byte(const pc98_video_t *v, uint32_t off)
     return NULL;
 }
 
+/* V200, JIS98 H/X/Y/F/V: continuous reads of unpopulated rows
+ * follow the display fetch, including hidden and reversed cells.
+ * The last byte persists through horizontal and vertical blanking. */
+static uint8_t
+pc98_cg_display_byte(const pc98_video_t *v)
+{
+    const upd7220_t *g = &v->text_gdc;
+    if (!v->cg_columns)
+        return 0;
+
+    /* The bus clock can wrap within a rendered line after a mode change.
+     * A text cell spans two clocks, doubled in 40-column mode. */
+    uint32_t h = g->bus_hclock;
+    if (h < v->cg_line_start)
+        h += 2u * (g->aw + g->hfp + g->hs + g->hbp);
+    unsigned col = (h - v->cg_line_start) / (v->video_ff[2] ? 4u : 2u);
+    if (!g->de || g->vblank || (g->sr & UPD7220_SR_HBLANK) || col >= v->cg_columns)
+        col = v->cg_columns - 1u;
+    return v->cg_scan[col];
+}
+
 uint8_t
 pc98_cg_read(const pc98_video_t *v, uint32_t off)
 {
     const uint8_t *backup = pc98_cg_backup_byte(v, off);
     if (backup)
         return *backup;
+
+    if (pc98_cg_follows_display(v))
+        return pc98_cg_display_byte(v);
+    /* A nonzero point in row zero must not expose the overlapping ANK banks. */
+    if (!(v->font_addr & 0x7f00u) && (v->font_addr & 0xffu) && pc98_has(v->model, PC98_FEAT_9821_CG))
+        return 0;
     return v->font_rom ? v->font_rom[off] : 0xff;
 }
 
@@ -185,10 +212,15 @@ pc98_cg_write(pc98_video_t *v, uint32_t off, int writable, uint8_t data)
 uint8_t
 pc98_cg_window_read(const pc98_video_t *v, uint32_t window_off)
 {
-    /* On the V200, row 08h reads FFh on the even lane only. */
-    if (!(window_off & 1u) && (v->font_addr >> 8) == 0x08 && (v->font_addr & 0xffu) &&
-        pc98_has(v->model, PC98_FEAT_9821_CG))
-        return 0xff;
+    /* JIS98 W/K: the even lane is independent of the display fetch.
+     * Leave ANK and the board's battery-backed RAM mapping alone. */
+    if (!(window_off & 1u) && (v->font_addr & 0xffu) && pc98_has(v->model, PC98_FEAT_9821_CG)) {
+        const unsigned row = (v->font_addr >> 8) & 0x7fu;
+        if ((row >= 0x08 && row <= 0x0f) || (row >= 0x59 && row <= 0x5c))
+            return 0xff;
+        if (row == 0x58 || row >= 0x5d || ((row == 0x56 || row == 0x57) && !v->cg_backup_select))
+            return 0xcf;
+    }
 
     const uint32_t off = pc98_cg_window_offset(v, window_off, NULL);
     if (!(v->font_addr & 0x00ffu) && off >= v->font_dump_size)

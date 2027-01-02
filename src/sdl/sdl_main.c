@@ -736,10 +736,15 @@ check_flags:
             /* Quitting from a message box about an image that was just mounted. */
             sdl_ui_media_update();
 #endif
-            do_stop();
             break;
         }
     }
+
+    /* Also when the CPU thread ended the loop by stopping on its own, as it
+       does when the machine powers off: the devices still have to close, as
+       some save their contents only then. */
+    do_stop();
+
     printf("\n");
     SDL_DestroyMutex(blitmtx);
     SDL_DestroyMutex(mousemutex);

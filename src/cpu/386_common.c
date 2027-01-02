@@ -272,6 +272,12 @@ static double      cpu_fast_off_period = 0.0;
 
 #define SMM_SAVE_STATE_MAP_SIZE 128
 
+/* The last dword of the save state: the auto HALT restart slot is the word
+   at 7F02h, the I/O restart slot the one at 7F00h (SDM 1997 Vol. 3, 11.10
+   and 11.12; AMD-K6 data sheet 20695E, Table 36). */
+#define SMM_AUTOHALT_RESTART      0x00010000
+#define SMM_AUTOHALT_RESTART_SLOT 0xffff0000
+
 enum SMMRAM_Fields_386_To_P5 {
     SMRAM_FIELD_P5_CR0 = 0,          /* 1FC */
     SMRAM_FIELD_P5_CR3,              /* 1F8 */
@@ -857,10 +863,7 @@ smram_save_state_p5(uint32_t *saved_state, int in_hlt)
     for (uint8_t n = 0; n < 8; n++)
         saved_state[SMRAM_FIELD_P5_EAX - n] = cpu_state.regs[n].l;
 
-    if (in_hlt)
-        saved_state[SMRAM_FIELD_P5_AUTOHALT_RESTART] = 1;
-    else
-        saved_state[SMRAM_FIELD_P5_AUTOHALT_RESTART] = 0;
+    saved_state[SMRAM_FIELD_P5_AUTOHALT_RESTART] = in_hlt ? SMM_AUTOHALT_RESTART : 0;
 
     saved_state[SMRAM_FIELD_P5_EIP] = cpu_state.pc;
 
@@ -946,7 +949,7 @@ smram_restore_state_p5(uint32_t *saved_state)
     for (uint8_t n = 0; n < 8; n++)
         cpu_state.regs[n].l = saved_state[SMRAM_FIELD_P5_EAX - n];
 
-    if (saved_state[SMRAM_FIELD_P5_AUTOHALT_RESTART] & 0xffff)
+    if (saved_state[SMRAM_FIELD_P5_AUTOHALT_RESTART])
         cpu_state.pc = saved_state[SMRAM_FIELD_P5_EIP] - 1;
     else
         cpu_state.pc = saved_state[SMRAM_FIELD_P5_EIP];
@@ -1064,10 +1067,7 @@ smram_save_state_p6(uint32_t *saved_state, int in_hlt)
     for (uint8_t n = 0; n < 8; n++)
         saved_state[SMRAM_FIELD_P6_EAX - n] = cpu_state.regs[n].l;
 
-    if (in_hlt)
-        saved_state[SMRAM_FIELD_P6_AUTOHALT_RESTART] = 1;
-    else
-        saved_state[SMRAM_FIELD_P6_AUTOHALT_RESTART] = 0;
+    saved_state[SMRAM_FIELD_P6_AUTOHALT_RESTART] = in_hlt ? SMM_AUTOHALT_RESTART : 0;
     saved_state[SMRAM_FIELD_P6_EIP] = cpu_state.pc;
 
     saved_state[SMRAM_FIELD_P6_EFLAGS] = (cpu_state.eflags << 16) | (cpu_state.flags);
@@ -1145,7 +1145,7 @@ smram_restore_state_p6(uint32_t *saved_state)
     for (uint8_t n = 0; n < 8; n++)
         cpu_state.regs[n].l = saved_state[SMRAM_FIELD_P6_EAX - n];
 
-    if (saved_state[SMRAM_FIELD_P6_AUTOHALT_RESTART] & 0xffff)
+    if (saved_state[SMRAM_FIELD_P6_AUTOHALT_RESTART])
         cpu_state.pc = saved_state[SMRAM_FIELD_P6_EIP] - 1;
     else
         cpu_state.pc = saved_state[SMRAM_FIELD_P6_EIP];
@@ -1262,15 +1262,7 @@ smram_save_state_amd_k(uint32_t *saved_state, int in_hlt)
     for (uint8_t n = 0; n < 8; n++)
         saved_state[SMRAM_FIELD_AMD_K_EAX - n] = cpu_state.regs[n].l;
 
-    /* K5 TRM 18524C/0 table 6-2 splits this dword: FF02 is the halt restart
-       slot, whose bit 0 means entered from Halt (6.3.5), and FF00 the I/O trap
-       restart slot, which 6.3.7 says the processor initialises to 0000h and
-       for which only 0000h and 00FFh are defined. No K6 manual is held here,
-       so the K6 keeps the whole-dword form it has always had. */
-    if (is_k6)
-        saved_state[SMRAM_FIELD_AMD_K_AUTOHALT_RESTART] = in_hlt ? 0x00000001 : 0x00000000;
-    else
-        saved_state[SMRAM_FIELD_AMD_K_AUTOHALT_RESTART] = in_hlt ? 0x00010000 : 0x00000000;
+    saved_state[SMRAM_FIELD_AMD_K_AUTOHALT_RESTART] = in_hlt ? SMM_AUTOHALT_RESTART : 0;
 
     saved_state[SMRAM_FIELD_AMD_K_EIP] = cpu_state.pc;
 
@@ -1347,8 +1339,8 @@ smram_restore_state_amd_k(uint32_t *saved_state)
     for (uint8_t n = 0; n < 8; n++)
         cpu_state.regs[n].l = saved_state[SMRAM_FIELD_AMD_K_EAX - n];
 
-    /* Read the slot back from the half it was written to; see the save side. */
-    if (saved_state[SMRAM_FIELD_AMD_K_AUTOHALT_RESTART] & (is_k6 ? 0x0000ffff : 0xffff0000))
+    /* The K5's I/O restart slot is not acted on. */
+    if (saved_state[SMRAM_FIELD_AMD_K_AUTOHALT_RESTART] & (is_k6 ? 0xffffffff : SMM_AUTOHALT_RESTART_SLOT))
         cpu_state.pc = saved_state[SMRAM_FIELD_AMD_K_EIP] - 1;
     else
         cpu_state.pc = saved_state[SMRAM_FIELD_AMD_K_EIP];
@@ -2033,14 +2025,13 @@ leave_smm(void)
         /* Restored by 0F 07 (opRSM_am486dxl()). */
     } else if (is_pentium || is_am486) { /* Am486 / 5x86 / Intel P5 (Pentium) */
         smram_restore_state_p5(saved_state);
-        restart = saved_state[SMRAM_FIELD_P5_AUTOHALT_RESTART] & 0xffff;
+        restart = saved_state[SMRAM_FIELD_P5_AUTOHALT_RESTART] & SMM_AUTOHALT_RESTART_SLOT;
     } else if (is_k5 || is_k6) { /* AMD K5 and K6 */
         smram_restore_state_amd_k(saved_state);
-        /* The halt restart slot's half; see smram_save_state_amd_k(). */
-        restart = saved_state[SMRAM_FIELD_AMD_K_AUTOHALT_RESTART] & (is_k6 ? 0x0000ffff : 0xffff0000);
+        restart = saved_state[SMRAM_FIELD_AMD_K_AUTOHALT_RESTART] & SMM_AUTOHALT_RESTART_SLOT;
     } else if (is_p6) { /* Intel P6 (Pentium Pro, Pentium II, Celeron) */
         smram_restore_state_p6(saved_state);
-        restart = saved_state[SMRAM_FIELD_P6_AUTOHALT_RESTART] & 0xffff;
+        restart = saved_state[SMRAM_FIELD_P6_AUTOHALT_RESTART] & SMM_AUTOHALT_RESTART_SLOT;
     }
     /* RSM reloads CR0, CD with it. */
     cpu_car_update();
@@ -2197,6 +2188,9 @@ x86_int(int num)
             cpu_use_exec ? loadcs(readmemw(0, addr + 2)) : loadcs_2386(readmemw(0, addr + 2));
         }
     }
+
+    if (in_smm)
+        x86_smm_event();
 
     cycles -= 70;
     CPU_BLOCK_END();

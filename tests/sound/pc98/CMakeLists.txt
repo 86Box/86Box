@@ -11,8 +11,7 @@ endif()
 add_executable(pc98_sound_tests
     ../pc98_sound_test.c
     ../../../src/ppi.c
-    ../../../src/device/pc98_ppi8255.c
-    ../../../src/pit_exact.c
+    ../../../src/pit_fast.c
     ../../../src/sound/snd_pc98_14.c
     ../../../src/sound/tms3631/tms3631.c
     ../../../src/sound/tms3631/tms3631_tone.c
@@ -29,7 +28,7 @@ add_executable(pc98_sound_tests
     ../../../src/sound/ymfm/ymfm_opl.cpp
     ../../../src/sound/ymfm/ymfm_pcm.cpp
     ../../../src/sound/ymfm/ymfm_misc.cpp)
-target_include_directories(pc98_sound_tests PRIVATE ../../../src/include ${PROJECT_BINARY_DIR}/src/include ${CMAKE_CURRENT_BINARY_DIR}/include)
+target_include_directories(pc98_sound_tests PRIVATE ../../../src/include ../../../src/cpu ${PROJECT_BINARY_DIR}/src/include ${CMAKE_CURRENT_BINARY_DIR}/include)
 target_link_libraries(pc98_sound_tests PRIVATE resid-fp)
 target_compile_features(pc98_sound_tests PRIVATE c_std_11 cxx_std_17)
 target_compile_definitions(pc98_sound_tests PRIVATE RELEASE_BUILD)

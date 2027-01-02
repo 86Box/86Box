@@ -42,17 +42,19 @@
 #include <86box/io.h>
 #include <86box/mem.h>
 #include <86box/midi.h>
-#include <86box/pc98_ppi8255.h>
+#include <86box/ppi.h>
 #include <86box/pic.h>
-#include <86box/pit_exact.h>
 #include <86box/rom.h>
 #include <86box/serial.h>
 #include <86box/sound.h>
 #include <86box/timer.h>
+#include <86box/pit.h>
+#include <86box/video.h>
 #include <86box/plat_unused.h>
 
 #include "snd_imfc_opp.h"
 #include "z80/z80_wrap.h"
+#include "cpu.h"
 
 extern int  isa_cycles;
 extern void update_tsc(void);
@@ -65,7 +67,7 @@ extern void update_tsc(void);
 #define IMFC_Z80_CLOCK     5900000.0
 #define IMFC_YM_CLOCK      4000000U
 #define IMFC_USART_CLOCK   500000.0
-#define IMFC_PIT_FAST_HZ   2000000.0 /* CH2 clock; CH0 = CH2 / 4 (500 kHz) */
+#define IMFC_PIT_HZ   2000000.0 /* CH2 clock; CH0 = CH2 / 4 (500 kHz) */
 #define IMFC_Z80_SYNC_US   250.0
 
 #define TCR_TAC            0x01u
@@ -99,9 +101,10 @@ typedef struct imfc_t {
 
     z80_cpu_t     *cpu;
     imfc_opp_t    *opp;
-    pc98_ppi8255_t piu_pc;
-    pc98_ppi8255_t piu_imf;
-    pitx_device_t  pit;
+    i8255_t        piu_pc;
+    i8255_t        piu_imf;
+    pit_t         *pit;
+    int            pit_ctrl_write;
     void          *usart;
     void          *snd_src;
 
@@ -112,9 +115,6 @@ typedef struct imfc_t {
     uint8_t        tcr;
     uint8_t        timer_a_q;
     uint8_t        timer_b_q;
-    uint8_t        prev_out0;
-    uint8_t        prev_out1;
-    uint8_t        prev_out2;
     int            pc_irq_asserted;
     uint8_t        z80_irq_state;
 
@@ -122,11 +122,6 @@ typedef struct imfc_t {
     double         z80_cycles;
     int            z80_in_sync;
     pc_timer_t     z80_timer;
-
-    uint64_t       pit_tsc;
-    double         pit_ticks_frac;
-    uint8_t        pit_c0_phase;
-    pc_timer_t     pit_timer;
 
     midi_t         midi_tx_stream;
     serial_backend_t midi_be;
@@ -139,230 +134,13 @@ typedef struct imfc_t {
 } imfc_t;
 
 /* ------------------------------------------------------------------ */
-/* Exact lazy 8253 advance & next-event calculation (2 MHz base tick) */
-/* ------------------------------------------------------------------ */
-
-static inline uint32_t
-pitx_reload_val(const pitx_channel_t *c)
-{
-    return c->count_register ? c->count_register : 0x10000u;
-}
-
-static inline void
-pitx_sync_latch(pitx_channel_t *c)
-{
-    if (!c->count_latched)
-        c->output_latch = (c->counting_element == 0x10000u) ? 0u : (uint16_t) c->counting_element;
-}
-
-/* Maximum number of safe single-channel ticks that can be collapsed in O(1)
-   without crossing any output edge or state transition. Returns 0 if the next
-   tick must run through pitx_tick_channel(). */
-static uint64_t
-pitx_fast_skip_count(const pitx_channel_t *c, uint64_t limit)
-{
-    if (limit <= 1 || c->bcd || !c->gate || c->state != PITX_COUNTING)
-        return 0;
-
-    const uint32_t ce = c->counting_element;
-    if (ce < 2u || ce > 0x10000u)
-        return 0;
-
-    uint64_t safe = 0;
-    switch (c->mode) {
-        case 0u:
-            /* Hits 0 after `ce` ticks. */
-            safe = (uint64_t) (ce - 1u);
-            break;
-        case 2u:
-            /* Hits 1 (OUT falls) after `ce - 1` ticks. */
-            if (ce > 2u)
-                safe = (uint64_t) (ce - 2u);
-            break;
-        case 3u:
-            if ((c->count_register & 1u) && (ce & 1u))
-                return 0; /* odd 8253 step (-1 or -3) */
-            if (ce >= 4u)
-                safe = (uint64_t) ((ce / 2u) - 1u);
-            break;
-        case 4u:
-            /* Hits 0 (OUT strobe low) after `ce` ticks. */
-            safe = (uint64_t) (ce - 1u);
-            break;
-        default:
-            return 0;
-    }
-
-    return (safe < limit) ? safe : limit;
-}
-
-static void
-pitx_fast_skip_apply(pitx_channel_t *c, uint64_t n)
-{
-    if (n == 0)
-        return;
-
-    if (c->mode == 3u)
-        c->counting_element -= (uint32_t) (n * 2u);
-    else
-        c->counting_element -= (uint32_t) n;
-
-    c->clocks += n;
-    pitx_sync_latch(c);
-}
-
-/* Number of ticks until the next output transition of channel `c`, or 0 if
-   unknown/inactive (caller should fall back to 1 or ignore). */
-static uint64_t
-pitx_ticks_to_edge(const pitx_channel_t *c)
-{
-    if (c->bcd || !c->gate)
-        return 0;
-
-    if (c->state == PITX_LOAD_NEXT || c->state == PITX_RELOAD_NEXT || c->state == PITX_STROBE_RECOVER)
-        return 1;
-
-    if (c->state != PITX_COUNTING)
-        return 0;
-
-    const uint32_t ce = c->counting_element;
-    switch (c->mode) {
-        case 0u:
-            if (c->output)
-                return 0; /* already high; stays high until reprogrammed */
-            return (ce == 0u || ce == 0x10000u) ? 0x10000u : ce;
-        case 2u:
-            if (ce >= 2u && ce <= 0x10000u)
-                return ce - 1u;
-            return 1;
-        case 3u:
-            if ((c->count_register & 1u) && (ce & 1u))
-                return 1;
-            if (ce >= 2u && ce <= 0x10000u)
-                return ce / 2u;
-            return 1;
-        case 4u:
-            return (ce == 0u || ce == 0x10000u) ? 0x10000u : ce;
-        default:
-            return 1;
-    }
-}
-
-/* Exact ticks for one falling edge of OUT2 when CH2 is in steady periodic
-   Mode 2 or Mode 3 (binary, gate high, reload >= 2). Returns 0 if not in a
-   simple periodic state. */
-static uint32_t
-pitx_c2_period_if_steady(const pitx_channel_t *c2)
-{
-    if (c2->bcd || !c2->gate || c2->state != PITX_COUNTING)
-        return 0;
-
-    const uint32_t reload = pitx_reload_val(c2);
-    if (reload < 2u)
-        return 0;
-
-    if (c2->mode == 2u)
-        return reload;
-    if (c2->mode == 3u)
-        return reload; /* One high half + one low half = reload clocks per falling edge. */
-
-    return 0;
-}
-
-static void
-pitx_advance_single_ch(pitx_device_t *pit, unsigned ch, uint64_t ticks,
-                       uint8_t *prev_out, void (*on_rise)(void *), void *priv)
-{
-    pitx_channel_t *c = &pit->channel[ch];
-    while (ticks > 0) {
-        const uint64_t skip = pitx_fast_skip_count(c, ticks);
-        if (skip > 0) {
-            pitx_fast_skip_apply(c, skip);
-            ticks -= skip;
-            continue;
-        }
-        pitx_tick_channel(pit, ch);
-        ticks--;
-        const uint8_t out = c->output ? 1u : 0u;
-        if (!(*prev_out) && out && on_rise)
-            on_rise(priv);
-        *prev_out = out;
-    }
-}
-
-void
-imfc_pit_advance_ticks(pitx_device_t *pit, uint8_t *c0_phase,
-                       uint8_t *prev_out0, uint8_t *prev_out1, uint8_t *prev_out2,
-                       uint64_t ticks_2mhz,
-                       void (*on_out0_rise)(void *), void (*on_out1_rise)(void *),
-                       void *priv)
-{
-    if (ticks_2mhz == 0)
-        return;
-
-    /* Counter 0 runs at 500 kHz = 2 MHz / 4. */
-    const uint64_t total_c0 = (uint64_t) (*c0_phase) + ticks_2mhz;
-    const uint64_t c0_ticks = total_c0 >> 2;
-    *c0_phase               = (uint8_t) (total_c0 & 3u);
-    if (c0_ticks > 0)
-        pitx_advance_single_ch(pit, 0u, c0_ticks, prev_out0, on_out0_rise, priv);
-
-    /* Counter 2 runs at 2 MHz; falling edge of OUT2 clocks Counter 1. */
-    pitx_channel_t *c2 = &pit->channel[2];
-    pitx_channel_t *c1 = &pit->channel[1];
-    uint64_t        rem = ticks_2mhz;
-
-    while (rem > 0) {
-        /* If CH2 is at a steady periodic phase and CH1 can skip multiple
-           clocks safely, jump whole CH2 periods in O(1). */
-        const uint32_t period = pitx_c2_period_if_steady(c2);
-        if (period >= 2u && rem >= period) {
-            const uint64_t full_periods = rem / period;
-            const uint64_t c1_skip      = pitx_fast_skip_count(c1, full_periods);
-            if (c1_skip > 0) {
-                pitx_fast_skip_apply(c1, c1_skip);
-                c2->clocks += c1_skip * period;
-                rem -= c1_skip * period;
-                continue;
-            }
-            /* If CH1 is idle/waiting, fast-skip CH2 whole periods too. */
-            if (c1->state == PITX_WAIT_COUNT || c1->state == PITX_WAIT_GATE ||
-                c1->state == PITX_DONE || (c1->mode == 0u && c1->output)) {
-                c2->clocks += full_periods * period;
-                rem -= full_periods * period;
-                continue;
-            }
-        }
-
-        const uint64_t skip2 = pitx_fast_skip_count(c2, rem);
-        if (skip2 > 0) {
-            pitx_fast_skip_apply(c2, skip2);
-            rem -= skip2;
-            continue;
-        }
-
-        pitx_tick_channel(pit, 2u);
-        rem--;
-        const uint8_t out2 = c2->output ? 1u : 0u;
-        if (*prev_out2 && !out2) {
-            pitx_tick_channel(pit, 1u);
-            const uint8_t out1 = c1->output ? 1u : 0u;
-            if (!(*prev_out1) && out1 && on_out1_rise)
-                on_out1_rise(priv);
-            *prev_out1 = out1;
-        }
-        *prev_out2 = out2;
-    }
-}
-
-/* ------------------------------------------------------------------ */
 /* Interrupt & TCR/TSR helpers                                        */
 /* ------------------------------------------------------------------ */
 
 static int
 imfc_tcs(const imfc_t *dev)
 {
-    return (dev->timer_a_q || dev->timer_b_q || dev->piu_pc.intr_a || dev->piu_pc.intr_b) ? 1 : 0;
+    return (dev->timer_a_q || dev->timer_b_q || dev->piu_pc.intr[0] || dev->piu_pc.intr[1]) ? 1 : 0;
 }
 
 static void
@@ -411,80 +189,54 @@ imfc_on_out1_rise(void *priv)
     }
 }
 
-static void
-imfc_pit_sync(imfc_t *dev)
+/* True for a level change caused by the CPU access itself. Edges the PIT
+   delivers from its own timer are real, even if they land inside an access
+   (the PIT syncs the TSC first). */
+static int
+imfc_pit_forced(const pit_t *pit, const imfc_t *dev)
 {
-    const uint64_t now     = tsc;
-    const uint64_t elapsed = now - dev->pit_tsc;
-    dev->pit_tsc           = now;
-    if (!elapsed)
-        return;
-
-    dev->pit_ticks_frac += (double) elapsed * 4294967296.0 * (IMFC_PIT_FAST_HZ / 1000000.0) / (double) TIMER_USEC;
-    if (dev->pit_ticks_frac >= 1.0) {
-        const uint64_t ticks = (uint64_t) dev->pit_ticks_frac;
-        dev->pit_ticks_frac -= (double) ticks;
-        imfc_pit_advance_ticks(&dev->pit, &dev->pit_c0_phase,
-                               &dev->prev_out0, &dev->prev_out1, &dev->prev_out2,
-                               ticks, imfc_on_out0_rise, imfc_on_out1_rise, dev);
-    }
+    return dev->pit_ctrl_write && !pit->in_callback_step;
 }
 
 static void
-imfc_pit_schedule(imfc_t *dev)
+imfc_pit_out0(int new_out, int old_out, void *priv)
 {
-    uint64_t best = 0;
+    imfc_t *dev = ((pit_t *) priv)->dev_priv;
 
-    if (dev->tcr & TCR_TAE) {
-        const uint64_t c0_edge = pitx_ticks_to_edge(&dev->pit.channel[0]);
-        if (c0_edge > 0) {
-            const uint64_t t2 = (c0_edge * 4u) - (uint64_t) dev->pit_c0_phase;
-            if (best == 0 || t2 < best)
-                best = t2;
-        }
-    }
-
-    if (dev->tcr & TCR_TBE) {
-        const pitx_channel_t *c2 = &dev->pit.channel[2];
-        const pitx_channel_t *c1 = &dev->pit.channel[1];
-        const uint64_t        c1_edge = pitx_ticks_to_edge(c1);
-        const uint32_t        c2_per  = pitx_c2_period_if_steady(c2);
-        if (c1_edge > 0 && c2_per > 0) {
-            /* Approximate to the next CH2 edge first, or full periods if CH1
-               has > 1 tick left; over-scheduling is never harmful as
-               imfc_pit_sync advances exact ticks. */
-            const uint64_t c2_edge = pitx_ticks_to_edge(c2);
-            uint64_t       t2      = c2_edge;
-            if (c1_edge > 1u && c2_per >= 2u) {
-                const uint64_t est = (c1_edge - 1u) * (uint64_t) c2_per;
-                if (est > t2)
-                    t2 = est;
-            }
-            if (t2 > 0 && (best == 0 || t2 < best))
-                best = t2;
-        } else if (c1_edge > 0 && c2->state == PITX_COUNTING && c2->gate) {
-            const uint64_t c2_edge = pitx_ticks_to_edge(c2);
-            if (c2_edge > 0 && (best == 0 || c2_edge < best))
-                best = c2_edge;
-        }
-    }
-
-    if (best > 0) {
-        double us = (double) best * (1000000.0 / IMFC_PIT_FAST_HZ);
-        if (us < 0.5)
-            us = 0.5;
-        timer_on_auto(&dev->pit_timer, us);
-    } else {
-        timer_disable(&dev->pit_timer);
-    }
+    if (!imfc_pit_forced(priv, dev) && !old_out && new_out)
+        imfc_on_out0_rise(dev);
 }
 
 static void
-imfc_pit_timer_cb(void *priv)
+imfc_pit_out1(int new_out, int old_out, void *priv)
 {
-    imfc_t *dev = (imfc_t *) priv;
-    imfc_pit_sync(dev);
-    imfc_pit_schedule(dev);
+    imfc_t *dev = ((pit_t *) priv)->dev_priv;
+
+    if (!imfc_pit_forced(priv, dev) && !old_out && new_out)
+        imfc_on_out1_rise(dev);
+}
+
+/* The falling edge of OUT2 clocks counter 1. */
+static void
+imfc_pit_out2(int new_out, int old_out, void *priv)
+{
+    pit_t  *pit = priv;
+    imfc_t *dev = pit->dev_priv;
+
+    if (!imfc_pit_forced(pit, dev) && old_out && !new_out)
+        pit_classic_intf.ctr_clock(pit, 1);
+}
+
+static void
+imfc_set_pit_clock(imfc_t *dev)
+{
+    pit_classic_intf.set_pit_const(dev->pit, (uint64_t) ((cpuclock / IMFC_PIT_HZ) * 4294967296.0));
+}
+
+static void
+imfc_speed_changed(void *priv)
+{
+    imfc_set_pit_clock((imfc_t *) priv);
 }
 
 /* ------------------------------------------------------------------ */
@@ -512,6 +264,30 @@ imfc_z80_sync(imfc_t *dev)
     }
 }
 
+/* The PIT charges its own ISA bus cost; the IMFC already charges one in imfc_z80_sync_io(). */
+static uint8_t
+imfc_pit_read(imfc_t *dev, uint16_t addr)
+{
+    const int saved = cycles;
+    uint8_t   ret   = pit_classic_intf.read(addr, dev->pit);
+
+    cycles = saved;
+    return ret;
+}
+
+static void
+imfc_pit_write(imfc_t *dev, uint16_t addr, uint8_t val)
+{
+    const int saved = cycles;
+
+    /* Writes may drive OUT to its initial level (mode set, or a mode 0 count
+       write), which is not an edge the card sees. */
+    dev->pit_ctrl_write = 1;
+    pit_classic_intf.write(addr, val, dev->pit);
+    dev->pit_ctrl_write = 0;
+    cycles = saved;
+}
+
 static void
 imfc_z80_sync_io(imfc_t *dev)
 {
@@ -521,7 +297,6 @@ imfc_z80_sync_io(imfc_t *dev)
         update_tsc();
 #endif
     imfc_z80_sync(dev);
-    imfc_pit_sync(dev);
 }
 
 static void
@@ -537,23 +312,31 @@ imfc_z80_timer_cb(void *priv)
 /* ------------------------------------------------------------------ */
 
 static uint8_t
-imfc_piu_pc_in_cb(void *opaque, unsigned port)
+imfc_piu_pc_in_a(void *opaque)
 {
     const imfc_t *dev = (const imfc_t *) opaque;
-    if (port == 0)
-        return dev->piu_imf.latch[0];
-    if (port == 2) {
-        return (uint8_t) (((dev->imf_port_c & 0x20u) ? 0x80u : 0u) |
-                          ((dev->imf_port_c & 0x10u) ? 0x40u : 0u));
-    }
+    return dev->piu_imf.output[I8255_PORT_A];
+}
+
+static uint8_t
+imfc_piu_pc_in_c(void *opaque)
+{
+    const imfc_t *dev = (const imfc_t *) opaque;
+    return (uint8_t) (((dev->imf_port_c & 0x20u) ? 0x80u : 0u) |
+                      ((dev->imf_port_c & 0x10u) ? 0x40u : 0u));
+}
+
+static uint8_t
+imfc_piu_float(UNUSED(void *opaque))
+{
     return 0xffu;
 }
 
 static void
-imfc_piu_pc_out_cb(void *opaque, unsigned port, uint8_t value)
+imfc_piu_pc_out_c(uint8_t value, void *opaque)
 {
     imfc_t *dev = (imfc_t *) opaque;
-    if (dev->in_reset || port != 2)
+    if (dev->in_reset)
         return;
 
     const uint8_t prev = dev->pc_port_c;
@@ -561,15 +344,15 @@ imfc_piu_pc_out_cb(void *opaque, unsigned port, uint8_t value)
 
     /* PC Port B /OBF (PC1) -> Z80 Port B /STB (PC2) */
     if ((value ^ prev) & 0x02u)
-        pc98_ppi8255_strobe_b(&dev->piu_imf, (value & 0x02u) != 0);
+        i8255_pc2_w(&dev->piu_imf, (value & 0x02u) != 0);
 
     /* PC Port A IBF (PC5) -> Z80 Port A /ACK (PC6, inverted) */
     if ((value ^ prev) & 0x20u)
-        pc98_ppi8255_ack_a(&dev->piu_imf, (value & 0x20u) == 0);
+        i8255_pc6_w(&dev->piu_imf, (value & 0x20u) == 0);
 }
 
 static void
-imfc_piu_pc_intr_cb(void *opaque, UNUSED(unsigned group), UNUSED(int level))
+imfc_piu_pc_intr_cb(UNUSED(int group), UNUSED(int level), void *opaque)
 {
     imfc_t *dev = (imfc_t *) opaque;
     if (!dev->in_reset)
@@ -577,19 +360,17 @@ imfc_piu_pc_intr_cb(void *opaque, UNUSED(unsigned group), UNUSED(int level))
 }
 
 static uint8_t
-imfc_piu_imf_in_cb(void *opaque, unsigned port)
+imfc_piu_imf_in_b(void *opaque)
 {
     const imfc_t *dev = (const imfc_t *) opaque;
-    if (port == 1)
-        return dev->piu_pc.latch[1];
-    return 0xffu;
+    return dev->piu_pc.output[I8255_PORT_B];
 }
 
 static void
-imfc_piu_imf_out_cb(void *opaque, unsigned port, uint8_t value)
+imfc_piu_imf_out_c(uint8_t value, void *opaque)
 {
     imfc_t *dev = (imfc_t *) opaque;
-    if (dev->in_reset || port != 2)
+    if (dev->in_reset)
         return;
 
     const uint8_t prev = dev->imf_port_c;
@@ -597,15 +378,15 @@ imfc_piu_imf_out_cb(void *opaque, unsigned port, uint8_t value)
 
     /* Z80 Port A /OBF (PC7) -> PC Port A /STB (PC4) */
     if ((value ^ prev) & 0x80u)
-        pc98_ppi8255_strobe_a(&dev->piu_pc, (value & 0x80u) != 0);
+        i8255_pc4_w(&dev->piu_pc, (value & 0x80u) != 0);
 
     /* Z80 Port B IBF (PC1) -> PC Port B /ACK (PC2, inverted) */
     if ((value ^ prev) & 0x02u)
-        pc98_ppi8255_ack_b(&dev->piu_pc, (value & 0x02u) == 0);
+        i8255_pc2_w(&dev->piu_pc, (value & 0x02u) == 0);
 }
 
 static void
-imfc_piu_imf_intr_cb(void *opaque, unsigned group, int level)
+imfc_piu_imf_intr_cb(int group, int level, void *opaque)
 {
     imfc_t *dev = (imfc_t *) opaque;
     if (dev->in_reset)
@@ -746,7 +527,7 @@ imfc_z80_read_io(void *priv, uint16_t port)
         case 0x21:
         case 0x22:
         case 0x23:
-            return pc98_ppi8255_read(&dev->piu_imf, port & 3u);
+            return i8255_read(&dev->piu_imf, (uint8_t) (port & 3u));
         default:
             return 0xffu;
     }
@@ -773,7 +554,9 @@ imfc_z80_write_io(void *priv, uint16_t port, uint8_t val)
         case 0x21:
         case 0x22:
         case 0x23:
-            pc98_ppi8255_write(&dev->piu_imf, port & 3u, val);
+            i8255_write(&dev->piu_imf, (uint8_t) (port & 3u), val);
+            if ((port & 3u) == 3 && (val & 0x80) && !dev->piu_pc.obf[I8255_PORT_B])
+                i8255_pc2_w(&dev->piu_imf, 0);
             break;
         default:
             break;
@@ -803,11 +586,15 @@ imfc_read(uint16_t port, void *priv)
         case 0x1:
         case 0x2:
         case 0x3:
-            return pc98_ppi8255_read(&dev->piu_pc, off);
+            /* The VAPI driver included with MusicPrinterPlus relies on PIU2
+               bit 1 always reading back as set. */
+            if (off == 0x2)
+                return i8255_read(&dev->piu_pc, 2) | 0x02;
+            return i8255_read(&dev->piu_pc, (uint8_t) off);
         case 0x4:
         case 0x5:
         case 0x6:
-            return pitx_data_read(&dev->pit, off - 4u);
+            return imfc_pit_read(dev, (uint16_t) (off - 4u));
         case 0xc:
         case 0xd:
         case 0xe:
@@ -833,20 +620,19 @@ imfc_write(uint16_t port, uint8_t val, void *priv)
         case 0x1:
         case 0x2:
         case 0x3:
-            pc98_ppi8255_write(&dev->piu_pc, off, val);
+            i8255_write(&dev->piu_pc, (uint8_t) off, val);
+            /* A mode set discards the latched input, but the other side keeps /STB
+               asserted while its OBF is low, so the byte is captured again. */
+            if (off == 3 && (val & 0x80) && !dev->piu_imf.obf[I8255_PORT_A])
+                i8255_pc4_w(&dev->piu_pc, 0);
             break;
         case 0x4:
         case 0x5:
         case 0x6:
-            pitx_data_write(&dev->pit, off - 4u, val);
-            imfc_pit_schedule(dev);
+            imfc_pit_write(dev, (uint16_t) (off - 4u), val);
             break;
         case 0x7:
-            pitx_control_write(&dev->pit, val);
-            dev->prev_out0 = pitx_get_output(&dev->pit, 0u) ? 1u : 0u;
-            dev->prev_out1 = pitx_get_output(&dev->pit, 1u) ? 1u : 0u;
-            dev->prev_out2 = pitx_get_output(&dev->pit, 2u) ? 1u : 0u;
-            imfc_pit_schedule(dev);
+            imfc_pit_write(dev, 3, val);
             break;
         case 0x8:
         case 0x9:
@@ -860,7 +646,6 @@ imfc_write(uint16_t port, uint8_t val, void *priv)
             /* TCR.EXT8 drives uPD71051 active-low /DSR. */
             i8251_set_dsr(dev->usart, !(val & TCR_EXT8));
             imfc_update_pc_irq(dev);
-            imfc_pit_schedule(dev);
             break;
         default:
             break;
@@ -914,7 +699,6 @@ imfc_reset(void *priv)
     imfc_t *dev = (imfc_t *) priv;
 
     dev->in_reset = 1;
-    timer_disable(&dev->pit_timer);
     timer_disable(&dev->midi_rx_timer);
 
     dev->tcr       = 0;
@@ -927,23 +711,19 @@ imfc_reset(void *priv)
     z80_cpu_reset(dev->cpu);
     imfc_opp_reset(dev->opp);
 
-    pitx_reset(&dev->pit, PITX_8253);
-    pitx_set_gate(&dev->pit, 0u, true);
-    pitx_set_gate(&dev->pit, 1u, true);
-    pitx_set_gate(&dev->pit, 2u, true);
-    dev->prev_out0      = 0;
-    dev->prev_out1      = 0;
-    dev->prev_out2      = 0;
-    dev->pit_c0_phase   = 0;
-    dev->pit_ticks_frac = 0.0;
-    dev->pit_tsc        = tsc;
+    dev->pit_ctrl_write = 1;
+    pit_device_reset(dev->pit);
+    pit_classic_intf.set_using_timer(dev->pit, 1, 0); /* clocked by OUT2 */
+    for (int i = 0; i < 3; i++)
+        pit_classic_intf.set_gate(dev->pit, i, 1);
+    dev->pit_ctrl_write = 0;
 
     i8251_reset_chip(dev->usart);
     i8251_set_clock(dev->usart, IMFC_USART_CLOCK);
     i8251_set_dsr(dev->usart, 1); /* TCR.EXT8 = 0 -> /DSR asserted -> status bit 7 = 1 */
 
-    pc98_ppi8255_reset(&dev->piu_pc);
-    pc98_ppi8255_reset(&dev->piu_imf);
+    i8255_reset(&dev->piu_pc);
+    i8255_reset(&dev->piu_imf);
     dev->pc_port_c  = 0x02u;
     dev->imf_port_c = 0x80u;
 
@@ -998,8 +778,19 @@ imfc_init(const device_t *info)
         return NULL;
     }
 
-    pc98_ppi8255_init(&dev->piu_pc, dev, imfc_piu_pc_in_cb, imfc_piu_pc_out_cb, imfc_piu_pc_intr_cb);
-    pc98_ppi8255_init(&dev->piu_imf, dev, imfc_piu_imf_in_cb, imfc_piu_imf_out_cb, imfc_piu_imf_intr_cb);
+    i8255_set_priv(&dev->piu_pc, dev);
+    i8255_set_in(&dev->piu_pc, I8255_PORT_A, imfc_piu_pc_in_a);
+    i8255_set_in(&dev->piu_pc, I8255_PORT_B, imfc_piu_float);
+    i8255_set_in(&dev->piu_pc, I8255_PORT_C, imfc_piu_pc_in_c);
+    i8255_set_out(&dev->piu_pc, I8255_PORT_C, imfc_piu_pc_out_c);
+    i8255_set_intr(&dev->piu_pc, imfc_piu_pc_intr_cb);
+
+    i8255_set_priv(&dev->piu_imf, dev);
+    i8255_set_in(&dev->piu_imf, I8255_PORT_A, imfc_piu_float);
+    i8255_set_in(&dev->piu_imf, I8255_PORT_B, imfc_piu_imf_in_b);
+    i8255_set_in(&dev->piu_imf, I8255_PORT_C, imfc_piu_float);
+    i8255_set_out(&dev->piu_imf, I8255_PORT_C, imfc_piu_imf_out_c);
+    i8255_set_intr(&dev->piu_imf, imfc_piu_imf_intr_cb);
 
     dev->midi_be.write_byte = imfc_midi_tx_byte;
     dev->midi_be.priv       = dev;
@@ -1009,8 +800,15 @@ imfc_init(const device_t *info)
     i8251_set_status_callbacks(dev->usart, dev, imfc_midi_rxrdy_cb, NULL, NULL);
 
     timer_add(&dev->z80_timer, imfc_z80_timer_cb, dev, 0);
-    timer_add(&dev->pit_timer, imfc_pit_timer_cb, dev, 0);
     timer_add(&dev->midi_rx_timer, imfc_midi_rx_tick, dev, 0);
+
+    dev->pit           = device_add_inst(&i8253_ext_io_device, -1);
+    dev->pit->dev_priv = dev;
+    pit_classic_intf.set_clock_div(dev->pit, 0, 4); /* CH0 = CH2 / 4 (500 kHz) */
+    imfc_set_pit_clock(dev);
+    pit_classic_intf.set_out_func(dev->pit, 0, imfc_pit_out0);
+    pit_classic_intf.set_out_func(dev->pit, 1, imfc_pit_out1);
+    pit_classic_intf.set_out_func(dev->pit, 2, imfc_pit_out2);
 
     imfc_reset(dev);
 
@@ -1039,7 +837,6 @@ imfc_close(void *priv)
         return;
 
     timer_disable(&dev->z80_timer);
-    timer_disable(&dev->pit_timer);
     timer_disable(&dev->midi_rx_timer);
 
     if (dev->receive_input)
@@ -1126,7 +923,7 @@ const device_t imfc_device = {
     .close         = imfc_close,
     .reset         = imfc_reset,
     .available     = imfc_available,
-    .speed_changed = NULL,
+    .speed_changed = imfc_speed_changed,
     .force_redraw  = NULL,
     .config        = imfc_config
 };

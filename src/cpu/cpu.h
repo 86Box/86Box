@@ -347,6 +347,13 @@ typedef struct {
        does not change. */
     int32_t  block_cycles;
     uint64_t tsc_end;
+
+#    if defined __amd64__ || defined _M_X64
+    uint64_t round_rc_mask; /*the bits a value keeps at first (codegen_round_rc_s())*/
+#    endif
+    /* What the next x87 instruction pays for the change from MMX, 0 behind
+       another x87 one (x87_to_mmx) */
+    int32_t mmx_to_x87;
 } cpu_state_t;
 
 #define in_smm   cpu_state._in_smm
@@ -359,18 +366,19 @@ typedef struct {
 #define CPU_STATUS_USE32   (1 << 0)
 #define CPU_STATUS_STACK32 (1 << 1)
 #define CPU_STATUS_PMODE   (1 << 2)
-/* EFLAGS.VM, whatever CR0.PE is (a real-mode IRETD, RSM or LOADALL can
-   set VM with PE clear, and the interpreter's ops that test VM alone then
-   act on it); V86 mode is PMODE and V86 together */
+/* EFLAGS.VM, whatever CR0.PE is (RSM or LOADALL can set VM with PE clear,
+   and the interpreter's ops that test VM alone then act on it); V86 mode is
+   PMODE and V86 together */
 #define CPU_STATUS_V86     (1 << 3)
 #define CPU_STATUS_SMM     (1 << 4)
 /* x87 precision control = 24-bit: the double-based FPU must round
    ADD/SUB/MUL/DIV/SQRT results to single, so such blocks are compiled
    with a round-to-single uop after each of those ops. */
 #define CPU_STATUS_FPU_PC24 (1 << 5)
-/* x87 rounding control != nearest: FADD's memory-operand form and the
-   FDIV family compile differently for it (other FPU arith always rounds
-   to nearest); such blocks must not be reused once RC is nearest. */
+/* x87 rounding control != nearest: at 24-bit precision all arithmetic
+   compiles differently for it, at the others FADD's memory-operand form
+   and the FDIV family; such blocks must not be reused once RC is
+   nearest. */
 #define CPU_STATUS_FPU_RC_NZ (1 << 6)
 #define CPU_STATUS_FLAGS 0xff
 
@@ -768,8 +776,16 @@ extern int timing_retf_pm_outer;
 extern int timing_jmp_rm;
 extern int timing_jmp_pm;
 extern int timing_jmp_pm_gate;
+extern int timing_pf;
+extern int timing_gpf;
+extern int timing_task_switch;
+extern int timing_mov_cr0;
+extern int timing_mov_cr3;
+extern int timing_mov_cr3_paging;
 extern int timing_misaligned;
 extern int timing_misaligned_x87_state;
+extern int timing_lock;
+extern int timing_x87_to_mmx;
 
 extern int      in_sys;
 extern int      unmask_a20_in_smm;
@@ -887,6 +903,8 @@ extern void refreshread_vx0(void);
 extern void resetreadlookup(void);
 extern void softresetx86(void);
 extern void softresetx86_from(int src);
+extern void x86_init_after_rsm(void);
+extern void x86_smm_event(void);
 extern void x86_reset_deferred(void);
 extern void hardresetx86(void);
 extern void x86_int(int num);
@@ -968,6 +986,8 @@ extern int soft_reset_pci;
 #define SOFT_RESET_KBC      0x01 /* the 8042's reset pulse */
 #define SOFT_RESET_SHUTDOWN 0x02 /* a shutdown (triple fault) */
 #define SOFT_RESET_PORT92   0x04 /* port 92h's fast reset */
+/* Not a source: the board has SMBASE put back with the reset. */
+#define SOFT_RESET_SMBASE   0x08
 extern int soft_reset_387;
 
 extern int reset_on_hlt;

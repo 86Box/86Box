@@ -21,6 +21,7 @@
 #include "x86seg.h"
 #include "x87_sf.h"
 #include "x87.h"
+#include "x87_add_rc.h"
 #include <86box/io.h>
 #include <86box/mem.h>
 #include <86box/nmi.h>
@@ -377,6 +378,7 @@ codegen_femms(void)
     } else if (x87_legacy_pending())
         return 1;
 
+    x87_to_mmx(1);
     x87_emms();
     return 0;
 }
@@ -526,7 +528,7 @@ x87_dyn_fdiv(uint32_t imm)
     if (x87_legacy_divide(dst, num, den, flags))
         return 1;
     if (!(cpu_state.npxc & 0x300))
-        *dst = (double) (float) *dst;
+        *dst = x87_round_s_rc(*dst, (cpu_state.npxc >> 10) & 3);
     cpu_state.tag[(cpu_state.TOP + dest) & 7] = TAG_VALID;
     return 0;
 }
@@ -665,7 +667,9 @@ exec386_dynarec_int_common(const int dbg)
         else if (cpu_flush_pending == 2) {
             cpu_flush_pending = 0;
             flushmmucache_pc();
-            CPU_BLOCK_END();
+            /* Not right behind an STI, where the loop would take an interrupt. */
+            if (!cpu_end_block_after_ins)
+                CPU_BLOCK_END();
         }
 
         if (dbg && !cpu_state.abrt) {
@@ -676,7 +680,8 @@ exec386_dynarec_int_common(const int dbg)
             rf_flag_no_clear = 0;
         }
 
-        if (((cs + cpu_state.pc) >> 12) != pccache)
+        /* The end of a page: not right behind an STI either. */
+        if ((((cs + cpu_state.pc) >> 12) != pccache) && !cpu_end_block_after_ins)
             CPU_BLOCK_END();
 
         if (cpu_end_block_after_ins) {
@@ -1072,7 +1077,7 @@ exec386_dynarec_dyn(const int dbg)
                    will prevent any block from spanning more than
                    2 pages. In practice this limit will never be
                    hit, as host block size is only 2kB*/
-            if (((cs + cpu_state.pc) - start_pc) >= max_block_size)
+            if (codegen_block_full(block->ins, (cs + cpu_state.pc) - start_pc, max_block_size, cpu_end_block_after_ins == 2))
                 CPU_BLOCK_END();
 
             if (cpu_init)
@@ -1209,7 +1214,7 @@ exec386_dynarec_dyn(const int dbg)
                    will prevent any block from spanning more than
                    2 pages. In practice this limit will never be
                    hit, as host block size is only 2kB */
-            if (((cs + cpu_state.pc) - start_pc) >= max_block_size)
+            if (codegen_block_full(0, (cs + cpu_state.pc) - start_pc, max_block_size, cpu_end_block_after_ins == 2))
                 CPU_BLOCK_END();
 
             if (cpu_init)
@@ -1439,6 +1444,8 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
 #    endif
                             }
                         }
+                        if (in_smm)
+                            x86_smm_event();
                     }
 
                     if (new_ne) {
@@ -1477,8 +1484,8 @@ exec386_dynarec_common(int32_t cycs, const int dbg)
                         cpu_halted = 0;
                         oldcs = CS;
                         cpu_state.oldpc = cpu_state.pc;
+                        nmi_enable = 0; /* before a reset in x86_int() sets it */
                         x86_int(2);
-                        nmi_enable = 0;
 #    ifdef OLD_NMI_BEHAVIOR
                         if (nmi_auto_clear) {
                             nmi_auto_clear = 0;
@@ -1924,6 +1931,8 @@ block_ended:
 #endif
                     }
                 }
+                if (in_smm)
+                    x86_smm_event();
 
                 if (dbg && is386 && !x86_was_reset && ins_fetch_fault)
                     x86gen();
@@ -1958,8 +1967,8 @@ block_ended:
             else if (NMI_TAKEABLE()) {
                 oldcs = CS;
                 cpu_state.oldpc = cpu_state.pc;
+                nmi_enable = 0; /* before a reset in x86_int() sets it */
                 x86_int(2);
-                nmi_enable = 0;
 #ifdef OLD_NMI_BEHAVIOR
                 if (nmi_auto_clear) {
                     nmi_auto_clear = 0;
@@ -1998,6 +2007,8 @@ block_ended:
                         cpu_state.pc = readmemw(0, addr);
                         loadcs(readmemw(0, addr + 2));
                     }
+                    if (in_smm)
+                        x86_smm_event();
                 }
             }
 

@@ -258,7 +258,7 @@ msgid "%1 (%L2 fields/s)"
 msgstr "%1 (%L2 polja/s)"
 
 msgid "%1 (%L2 MHz)"
-msgstr ""
+msgstr "%1 (%L2 MHz)"
 
 msgid "Images"
 msgstr "Slike"
@@ -483,7 +483,7 @@ msgid "Sound Gain"
 msgstr "Pojačavanje zvuka"
 
 msgid "%1 dB"
-msgstr ""
+msgstr "%1 dB"
 
 msgid "New Image"
 msgstr "Nova slika"
@@ -864,7 +864,7 @@ msgid "Floppy disk controller"
 msgstr "Kontroler disketa"
 
 msgid "U 8272 D C08 (4 and 8 MHz)"
-msgstr ""
+msgstr "U 8272 D C08 (4 i 8 MHz)"
 
 msgid "CD-ROM controller:"
 msgstr "Kontroler CD-ROM:"
@@ -924,7 +924,7 @@ msgid "Quaternary IDE controller"
 msgstr "Kvaternarni IDE kontroler"
 
 msgid "80-conductor cable"
-msgstr ""
+msgstr "Kabel s 80 vodiča"
 
 msgid "Hard disk controllers"
 msgstr "Kontroleri tvrdih diskova"
@@ -993,7 +993,7 @@ msgid "Onboard S3 86C928 (1 MB, An/U8W)"
 msgstr "Onboard S3 86C928 (1 MB, An/U8W)"
 
 msgid "Onboard Cirrus Logic GD5430 window accelerator"
-msgstr ""
+msgstr "Ugrađeni Cirrus Logic GD5430 Window Accelerator"
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
 msgstr "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
@@ -1045,6 +1045,12 @@ msgstr "Slike s 256-bajtnim sektorima nude se samo na PC-98 računalima"
 
 msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
 msgstr "PC-9801-27 koristi 256-bajtne sektore za SASI tvrde diskove"
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nConvert this image to a %u MB SASI disk with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr "PC-9801-27 ne može izravno koristiti ovaj raspored diska.\n%s\n\nPretvoriti ovu sliku u SASI disk od %u MB sa sektorima od 256 bajtova?\n%s\n\n86Box će spremiti putanju kopije u konfiguraciju VM-a i koristiti je za sva pisanja i buduća pokretanja. Izvornik će ostati nepromijenjen. Odaberite Ne da ovaj disk ostane nepovezan."
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nUse the existing %u MB SASI copy with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr "PC-9801-27 ne može izravno koristiti ovaj raspored diska.\n%s\n\nKoristiti postojeću SASI kopiju od %u MB sa sektorima od 256 bajtova?\n%s\n\n86Box će spremiti putanju kopije u konfiguraciju VM-a i koristiti je za sva pisanja i buduća pokretanja. Izvornik će ostati nepromijenjen. Odaberite Ne da ovaj disk ostane nepovezan."
 
 msgid "Image creation on this interface uses 512-byte sectors"
 msgstr "Izrada slika na ovom sučelju koristi 512-bajtne sektore"
@@ -1236,16 +1242,16 @@ msgid "Tape images"
 msgstr "Trakaške slike"
 
 msgid "Drive model"
-msgstr ""
+msgstr "Model pogona"
 
 msgid "Cartridge image"
-msgstr ""
+msgstr "Slika kasete"
 
 msgid "Cartridge capacity"
-msgstr ""
+msgstr "Kapacitet kasete"
 
 msgid "Write protect"
-msgstr ""
+msgstr "Zaštita od pisanja"
 
 msgid "Image %1"
 msgstr "Slika %1"
@@ -1833,10 +1839,10 @@ msgid "Raw DVD-RAM images"
 msgstr "Slike neobrađenih podataka DVD-RAM"
 
 msgid "PD cartridge image"
-msgstr "Slika PD kazete"
+msgstr "Slika PD kasete"
 
 msgid "PD cartridge images"
-msgstr "Slike PD kazeta"
+msgstr "Slike PD kaseta"
 
 msgid "&New CD-R image…"
 msgstr "&Nova CD-R slika…"
@@ -1848,7 +1854,7 @@ msgid "New &DVD-RAM image…"
 msgstr "Nova &DVD-RAM slika…"
 
 msgid "New &PD cartridge image…"
-msgstr "Nova slika &PD kazete…"
+msgstr "Nova slika &PD kasete…"
 
 msgid "CD-RW image"
 msgstr "CD-RW slika"
@@ -1866,7 +1872,7 @@ msgid "The DVD-RAM image could not be created:\n%1"
 msgstr "DVD-RAM sliku nije bilo moguće izraditi:\n%1"
 
 msgid "The PD cartridge image could not be created:\n%1"
-msgstr "Sliku PD kazete nije bilo moguće izraditi:\n%1"
+msgstr "Sliku PD kasete nije bilo moguće izraditi:\n%1"
 
 msgid "%1 Device Configuration"
 msgstr "Konfiguracija uređaja %1"
@@ -1917,10 +1923,10 @@ msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
 msgid "CPU mode"
-msgstr ""
+msgstr "Način rada procesora"
 
 msgid "V (V30-8 MHz equivalent)"
-msgstr ""
+msgstr "V (ekvivalent V30-8 MHz)"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "NEC PC-9801-27 SASI sučelje"
@@ -1992,7 +1998,7 @@ msgid "Sound BIOS at CC000H (SW2)"
 msgstr "Zvučni BIOS na CC000H (SW2)"
 
 msgid "CD audio cabled to line-in"
-msgstr ""
+msgstr "CD audio kabelom spojen na line-in"
 
 msgid "Port base"
 msgstr "Osnovni priključak"
@@ -2001,34 +2007,34 @@ msgid "Interrupt level"
 msgstr "Razina prekida"
 
 msgid "I/O address jumper value (2C2)"
-msgstr ""
+msgstr "Vrijednost premosnika I/O adrese (2C2)"
 
 msgid "Interrupt level (1L1)"
-msgstr ""
+msgstr "Razina prekida (1L1)"
 
 msgid "16-foot stop"
-msgstr ""
+msgstr "Registar od 16 stopa"
 
 msgid "8-foot stop"
-msgstr ""
+msgstr "Registar od 8 stopa"
 
 msgid "4-foot stop"
-msgstr ""
+msgstr "Registar od 4 stope"
 
 msgid "2-foot stop"
-msgstr ""
+msgstr "Registar od 2 stope"
 
 msgid "Channels 1–2 left trim"
-msgstr ""
+msgstr "Lijevo podešavanje kanala 1–2"
 
 msgid "Channels 1–2 right trim"
-msgstr ""
+msgstr "Desno podešavanje kanala 1–2"
 
 msgid "Use onboard mono speaker"
-msgstr ""
+msgstr "Koristi ugrađeni mono zvučnik"
 
 msgid "Onboard speaker volume"
-msgstr ""
+msgstr "Glasnoća ugrađenog zvučnika"
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8 glava)"
@@ -2079,28 +2085,28 @@ msgid "Car&tridge %1: %2"
 msgstr "&Kaseta %1: %2"
 
 msgid "Cartridge %1 (%2): %3"
-msgstr ""
+msgstr "Kaseta %1 (%2): %3"
 
 msgid "Car&tridge %1 (%2): %3"
-msgstr ""
+msgstr "&Kaseta %1 (%2): %3"
 
 msgid "Cartridge images"
 msgstr "Slike kasete"
 
 msgid "Select cartridge image"
-msgstr ""
+msgstr "Odaberi sliku kasete"
 
 msgid "Hard Disk ROM"
-msgstr ""
+msgstr "ROM tvrdog diska"
 
 msgid "Video Titler ROM"
-msgstr ""
+msgstr "ROM video titlera"
 
 msgid "Unable to load cartridge"
-msgstr ""
+msgstr "Nije moguće učitati kasetu"
 
 msgid "The cartridge image could not be loaded. Check the file format, ROM checksum, or the matching ROM files are in the same folder."
-msgstr ""
+msgstr "Slika kasete nije se mogla učitati. Provjerite format datoteke, ROM kontrolni zbroj ili jesu li odgovarajuće ROM datoteke u istoj mapi."
 
 msgid "Resume execution"
 msgstr "Nastavi"
@@ -3220,10 +3226,10 @@ msgid "GiB"
 msgstr "GiB"
 
 msgid "%1 KiB"
-msgstr ""
+msgstr "%1 KiB"
 
 msgid "%1 MiB"
-msgstr ""
+msgstr "%1 MiB"
 
 msgid "Adapter 1"
 msgstr "Adapter 1"
@@ -3382,7 +3388,7 @@ msgid "BIOS Revision"
 msgstr "Revizija BIOS-a"
 
 msgid "Tekram DC-390F BIOS 3.23 (incl. 0 sec delay option)"
-msgstr ""
+msgstr "Tekram DC-390F BIOS 3.23 (uklj. opciju odgode od 0 s)"
 
 msgid "BIOS Version"
 msgstr "Verzija BIOS-a"
@@ -3868,7 +3874,7 @@ msgid "Receive MIDI input"
 msgstr "Primaj ulaz MIDI"
 
 msgid "Add loopback noise for diagnostics"
-msgstr ""
+msgstr "Dodaj loopback šum za dijagnostiku"
 
 msgid "Low DMA"
 msgstr "Niski DMA"
@@ -3961,13 +3967,13 @@ msgid "Memory size"
 msgstr "Veličina memorije"
 
 msgid "Delay memory size"
-msgstr ""
+msgstr "Veličina memorije odgode"
 
 msgid "64K x 4 (16K words)"
-msgstr ""
+msgstr "64K x 4 (16K riječi)"
 
 msgid "256K x 4 (64K words)"
-msgstr ""
+msgstr "256K x 4 (64K riječi)"
 
 msgid "EMU8000 Address"
 msgstr "Adresa EMU8000-a"
@@ -3988,10 +3994,10 @@ msgid "Display type"
 msgstr "Vrsta zaslona"
 
 msgid "Composite (TV)"
-msgstr ""
+msgstr "Kompozitni (TV)"
 
 msgid "RGB (Monitor)"
-msgstr ""
+msgstr "RGB (monitor)"
 
 msgid "Composite type"
 msgstr "Vrsta kompozitnog zaslona"
@@ -4012,22 +4018,22 @@ msgid "Monitor type"
 msgstr "Vrsta monitora"
 
 msgid "Full Page Pivot (48 kHz)"
-msgstr ""
+msgstr "Pivot cijele stranice (48 kHz)"
 
 msgid "PrecisionColor Pivot (Multi-frequency)"
-msgstr ""
+msgstr "PrecisionColor Pivot (višefrekvencijski)"
 
 msgid "Landscape-only (Multi-frequency)"
-msgstr ""
+msgstr "Samo ležeći (višefrekvencijski)"
 
 msgid "Pivot orientation"
-msgstr ""
+msgstr "Pivot orijentacija"
 
 msgid "Landscape"
-msgstr ""
+msgstr "Ležeće"
 
 msgid "Portrait"
-msgstr ""
+msgstr "Uspravno"
 
 msgid "Character set"
 msgstr "Set znakova"
@@ -5203,7 +5209,7 @@ msgid "Gothic font"
 msgstr "Gothic font"
 
 msgid "Font files"
-msgstr ""
+msgstr "Datoteke fontova"
 
 msgid "ESC/P (Japanese)"
 msgstr "ESC/P (japanski)"
@@ -6666,10 +6672,10 @@ msgid "Disable APIC"
 msgstr "Onemogući APIC"
 
 msgid "Expose BIOS MP tables"
-msgstr ""
+msgstr "Izloži BIOS MP tablice"
 
 msgid "Enable uniprocessor APIC probe mode"
-msgstr ""
+msgstr "Omogući jednoprocesorski APIC probni način"
 
 msgid "Base memory"
 msgstr "Osnovna memorija"
@@ -6681,31 +6687,31 @@ msgid "Clock 2"
 msgstr "Takt 2"
 
 msgid "Oscillator crystal"
-msgstr ""
+msgstr "Kristal oscilatora"
 
 msgid "16 MHz (stock)"
-msgstr ""
+msgstr "16 MHz (tvornički)"
 
 msgid "20 MHz (stock)"
-msgstr ""
+msgstr "20 MHz (tvornički)"
 
 msgid "Custom/modified"
-msgstr ""
+msgstr "Prilagođeno/izmijenjeno"
 
 msgid "Drive busy time after a command"
-msgstr ""
+msgstr "Vrijeme zauzetosti pogona nakon naredbe"
 
 msgid "Instant (not faithful)"
-msgstr ""
+msgstr "Trenutno (nije vjerno)"
 
 msgid "750 ms (measured)"
-msgstr ""
+msgstr "750 ms (izmjereno)"
 
 msgid "Drive settle time after SRST"
-msgstr ""
+msgstr "Vrijeme smirivanja pogona nakon SRST-a"
 
 msgid "2.5 s (measured)"
-msgstr ""
+msgstr "2,5 s (izmjereno)"
 
 msgid "Chain address"
 msgstr "Adresa lanca"
@@ -6723,10 +6729,10 @@ msgid "Unit 3"
 msgstr "Jedinica 3"
 
 msgid "Unit 7"
-msgstr ""
+msgstr "Jedinica 7"
 
 msgid "7Fh (PC Convertible default)"
-msgstr ""
+msgstr "7Fh (zadano za PC Convertible)"
 
 msgid "Power-off delay (ms)"
 msgstr "Odgoda isključivanja (ms)"
@@ -6786,7 +6792,7 @@ msgid "DMA 2 (Fixed IRQ 6)"
 msgstr "DMA 2 (fiksni IRQ 6)"
 
 msgid "Enable Autoboot"
-msgstr ""
+msgstr "Omogući automatsko pokretanje"
 
 msgid "1.2MB Spindle Speed"
 msgstr "Brzina vretena 1.2MB"
@@ -7233,10 +7239,10 @@ msgid "B (Font 24)"
 msgstr "B (font 24)"
 
 msgid "Async adapter (COM1)"
-msgstr ""
+msgstr "Async adapter (COM1)"
 
 msgid "Async adapter (COM2)"
-msgstr ""
+msgstr "Async adapter (COM2)"
 
 msgid "EISA slot"
 msgstr "EISA utor"
@@ -7317,16 +7323,16 @@ msgid "Enable SCSI BIOS"
 msgstr "Omogući SCSI BIOS"
 
 msgid "AHA-274xT (twin channel)"
-msgstr ""
+msgstr "AHA-274xT (dvokanalni)"
 
 msgid "AHA-2744W (Wide, differential)"
-msgstr ""
+msgstr "AHA-2744W (Wide, diferencijalni)"
 
 msgid "AHA-3950U2B (Channel B Narrow SE)"
-msgstr ""
+msgstr "AHA-3950U2B (kanal B Narrow SE)"
 
 msgid "AHA-3950U2D (Dual Wide LVD)"
-msgstr ""
+msgstr "AHA-3950U2D (Dual Wide LVD)"
 
 msgid "Daughter card address"
 msgstr "Adresa kćerinske kartice"
@@ -7359,16 +7365,16 @@ msgid "Mix rear channels into the stereo output"
 msgstr "Miješaj stražnje kanale u stereo izlaz"
 
 msgid "CD audio input level"
-msgstr ""
+msgstr "Razina CD audio ulaza"
 
 msgid "Game port"
 msgstr "Priključak za igru"
 
 msgid "Port 1 Address"
-msgstr ""
+msgstr "Adresa porta 1"
 
 msgid "Port 2 Address"
-msgstr ""
+msgstr "Adresa porta 2"
 
 msgid "DSP (system sounds and recording)"
 msgstr ""
@@ -7641,10 +7647,10 @@ msgid "Video input decoder"
 msgstr "Dekoder video ulaza"
 
 msgid "Graphics card and timing"
-msgstr ""
+msgstr "Grafička kartica i vremenski rad"
 
 msgid "Enable RISC dynamic recompiler"
-msgstr ""
+msgstr "Omogući RISC dinamički rekompajler"
 
 msgid "Model shared VRAM timing"
 msgstr "Modeliraj vremena dijeljenog VRAM-a"
@@ -7653,28 +7659,28 @@ msgid "Model native RISC cache timing"
 msgstr "Modeliraj vremena izvorne RISC predmemorije"
 
 msgid "Mathematical perspective correction"
-msgstr ""
+msgstr "Matematička korekcija perspektive"
 
 msgid "Allow unaligned DMA data addresses"
-msgstr ""
+msgstr "Dopusti neporavnate adrese DMA podataka"
 
 msgid "Keep DMA enabled across card soft reset"
 msgstr "Zadrži DMA omogućen tijekom soft reseta kartice"
 
 msgid "Accept legacy zero DMA list terminator"
-msgstr ""
+msgstr "Prihvati naslijeđeni nulti terminator DMA liste"
 
 msgid "Allow STEP Z clear in triangle mode"
-msgstr ""
+msgstr "Dopusti STEP Z brisanje u načinu trokuta"
 
 msgid "Allow unaligned native control register access"
-msgstr ""
+msgstr "Dopusti neporavnat pristup nativnim kontrolnim registrima"
 
 msgid "Allow packed RGB palette reads"
 msgstr "Dopusti čitanje zapakirane RGB palete"
 
 msgid "Allow one depth step in read-only multiplicative passes"
-msgstr ""
+msgstr "Dopusti jedan korak dubine u multiplikativnim prolazima samo za čitanje"
 
 msgid "Enable VPX 3225D video pixel decoder"
 msgstr "Omogući VPX 3225D video dekoder piksela"
@@ -8061,22 +8067,28 @@ msgid "SCSI IRQ"
 msgstr "SCSI IRQ"
 
 msgid "Drive type"
-msgstr ""
+msgstr "Vrsta pogona"
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
-msgstr ""
+msgstr "SASI disk %u nije moguće priključiti:\n%s\n\nMindset treba sliku sa sektorima od 512 bajtova."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
-msgstr ""
+msgstr "SASI disk %u nije moguće priključiti:\n%s\n\nOdabrana postavka vrste pogona nije valjana. Disk nije instaliran."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
-msgstr ""
+msgstr "SASI disk %u nije moguće priključiti:\n%s\n\nSvi pogoni dijele iste premosnike pa moraju odgovarati istoj geometriji kasete. Ovaj disk odgovara %u/%u/%u, ali %s odgovara %u/%u/%u. Nijedan pogon nije instaliran."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
-msgstr ""
+msgstr "SASI disk %u nije moguće priključiti:\n%s\n\nPostavljena geometrija %u/%u/%u ne odgovara postavci vrste pogona (%u/%u/%u). Disk nije instaliran."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
-msgstr ""
+msgstr "SASI disk %u nije moguće priključiti:\n%s\n\nPostavljena geometrija %u/%u/%u ne odgovara nijednoj podržanoj vrsti pogona. Disk nije instaliran."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
-msgstr ""
+msgstr "SASI disk %u nije moguće priključiti:\n%s\n\nPostavljena geometrija %u/%u/%u ne odgovara vrsti pogona %u (%u/%u/%u). Disk nije instaliran."
+
+msgid "Tuner"
+msgstr "Tuner"
+
+msgid "Targets disconnect before data"
+msgstr "Ciljni uređaji prekidaju vezu prije podataka"

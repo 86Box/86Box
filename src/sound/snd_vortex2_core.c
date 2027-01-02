@@ -2085,7 +2085,8 @@ a3d_slot_run(v2_chip_t *c, int s, float *outl, float *outr)
     if (silent && a->quiet)
         return;
 
-    /* Atmospheric filter and gain, then per ear: ITD delay and the FIR. */
+    /* Atmospheric filter, then per ear: ITD delay, the FIR, a 16-bit clip
+       and only then the gain. */
     float d[2];
     for (int e = 0; e < 2; e++) {
         d[e] = a->itd[e];
@@ -2098,7 +2099,6 @@ a3d_slot_run(v2_chip_t *c, int s, float *outl, float *outr)
         a->x1   = x[n];
         a->y2   = a->y1;
         a->y1   = y;
-        y *= a->gain;
         a->dlpos = (a->dlpos + 1) & (ITD_LEN - 1);
         for (int e = 0; e < 2; e++) {
             a->dl[e][a->dlpos] = y;
@@ -2123,8 +2123,12 @@ a3d_slot_run(v2_chip_t *c, int s, float *outl, float *outr)
             for (int n = 0; n < B; n++)
                 acc[n] += tk * src[n];
         }
+        /* Each source clips by itself and ahead of its gain, and is halved
+           before the slice's four are added (full-scale sources in all three
+           speaker settings on a real SQ2500, 2027-01-01). A source whose taps
+           add up to more than one therefore clips however quiet it is. */
         for (int n = 0; n < B; n++)
-            o[n] += acc[n];
+            o[n] += clampf(acc[n], -1.0f, 32767.0f / 32768.0f) * (0.5f * a->gain);
         memmove(h, h + B, sizeof(float) * (HRTF_TAPS - 1));
     }
 
@@ -2168,22 +2172,23 @@ a3d_run(v2_chip_t *c)
         c->a3d_done = 1;
         return;
     }
-    /* Each slice's outputs saturate at 16 bits and are then halved
+    /* A source's outputs saturate at 16 bits and are then halved
        (a3dprobe on a real SQ2500, 2026-11-17: with one source set up as the
        driver's pass-through, one tap 0x7fff, gain 0x7fff, b0 0x4000, any
        input x read back as x / 2 rounded toward zero, from 1 LSB to full
        scale, both ears; with b0 0x7fff (2.0) a full-scale input read
        16,383, so the clip comes before the shift. This is the one-bit
        shift on the A3D outputs in the map's author's register map.) The
-       same run confirmed the arithmetic above: taps and gain Q15 with
+       same run, with its one source, confirmed the arithmetic above: taps and gain Q15 with
        0x8000 = -1, the filter's coefficients Q14 (b0 0x2000, 0x4000,
        0x7fff = 0.5, 1, 2; a1 0x2000 a pole at 0.5), the delay in 1/512
        sample with linear interpolation (0x80: 0.75 / 0.25), a tap's
        index its delay in samples, and the targets' low half and the
-       currents' high half the left ear. */
+       currents' high half the left ear. a3d_slot_run does both; the sum
+       of the slice's four sources is a 16-bit word again. */
     for (int o = 0; o < 8; o++)
         for (int n = 0; n < B; n++)
-            c->a3d_out[o][n] = 0.5f * clampf(c->a3d_out[o][n], -1.0f, 32767.0f / 32768.0f);
+            c->a3d_out[o][n] = clampf(c->a3d_out[o][n], -1.0f, 32767.0f / 32768.0f);
     c->a3d_done = 1;
 }
 
@@ -2310,8 +2315,10 @@ xt_run(v2_chip_t *c)
         if (!x->delay[1])
             d[1] = e[1];
         x->dpos = (x->dpos + 1) & 31;
-        c->xt_out[0][n] = e[0] + xt_block(x, 3, d[1]);
-        c->xt_out[1][n] = e[1] + xt_block(x, 2, d[0]);
+        /* The outputs saturate at 16 bits; the EQ blocks' outputs do not
+           before they reach the XT blocks (same recordings). */
+        c->xt_out[0][n] = clampf(e[0] + xt_block(x, 3, d[1]), -1.0f, 32767.0f / 32768.0f);
+        c->xt_out[1][n] = clampf(e[1] + xt_block(x, 2, d[0]), -1.0f, 32767.0f / 32768.0f);
     }
     c->xt_done = 1;
 }

@@ -126,9 +126,9 @@ sync_and_pitch(void)
     CHECK(g.aw == 40 && g.hfp == 4 && g.hs == 3 && g.hbp == 5);
     CHECK(g.al == 480 && g.vfp == 1 && g.vs == 4 && g.vbp == 21 && g.pitch == 80);
 
-    /* A whole SYNC loads PITCH from AW. */
+    /* P2 loads the raw pitch, while the display width includes the bias. */
     cmd(0x0f, sync, sizeof(sync));
-    CHECK(g.pitch == 40 && g.de);
+    CHECK(g.aw == 40 && g.pitch == 0x26 && g.de);
     param(0x47, 84);
 
     /* Changing only P1 leaves the raster position and the pitch alone. */
@@ -521,7 +521,7 @@ model_commands(void)
         int enhanced = models[i] == upd72020;
         upd7220_init(&g, models[i], NULL, rd, wr);
         cmd(0x0f, sync, sizeof(sync));
-        CHECK(g.aw == 40 && g.pitch == (original ? 40 : enhanced ? 294 : 296));
+        CHECK(g.aw == 40 && g.pitch == (original ? 0x26 : 0x126));
         CHECK(g.draw_wait_enabled == !original && g.vh == !original && g.vl == !original);
         param(0x4b, 0x40);
         CHECK(g.ce == !original);
@@ -558,6 +558,43 @@ check_readback(uint8_t op, uint32_t address, uint16_t expected_mask)
         upd7220_advance(&g, 4);
     }
     CHECK(!(upd7220_read(&g, 0) & UPD7220_SR_DRDY));
+}
+
+/* RDAT98 1.8 page 2 on the PC-9821V200, with the same P2 load on the 7220/A.
+ * A command ending after P1 leaves the programmed pitch alone. */
+static void
+rdat_sync_pitch(upd7220_model_t model)
+{
+    static const uint8_t ops[] = { 0x00, 0x0e };
+    static const struct {
+        uint8_t count, pitch;
+    } cases[] = { { 1, 0x50 }, { 2, 0x25 }, { 2, 0x26 }, { 2, 0x27 } };
+
+    upd7220_init(&g, model, NULL, rd, wr);
+    for (unsigned i = 0; i < sizeof(ops); i++) {
+        for (unsigned j = 0; j < sizeof(cases) / sizeof(cases[0]); j++) {
+            const uint8_t p = cases[j].pitch;
+            const uint8_t timing[] = { 2, p };
+            const uint8_t bytes[] = { 0, 0x80, p, p ^ 0x80 };
+
+            ram[0x7e00] = 0x8000;
+            ram[0x7e00 + p] = p | ((p ^ 0x80) << 8);
+            param(0x47, 0x50);
+            cmd(ops[i], timing, cases[j].count);
+            cursor(0x7e00, 0);
+            mask(0xffff);
+            figs(0, 2, 0);
+            send(0xa0, NULL, 0);
+            for (unsigned k = 0; k < sizeof(bytes); k++) {
+                upd7220_advance(&g, 32);
+                CHECK(upd7220_read(&g, 0) & UPD7220_SR_DRDY);
+                CHECK(upd7220_read(&g, 1) == bytes[k]);
+            }
+            upd7220_advance(&g, 32);
+            CHECK(!(upd7220_read(&g, 0) & UPD7220_SR_DRDY));
+            check_readback(0xe0, 0x7e00 + 2 * p, 0xffff);
+        }
+    }
 }
 
 /* CURD after graphics reads on the EC 1834 COL and PC-9821V200.
@@ -1014,7 +1051,7 @@ microcode_commands(const uint8_t *rom, upd7220_model_t model)
     ram[0x122] = ram[0x123] = 0xffff;
     param(0x30, 0x42);
     param(0x38, 0x53);
-    CHECK(ram[0x122] == 0xff42 && ram[0x123] == 0x53ff);
+    CHECK(ram[0x122] == 0x0042 && ram[0x123] == 0x5300);
     /* The 10h alias reaches the word loop despite CR bit 4. */
     cmd(0x10, (const uint8_t[]) { 0x57, 0x13 }, 2);
     CHECK(ram[0x124] == 0x1357);
@@ -1233,7 +1270,7 @@ partial_timing(upd7220_model_t model)
             cmd(reset ? 0x00 : 0x0e, edit, n);
             unsigned ph = model == upd7220a && n < 5 ? 0x100 : 0;
             CHECK(g.mode == 0x20 && g.aw == (n >= 2 ? 54 : 40));
-            CHECK(g.pitch == (ph | (n >= 2 ? 54 : 0x50)));
+            CHECK(g.pitch == (ph | (n >= 2 ? edit[1] : 0x50)));
             CHECK(g.hs == (n >= 3 ? 7 : 3) && g.vs == (n >= 4 ? 9 : n >= 3 ? 17 : 20));
             CHECK(g.hfp == (n >= 4 ? 8 : 4) && g.hbp == (n >= 5 ? 10 : 5));
             CHECK(g.vfp == (n >= 6 ? 7 : 1));
@@ -1250,6 +1287,41 @@ partial_timing(upd7220_model_t model)
     CHECK(g.al == 0x2e0 && g.vbp == 17);
 }
 
+/* The 7220/7220A control ROM loads PTN at FIGD entry (59h, 4Ch, 6Bh).
+ * The first byte of a word WDAT only replaces PTNL. */
+static void
+figd_pattern(upd7220_model_t model)
+{
+    const uint8_t pat[] = { 0x12, 0x34 };
+
+    upd7220_init(&g, model, NULL, rd, wr);
+    cursor(0x100, 0);
+    mask(0xffff);
+    ram[0x100] = 0;
+    writes     = 0;
+    cmd(0x78, pat, 2);
+    param(0x20, 0x99);
+    cmd(0x6c, NULL, 0);
+    CHECK(writes == 1 && ram[0x100] == 0x3412);
+
+    /* Neither RESET nor a PRAM write should undo a partial WDAT. */
+    param(0x20, 0x55);
+    CHECK(g.pattern == 0x3455);
+    cmd(0x00, NULL, 0);
+    CHECK(g.pattern == 0x3455);
+    param(0x70, 0xff);
+    CHECK(g.pattern == 0x3455);
+    param(0x79, 0x56);
+    CHECK(g.pattern == 0x3455);
+
+    /* Area FIGD takes the same path, using the updated RA9. */
+    cursor(0x100, 0);
+    mask(0xffff);
+    figs(0x12, 0, 1);
+    cmd(0x6c, NULL, 0);
+    CHECK(ram[0x100] == 0x5612);
+}
+
 static void
 pio_word_aliases(upd7220_model_t model)
 {
@@ -1257,7 +1329,7 @@ pio_word_aliases(upd7220_model_t model)
     const uint8_t pat[]  = { 0x12, 0x34 };
 
     upd7220_init(&g, model, NULL, rd, wr);
-    cmd(0x78, pat, 2);
+    cmd(0x20, pat, 2); /* Seed the high byte of PTN. */
     cursor(0x100, 0);
     mask(0xffff);
     figs(2, 1, 8);
@@ -1273,7 +1345,7 @@ pio_word_aliases(upd7220_model_t model)
     CHECK(ram[0x100] == 0); /* MOD = complement survives alias decoding. */
     rdat_count(0xa8, 19);
 
-    /* Sample the latch while DRAW is active, before the PRAM reload. */
+    /* The positioned byte stays in PTN after DRAW goes low. */
     for (unsigned high = 0; high <= 1; high++) {
         cursor(0x100, 0);
         mask(0xffff);
@@ -1285,8 +1357,72 @@ pio_word_aliases(upd7220_model_t model)
         CHECK(g.sr & UPD7220_SR_DRAW);
         CHECK(g.pattern == (high ? 0x3c00 : 0x003c));
         upd7220_advance(&g, 128);
-        CHECK(ram[0x100] == (high ? 0x3c5a : 0x5a3c));
-        CHECK(g.pattern == 0x3412);
+        /* The other byte counts as zeros (data sheet, WDAT). */
+        CHECK(ram[0x100] == (high ? 0x3c00 : 0x003c));
+        CHECK(g.pattern == ram[0x100]);
+    }
+}
+
+/* Measured on an EC 1834 (uPD7220), 80 words a line. */
+static void
+wdat_steps(upd7220_model_t model)
+{
+    static const struct {
+        uint8_t  op;
+        uint8_t  mode;
+        uint8_t  dir;
+        uint8_t  dc;
+        uint16_t mask;
+        uint16_t data;
+        uint16_t ground;
+        uint32_t ead;
+        uint16_t end_mask;
+        int      second; /* where the last word is written, from the first */
+        uint16_t word[2];
+    } c[] = {
+        /* Graphics mode: dots to the right, left, down and across. */
+        { 0x23, 2, 2, 0, 0x0001, 0xffff, 0, 0x7f00, 0x0002, 1, { 0x0001, 0 } },
+        { 0x23, 2, 2, 15, 0x0001, 0xffff, 0, 0x7f01, 0x0001, 1, { 0xffff, 0 } },
+        { 0x23, 2, 2, 20, 0x0001, 0xffff, 0, 0x7f01, 0x0020, 1, { 0xffff, 0x001f } },
+        { 0x23, 2, 2, 3, 0x8001, 0xffff, 0, 0x7f01, 0x0018, 1, { 0x8001, 0x000f } },
+        { 0x23, 2, 2, 3, 0xffff, 0xffff, 0, 0x7f04, 0xffff, 3, { 0xffff, 0xffff } },
+        { 0x23, 2, 2, 3, 0x0000, 0xffff, 0, 0x7f00, 0x0000, 1, { 0, 0 } },
+        { 0x23, 2, 6, 20, 0x0100, 0xffff, 0, 0x7eff, 0x0008, -1, { 0x01ff, 0xfff0 } },
+        { 0x23, 2, 0, 3, 0x8001, 0xffff, 0, 0x8040, 0x8001, 240, { 0x8001, 0x8001 } },
+        { 0x23, 2, 3, 20, 0x0100, 0xffff, 0, 0x7871, 0x2000, -1599, { 0x0100, 0x1000 } },
+        { 0x21, 2, 2, 5, 0x0003, 0xffff, 0, 0x7f00, 0x00c0, 1, { 0x0041, 0 } },
+        { 0x22, 2, 2, 5, 0x0001, 0xffff, 0xffff, 0x7f00, 0x0040, 1, { 0xffc0, 0xffff } },
+        /* Bytes there: bit 0 of the word with the byte in place counts. */
+        { 0x33, 2, 2, 20, 0x0001, 0xff, 0, 0x7f01, 0x0020, 1, { 0xffff, 0x001f } },
+        { 0x3b, 2, 2, 20, 0x0001, 0xff, 0, 0x7f01, 0x0020, 1, { 0, 0 } },
+        { 0x30, 2, 2, 1, 0xffff, 0x34, 0xffff, 0x7f02, 0xffff, 1, { 0, 0 } },
+        { 0x38, 2, 2, 1, 0x0ff0, 0x35, 0xffff, 0x7f00, 0x3fc0, 1, { 0xe00f, 0xffff } },
+        /* Mixed mode: whole words, and a byte clears the other one. */
+        { 0x23, 0, 2, 1, 0x00ff, 0x1234, 0, 0x7f02, 0x00ff, 1, { 0x0034, 0x0034 } },
+        { 0x30, 0, 2, 1, 0xffff, 0x35, 0xffff, 0x7f02, 0xffff, 1, { 0x0035, 0x0035 } },
+        { 0x38, 0, 2, 1, 0xffff, 0x35, 0xffff, 0x7f02, 0xffff, 1, { 0x3500, 0x3500 } },
+        { 0x38, 0, 2, 1, 0x0ff0, 0x35, 0xffff, 0x7f02, 0x0ff0, 1, { 0xf50f, 0xf50f } },
+        { 0x32, 0, 2, 1, 0xffff, 0x35, 0xffff, 0x7f02, 0xffff, 1, { 0xffca, 0xffca } }
+    };
+
+    for (unsigned i = 0; i < sizeof(c) / sizeof(c[0]); i++) {
+        const uint8_t figs_data[] = { c[i].dir, c[i].dc, 0 };
+        const uint8_t data[]      = { (uint8_t) c[i].data, (uint8_t) (c[i].data >> 8) };
+        int           ok;
+
+        col_graphics();
+        g.model = model;
+        for (unsigned a = 0x7000; a < 0x9000; a++)
+            ram[a] = c[i].ground;
+        param(0x0f, 0x14 | c[i].mode);
+        cursor(0x7f00, 0);
+        mask(c[i].mask);
+        cmd(0x4c, figs_data, sizeof(figs_data));
+        cmd(c[i].op, data, (c[i].op & 0x10) ? 1 : 2);
+        ok = g.ead == c[i].ead && g.mask == c[i].end_mask && ram[0x7f00] == c[i].word[0] && ram[0x7f00 + c[i].second] == c[i].word[1];
+        if (!ok)
+            printf("  WDAT case %u, model %d: EAD %04X mask %04X words %04X %04X\n", i, (int) model, (unsigned) g.ead, g.mask, ram[0x7f00], ram[0x7f00 + c[i].second]);
+        CHECK(ok);
     }
 }
 
@@ -1525,8 +1661,12 @@ main(void)
     partial_registers(upd7220a);
     partial_timing(upd7220);
     partial_timing(upd7220a);
+    figd_pattern(upd7220);
+    figd_pattern(upd7220a);
     pio_word_aliases(upd7220);
     pio_word_aliases(upd7220a);
+    wdat_steps(upd7220);
+    wdat_steps(upd7220a);
     v200_figs();
     v200_interrupt_figure();
     v200_transfers();
@@ -1549,6 +1689,9 @@ main(void)
     rdat_steps(upd7220, 0, NULL);
     rdat_steps(upd7220a, 2, NULL);
     rdat_steps(upd7220a, 0, NULL);
+    rdat_sync_pitch(upd7220);
+    rdat_sync_pitch(upd7220a);
+    rdat_sync_pitch(upd72020);
     rdat_horizontal(upd7220);
     rdat_horizontal(upd7220a);
     rdat_horizontal(upd72020);

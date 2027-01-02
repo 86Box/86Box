@@ -170,6 +170,9 @@ static uint8_t
 cg_rb(uint32_t addr, void *priv)
 {
     pc98_86box_t *d = priv;
+    /* Port reads already synchronize the text GDC in pc98_inb. */
+    if ((addr & 1u) && pc98_cg_follows_display(&d->core))
+        pc98_gdc_sync(d);
     return pc98_cg_window_read(&d->core, addr - 0xa4000u);
 }
 

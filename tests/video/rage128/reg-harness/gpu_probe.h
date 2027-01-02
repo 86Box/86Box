@@ -105,7 +105,7 @@ typedef struct harness_gpu_cap_t {
     uint64_t need_px;
     uint32_t clo, chi;   /* prim_ranges color hazard interval             */
     uint32_t zlo, zhi;   /* ... and z                                      */
-    int64_t  dzdx;       /* the tri record's per-pixel depth step (r128_zfx) */
+    int64_t  dzdx;       /* the tri record's per-pixel depth step (2^-59) */
     int64_t  edx[3];     /* ... and its per-pixel edge steps               */
     int      rowalias;   /* the run was flagged row-alias                  */
     uint32_t ngroups;    /* groups the flush splits the run into           */

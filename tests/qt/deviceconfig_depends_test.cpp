@@ -2,6 +2,7 @@
 #include "qt_deviceconfig_depends.hpp"
 #include "qt_filefield.hpp"
 
+#include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>

@@ -1681,27 +1681,22 @@ hdd_image_load_ex(int id, uint32_t flags)
             goto fail_image_path;
         }
 
-        if (hdd[id].bus_type != HDD_BUS_SASI && info.sector_size != 512u) {
-            if ((hdd[id].bus_type == HDD_BUS_IDE) && (flags & HDD_LOAD_PC98_IDE_256B) && (info.sector_size == 256u)) {
-                if (!pc98_ide_256b_geometry(&info)) {
-                    hdd_image_log("PC-98 image: 256-byte IDE image geometry out of range\n");
-                    fclose(hdd_images[id].file);
-                    hdd_images[id].file = NULL;
-                    goto fail_image_path;
-                }
-            } else {
-                hdd_image_log("PC-98 image: Sector size is not 512\n");
+        if (info.sector_size != 512u) {
+            const int native_256b = (hdd[id].bus_type == HDD_BUS_SASI) || (hdd[id].bus_type == HDD_BUS_SCSI);
+            const int ide_256b    = (hdd[id].bus_type == HDD_BUS_IDE) && (flags & HDD_LOAD_PC98_IDE_256B);
+
+            if ((info.sector_size != 256u) || !(native_256b || ide_256b)) {
+                hdd_image_log("PC-98 image: Unsupported sector size %u\n", info.sector_size);
                 fclose(hdd_images[id].file);
                 hdd_images[id].file = NULL;
                 goto fail_image_path;
             }
-        }
-
-        if (hdd[id].bus_type == HDD_BUS_SASI && info.sector_size != 256u && info.sector_size != 512u) {
-            hdd_image_log("SASI PC-98 image: Unsupported sector size %u\n", info.sector_size);
-            fclose(hdd_images[id].file);
-            hdd_images[id].file = NULL;
-            goto fail_image_path;
+            if (ide_256b && !pc98_ide_256b_geometry(&info)) {
+                hdd_image_log("PC-98 image: 256-byte IDE image geometry out of range\n");
+                fclose(hdd_images[id].file);
+                hdd_images[id].file = NULL;
+                goto fail_image_path;
+            }
         }
 
         hdd_images[id].base        = info.base;

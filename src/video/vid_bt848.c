@@ -43,7 +43,10 @@
  *          878A reads its subsystem IDs from at reset, and a Philips
  *          tuner wired to IFORM MUXSEL 2. The 24-bit GPIO port has output
  *          enables; its inputs carry the Pinnacle boards' tuner ID strap
- *          (GPIO[15:10]) and otherwise read zero.
+ *          (GPIO[15:10]) and otherwise read zero. The "Tuner" option selects
+ *          an explicit Philips model, or Automatic for the generic tuner. An
+ *          explicit model determines FM radio support; the "FM radio" option
+ *          only applies to Automatic.
  *
  *          The 878A's "Board" option: Generic leaves the EEPROM blank
  *          (subsystem 0000:0000, so AVerMedia's INF installs its no-tuner
@@ -2059,6 +2062,10 @@ static void *
 bt_init(const device_t *info)
 {
     bt848_t *dev = calloc(1, sizeof(bt848_t));
+    int      tuner_model = device_get_config_int("tuner");
+
+    if (tuner_model < PHILIPS_TUNER_AUTO || tuner_model > PHILIPS_TUNER_FM1216)
+        tuner_model = PHILIPS_TUNER_AUTO;
 
     dev->type       = info->local;
     dev->video.dev  = dev;
@@ -2079,6 +2086,8 @@ bt_init(const device_t *info)
     memset(dev->eeprom_data, 0x00, sizeof(dev->eeprom_data));
     dev->board    = bt_is878(dev) ? device_get_config_int("board") : BT_BOARD_GENERIC;
     dev->fm_radio = !!device_get_config_int("fm_radio");
+    if ((philips_tuner_model_t) tuner_model != PHILIPS_TUNER_AUTO)
+        dev->fm_radio = philips_tuner_model_has_fm((philips_tuner_model_t) tuner_model);
     if (dev->board == BT_BOARD_AVERTV) {
         /* AVerTV GO with FM (1461:0007) or without (1461:0008); the
            subsystem IDs at FCh-FFh are uploaded at reset. The tuner bytes:
@@ -2104,7 +2113,8 @@ bt_init(const device_t *info)
         dev->eeprom_data[0xff] = 0xbd;
     }
     dev->eeprom = i2c_eeprom_init(bus, BT_EEPROM_ADDR, dev->eeprom_data, sizeof(dev->eeprom_data), 1);
-    dev->tuner  = philips_tuner_init(bus, BT_TUNER_ADDR, PHILIPS_TUNER_AUTO, dev->input.consumer, dev->fm_radio);
+    dev->tuner  = philips_tuner_init(bus, BT_TUNER_ADDR, (philips_tuner_model_t) tuner_model,
+                                     dev->input.consumer, dev->fm_radio);
 
     mem_mapping_add(&dev->mmio[0], 0, 0, bt_mmio0_readb, bt_mmio0_readw, bt_mmio0_readl,
                     bt_mmio0_writeb, bt_mmio0_writew, bt_mmio0_writel, NULL, MEM_MAPPING_EXTERNAL, dev);
@@ -2149,6 +2159,24 @@ bt_close(void *priv)
 static const device_config_t bt_config[] = {
     // clang-format off
     {
+        .name           = "tuner",
+        .description    = "Tuner",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = PHILIPS_TUNER_AUTO,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Automatic",                    .value = PHILIPS_TUNER_AUTO   },
+            { .description = "Philips FI1216 (TV only)",     .value = PHILIPS_TUNER_FI1216 },
+            { .description = "Philips FM1216 (TV + FM)",     .value = PHILIPS_TUNER_FM1216 },
+            { .description = "Philips FM1236 (TV + FM)",     .value = PHILIPS_TUNER_FM1236 },
+            { .description = "Philips FI1236 (TV only)",     .value = PHILIPS_TUNER_FI1236 },
+            { .description = ""                                                           }
+        },
+        .bios           = { { 0 } }
+    },
+    {
         .name           = "fm_radio",
         .description    = "FM radio",
         .type           = CONFIG_BINARY,
@@ -2178,6 +2206,24 @@ static const device_config_t bt878_config[] = {
             { .description = "AVerMedia AVerTV GO", .value = BT_BOARD_AVERTV  },
             { .description = "Pinnacle PCTV",       .value = BT_BOARD_PINNACLE },
             { .description = ""                                               }
+        },
+        .bios           = { { 0 } }
+    },
+    {
+        .name           = "tuner",
+        .description    = "Tuner",
+        .type           = CONFIG_SELECTION,
+        .default_string = NULL,
+        .default_int    = PHILIPS_TUNER_AUTO,
+        .file_filter    = NULL,
+        .spinner        = { 0 },
+        .selection      = {
+            { .description = "Automatic",                    .value = PHILIPS_TUNER_AUTO   },
+            { .description = "Philips FI1216 (TV only)",     .value = PHILIPS_TUNER_FI1216 },
+            { .description = "Philips FM1216 (TV + FM)",     .value = PHILIPS_TUNER_FM1216 },
+            { .description = "Philips FM1236 (TV + FM)",     .value = PHILIPS_TUNER_FM1236 },
+            { .description = "Philips FI1236 (TV only)",     .value = PHILIPS_TUNER_FI1236 },
+            { .description = ""                                                           }
         },
         .bios           = { { 0 } }
     },

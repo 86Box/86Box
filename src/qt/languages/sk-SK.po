@@ -256,7 +256,7 @@ msgid "%1 (%L2 fields/s)"
 msgstr "%1 (%L2 polí/s)"
 
 msgid "%1 (%L2 MHz)"
-msgstr ""
+msgstr "%1 (%L2 MHz)"
 
 msgid "Images"
 msgstr "Obrázky"
@@ -481,7 +481,7 @@ msgid "Sound Gain"
 msgstr "Zosilnenie zvuku"
 
 msgid "%1 dB"
-msgstr ""
+msgstr "%1 dB"
 
 msgid "New Image"
 msgstr "Nový obraz"
@@ -862,7 +862,7 @@ msgid "Floppy disk controller"
 msgstr "Radič disketovej mechaniky"
 
 msgid "U 8272 D C08 (4 and 8 MHz)"
-msgstr ""
+msgstr "U 8272 D C08 (4 a 8 MHz)"
 
 msgid "CD-ROM controller:"
 msgstr "Radič CD-ROM:"
@@ -922,7 +922,7 @@ msgid "Quaternary IDE controller"
 msgstr "Štvrtý radič IDE"
 
 msgid "80-conductor cable"
-msgstr ""
+msgstr "80-žilový kábel"
 
 msgid "Hard disk controllers"
 msgstr "Radiče pevných diskov"
@@ -991,7 +991,7 @@ msgid "Onboard S3 86C928 (1 MB, An/U8W)"
 msgstr "S3 86C928 na doske (1 MB, An/U8W)"
 
 msgid "Onboard Cirrus Logic GD5430 window accelerator"
-msgstr ""
+msgstr "Integrovaný Cirrus Logic GD5430 Window Accelerator"
 
 msgid "WSN-V MPEG board (MELCO MBO-D, S3 Scenic/MX2)"
 msgstr "Karta WSN-V MPEG (MELCO MBO-D, S3 Scenic/MX2)"
@@ -1043,6 +1043,12 @@ msgstr "Obrazy s 256-bajtovými sektormi sú ponúkané iba na počítačoch PC-
 
 msgid "PC-9801-27 uses 256-byte sectors for SASI hard disks"
 msgstr "PC-9801-27 používa 256-bajtové sektory pre pevné disky SASI"
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nConvert this image to a %u MB SASI disk with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr "PC-9801-27 nemôže priamo použiť toto rozloženie disku.\n%s\n\nPrekonvertovať tento obraz na SASI disk s veľkosťou %u MB a 256-bajtovými sektormi?\n%s\n\n86Box uloží cestu ku kópii do konfigurácie VM a bude ju používať pre všetky zápisy a budúce spustenia. Originál zostane nezmenený. Výberom možnosti Nie necháte tento disk odpojený."
+
+msgid "The PC-9801-27 cannot use this disk layout directly.\n%s\n\nUse the existing %u MB SASI copy with 256-byte sectors?\n%s\n\n86Box will save the copy's path in the VM configuration and use it for all writes and future boots. The original will remain unchanged. Choose No to leave this disk disconnected."
+msgstr "PC-9801-27 nemôže priamo použiť toto rozloženie disku.\n%s\n\nPoužiť existujúcu SASI kópiu s veľkosťou %u MB a 256-bajtovými sektormi?\n%s\n\n86Box uloží cestu ku kópii do konfigurácie VM a bude ju používať pre všetky zápisy a budúce spustenia. Originál zostane nezmenený. Výberom možnosti Nie necháte tento disk odpojený."
 
 msgid "Image creation on this interface uses 512-byte sectors"
 msgstr "Vytváranie obrazov na tomto rozhraní používa 512-bajtové sektory"
@@ -1234,16 +1240,16 @@ msgid "Tape images"
 msgstr "Páskové obrazy"
 
 msgid "Drive model"
-msgstr ""
+msgstr "Model jednotky"
 
 msgid "Cartridge image"
-msgstr ""
+msgstr "Obraz cartridge"
 
 msgid "Cartridge capacity"
-msgstr ""
+msgstr "Kapacita cartridge"
 
 msgid "Write protect"
-msgstr ""
+msgstr "Ochrana proti zápisu"
 
 msgid "Image %1"
 msgstr "Obraz %1"
@@ -1831,10 +1837,10 @@ msgid "Raw DVD-RAM images"
 msgstr "Surové obrazy DVD-RAM"
 
 msgid "PD cartridge image"
-msgstr "Obraz kazety PD"
+msgstr "Obraz cartridge PD"
 
 msgid "PD cartridge images"
-msgstr "Obrazy kaziet PD"
+msgstr "Obrazy cartridge PD"
 
 msgid "&New CD-R image…"
 msgstr "&Nový obraz CD-R…"
@@ -1846,7 +1852,7 @@ msgid "New &DVD-RAM image…"
 msgstr "Nový obraz &DVD-RAM…"
 
 msgid "New &PD cartridge image…"
-msgstr "Nový obraz kazety &PD…"
+msgstr "Nový obraz cartridge &PD…"
 
 msgid "CD-RW image"
 msgstr "Obraz CD-RW"
@@ -1864,7 +1870,7 @@ msgid "The DVD-RAM image could not be created:\n%1"
 msgstr "Obraz DVD-RAM sa nepodarilo vytvoriť:\n%1"
 
 msgid "The PD cartridge image could not be created:\n%1"
-msgstr "Obraz kazety PD sa nepodarilo vytvoriť:\n%1"
+msgstr "Obraz cartridge PD sa nepodarilo vytvoriť:\n%1"
 
 msgid "%1 Device Configuration"
 msgstr "Konfigurácia zariadenia %1"
@@ -1915,10 +1921,10 @@ msgid "640 KB (2DD)"
 msgstr "640 KB (2DD)"
 
 msgid "CPU mode"
-msgstr ""
+msgstr "Režim CPU"
 
 msgid "V (V30-8 MHz equivalent)"
-msgstr ""
+msgstr "V (ekvivalent V30 s 8 MHz)"
 
 msgid "NEC PC-9801-27 SASI interface"
 msgstr "Rozhranie NEC PC-9801-27 SASI"
@@ -1990,7 +1996,7 @@ msgid "Sound BIOS at CC000H (SW2)"
 msgstr "Zvukový BIOS na CC000H (SW2)"
 
 msgid "CD audio cabled to line-in"
-msgstr ""
+msgstr "CD audio prepojené káblom na line-in"
 
 msgid "Port base"
 msgstr "Základ portu"
@@ -1999,34 +2005,34 @@ msgid "Interrupt level"
 msgstr "Úroveň prerušenia"
 
 msgid "I/O address jumper value (2C2)"
-msgstr ""
+msgstr "Hodnota prepojky I/O adresy (2C2)"
 
 msgid "Interrupt level (1L1)"
-msgstr ""
+msgstr "Úroveň prerušenia (1L1)"
 
 msgid "16-foot stop"
-msgstr ""
+msgstr "16-stopový register"
 
 msgid "8-foot stop"
-msgstr ""
+msgstr "8-stopový register"
 
 msgid "4-foot stop"
-msgstr ""
+msgstr "4-stopový register"
 
 msgid "2-foot stop"
-msgstr ""
+msgstr "2-stopový register"
 
 msgid "Channels 1–2 left trim"
-msgstr ""
+msgstr "Ľavý trim kanálov 1–2"
 
 msgid "Channels 1–2 right trim"
-msgstr ""
+msgstr "Pravý trim kanálov 1–2"
 
 msgid "Use onboard mono speaker"
-msgstr ""
+msgstr "Použiť integrovaný mono reproduktor"
 
 msgid "Onboard speaker volume"
-msgstr ""
+msgstr "Hlasitosť integrovaného reproduktora"
 
 msgid "20 MB (8-head)"
 msgstr "20 MB (8 hláv)"
@@ -2077,28 +2083,28 @@ msgid "Car&tridge %1: %2"
 msgstr "Car&tridge %1: %2"
 
 msgid "Cartridge %1 (%2): %3"
-msgstr ""
+msgstr "Cartridge %1 (%2): %3"
 
 msgid "Car&tridge %1 (%2): %3"
-msgstr ""
+msgstr "Ka&zeta %1 (%2): %3"
 
 msgid "Cartridge images"
 msgstr "Obrazy cartridge"
 
 msgid "Select cartridge image"
-msgstr ""
+msgstr "Vybrať obraz cartridge"
 
 msgid "Hard Disk ROM"
-msgstr ""
+msgstr "ROM pevného disku"
 
 msgid "Video Titler ROM"
-msgstr ""
+msgstr "ROM titulkovača videa"
 
 msgid "Unable to load cartridge"
-msgstr ""
+msgstr "Cartridge sa nepodarilo načítať"
 
 msgid "The cartridge image could not be loaded. Check the file format, ROM checksum, or the matching ROM files are in the same folder."
-msgstr ""
+msgstr "Obraz cartridge sa nepodarilo načítať. Skontrolujte formát súboru, kontrolný súčet ROM alebo či sa príslušné súbory ROM nachádzajú v rovnakom priečinku."
 
 msgid "Resume execution"
 msgstr "Obnoviť"
@@ -3217,10 +3223,10 @@ msgid "GiB"
 msgstr "GiB"
 
 msgid "%1 KiB"
-msgstr ""
+msgstr "%1 KiB"
 
 msgid "%1 MiB"
-msgstr ""
+msgstr "%1 MiB"
 
 msgid "Adapter 1"
 msgstr "Adaptér 1"
@@ -3379,7 +3385,7 @@ msgid "BIOS Revision"
 msgstr "Revízia BIOS"
 
 msgid "Tekram DC-390F BIOS 3.23 (incl. 0 sec delay option)"
-msgstr ""
+msgstr "Tekram DC-390F BIOS 3.23 (vrátane možnosti oneskorenia 0 s)"
 
 msgid "BIOS Version"
 msgstr "Verzia BIOS"
@@ -3865,7 +3871,7 @@ msgid "Receive MIDI input"
 msgstr "Príjem vstupu MIDI"
 
 msgid "Add loopback noise for diagnostics"
-msgstr ""
+msgstr "Pridať šum slučky na diagnostiku"
 
 msgid "Low DMA"
 msgstr "Nízka hodnota DMA"
@@ -3958,13 +3964,13 @@ msgid "Memory size"
 msgstr "Veľkosť pamäte"
 
 msgid "Delay memory size"
-msgstr ""
+msgstr "Veľkosť oneskorovacej pamäte"
 
 msgid "64K x 4 (16K words)"
-msgstr ""
+msgstr "64K x 4 (16K slov)"
 
 msgid "256K x 4 (64K words)"
-msgstr ""
+msgstr "256K x 4 (64K slov)"
 
 msgid "EMU8000 Address"
 msgstr "Adresa EMU8000"
@@ -3985,10 +3991,10 @@ msgid "Display type"
 msgstr "Typ displeja"
 
 msgid "Composite (TV)"
-msgstr ""
+msgstr "Kompozitný (TV)"
 
 msgid "RGB (Monitor)"
-msgstr ""
+msgstr "RGB (monitor)"
 
 msgid "Composite type"
 msgstr "Kompozitný typ"
@@ -4009,22 +4015,22 @@ msgid "Monitor type"
 msgstr "Typ monitora"
 
 msgid "Full Page Pivot (48 kHz)"
-msgstr ""
+msgstr "Pivot na celú stranu (48 kHz)"
 
 msgid "PrecisionColor Pivot (Multi-frequency)"
-msgstr ""
+msgstr "PrecisionColor Pivot (viacfrekvenčný)"
 
 msgid "Landscape-only (Multi-frequency)"
-msgstr ""
+msgstr "Iba na šírku (viacfrekvenčný)"
 
 msgid "Pivot orientation"
-msgstr ""
+msgstr "Orientácia pivotu"
 
 msgid "Landscape"
-msgstr ""
+msgstr "Na šírku"
 
 msgid "Portrait"
-msgstr ""
+msgstr "Na výšku"
 
 msgid "Character set"
 msgstr "Súbor znakov"
@@ -5198,7 +5204,7 @@ msgid "Gothic font"
 msgstr "Písmo Gothic"
 
 msgid "Font files"
-msgstr ""
+msgstr "Súbory písma"
 
 msgid "ESC/P (Japanese)"
 msgstr "ESC/P (japonská)"
@@ -6656,10 +6662,10 @@ msgid "Disable APIC"
 msgstr "Vypnúť APIC"
 
 msgid "Expose BIOS MP tables"
-msgstr ""
+msgstr "Sprístupniť tabuľky MP systému BIOS"
 
 msgid "Enable uniprocessor APIC probe mode"
-msgstr ""
+msgstr "Povoliť jednoprocesorový režim sondovania APIC"
 
 msgid "Base memory"
 msgstr "Základná pamäť"
@@ -6671,31 +6677,31 @@ msgid "Clock 2"
 msgstr "Takt 2"
 
 msgid "Oscillator crystal"
-msgstr ""
+msgstr "Kryštál oscilátora"
 
 msgid "16 MHz (stock)"
-msgstr ""
+msgstr "16 MHz (originál)"
 
 msgid "20 MHz (stock)"
-msgstr ""
+msgstr "20 MHz (originál)"
 
 msgid "Custom/modified"
-msgstr ""
+msgstr "Vlastný/upravený"
 
 msgid "Drive busy time after a command"
-msgstr ""
+msgstr "Čas zaneprázdnenia jednotky po príkaze"
 
 msgid "Instant (not faithful)"
-msgstr ""
+msgstr "Okamžite (nie verne)"
 
 msgid "750 ms (measured)"
-msgstr ""
+msgstr "750 ms (nameraná)"
 
 msgid "Drive settle time after SRST"
-msgstr ""
+msgstr "Čas ustálenia jednotky po SRST"
 
 msgid "2.5 s (measured)"
-msgstr ""
+msgstr "2,5 s (nameraná)"
 
 msgid "Chain address"
 msgstr "Adresa reťazenia"
@@ -6713,10 +6719,10 @@ msgid "Unit 3"
 msgstr "Jednotka 3"
 
 msgid "Unit 7"
-msgstr ""
+msgstr "Jednotka 7"
 
 msgid "7Fh (PC Convertible default)"
-msgstr ""
+msgstr "7Fh (predvolená hodnota PC Convertible)"
 
 msgid "Power-off delay (ms)"
 msgstr "Oneskorenie vypnutia (ms)"
@@ -6776,7 +6782,7 @@ msgid "DMA 2 (Fixed IRQ 6)"
 msgstr "DMA 2 (pevné IRQ 6)"
 
 msgid "Enable Autoboot"
-msgstr ""
+msgstr "Povoliť automatické spustenie"
 
 msgid "1.2MB Spindle Speed"
 msgstr "Rýchlosť vretena 1.2MB"
@@ -7223,10 +7229,10 @@ msgid "B (Font 24)"
 msgstr "B (písmo 24)"
 
 msgid "Async adapter (COM1)"
-msgstr ""
+msgstr "Asynchrónny adaptér (COM1)"
 
 msgid "Async adapter (COM2)"
-msgstr ""
+msgstr "Asynchrónny adaptér (COM2)"
 
 msgid "EISA slot"
 msgstr "Slot EISA"
@@ -7307,16 +7313,16 @@ msgid "Enable SCSI BIOS"
 msgstr "Povoliť SCSI BIOS"
 
 msgid "AHA-274xT (twin channel)"
-msgstr ""
+msgstr "AHA-274xT (dvojkanálový)"
 
 msgid "AHA-2744W (Wide, differential)"
-msgstr ""
+msgstr "AHA-2744W (Wide, diferenciálny)"
 
 msgid "AHA-3950U2B (Channel B Narrow SE)"
-msgstr ""
+msgstr "AHA-3950U2B (kanál B Narrow SE)"
 
 msgid "AHA-3950U2D (Dual Wide LVD)"
-msgstr ""
+msgstr "AHA-3950U2D (Dual Wide LVD)"
 
 msgid "Daughter card address"
 msgstr "Adresa dcérskej karty"
@@ -7349,16 +7355,16 @@ msgid "Mix rear channels into the stereo output"
 msgstr "Primiešať zadné kanály do stereo výstupu"
 
 msgid "CD audio input level"
-msgstr ""
+msgstr "Úroveň vstupu CD audio"
 
 msgid "Game port"
 msgstr "Port pre joystick"
 
 msgid "Port 1 Address"
-msgstr ""
+msgstr "Adresa portu 1"
 
 msgid "Port 2 Address"
-msgstr ""
+msgstr "Adresa portu 2"
 
 msgid "DSP (system sounds and recording)"
 msgstr ""
@@ -7631,10 +7637,10 @@ msgid "Video input decoder"
 msgstr "Dekodér video vstupu"
 
 msgid "Graphics card and timing"
-msgstr ""
+msgstr "Grafická karta a časovanie"
 
 msgid "Enable RISC dynamic recompiler"
-msgstr ""
+msgstr "Povoliť dynamický rekompilátor RISC"
 
 msgid "Model shared VRAM timing"
 msgstr "Modelovať časovanie zdieľanej VRAM"
@@ -7643,28 +7649,28 @@ msgid "Model native RISC cache timing"
 msgstr "Modelovať časovanie natívnej cache RISC"
 
 msgid "Mathematical perspective correction"
-msgstr ""
+msgstr "Matematická korekcia perspektívy"
 
 msgid "Allow unaligned DMA data addresses"
-msgstr ""
+msgstr "Povoliť nezarovnané adresy dát DMA"
 
 msgid "Keep DMA enabled across card soft reset"
 msgstr "Ponechať DMA povolené po softvérovom resete karty"
 
 msgid "Accept legacy zero DMA list terminator"
-msgstr ""
+msgstr "Akceptovať staršiu nulovú ukončovaciu hodnotu zoznamu DMA"
 
 msgid "Allow STEP Z clear in triangle mode"
-msgstr ""
+msgstr "Povoliť vymazanie STEP Z v režime trojuholníkov"
 
 msgid "Allow unaligned native control register access"
-msgstr ""
+msgstr "Povoliť nezarovnaný prístup k natívnym riadiacim registrom"
 
 msgid "Allow packed RGB palette reads"
 msgstr "Povoliť čítanie zbalenej palety RGB"
 
 msgid "Allow one depth step in read-only multiplicative passes"
-msgstr ""
+msgstr "Povoliť jeden krok hĺbky v multiplikatívnych prechodoch iba na čítanie"
 
 msgid "Enable VPX 3225D video pixel decoder"
 msgstr "Povoliť video pixelový dekodér VPX 3225D"
@@ -7730,7 +7736,7 @@ msgid "Channel 3 (COM3) bit rate (bps)"
 msgstr "Prenosová rýchlosť kanála 3 (COM3) (bps)"
 
 msgid "PC-98 Window Accelerator Board"
-msgstr "Akcelerátorová karta pre Windows PC-98"
+msgstr "Karta Window Accelerator PC-98"
 
 msgid "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
 msgstr "[C-BUS] NEC Window Accelerator Board B (PC-9801-85, S3 86c928)"
@@ -8051,22 +8057,28 @@ msgid "SCSI IRQ"
 msgstr "IRQ SCSI"
 
 msgid "Drive type"
-msgstr ""
+msgstr "Typ jednotky"
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe Mindset needs an image with 512-byte sectors."
-msgstr ""
+msgstr "SASI disk %u sa nepodarilo pripojiť:\n%s\n\nMindset vyžaduje obraz s 512-bajtovými sektormi."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe selected drive type setting is not valid. The disk was not installed."
-msgstr ""
+msgstr "SASI disk %u sa nepodarilo pripojiť:\n%s\n\nVybraté nastavenie typu jednotky nie je platné. Disk nebol nainštalovaný."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nAll drives share the same jumpers, so they must match the same cartridge geometry. This disk matches %u/%u/%u, but %s matches %u/%u/%u. No drives were installed."
-msgstr ""
+msgstr "SASI disk %u sa nepodarilo pripojiť:\n%s\n\nVšetky jednotky zdieľajú rovnaké prepojky, preto musia zodpovedať rovnakej geometrii cartridge. Tento disk zodpovedá %u/%u/%u, ale %s zodpovedá %u/%u/%u. Neboli nainštalované žiadne jednotky."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match the drive type setting (%u/%u/%u). The disk was not installed."
-msgstr ""
+msgstr "SASI disk %u sa nepodarilo pripojiť:\n%s\n\nNastavená geometria %u/%u/%u nezodpovedá nastaveniu typu jednotky (%u/%u/%u). Disk nebol nainštalovaný."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match any supported drive type. The disk was not installed."
-msgstr ""
+msgstr "SASI disk %u sa nepodarilo pripojiť:\n%s\n\nNastavená geometria %u/%u/%u nezodpovedá žiadnemu podporovanému typu jednotky. Disk nebol nainštalovaný."
 
 msgid "SASI disk %u could not be attached:\n%s\n\nThe configured geometry %u/%u/%u does not match drive type %u (%u/%u/%u). The disk was not installed."
-msgstr ""
+msgstr "SASI disk %u sa nepodarilo pripojiť:\n%s\n\nNastavená geometria %u/%u/%u nezodpovedá typu jednotky %u (%u/%u/%u). Disk nebol nainštalovaný."
+
+msgid "Tuner"
+msgstr "Tuner"
+
+msgid "Targets disconnect before data"
+msgstr "Cieľové zariadenia sa odpoja pred dátami"

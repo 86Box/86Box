@@ -7668,7 +7668,9 @@ rage128_gpu_capture_span(const r128_jit_tri_t *tri, int64_t e0, int64_t e1,
                 /* the register harness's hook: the walked values the
                    plane seeds must reproduce */
                 R128_GPU_SPAN_TAP(pw->nsp, e0 + tri->e0b, e1 + tri->e1b, e2 + tri->e2b,
-                                  zline + (int64_t) (cx - tri->x0) * tri->dzx);
+                                  (int64_t) ((uint64_t) zline
+                                             + (uint64_t) (int64_t) (cx - tri->x0)
+                                                 * (uint64_t) tri->dzx));
 #    endif
             }
             /* A color or z target staged from AGP memory gets bit 31 and

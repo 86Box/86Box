@@ -304,6 +304,16 @@ svga_out(uint16_t addr, uint8_t val, void *priv)
 
         case 0x3c0:
         case 0x3c1:
+            /* 3C1h is only for reading, and the palette cannot be written while it belongs to
+               the display (PS/2 Model 30 286, Millennium, Rage IIC, Rage 128 Pro). */
+            if (svga->vga_rules & VGA_RULE_PALETTE_LOCK) {
+                if (addr == 0x3c1)
+                    break;
+                if (svga->attrff && svga->attr_palette_enable && (svga->attraddr < 0x10)) {
+                    svga->attrff = 0;
+                    break;
+                }
+            }
             if (!svga->attrff) {
                 svga->attraddr = val & 0x1f;
                 if ((val & 0x20) != svga->attr_palette_enable) {
@@ -427,6 +437,15 @@ svga_out(uint16_t addr, uint8_t val, void *priv)
             svga->dac_pos    = 0;
             svga->dac_status = addr & 0x03;
             svga->dac_addr   = (val + (addr & 0x01)) & 0xff;
+            /* Writing the read index fetches the colour for reading, and a write of the write index
+               afterwards leaves it be: it is the first one read back (IBM PS/2 Model 80 VGA). */
+            if (addr & 0x01) {
+                svga->dac_rd_pos     = 0;
+                svga->dac_rd_latched = 1;
+                svga->dac_rd_r       = svga->vgapal[val].r;
+                svga->dac_rd_g       = svga->vgapal[val].g;
+                svga->dac_rd_b       = svga->vgapal[val].b;
+            }
             /* The Graphics Ultra has one DAC behind the VGA and 8514/A port sets, so an index set on one
                reads back on the other. ATI's TEST.COM (797Eh) sets the read index on 3C7h and expects
                2ECh to return it plus one; otherwise it takes the VGA for a separate passthrough DAC and
@@ -438,8 +457,12 @@ svga_out(uint16_t addr, uint8_t val, void *priv)
             }
             break;
         case 0x3c9:
+            /* No writes after a write of the read index (Rage IIC). */
+            if ((svga->vga_rules & VGA_RULE_DAC_LATCH) && svga->dac_status)
+                break;
             if (svga->adv_flags & FLAG_RAMDAC_SHIFT)
                 val <<= 2;
+            svga->dac_rd_latched = 0;
             svga->fullchange = svga->monitor->mon_changeframecount;
             switch (svga->dac_pos) {
                 case 0:
@@ -605,7 +628,10 @@ svga_in(uint16_t addr, void *priv)
             ret = svga->attraddr | svga->attr_palette_enable;
             break;
         case 0x3c1:
-            ret = svga->attrregs[svga->attraddr];
+            if ((svga->vga_rules & VGA_RULE_PALETTE_LOCK) && svga->attr_palette_enable && (svga->attraddr < 0x10))
+                ret = (svga->vga_rules & VGA_RULE_LOCKED_0) ? 0x00 : 0x3f;
+            else
+                ret = svga->attrregs[svga->attraddr];
             break;
         case 0x3c2:
             if (svga->cable_connected) {
@@ -665,33 +691,52 @@ svga_in(uint16_t addr, void *priv)
             ret = svga->dac_addr;
             break;
         case 0x3c9:
-            index = (svga->dac_addr - 1) & 0xff;
-            switch (svga->dac_pos) {
-                case 0:
-                    svga->dac_pos++;
-                    if (svga->ramdac_type == RAMDAC_8BIT)
-                        ret = svga->vgapal[index].r;
-                    else
-                        ret = svga->vgapal[index].r & 0x3f;
-                    break;
-                case 1:
-                    svga->dac_pos++;
-                    if (svga->ramdac_type == RAMDAC_8BIT)
-                        ret = svga->vgapal[index].g;
-                    else
-                        ret = svga->vgapal[index].g & 0x3f;
-                    break;
-                case 2:
-                    svga->dac_pos  = 0;
-                    svga->dac_addr = (svga->dac_addr + 1) & 0xff;
-                    if (svga->ramdac_type == RAMDAC_8BIT)
-                        ret = svga->vgapal[index].b;
-                    else
-                        ret = svga->vgapal[index].b & 0x3f;
-                    break;
+            if (svga->ibm_vga || (svga->vga_rules & VGA_RULE_DAC_LATCH)) {
+                /* Reads are always from the colour fetched last, by a write of the read index or
+                   after the third component before. A write of the write index changes neither that
+                   nor the component that is next (PS/2 Model 30 286). On the Rage IIC reads after it
+                   give the same component again and again. */
+                const int rd[3] = { svga->dac_rd_r, svga->dac_rd_g, svga->dac_rd_b };
 
-                default:
+                ret = rd[svga->dac_rd_pos];
+                if (svga->ramdac_type != RAMDAC_8BIT)
+                    ret &= 0x3f;
+                if (!svga->ibm_vga && !svga->dac_status)
                     break;
+                if (++svga->dac_rd_pos == 3) {
+                    svga->dac_rd_pos = 0;
+                    svga->dac_rd_r   = svga->vgapal[svga->dac_addr].r;
+                    svga->dac_rd_g   = svga->vgapal[svga->dac_addr].g;
+                    svga->dac_rd_b   = svga->vgapal[svga->dac_addr].b;
+                    svga->dac_addr   = (svga->dac_addr + 1) & 0xff;
+                }
+                break;
+            }
+            index = (svga->dac_addr - 1) & 0xff;
+            {
+                const int rd_r = svga->dac_rd_latched ? svga->dac_rd_r : svga->vgapal[index].r;
+                const int rd_g = svga->dac_rd_latched ? svga->dac_rd_g : svga->vgapal[index].g;
+                const int rd_b = svga->dac_rd_latched ? svga->dac_rd_b : svga->vgapal[index].b;
+
+                switch (svga->dac_pos) {
+                    case 0:
+                        svga->dac_pos++;
+                        ret = (svga->ramdac_type == RAMDAC_8BIT) ? rd_r : (rd_r & 0x3f);
+                        break;
+                    case 1:
+                        svga->dac_pos++;
+                        ret = (svga->ramdac_type == RAMDAC_8BIT) ? rd_g : (rd_g & 0x3f);
+                        break;
+                    case 2:
+                        svga->dac_pos        = 0;
+                        svga->dac_addr       = (svga->dac_addr + 1) & 0xff;
+                        svga->dac_rd_latched = 0;
+                        ret = (svga->ramdac_type == RAMDAC_8BIT) ? rd_b : (rd_b & 0x3f);
+                        break;
+
+                    default:
+                        break;
+                }
             }
             if (svga->adv_flags & FLAG_RAMDAC_SHIFT)
                 ret >>= 2;
@@ -842,6 +887,45 @@ svga_set_ramdac_type(svga_t *svga, int type)
     }
 }
 
+/* The bits a write to addr can change, as far as the cards that were measured have
+   them in common (Millennium, Rage IIC, Rage 128 Pro): the others read 0. For the
+   cards to use, in their own writes. */
+uint8_t
+svga_vga_bits(const svga_t *svga, uint16_t addr)
+{
+    static const uint8_t attr_bits[5] = { 0xef, 0xff, 0x3f, 0x0f, 0x0f }; /* 10h-14h */
+    static const uint8_t seq_bits[3]  = { 0x0f, 0x3f, 0x0e };             /* 2-4 */
+    static const uint8_t gdc_bits[9]  = { 0x0f, 0x0f, 0x0f, 0x1f, 0x03, 0x7b, 0x0f, 0x0f, 0xff };
+
+    switch (addr) {
+        case 0x3c0:
+            if (!svga->attrff || (svga->attraddr > 0x14))
+                return 0xff;
+            return (svga->attraddr < 0x10) ? 0x3f : attr_bits[svga->attraddr - 0x10];
+        case 0x3c4:
+            return 0x07;
+        case 0x3c5:
+            return ((svga->seqaddr >= 2) && (svga->seqaddr <= 4)) ? seq_bits[svga->seqaddr - 2] : 0xff;
+        case 0x3ce: /* F8h to FBh are not the latches. */
+            return 0x0f;
+        case 0x3cf:
+            return (svga->gdcaddr < 9) ? gdc_bits[svga->gdcaddr] : 0x00;
+        case 0x3d5:
+            switch (svga->crtcreg) {
+                case 0x08:
+                case 0x0b:
+                case 0x14:
+                    return 0x7f;
+                case 0x0a:
+                    return 0x3f;
+                default:
+                    return 0xff;
+            }
+        default:
+            return 0xff;
+    }
+}
+
 /* To be called after a write to CRTC register 11. Bit 4 clear clears the
    vertical retrace interrupt and holds it clear. */
 void
@@ -936,7 +1020,9 @@ svga_recalctimings(svga_t *svga)
     svga->vblankstart++;
 
     svga->hdisp = svga->crtc[1];
-    if (svga->crtc[1] & 1)
+    /* The VGA displays one character more than CRTC 1 also if that is even (PS/2 Model 30 286,
+       Millennium, Rage IIC, Rage 128 Pro). */
+    if ((svga->crtc[1] & 1) || (svga->vga_rules & VGA_RULE_WIDTH))
         svga->hdisp++;
 
     svga->htotal = svga->crtc[0];
@@ -1190,7 +1276,7 @@ svga_recalctimings(svga_t *svga)
         svga->left_overscan = svga->x_add = ((int) ((uint32_t) svga->htotal - adj_dot - hadj - 1) * svga->dots_per_clock) / svga->clocks_per_dot;
         svga->monitor->mon_overscan_x = (int) ((uint32_t) svga->x_add + ((((uint32_t) svga->hblankstart + 1) * (uint32_t) svga->dots_per_clock) / (uint32_t) svga->clocks_per_dot) - hd);
         /* Compensate for the HDISP code above. */
-        if (svga->crtc[1] & 1)
+        if ((svga->crtc[1] & 1) || (svga->vga_rules & VGA_RULE_WIDTH))
             svga->monitor->mon_overscan_x++;
 
         if ((svga->hdisp >= 2048) || (svga->left_overscan < 0)) {
@@ -1753,7 +1839,9 @@ svga_latch_panning(svga_t *svga)
             svga->scrollcache = (svga->scrollcache & 0x06) >> 1;
         }
 
-        if (!svga->doubling_swapped && ((svga->dots_per_clock >= 16) || (svga->render == svga_render_8bpp_lowres)))
+        /* The plasma panel of the PS/2 Model P70 puts a renderer of its own around this one. */
+        if (!svga->doubling_swapped && ((svga->dots_per_clock >= 16) || (svga->render == svga_render_8bpp_lowres) ||
+                                        ((svga->plasma != NULL) && svga->lowres && (svga->gdcreg[5] & 0x40))))
             svga->scrollcache <<= 1;
 
         svga->x_add = svga->left_overscan - svga->scrollcache;
@@ -1775,6 +1863,21 @@ svga_skip_repeated_line(svga_t *svga)
         return 0;
 
     return svga->linecountff || (!text && (svga->scanline != 0));
+}
+
+/* Sets the address of the first line of the next frame or field. */
+static void
+svga_load_start(svga_t *svga, uint32_t start)
+{
+    if (svga->interlace && svga->oddeven)
+        svga->memaddr = svga->memaddr_backup = start + (svga->rowoffset << 1) + svga->hblank_sub;
+    else
+        svga->memaddr = svga->memaddr_backup = start + svga->hblank_sub;
+
+    if (!(svga->adv_flags & FLAG_NO_SHIFT3)) {
+        svga->memaddr        = (svga->memaddr << 2);
+        svga->memaddr_backup = (svga->memaddr_backup << 2);
+    }
 }
 
 void
@@ -1868,7 +1971,23 @@ svga_poll(void *priv)
             if (svga->interlace)
                 svga->displine++;
         }
-        if ((svga->cgastat & 8) && ((svga->displine & 15) == (svga->crtc[0x11] & 15)) && svga->vslines) {
+        /* On the VGA the flag follows the line counter: it is set at the end of the display
+           time of the line CRTC 10 selects, and cleared at the same point of the first line after
+           it with the low bits CRTC 11 has (PS/2 Model 30 286, Millennium). On the Rage IIC it is
+           set in the line before the vertical blank instead, for 16 lines in every mode. */
+        const int retrace_rule  = !!svga_vga_rule(svga, VGA_RULE_RETRACE | VGA_RULE_RETRACE_BLANK);
+        const int retrace_blank = !!svga_vga_rule(svga, VGA_RULE_RETRACE_BLANK);
+        const int retrace_start = (retrace_blank && (svga->vblankstart < svga->vtotal)) ? svga->vblankstart : svga->vsyncstart;
+
+        if (retrace_rule && (svga->vc == (retrace_start - 1))) {
+            svga->cgastat |= 8;
+            /* A start address written after this was for the frame after the next. */
+            svga->memaddr_retrace = svga->memaddr_latch;
+        }
+        const int retrace_end = retrace_rule ? ((svga->vc != (retrace_start - 1)) &&
+                                                !((svga->vc - (retrace_blank ? (retrace_start - 1) : svga->crtc[0x11])) & 15)) :
+                                               (((svga->displine & 15) == (svga->crtc[0x11] & 15)) && svga->vslines);
+        if ((svga->cgastat & 8) && retrace_end) {
             svga->cgastat &= ~8;
             /* Latch the panning in the same event that ends retrace, so that anything the guest
                writes after seeing the retrace bit clear applies to the next frame. ATI keeps its
@@ -1921,7 +2040,10 @@ svga_poll(void *priv)
             }
         }
 
-        if (svga->dispon)
+        /* With VGA_RULE_DISPLAY it is below, when it is known whether the line that begins is displayed. */
+        const int display_rule = !!svga_vga_rule(svga, VGA_RULE_DISPLAY);
+
+        if (svga->dispon && !display_rule)
             svga->cgastat &= ~1;
         svga->hdisp_on = 0;
 
@@ -1954,8 +2076,11 @@ svga_poll(void *priv)
 
         svga->hsync_divisor ^= 1;
 
-        if (svga->hsync_divisor && (svga->crtc[0x17] & 4))
+        if (svga->hsync_divisor && (svga->crtc[0x17] & 4)) {
+            if (svga->dispon && display_rule)
+                svga->cgastat &= ~1;
             return;
+        }
 
         svga->vc++;
         svga->vc &= 0x7ff;
@@ -1979,6 +2104,10 @@ svga_poll(void *priv)
                 svga->memaddr_backup = (svga->memaddr_backup << 2);
 
                 svga->scanline = 0;
+                /* The first line below the split is doubled as the others are, except for a split
+                   right after line 0 (PS/2 Model 30 286). */
+                if (svga_vga_rule(svga, VGA_RULE_SPLIT) && (svga->split != 1))
+                    svga->linecountff = 0;
                 if (svga->attrregs[0x10] & 0x20) {
                     if (svga->adv_flags & FLAG_PANNING_ATI)
                         svga->panning_blank = 1;
@@ -1990,12 +2119,15 @@ svga_poll(void *priv)
                 }
             }
         }
-        if (svga->vc == svga->dispend) {
+        /* On the IBM VGA the interrupt came within half a line of the start of the last line
+           displayed (PS/2 Model 30 286). */
+        if (svga->vc == (svga->dispend - svga->ibm_vga)) {
             if (svga->vert_int_update && (svga->crtc[0x11] & 0x10)) {
                 svga->vert_int = 1;
                 svga->vert_int_update(svga);
             }
-
+        }
+        if (svga->vc == svga->dispend) {
             if (svga->vblank_start)
                 svga->vblank_start(svga);
 
@@ -2003,6 +2135,13 @@ svga_poll(void *priv)
             blink_delay  = (svga->crtc[11] & 0x60) >> 5;
             if (svga->crtc[10] & 0x20)
                 svga->cursoron = 0;
+            else if (svga->ibm_vga)
+                /* Twice as fast as characters, and only skewed by CRTC 11 bits 6-5
+                   (PS/2 Model 30 286). */
+                svga->cursoron = (svga->blink + 1) & 8;
+            else if (svga_vga_rule(svga, VGA_RULE_BLINK))
+                /* CRTC 11 bits 6-5 only skew it here as well (Millennium). */
+                svga->cursoron = svga->blink & 16;
             else if (svga->cursor_noblink)
                 svga->cursoron = 1;
             else if (blink_delay == 2)
@@ -2016,7 +2155,7 @@ svga_poll(void *priv)
                was ever redrawn -- always the same one, the blink count being
                even -- and a line of the other field that missed its change
                stayed stale for good. */
-            if (!(svga->blink & 15))
+            if (svga->ibm_vga ? !((svga->blink + 1) & 7) : !(svga->blink & 15))
                 svga->fullchange = svga->interlace ? 3 : 2;
 
             svga->blink = (svga->blink + 1) & 0x7f;
@@ -2041,7 +2180,8 @@ svga_poll(void *priv)
         }
         if (svga->vc == svga->vsyncstart) {
             svga->dispon = 0;
-            svga->cgastat |= 8;
+            if (!svga_vga_rule(svga, VGA_RULE_RETRACE | VGA_RULE_RETRACE_BLANK))
+                svga->cgastat |= 8;
             x = svga->hdisp;
 
             if (svga->interlace && !svga->oddeven)
@@ -2074,16 +2214,11 @@ svga_poll(void *priv)
             svga->monitor->mon_changeframecount = svga->interlace ? 3 : 2;
             svga->vslines                       = 0;
 
-            if (svga->interlace && svga->oddeven)
-                svga->memaddr = svga->memaddr_backup = svga->memaddr_latch + (svga->rowoffset << 1) + svga->hblank_sub;
-            else
-                svga->memaddr = svga->memaddr_backup = svga->memaddr_latch + svga->hblank_sub;
+            const uint32_t start = svga->ibm_vga ? svga->memaddr_retrace : svga->memaddr_latch;
+
+            svga_load_start(svga, start);
 
             svga->cursoraddr     = ((svga->crtc[0xe] << 8) | svga->crtc[0xf]) + ((svga->crtc[0xb] & 0x60) >> 5) + svga->ca_adj;
-            if (!(svga->adv_flags & FLAG_NO_SHIFT3)) {
-                svga->memaddr     = (svga->memaddr << 2);
-                svga->memaddr_backup = (svga->memaddr_backup << 2);
-            }
             svga->cursoraddr     = (svga->cursoraddr << 2);
 
             if (svga->vsync_callback)
@@ -2102,6 +2237,11 @@ svga_poll(void *priv)
             svga->dispon   = 1;
             svga->displine = (svga->interlace && svga->oddeven) ? 1 : 0;
 
+            /* One written 30 lines after the retrace flag still counted for the frame that
+               began 34 lines after it (Millennium). */
+            if (svga_vga_rule(svga, VGA_RULE_START_TOP))
+                svga_load_start(svga, svga->memaddr_latch);
+
             if (svga->pan_latched)
                 svga->pan_latched = 0; /* Already latched at the end of vertical retrace. */
             else
@@ -2118,8 +2258,13 @@ svga_poll(void *priv)
             svga->overlay_on    = 0;
             svga->overlay_latch = svga->overlay;
         }
-        if (svga->scanline == (svga->crtc[10] & 31))
+        /* The VGA shows no cursor that starts below its end (PS/2 Model 30 286). */
+        if ((svga->scanline == (svga->crtc[10] & 31)) &&
+            (!svga_vga_rule(svga, VGA_RULE_CURSOR_RANGE) || ((svga->crtc[10] & 31) <= (svga->crtc[11] & 31))))
             svga->cursorvisible = 1;
+
+        if (svga->dispon && display_rule)
+            svga->cgastat &= ~1;
     }
 }
 
@@ -2178,6 +2323,7 @@ svga_init(const device_t *info, svga_t *svga, void *priv, int memsize,
     svga->translate_address         = NULL;
     svga->chain2_page_select        = 0;
     svga->ibm_vga                   = 0;
+    svga->vga_rules                 = 0;
 
     svga->cable_connected = 1;
     svga->ksc5601_english_font_type = 0;
@@ -2294,22 +2440,26 @@ svga_decode_addr(svga_t *svga, uint32_t addr, int write)
     return addr;
 }
 
-static inline int
-svga_ibm_128k(const svga_t *svga, int linear)
-{
-    return svga->ibm_vga && !linear && !(svga->gdcreg[6] & 0x0c);
-}
-
-/* A0 has already selected the plane for odd/even accesses. The IBM
-   128 KiB aperture can independently route A16 to the plane offset's
-   low bit, even in sequential mode (PS/2 Model 30 286, #6553). */
+/* The offset in the planes, times four. A0 has already selected the plane for
+   odd/even accesses. On the VGA it stays in the offset unless graphics
+   controller 6 bit 1 replaces it, which does not depend on odd/even mode:
+   with A16 in the 128 KiB aperture, and with the page select in the others.
+   On the IBM VGA it does that only with extended memory enabled (PS/2 Model
+   30 286, #6553), on the others in any case (Millennium, Rage IIC, Rage 128
+   Pro). The bits above A16 are a card's bank. */
 static inline uint32_t
 svga_planar_address(const svga_t *svga, uint32_t addr, int odd_even, int linear)
 {
-    if (svga_ibm_128k(svga, linear)) {
-        if (svga->seqregs[4] & svga->gdcreg[6] & 2)
-            return ((addr & 0xfffe) | ((addr >> 16) & 1)) << 2;
-        addr &= 0xffff;
+    if (!linear && (svga->vga_rules & VGA_RULE_WINDOW)) {
+        const int extended = !(svga->vga_rules & VGA_RULE_WINDOW_SEQ4) || (svga->seqregs[4] & 2);
+
+        if (!(svga->gdcreg[6] & 0x0c)) {
+            if (extended && (svga->gdcreg[6] & 2))
+                return ((addr & ~0x10001u) | ((addr >> 16) & 1)) << 2;
+            addr &= ~0x10000u;
+        } else if (svga->gdcreg[6] & 2)
+            addr = (addr & ~1u) | (extended && !(svga->miscout & 0x20));
+        return addr << 2;
     }
 
     if (odd_even) {
@@ -2317,6 +2467,27 @@ svga_planar_address(const svga_t *svga, uint32_t addr, int odd_even, int linear)
         addr = (addr & ~1u) | page;
     }
     return addr << 2;
+}
+
+/* The same for chain-4, where A1 and A0 select the plane. The VGA has A15
+   and A14 in their place, and A16 goes nowhere (PS/2 Model 30 286, Rage IIC,
+   Rage 128 Pro). A bank is taken to add whole planes of 64 KiB.
+   On the Millennium A1 and A0 are 0 in the offset, A16 goes nowhere in the
+   128 KiB aperture, nor do A15 and A14 without extended memory. */
+static inline __attribute__((always_inline)) uint32_t
+svga_chain4_address(const svga_t *svga, uint32_t addr, int linear)
+{
+    if (!linear && (svga->vga_rules & VGA_RULE_CHAIN4))
+        return ((addr & 0xfffc) << 2) | ((addr & 0xc000) >> 12) | ((addr & ((svga->gdcreg[6] & 0x0c) ? ~0xffffu : ~0x1ffffu)) << 2);
+
+    if (!linear && (svga->vga_rules & VGA_RULE_CHAIN4_64K)) {
+        if (!(svga->gdcreg[6] & 0x0c))
+            addr &= ~0x10000u;
+        if (!(svga->seqregs[4] & 2))
+            addr &= ~0xc000u;
+    }
+
+    return ((addr & 0xfffc) << 2) | ((addr & 0x30000) >> 14) | (addr & ~0x3ffff);
 }
 
 /* svga_expand8[n]: byte i is FFh if bit i of n is set. A plane's bit in a
@@ -2491,7 +2662,7 @@ svga_write_common(uint32_t addr, uint8_t val, uint8_t linear, void *priv)
         writemask2 &= 1 << (addr & 3);
         if (!linear)
             addr &= ~3;
-        addr = ((addr & 0xfffc) << 2) | ((addr & 0x30000) >> 14) | (addr & ~0x3ffff);
+        addr = svga_chain4_address(svga, addr, linear);
     } else {
         if (svga->chain2_write)
             writemask2 &= 0x5 << (addr & 1);
@@ -2607,13 +2778,13 @@ svga_read_common(uint32_t addr, uint8_t linear, void *priv)
         return svga->vram[addr & svga->vram_mask];
     } else if (svga->chain4 && !svga->force_old_addr) {
         readplane = addr & 3;
-        addr      = ((addr & 0xfffc) << 2) | ((addr & 0x30000) >> 14) | (addr & ~0x3ffff);
+        addr      = svga_chain4_address(svga, addr, linear);
         latch_addr = addr;
     } else {
         if (svga->chain2_read)
             readplane = (readplane & 2) | (addr & 1);
         addr = svga_planar_address(svga, addr, svga->chain2_read, linear);
-        if (svga_ibm_128k(svga, linear) ||
+        if ((!linear && (svga->vga_rules & VGA_RULE_WINDOW)) ||
             (svga->chain2_read && (svga->chain2_page_select || (svga->adv_flags & FLAG_CHAIN2_LATCH))))
             latch_addr = addr;
     }
@@ -2684,7 +2855,7 @@ svga_plain_vram(svga_t *svga, uint32_t addr)
 static __inline int
 svga_is_direct(const svga_t *svga)
 {
-    if (((svga->gdcreg[6] & 0x0d) ^ 0x05) | (~svga->miscout & 0x02) | svga->chain2_write |
+    if (((svga->gdcreg[6] & (svga_vga_rule(svga, VGA_RULE_WINDOW) ? 0x0f : 0x0d)) ^ 0x05) | (~svga->miscout & 0x02) | svga->chain2_write |
         (svga->adv_flags & (FLAG_ADDR_BY8 | FLAG_LATCH8)) | xga_active)
         return 0;
 
@@ -2733,7 +2904,7 @@ svga_write_plain(svga_t *svga, uint32_t addr, uint32_t val, const int nbytes)
 
         addr &= ~3;
         if (!svga->packed_chain4 && !svga->force_old_addr && !svga->fb_only)
-            addr = ((addr & 0xfffc) << 2) | ((addr & 0x30000) >> 14) | (addr & ~0x3ffff);
+            addr = svga_chain4_address(svga, addr, 0);
 
         planes = (planes >> plane) & all;
         if (planes && ((vram = svga_plain_vram(svga, addr)) != NULL)) {
@@ -2842,7 +3013,10 @@ svga_window_set(const mem_mapping_t *map)
                 return;
             span = 0x10000;
         } else {
-            if ((bank & 0xffff) || svga->fast)
+            /* The window is not laid out evenly then. */
+            if ((bank & 0xffff) || svga->fast || (svga->vga_rules & VGA_RULE_CHAIN4))
+                return;
+            if ((svga->vga_rules & VGA_RULE_CHAIN4_64K) && !(svga->seqregs[4] & 2))
                 return;
             base   = (bank & ~0x3ffff) | ((bank & 0x30000) >> 14);
             spread = ~3;
@@ -2934,7 +3108,7 @@ svga_debug_ptr_common(uint32_t addr, uint8_t linear, int write, svga_t *svga)
         readplane = 0;
     } else if (svga->chain4 && !svga->force_old_addr) {
         readplane = addr & 3;
-        addr      = ((addr & 0xfffc) << 2) | ((addr & 0x30000) >> 14) | (addr & ~0x3ffff);
+        addr      = svga_chain4_address(svga, addr, linear);
     } else {
         if (svga->chain2_read)
             readplane = (readplane & 2) | (addr & 1);
@@ -3165,7 +3339,7 @@ svga_write_planar(svga_t *svga, uint32_t addr, uint32_t val, int nbytes, uint8_t
             writemask2 &= 1 << (a & 3);
             if (!linear)
                 a &= ~3;
-            a = ((a & 0xfffc) << 2) | ((a & 0x30000) >> 14) | (a & ~0x3ffff);
+            a = svga_chain4_address(svga, a, linear);
         } else {
             if (chain2)
                 writemask2 &= 0x5 << (a & 1);

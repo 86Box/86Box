@@ -191,6 +191,8 @@ sdl_cmd_about_text(char *buf, size_t size)
 
 #if defined(__aarch64__) || defined(_M_ARM64)
 #    define ARCH_STR "arm64"
+#elif defined(__loongarch_lp64)
+#    define ARCH_STR "loongarch64"
 #elif defined(__x86_64) || defined(__x86_64__) || defined(__amd64) || defined(_M_X64)
 #    define ARCH_STR "x86_64"
 #else
@@ -198,13 +200,13 @@ sdl_cmd_about_text(char *buf, size_t size)
 #endif
 
 #ifdef USE_DYNAREC
-#    define DYNAREC_STR "dynarec"
+#    define DYNAREC_STR ""
 #else
-#    define DYNAREC_STR "no dynarec"
+#    define DYNAREC_STR ", no dynarec"
 #endif
 
     snprintf(buf, size,
-             "%s v%s [%s] [%s, %s]\n\n"
+             "%s v%s [%s] [%s%s]\n\n"
              "An emulator of old computers\n"
              "Authors: Miran Grča (OBattler), RichardG867, Jasmine Iwanek, TC1995, coldbrewed, Teemu Korhonen (Manaatti), "
              "Joakim L. Gilje, Adrien Moulin (elyosh), Daniel Balsom (gloriouscow), Cacodemon345, Fred N. van Kempen (waltje), "

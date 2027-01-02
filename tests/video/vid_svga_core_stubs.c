@@ -164,11 +164,12 @@ mem_mapping_add(mem_mapping_t *map, uint32_t base, uint32_t size,
                 void (*write_b)(uint32_t addr, uint8_t val, void *priv), void (*write_w)(uint32_t addr, uint16_t val, void *priv), void (*write_l)(uint32_t addr, uint32_t val, void *priv),
                 uint8_t *exec, uint32_t flags, void *priv)
 {
-    (void) map; (void) base; (void) size; (void) read_b; (void) read_w; (void) read_l;
+    map->enable = 1;
+    (void) base; (void) size; (void) read_b; (void) read_w; (void) read_l;
     (void) write_b; (void) write_w; (void) write_l; (void) exec; (void) flags; (void) priv;
 }
-void mem_mapping_enable(mem_mapping_t *map) { (void) map; }
-void mem_mapping_disable(mem_mapping_t *map) { (void) map; }
+void mem_mapping_enable(mem_mapping_t *map) { map->enable = 1; }
+void mem_mapping_disable(mem_mapping_t *map) { map->enable = 0; }
 void mem_mapping_set_addr(mem_mapping_t *map, uint32_t base, uint32_t size) { (void) map; (void) base; (void) size; }
 
 /* Only reached through an attached 8514/A or XGA display. */
@@ -187,13 +188,62 @@ mem_mapping_set_handler(mem_mapping_t *map,
 {
     (void) map; (void) read_b; (void) read_w; (void) read_l; (void) write_b; (void) write_w; (void) write_l;
 }
+
+/* Byte handlers of the ports below 400h, for tests that use the ports. */
+#define IO_PORTS    0x4700
+#define IO_HANDLERS 4
+
+static struct {
+    uint8_t (*inb)(uint16_t port, void *priv);
+    void    (*outb)(uint16_t port, uint8_t val, void *priv);
+    void     *priv;
+} io_handlers[IO_PORTS][IO_HANDLERS];
+
+uint8_t
+stub_inb(uint16_t port)
+{
+    uint8_t ret = 0xff;
+
+    for (int i = 0; i < IO_HANDLERS; i++) {
+        if (io_handlers[port][i].inb)
+            ret &= io_handlers[port][i].inb(port, io_handlers[port][i].priv);
+    }
+    return ret;
+}
+
+void
+stub_outb(uint16_t port, uint8_t val)
+{
+    for (int i = 0; i < IO_HANDLERS; i++) {
+        if (io_handlers[port][i].outb)
+            io_handlers[port][i].outb(port, val, io_handlers[port][i].priv);
+    }
+}
+
 void
 io_sethandler(uint16_t base, uint16_t size,
               uint8_t (*inb)(uint16_t port, void *priv), uint16_t (*inw)(uint16_t port, void *priv), uint32_t (*inl)(uint16_t port, void *priv),
               void (*outb)(uint16_t port, uint8_t val, void *priv), void (*outw)(uint16_t port, uint16_t val, void *priv), void (*outl)(uint16_t port, uint32_t val, void *priv),
               void *priv)
 {
-    (void) base; (void) size; (void) inb; (void) inw; (void) inl; (void) outb; (void) outw; (void) outl; (void) priv;
+    (void) inw; (void) inl; (void) outw; (void) outl;
+    for (uint32_t port = base; (port < ((uint32_t) base + size)) && (port < IO_PORTS); port++) {
+        int i = 0;
+        int k = 0;
+
+        /* As the real one, this adds no handler twice. */
+        while ((k < IO_HANDLERS) && ((io_handlers[port][k].inb != inb) || (io_handlers[port][k].outb != outb) || (io_handlers[port][k].priv != priv)))
+            k++;
+        if (k < IO_HANDLERS)
+            continue;
+        while ((i < IO_HANDLERS) && (io_handlers[port][i].inb || io_handlers[port][i].outb))
+            i++;
+        if (i == IO_HANDLERS)
+            abort();
+        io_handlers[port][i].inb  = inb;
+        io_handlers[port][i].outb = outb;
+        io_handlers[port][i].priv = priv;
+    }
 }
 void
 io_removehandler(uint16_t base, uint16_t size,
@@ -201,7 +251,16 @@ io_removehandler(uint16_t base, uint16_t size,
                  void (*outb)(uint16_t port, uint8_t val, void *priv), void (*outw)(uint16_t port, uint16_t val, void *priv), void (*outl)(uint16_t port, uint32_t val, void *priv),
                  void *priv)
 {
-    (void) base; (void) size; (void) inb; (void) inw; (void) inl; (void) outb; (void) outw; (void) outl; (void) priv;
+    (void) inw; (void) inl; (void) outw; (void) outl;
+    for (uint32_t port = base; (port < ((uint32_t) base + size)) && (port < IO_PORTS); port++) {
+        for (int i = 0; i < IO_HANDLERS; i++) {
+            if ((io_handlers[port][i].inb == inb) && (io_handlers[port][i].outb == outb) && (io_handlers[port][i].priv == priv)) {
+                io_handlers[port][i].inb  = NULL;
+                io_handlers[port][i].outb = NULL;
+                break;
+            }
+        }
+    }
 }
 int machine_has_bus(int m, uintptr_t bus_flags) { (void) m; (void) bus_flags; return 0; }
 void bt481_render_24bpp_lowres(svga_t *svga) { (void) svga; abort(); }

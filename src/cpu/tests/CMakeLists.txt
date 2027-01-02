@@ -82,11 +82,32 @@ add_test(NAME timing-pairs COMMAND timing_pairs_test)
 
 # --------------------------------------------------------------------------
 # The Pentium's divides, whose clocks depend on the x87 precision control,
-# held to the manual's figures. Pass or fail.
+# held to the manual's figures, and FBLD and FRNDINT to measured ones. Pass
+# or fail.
 # --------------------------------------------------------------------------
 add_executable(pentium_fdiv_test pentium_fdiv_test.c ${TIMING_COMMON_SOURCE}
                ${CMAKE_CURRENT_SOURCE_DIR}/../codegen_timing_pentium.c)
 add_test(NAME pentium-fdiv COMMAND pentium_fdiv_test)
+
+# The same for the processors of the other models.
+add_executable(fdiv_precision_test fdiv_precision_test.c
+               ${TIMING_MODEL_SOURCES} ${K5_MODEL_SOURCE})
+add_test(NAME fdiv-precision COMMAND fdiv_precision_test)
+
+# --------------------------------------------------------------------------
+# What the interpreter's MOV to CR0 and CR3 charge on top of the MOV's own
+# clocks. Pass or fail.
+# --------------------------------------------------------------------------
+add_executable(mov_cr_clocks_test mov_cr_clocks_test.c)
+add_test(NAME mov-cr-clocks COMMAND mov_cr_clocks_test)
+
+# --------------------------------------------------------------------------
+# The Pentium MMX's EMMS and its change between x87 and MMX instructions,
+# held to clocks measured on the chip. Pass or fail.
+# --------------------------------------------------------------------------
+add_executable(pentium_mmx_test pentium_mmx_test.c ${TIMING_COMMON_SOURCE}
+               ${CMAKE_CURRENT_SOURCE_DIR}/../codegen_timing_pentium.c)
+add_test(NAME pentium-mmx COMMAND pentium_mmx_test)
 
 # --------------------------------------------------------------------------
 # AMD-K5 scheduler instruments. Each compiles its own copy of the model

@@ -235,15 +235,14 @@ static const device_t pc9801da_motherboard_device = {
     .config        = NULL
 };
 
-/* The front panel switch sets the bus clock.  V keeps the 386 and its cache
- * off; 16 MHz stands in for the clock until the extra slowdown in this mode is
- * better understood. */
+/* V shares the 16 position's clock. Disabling caches remains an
+ * approximation of V mode's additional slowdown. */
 void
 machine_pc9801da_cpu_board(int m, machine_cpu_board_t *board)
 {
     const int mode = config_get_int(machines[m].device->name, "cpu_clock", PC98_DA_MODE_20);
 
-    board->bus      = pc98_da_board_mhz(mode) * 1000000;
+    board->bus      = pc98_da_board_hz(mode);
     board->no_cache = (mode == PC98_DA_MODE_V);
     board->any_cpu  = 1;
 }

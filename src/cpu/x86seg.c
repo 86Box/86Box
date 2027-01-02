@@ -264,6 +264,10 @@ x86_doabrt(int x86_abrt)
            it firing again. The handler itself runs with RF clear. */
         cpu_state.eflags |= RF_FLAG;
         task_error_follows = 1;
+        if (x86_abrt == 14)
+            cycles -= timing_pf;
+        else if (x86_abrt == 13)
+            cycles -= timing_gpf;
         op_pmodeint(x86_abrt, 0);
         task_error_follows = 0;
         cpu_state.eflags &= ~RF_FLAG;
@@ -1639,18 +1643,16 @@ loadcscall(uint16_t seg, uint32_t old_pc, int is32)
                                     if (count) {
                                         while (count--) {
                                             uint16_t temp_val;
-                                            switch (oldss_limit_high - (oldsp & 0xffff) - (count << 1)) {
+                                            switch (oldss_limit_high - oldsp - (count << 1)) {
                                                 default:
                                                 case 1:
                                                     /* We are at least an entire WORD away from the limit,
                                                        read word. */
-                                                    temp_val = readmemw(oldssbase, (oldsp & 0xffff) +
-                                                                        (count << 1));
+                                                    temp_val = readmemw(oldssbase, oldsp + (count << 1));
                                                     break;
                                                 case 0:
                                                     /* We are a BYTE away from the limit, read byte. */
-                                                    temp_val = readmemb(oldssbase, (oldsp & 0xffff) +
-                                                                        (count << 1));
+                                                    temp_val = readmemb(oldssbase, oldsp + (count << 1));
                                                     break;
                                             }
                                             if (!cpu_state.abrt)
@@ -3629,6 +3631,8 @@ taskswitch286(uint16_t seg, uint16_t *segdat, int is32)
             return;
         }
     }
+
+    cycles -= timing_task_switch;
 
     /* Commit: from here a fault is taken in the new task */
     tr.seg     = seg;

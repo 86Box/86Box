@@ -15,14 +15,17 @@
 #include <86box/device.h>
 #include <86box/io.h>
 #include <86box/mem.h>
-#include <86box/pc98_ppi8255.h>
+#include <86box/ppi.h>
 #include <86box/pc98_log.h>
 #include <86box/pc98_rom.h>
 #include <86box/pic.h>
-#include <86box/pit_exact.h>
 #include <86box/rom.h>
 #include <86box/sound.h>
 #include <86box/timer.h>
+#include <86box/pit.h>
+#include <86box/pit_fast.h>
+#include <86box/video.h>
+#include <86box/plat_unused.h>
 
 #include "tms3631/tms3631_stereo.h"
 
@@ -40,9 +43,8 @@ static const char *const odd_rom[]         = PC98_14_ROM_PATHS("vfz01_00.bin");
 static const int         interrupt_lines[] = { 3, 10, 12, 13 }; /* INT0, INT41, INT5, INT6 */
 
 typedef struct pc98_14_t {
-    pc98_ppi8255_t ppi;
-    pitx_device_t  pit;
-    pc_timer_t     clock;
+    i8255_t        ppi;
+    pitf_t        *pit;
     tms3631        chip;
     tms3631_mix    mix;
     rom_t          bios;
@@ -100,8 +102,8 @@ static void
 pc98_14_update_gains(pc98_14_t *dev)
 {
     /* PA and PB drive the right and left MC1408 envelope DACs, respectively. */
-    const float right = dev->ppi.dir_a ? 0.0f : dev->ppi.latch[0] / 255.0f;
-    const float left  = dev->ppi.dir_b ? 0.0f : dev->ppi.latch[1] / 255.0f;
+    const float right = (dev->ppi.control & 0x10) ? 0.0f : dev->ppi.output[I8255_PORT_A] / 255.0f;
+    const float left  = (dev->ppi.control & 0x02) ? 0.0f : dev->ppi.output[I8255_PORT_B] / 255.0f;
 
     for (unsigned ch = 0; ch < TMS3631_CHANNELS; ++ch) {
         const bool  enabled      = (dev->mask & (1u << ch)) != 0;
@@ -113,20 +115,23 @@ pc98_14_update_gains(pc98_14_t *dev)
 }
 
 static void
-pc98_14_ppi_output(void *priv, unsigned port, uint8_t value)
+pc98_14_ppi_out_c(uint8_t value, void *priv)
 {
     pc98_14_t *dev = priv;
-    if (port == 2) {
-        /* DATA is PC5:0, WCLK is PC6 and CE is PC7. Only driven outputs
-           reach the chip. Mode 0 is the board's normal configuration. */
-        const uint8_t upper = dev->ppi.dir_c_upper || dev->ppi.mode_a ? 0 : 0xf0;
-        const uint8_t lower = dev->ppi.dir_c_lower ? 0 : dev->ppi.mode_b ? 0x08
-                                                                         : 0x0f;
-        value &= upper | lower;
-        tms3631_set_pins(&dev->chip, (value & 0x80) != 0, (value & 0x40) != 0, value);
-    } else {
-        pc98_14_update_gains(dev);
-    }
+
+    /* DATA is PC5:0, WCLK is PC6 and CE is PC7. Only driven outputs
+       reach the chip. Mode 0 is the board's normal configuration. */
+    const uint8_t upper = (dev->ppi.control & 0x08) || (dev->ppi.control & 0x60) ? 0 : 0xf0;
+    const uint8_t lower = (dev->ppi.control & 0x01) ? 0 : (dev->ppi.control & 0x04) ? 0x08
+                                                                                    : 0x0f;
+    value &= upper | lower;
+    tms3631_set_pins(&dev->chip, (value & 0x80) != 0, (value & 0x40) != 0, value);
+}
+
+static void
+pc98_14_ppi_out_ab(UNUSED(uint8_t value), void *priv)
+{
+    pc98_14_update_gains((pc98_14_t *) priv);
 }
 
 static void
@@ -143,19 +148,16 @@ pc98_14_set_irq(pc98_14_t *dev, bool high)
         picintc(line);
 }
 
-static uint64_t
-pc98_14_timer_period(void)
+static void
+pc98_14_pit_out2(int new_out, UNUSED(int old_out), void *priv)
 {
-    return (uint64_t) (TIMER_USEC * (1000000.0 / PC98_14_TIMER_HZ));
+    pc98_14_set_irq(((pitf_t *) priv)->dev_priv, new_out != 0);
 }
 
 static void
-pc98_14_timer_tick(void *priv)
+pc98_14_set_pit_clock(pc98_14_t *dev)
 {
-    pc98_14_t *dev = priv;
-    pitx_tick_channel(&dev->pit, 2);
-    pc98_14_set_irq(dev, pitx_get_output(&dev->pit, 2));
-    timer_advance_u64(&dev->clock, pc98_14_timer_period());
+    pit_fast_intf.set_pit_const(dev->pit, (uint64_t) ((cpuclock / (double) PC98_14_TIMER_HZ) * 4294967296.0));
 }
 
 static uint8_t
@@ -167,13 +169,13 @@ pc98_14_in(uint16_t port, void *priv)
     if (addr == 0x008e)
         return dev->switches;
     if (addr >= dev->base && addr <= dev->base + 4)
-        return pc98_ppi8255_read(&dev->ppi, (addr - dev->base) >> 1);
+        return i8255_read(&dev->ppi, (uint8_t) ((addr - dev->base) >> 1));
     switch (addr - dev->base) {
         case 0x100:
         case 0x102:
             return (uint8_t) ~dev->mask;
         case 0x104:
-            return pitx_data_read(&dev->pit, 2);
+            return pit_fast_intf.read(2, dev->pit);
         case 0x106:
             return (uint8_t) (dev->irq_select << 6);
         default:
@@ -193,7 +195,7 @@ pc98_14_out(uint16_t port, uint8_t value, void *priv)
         case 4:
         case 6:
             pc98_14_update(dev, (unsigned) SOUND_CLOCK(dev->sound_clock, sound_pos_global));
-            pc98_ppi8255_write(&dev->ppi, (unsigned) offset >> 1, value);
+            i8255_write(&dev->ppi, (uint8_t) (offset >> 1), value);
             break;
         case 0x100:
         case 0x102:
@@ -202,16 +204,11 @@ pc98_14_out(uint16_t port, uint8_t value, void *priv)
             pc98_14_update_gains(dev);
             break;
         case 0x104:
-            pitx_data_write(&dev->pit, 2, value);
-            pc98_14_set_irq(dev, pitx_get_output(&dev->pit, 2));
-            if (!timer_is_enabled(&dev->clock))
-                timer_set_delay_u64(&dev->clock, pc98_14_timer_period());
+            pit_fast_intf.write(2, value, dev->pit);
             break;
         case 0x106:
-            if ((value & 0xc0) == 0x80) {
-                pitx_control_write(&dev->pit, value);
-                pc98_14_set_irq(dev, pitx_get_output(&dev->pit, 2));
-            }
+            if ((value & 0xc0) == 0x80)
+                pit_fast_intf.write(3, value, dev->pit);
             break;
         default:
             break;
@@ -264,11 +261,11 @@ static void
 pc98_14_reset(void *priv)
 {
     pc98_14_t *dev = priv;
-    timer_stop(&dev->clock);
     pc98_14_set_irq(dev, false);
-    pitx_reset(&dev->pit, PITX_8253);
-    pitx_set_gate(&dev->pit, 2, true);
-    pc98_ppi8255_reset(&dev->ppi);
+    pitf_device_reset(dev->pit);
+    dev->pit->counters[2].out = 0;
+    pit_fast_intf.set_gate(dev->pit, 2, 1);
+    i8255_reset(&dev->ppi);
     tms3631_reset(&dev->chip);
     dev->mask       = 0;
     dev->remainder  = 0;
@@ -280,8 +277,7 @@ static void
 pc98_14_speed_changed(void *priv)
 {
     pc98_14_t *dev = priv;
-    if (timer_is_enabled(&dev->clock))
-        timer_on_auto(&dev->clock, 1000000.0 / PC98_14_TIMER_HZ);
+    pc98_14_set_pit_clock(dev);
 }
 
 static float
@@ -326,8 +322,14 @@ pc98_14_init(const device_t *info)
         pc98_14_load_rom(&dev->bios, rom_address);
 
     tms3631_init(&dev->chip, TMS3631_RI104, PC98_14_TONE_HZ);
-    pc98_ppi8255_init(&dev->ppi, dev, NULL, pc98_14_ppi_output, NULL);
-    timer_add(&dev->clock, pc98_14_timer_tick, dev, 0);
+    i8255_set_priv(&dev->ppi, dev);
+    i8255_set_out(&dev->ppi, I8255_PORT_A, pc98_14_ppi_out_ab);
+    i8255_set_out(&dev->ppi, I8255_PORT_B, pc98_14_ppi_out_ab);
+    i8255_set_out(&dev->ppi, I8255_PORT_C, pc98_14_ppi_out_c);
+    dev->pit           = device_add_inst(&i8253_ext_io_fast_device, -1);
+    dev->pit->dev_priv = dev;
+    pc98_14_set_pit_clock(dev);
+    pit_fast_intf.set_out_func(dev->pit, 2, pc98_14_pit_out2);
     pc98_14_reset(dev);
     pc98_14_map_io(dev, true);
     pc98_log("[PC98] PC-9801-14 at %04Xh/%04Xh, IRQ %d, music BIOS %05Xh\n",
@@ -341,7 +343,6 @@ pc98_14_close(void *priv)
 {
     pc98_14_t *dev = priv;
     pc98_14_map_io(dev, false);
-    timer_stop(&dev->clock);
     pc98_14_set_irq(dev, false);
     sound_source_remove(dev->source);
     /* Machine shutdown detaches memory mappings before closing devices. */
