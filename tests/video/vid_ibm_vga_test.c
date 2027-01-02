@@ -222,6 +222,21 @@ test_retrace(void)
     test_retrace_flag(&mode_12, 0x89, 11.02, 15.0);
 }
 
+/* The display is one character wider than CRTC 1, even or odd. */
+static void
+test_display_width(void)
+{
+    set_mode(&mode_12);
+    out_indexed(0x3d4, 0x11, 0x0c);
+    for (int end = 0x4f; end >= 0x4c; end--) {
+        const double line = (double) svga->dispontime + (double) svga->dispofftime;
+
+        out_indexed(0x3d4, 0x01, end);
+        check_near(svga->hdisp / 8.0, end + 1, 0.0, mode_12.name, "characters displayed");
+        check_near(100.0 * (double) svga->dispontime / line, end + 1, 0.01, mode_12.name, "characters of the line with the display enabled");
+    }
+}
+
 int
 main(void)
 {
@@ -243,6 +258,7 @@ main(void)
     svga = &vga->svga;
 
     test_retrace();
+    test_display_width();
 
     printf("%s\n", failed ? "FAILED" : "All IBM VGA checks passed.");
     return failed != 0;

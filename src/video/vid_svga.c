@@ -943,7 +943,8 @@ svga_recalctimings(svga_t *svga)
     svga->vblankstart++;
 
     svga->hdisp = svga->crtc[1];
-    if (svga->crtc[1] & 1)
+    /* The IBM VGA displays one character more than CRTC 1 also if that is even (PS/2 Model 30 286). */
+    if ((svga->crtc[1] & 1) || svga->ibm_vga)
         svga->hdisp++;
 
     svga->htotal = svga->crtc[0];
@@ -1197,7 +1198,7 @@ svga_recalctimings(svga_t *svga)
         svga->left_overscan = svga->x_add = ((int) ((uint32_t) svga->htotal - adj_dot - hadj - 1) * svga->dots_per_clock) / svga->clocks_per_dot;
         svga->monitor->mon_overscan_x = (int) ((uint32_t) svga->x_add + ((((uint32_t) svga->hblankstart + 1) * (uint32_t) svga->dots_per_clock) / (uint32_t) svga->clocks_per_dot) - hd);
         /* Compensate for the HDISP code above. */
-        if (svga->crtc[1] & 1)
+        if ((svga->crtc[1] & 1) || svga->ibm_vga)
             svga->monitor->mon_overscan_x++;
 
         if ((svga->hdisp >= 2048) || (svga->left_overscan < 0)) {
