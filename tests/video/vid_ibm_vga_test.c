@@ -927,6 +927,48 @@ test_cursor(void)
     check(!bad, "cursor and character blinking");
 }
 
+/* Blanks with these attributes, one in each row of the screen, and the rows
+   that had an underline. */
+static void
+test_underline(void)
+{
+    static const uint8_t attrs[20]  = { 0x00, 0x01, 0x07, 0x08, 0x09, 0x0f, 0x10, 0x11, 0x17, 0x21,
+                                        0x41, 0x70, 0x71, 0x77, 0x78, 0x79, 0x81, 0x89, 0xf0, 0xf1 };
+    static const uint8_t lines[3]   = { 0x0f, 0x05, 0x1f };
+
+    fill_dac();
+    for (int columns = 40; columns <= 80; columns += 40) {
+        const int width = (columns == 40) ? 18 : 9;
+
+        set_text();
+        if (columns == 40)
+            out_indexed(0x3c4, 1, 0x08);
+        out_attr(0x10, 0x04);
+        outp(0x3c0, 0x20);
+        out_indexed(0x3d4, 0x0a, 0x20);
+        for (int i = 0; i < 20; i++) {
+            for (int k = 0; k < 80; k++)
+                put_text(k, i, ' ', attrs[i]);
+        }
+        for (int i = 0; i < 3; i++) {
+            int bad = 0;
+
+            out_indexed(0x3d4, 0x14, lines[i]);
+            run_frame();
+            draw_frame();
+            for (int row = 0; row < 20; row++) {
+                const int      under = (row == 1) || (row == 4) || (row == 16) || (row == 17);
+                const uint16_t want  = (under && (lines[i] < 16)) ? (1 << lines[i]) : 0;
+
+                bad += row_lines(width * 2, row, attrs[row] >> 4) != want;
+                bad += want && (pixel(width * 2, (row * 16) + lines[i]) != svga->pallook[attrs[row] & 15]);
+                bad += row_lines((width * 3) - 1, row, attrs[row] >> 4) != 0;
+            }
+            check(!bad, (columns == 40) ? "underline, 40 columns" : "underline, 80 columns");
+        }
+    }
+}
+
 static uint8_t
 in_attr(uint8_t index)
 {
@@ -1178,6 +1220,7 @@ main(void)
     test_mode_13();
     test_start_address();
     test_cursor();
+    test_underline();
 
     printf("%s\n", failed ? "FAILED" : "All IBM VGA checks passed.");
     return failed != 0;

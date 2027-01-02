@@ -124,6 +124,15 @@ svga_render_overscan_right(svga_t *svga)
     }
 }
 
+/* The underline of the IBM VGA is in the line CRTC 14h selects, for blue
+   characters on black and also in color modes. It did not reach the ninth dot
+   of blanks (PS/2 Model 30 286). */
+static inline bool
+svga_render_underline(const svga_t *svga, uint8_t attr)
+{
+    return svga->ibm_vga && ((attr & 0x77) == 0x01) && (svga->scanline == (svga->crtc[0x14] & 0x1f));
+}
+
 void
 svga_render_text_40(svga_t *svga)
 {
@@ -191,6 +200,8 @@ svga_render_text_40(svga_t *svga)
             }
 
             dat = svga->vram[charaddr + (svga->scanline << 2)];
+            if (svga_render_underline(svga, attr))
+                dat = 0xff;
             if (svga->seqregs[1] & 1) {
                 for (xx = 0; xx < 16; xx += 2)
                     p[xx] = p[xx + 1] = (dat & (0x80 >> (xx >> 1))) ? fg : bg;
@@ -277,6 +288,8 @@ svga_render_text_80(svga_t *svga)
             }
 
             dat = svga->vram[charaddr + (svga->scanline << 2)];
+            if (svga_render_underline(svga, attr))
+                dat = 0xff;
 
             if (svga->attrregs[0x10] & 0x40) {
                 if (svga->seqregs[1] & 1) {
