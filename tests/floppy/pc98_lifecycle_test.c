@@ -29,6 +29,16 @@ lifecycle_insert(pc98_mb_t *b)
     command(b, 1, specify, sizeof(specify));
 }
 
+/* The disk turns while the head loads. */
+static void
+lifecycle_load_head(pc98_mb_t *b)
+{
+    for (unsigned i = 0; i < 1000000 && head_loading(b->fdc->fdc); i++)
+        if (!tick(b))
+            break;
+    CHECK(!head_loading(b->fdc->fdc));
+}
+
 static void
 lifecycle_begin(pc98_mb_t *b, uint8_t op)
 {
@@ -38,6 +48,7 @@ lifecycle_begin(pc98_mb_t *b, uint8_t op)
     dma_length             = 1024;
     dma_count              = 0;
     command(b, 1, op == 0x4d ? format : rw, op == 0x4d ? sizeof(format) : sizeof(rw));
+    lifecycle_load_head(b);
     /* Let the actual deferred command dispatch run, before decoder completion. */
     for (unsigned i = 0; i < 1000 && timer_is_enabled(&b->fdc->fdc->timer); i++)
         if (!tick(b))
@@ -220,6 +231,7 @@ test_deferred_read_eject(void)
     f->config |= 0x40; /* Enable the actual implied-seek command path. */
     const uint8_t read[] = { 0x46, 0, 2, 0, 1, 3, 1, 0x1b, 0xff };
     command(&b, 1, read, sizeof(read));
+    lifecycle_load_head(&b);
     CHECK(drives[0].pending.pending && drives[0].seek_in_progress);
     fdd_close(&drives[0]);
     CHECK(!timer_is_enabled(&drives[0].seek_timer));

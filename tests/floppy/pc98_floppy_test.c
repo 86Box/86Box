@@ -817,6 +817,13 @@ command(pc98_mb_t *b, unsigned bank, const uint8_t *bytes, unsigned n)
         fdc_out(bank ? 0x92 : 0xca, bytes[i], b->fdc);
 }
 
+/* The controller loads the head first, and only then starts the transfer. */
+static int
+head_loading(fdc_t *f)
+{
+    return (f->interrupt == -7) && timer_is_enabled(&f->timer);
+}
+
 static unsigned
 result(pc98_mb_t *b, unsigned bank, uint8_t *bytes)
 {
@@ -1133,6 +1140,8 @@ test_pio_write_payload(void)
             const uint8_t write[]  = { 0x45, 0, 0, 0, 1, 3, 1, 0x1b, 0xff };
             command(&b, bank, write, sizeof(write));
             CHECK(b.fdc->fdc_route_lock && !f.dma);
+            CHECK(head_loading(&f) && (fdc_in(bank ? 0x90 : 0xc8, b.fdc) & 0xf0) == 0x10);
+            fire(&f.timer);
             CHECK((fdc_in(bank ? 0x90 : 0xc8, b.fdc) & 0xf0) == 0x30);
             fdc_ctrl.write_sector_ready(&f); /* The decoder found a matching ID. */
             CHECK((fdc_in(bank ? 0x90 : 0xc8, b.fdc) & 0xf0) == 0xb0);
@@ -1246,6 +1255,9 @@ test_write_underrun(uint32_t flags, int fifo)
     const uint8_t pio_write[] = { 0x03, 0xef, 0x03, 0x45, 0, 0, 0, 1, 2, 1, 0x1b, 0xff };
     for (unsigned i = 0; i < sizeof(pio_write); i++)
         fdc_write(0x3f5, pio_write[i], &f);
+    CHECK(head_loading(&f) == fdc_is_nec765(&f));
+    if (head_loading(&f))
+        fire(&f.timer);
     CHECK(f.stat == 0x30);
     fdc_ctrl.write_sector_ready(&f);
     CHECK(f.stat == 0xb0);
