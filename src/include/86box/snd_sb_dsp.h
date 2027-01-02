@@ -4,6 +4,7 @@
 #include <86box/midi.h>
 
 #include <86box/fifo.h>
+#include <86box/snd_sb_asp.h>
 
 /*Sound Blaster Clones, for quirks*/
 #define SB_SUBTYPE_DEFAULT             0  /* Handle as a Creative card */
@@ -139,8 +140,16 @@ typedef struct sb_dsp_t {
     uint8_t sb_asp_regs[256];
     uint8_t sb_asp_mode;
 
-    uint8_t sb_asp_ram[2048];
     int     sb_asp_ram_index;
+
+    asp_t      asp;
+    pc_timer_t asp_timer;
+    uint8_t    asp_running;
+    uint8_t    asp_lock;       /* Uploads are refused while nonzero. */
+    uint8_t    asp_program_id[2];
+    uint16_t   asp_checksum;   /* Of the program being uploaded. */
+    uint16_t   asp_host;       /* Parameter from the PC. */
+    uint16_t   asp_reply;      /* Reply to the PC. */
 
     uint8_t sb_8051_ram[256];
 

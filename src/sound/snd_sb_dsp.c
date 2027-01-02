@@ -56,6 +56,7 @@ enum {
 };
 
 void pollsb(void *priv);
+static void sb_asp_poll(void *priv);
 void sb_poll_i(void *priv);
 
 static int sbe2dat[4][9] = {
@@ -66,7 +67,7 @@ static int sbe2dat[4][9] = {
 };
 
 static int sb_commands[256] = {
-    -1,  2, -1,  0,  1,  2, -1,  0,  1, -1, -1, -1, -1, -1,  2,  1,
+    -1,  2, -1,  0,  1,  2,  0,  0,  1,  0,  0, -1, -1, -1,  2,  1,
      1, -1, -1, -1,  2, -1,  2,  2, -1, -1, -1, -1,  0, -1, -1,  0,
      0, -1, -1, -1,  2, -1, -1, -1, -1, -1, -1, -1,  0, -1, -1, -1,
     -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
@@ -716,6 +717,7 @@ sb_doreset(sb_dsp_t *dsp)
         sb_commands[8] = 1;
         sb_commands[9] = 1;
     } else {
+        sb_commands[9] = (dsp->sb_type >= SB16_DSP_404) ? 0 : -1;
         if (dsp->sb_type >= SB16_DSP_404)
             sb_commands[8] = 1;
         else
@@ -727,8 +729,6 @@ sb_doreset(sb_dsp_t *dsp)
             sb_commands[0x4e] = sb_commands[0x4f] = -1;
     }
 
-    dsp->sb_asp_mode      = 0;
-    dsp->sb_asp_ram_index = 0;
     for (uint16_t c = 0; c < 256; c++)
         dsp->sb_asp_regs[c] = 0;
 
@@ -950,6 +950,125 @@ sb_ess_update_dma_status(sb_dsp_t *dsp)
         if (dsp->sb_8_enable || dsp->sb_16_enable)
             sb_stop_dma_ess(dsp);
     }
+}
+
+/* The ASP has its own sample clock, used while no transfer sets another. */
+#define ASP_IDLE_RATE 44100.0
+
+static int
+sb_asp_present(const sb_dsp_t *dsp)
+{
+    return (dsp->sb_type >= SB16_DSP_404) && (dsp->sb_type != SBAWE64_DSP_416) && IS_NOT_ESS(dsp) && !dsp->asp_disabled;
+}
+
+static double
+sb_asp_period(const sb_dsp_t *dsp)
+{
+    const int active_8  = dsp->sb_8_enable && !dsp->sb_8_pause;
+    const int active_16 = dsp->sb_16_enable && !dsp->sb_16_pause;
+
+    if ((active_8 && !dsp->sb_8_output) || (active_16 && !dsp->sb_16_output))
+        return dsp->sblatchi;
+    if (active_8 || active_16)
+        return dsp->sblatcho;
+    return ((double) TIMER_USEC * 1000000.0) / ASP_IDLE_RATE;
+}
+
+static uint16_t
+sb_asp_port_read(void *priv, const uint16_t port)
+{
+    sb_dsp_t *dsp = (sb_dsp_t *) priv;
+
+    switch (port) {
+        case ASP_PORT_HOST:
+            return dsp->asp_host;
+        default:
+            return 0;
+    }
+}
+
+static void
+sb_asp_port_write(void *priv, const uint32_t port, const uint16_t val)
+{
+    sb_dsp_t *dsp = (sb_dsp_t *) priv;
+
+    switch (port) {
+        case ASP_PORT_HOST:
+            dsp->asp_reply = val;
+            dsp->asp.cond &= ~(1 << ASP_COND_BS2);
+            break;
+        default:
+            break;
+    }
+}
+
+/* The DSP's own microcontroller takes about 20 us for an ASP command. Here the
+   guest can send the next one at once, so let the program get on for that long:
+   it has to finish its initialization before the first parameter comes, and
+   its reply before the host reads it. */
+static void
+sb_asp_command_time(sb_dsp_t *dsp)
+{
+    if (dsp->asp_running)
+        asp_run(&dsp->asp, ASP_CLOCK / 50000);
+}
+
+static void
+sb_asp_set_mode(sb_dsp_t *dsp, const uint8_t mode)
+{
+    dsp->sb_asp_mode = mode;
+    if (mode & 4)
+        dsp->sb_asp_ram_index = 0;
+    if (!sb_asp_present(dsp))
+        return;
+
+    /* Bit 7 halts the ASP, and clearing it starts the program over. */
+    if (mode & 0x80) {
+        dsp->asp_running = 0;
+        timer_disable(&dsp->asp_timer);
+    } else if (!dsp->asp_running) {
+        dsp->asp_running = 1;
+        dsp->asp.cond |= 1 << ASP_COND_BS1;
+        asp_start(&dsp->asp);
+        timer_set_delay_u64(&dsp->asp_timer, (uint64_t) sb_asp_period(dsp));
+    }
+}
+
+/* Upload, command 01h: the program, its checksum and its ID. */
+static void
+sb_asp_upload(sb_dsp_t *dsp, const uint8_t val)
+{
+    switch (dsp->asp_data_len--) {
+        default:
+            if (sb_asp_present(dsp))
+                asp_pram_write(&dsp->asp, dsp->sb_asp_ram_index++, val);
+            dsp->asp_checksum += val;
+            break;
+        case 4:
+            dsp->asp_checksum -= val;
+            break;
+        case 3:
+            dsp->asp_checksum -= val << 8;
+            sb_asp_set_mode(dsp, 0x00);
+            sb_asp_set_mode(dsp, 0x70);
+            sb_add_data(dsp, (dsp->asp_checksum || !sb_asp_present(dsp)) ? 0xff : 0x00);
+            break;
+        case 2:
+        case 1:
+            dsp->asp_program_id[1 - dsp->asp_data_len] = val;
+            break;
+    }
+}
+
+static void
+sb_asp_poll(void *priv)
+{
+    sb_dsp_t    *dsp    = (sb_dsp_t *) priv;
+    const double period = sb_asp_period(dsp);
+
+    timer_advance_u64(&dsp->asp_timer, (uint64_t) period);
+
+    asp_run(&dsp->asp, (int) ((period * (double) ASP_CLOCK) / ((double) TIMER_USEC * 1000000.0)));
 }
 
 int
@@ -1488,9 +1607,14 @@ sb_exec_command(sb_dsp_t *dsp)
     }
 
     switch (dsp->sb_command) {
-        case 0x01: /* ???? */
-            if (dsp->sb_type >= SB16_DSP_404)
+        case 0x01: /* ASP upload */
+            if ((dsp->sb_type >= SB16_DSP_404) && !dsp->asp_lock) {
                 dsp->asp_data_len = dsp->sb_data[0] + (dsp->sb_data[1] << 8) + 1;
+                dsp->asp_checksum = 0;
+                dsp->asp_host     = 0;
+                sb_asp_set_mode(dsp, 0x8c);
+                sb_asp_set_mode(dsp, 0x8a);
+            }
             break;
         case 0x4E: /* Set DSP timer (one-shot) */
         case 0x4F: /* Start (repeating) or stop DSP timer */
@@ -1506,23 +1630,41 @@ sb_exec_command(sb_dsp_t *dsp)
             }
             break;
         case 0x03: /* ASP status */
-            if (dsp->sb_type >= SB16_DSP_404)
+            if (sb_asp_present(dsp)) {
+                sb_asp_command_time(dsp);
+                sb_add_data(dsp, dsp->asp_reply & 0xff);
+                if (dsp->asp_running) {
+                    dsp->asp.cond |= 1 << ASP_COND_BS2;
+                    asp_irq(&dsp->asp, ASP_VEC_HOST_READ);
+                    sb_asp_command_time(dsp);
+                }
+            } else if (dsp->sb_type >= SB16_DSP_404)
                 sb_add_data(dsp, 0);
             break;
         case 0x04: /* ASP set mode register */
             if (dsp->sb_type >= SB16_DSP_404) {
-                dsp->sb_asp_mode = dsp->sb_data[0];
-                if (dsp->sb_asp_mode & 4)
-                    dsp->sb_asp_ram_index = 0;
+                sb_asp_set_mode(dsp, dsp->sb_data[0]);
+                sb_asp_command_time(dsp);
                 sb_dsp_log("SB16 ASP set mode %02X\n", dsp->sb_asp_mode);
             } /* else DSP Status (Obsolete) */
             break;
         case 0x05: /* ASP set codec parameter */
             if (dsp->sb_type >= SB16_DSP_404) {
-                sb_dsp_log("SB16 ASP unknown codec params %02X, %02X\n", dsp->sb_data[0], dsp->sb_data[1]);
+                sb_dsp_log("SB16 ASP codec params %02X, %02X\n", dsp->sb_data[0], dsp->sb_data[1]);
+                dsp->asp_host = dsp->sb_data[0] | (dsp->sb_data[1] << 8);
+                if (dsp->asp_running) {
+                    asp_irq(&dsp->asp, ASP_VEC_HOST);
+                    sb_asp_command_time(dsp);
+                }
             }
             break;
-        case 0x07:
+        case 0x06: /* ASP lock uploads */
+            if (dsp->sb_type >= SB16_DSP_404)
+                dsp->asp_lock++;
+            break;
+        case 0x07: /* ASP unlock uploads */
+            if ((dsp->sb_type >= SB16_DSP_404) && dsp->asp_lock)
+                dsp->asp_lock--;
             break;
         case 0x08: /* ASP get version / AZTECH type/EEPROM access */
             if (IS_AZTECH(dsp)) {
@@ -1589,7 +1731,14 @@ sb_exec_command(sb_dsp_t *dsp)
                     sb_dsp_log("AZT2316R MPU control command, params = %02X, %02X\n", dsp->sb_data[0], dsp->sb_data[1]);
                 } else
                     sb_dsp_log("AZT2316A: UNKNOWN MODE! = %02x\n", dsp->sb_data[0]); // sequences 0x02->0xFF, 0x04->0xFF seen
+            } else if (dsp->sb_type >= SB16_DSP_404) { /* ASP get program ID */
+                sb_add_data(dsp, dsp->asp_program_id[0]);
+                sb_add_data(dsp, dsp->asp_program_id[1]);
             }
+            break;
+        case 0x0A: /* ASP get lock count */
+            if (dsp->sb_type >= SB16_DSP_404)
+                sb_add_data(dsp, dsp->asp_lock);
             break;
         case 0x0E: /* ASP set register */
             if (dsp->sb_type >= SB16_DSP_404) {
@@ -1599,14 +1748,11 @@ sb_exec_command(sb_dsp_t *dsp)
                 dsp->sb_asp_regs[dsp->sb_data[0]] = dsp->sb_data[1];
 
                 if ((dsp->sb_data[0] == 0x83) && (dsp->sb_asp_mode & 128) && (dsp->sb_asp_mode & 8)) { /* ASP memory write */
-                    if (dsp->sb_asp_mode & 8)
-                        dsp->sb_asp_ram_index = 0;
-
-                    dsp->sb_asp_ram[dsp->sb_asp_ram_index] = dsp->sb_data[1];
+                    asp_pram_write(&dsp->asp, dsp->sb_asp_ram_index, dsp->sb_data[1]);
 
                     if (dsp->sb_asp_mode & 2) {
                         dsp->sb_asp_ram_index++;
-                        if (dsp->sb_asp_ram_index >= 2048)
+                        if (dsp->sb_asp_ram_index >= ASP_PRAM_BYTES)
                             dsp->sb_asp_ram_index = 0;
                     }
                 }
@@ -1643,14 +1789,11 @@ sb_exec_command(sb_dsp_t *dsp)
                     break;
                 }
                 if ((dsp->sb_data[0] == 0x83) && (dsp->sb_asp_mode & 128) && (dsp->sb_asp_mode & 8)) { /* ASP memory read */
-                    if (dsp->sb_asp_mode & 8)
-                        dsp->sb_asp_ram_index = 0;
-
-                    dsp->sb_asp_regs[0x83] = dsp->sb_asp_ram[dsp->sb_asp_ram_index];
+                    dsp->sb_asp_regs[0x83] = dsp->asp.pram_raw[dsp->sb_asp_ram_index];
 
                     if (dsp->sb_asp_mode & 1) {
                         dsp->sb_asp_ram_index++;
-                        if (dsp->sb_asp_ram_index >= 2048)
+                        if (dsp->sb_asp_ram_index >= ASP_PRAM_BYTES)
                             dsp->sb_asp_ram_index = 0;
                     }
                 } else if (dsp->sb_data[0] == 0x83) {
@@ -2536,14 +2679,12 @@ sb_write(uint16_t addr, uint8_t val, void *priv)
             timer_set_delay_u64(&dsp->wb_timer, TIMER_USEC * 1);
             if (dsp->asp_data_len) {
                 sb_dsp_log("ASP data %i\n", dsp->asp_data_len);
-                dsp->asp_data_len--;
-                if (!dsp->asp_data_len)
-                    sb_add_data(dsp, 0);
+                sb_asp_upload(dsp, val);
                 return;
             }
             if (dsp->sb_data_stat == -1) {
                 dsp->sb_command = val;
-                if (val == 0x01)
+                if ((val == 0x01) && !dsp->asp_lock)
                     sb_add_data(dsp, 0);
                 if ((val == 0x4f) && (dsp->sb_type >= SB16_DSP_404) && IS_NOT_ESS(dsp))
                     sb_commands[0x4f] = dsp->tmr_repeat ? 0 : 2; /* Stopping takes no data. */
@@ -2913,6 +3054,7 @@ sb_dsp_init(sb_dsp_t *dsp, int type, int subtype, void *parent)
     timer_add(&dsp->output_timer, pollsb, dsp, 0);
     timer_add(&dsp->input_timer, sb_poll_i, dsp, 0);
     timer_add(&dsp->wb_timer, NULL, dsp, 0);
+    timer_add(&dsp->asp_timer, sb_asp_poll, dsp, 0);
     timer_add(&dsp->irq_timer, sb_dsp_irq_poll, dsp, 0);
     timer_add(&dsp->irq16_timer, sb_dsp_irq16_poll, dsp, 0);
 
@@ -2925,7 +3067,12 @@ sb_dsp_init(sb_dsp_t *dsp, int type, int subtype, void *parent)
     dsp->sb_8051_ram[0x0f] = 0x07;
     dsp->sb_8051_ram[0x37] = 0x38;
 
-    memset(dsp->sb_asp_ram, 0xff, sizeof(dsp->sb_asp_ram));
+    asp_init(&dsp->asp);
+    for (int i = 0; i < ASP_PRAM_BYTES; i++)
+        asp_pram_write(&dsp->asp, i, 0xff);
+    dsp->asp.priv       = dsp;
+    dsp->asp.port_read  = sb_asp_port_read;
+    dsp->asp.port_write = sb_asp_port_write;
 
     dsp->espcm_fifo = fifo64_init();
     fifo_set_trigger_len(dsp->espcm_fifo, 1);
