@@ -111,7 +111,7 @@ static uint64_t    pci_irq_hold[PCI_IRQS_NUM];
 /* The level sources currently asserted through each PIRQ, so that a routing
    change can move them to the new IRQ the way the router's steering does.
    Any number of devices can share one PIRQ, so each list grows in steps of
-   PCI_PIRQ_SRCS. */
+   PCI_PIRQ_SRCS. Without IRQ steering, the lists are those of the IRQ lines. */
 #define PCI_PIRQ_SRCS 16
 static uint8_t   **pci_pirq_src[PCI_IRQS_NUM];
 static int         pci_pirq_srcs[PCI_IRQS_NUM];
@@ -164,15 +164,18 @@ pci_log(const char *fmt, ...)
 #    define pci_log(fmt, ...)
 #endif
 
-static void
+/* Returns whether the source was in the list. */
+static int
 pci_pirq_track(int pirq, uint8_t *irq_state, int set)
 {
     uint8_t **src = pci_pirq_src[pirq];
     int       num = pci_pirq_srcs[pirq];
     int       i;
+    int       found;
 
     for (i = 0; (i < num) && (src[i] != irq_state); i++)
         ;
+    found = (i < num);
     if (!set) {
         if (i < num)
             src[i] = NULL;
@@ -183,7 +186,7 @@ pci_pirq_track(int pirq, uint8_t *irq_state, int set)
             src = (uint8_t **) realloc(src, (num + PCI_PIRQ_SRCS) * sizeof(uint8_t *));
             if (src == NULL) {
                 fatal("PCI: Out of memory tracking the sources of PIRQ %i\n", pirq);
-                return;
+                return 0;
             }
             memset(&src[num], 0x00, PCI_PIRQ_SRCS * sizeof(uint8_t *));
             pci_pirq_src[pirq]  = src;
@@ -191,6 +194,19 @@ pci_pirq_track(int pirq, uint8_t *irq_state, int set)
         }
         src[i] = irq_state;
     }
+
+    return found;
+}
+
+static uint8_t
+pci_pirq_held(int pirq)
+{
+    for (int i = 0; i < pci_pirq_srcs[pirq]; i++) {
+        if (pci_pirq_src[pirq][i] != NULL)
+            return 1;
+    }
+
+    return 0;
 }
 
 void
@@ -201,7 +217,8 @@ pci_set_irq_routing(int pci_int, int irq)
 
     pci_irqs[pci_int - 1] = irq;
     new                   = pci_irqs[pci_int - 1];
-    if (new == old)
+    /* Without IRQ steering, no card is behind the router. */
+    if ((new == old) || (pci_flags & FLAG_NO_IRQ_STEERING))
         return;
 
     /* Every source asserted through the PIRQ moves from the old IRQ input to
@@ -422,6 +439,38 @@ pci_apic_direct_intin(uint8_t intin, uint8_t irq_line, int set, uint8_t *irq_sta
         (void) pci_apic_intin_irq(intin, 1, set, NULL);
 }
 
+/* Boards without IRQ steering wire the PCI interrupt pins to an IRQ line by
+   jumpers. The pins are open drain, so the sources on a line hold it together
+   and only the last one to let go releases it. */
+static void
+pci_line_irq(uint8_t irq_line, int set, uint8_t *irq_state)
+{
+    uint8_t held;
+
+    /* Let go of the line the source holds. That is another one than irq_line
+       if the card has been given a new one since. */
+    for (uint8_t i = 0; i < PCI_IRQS_NUM; i++) {
+        if (set && (i == irq_line))
+            continue;
+
+        held = 1;
+        if (pci_pirq_track(i, irq_state, 0) && !pci_pirq_held(i))
+            picintclevel(1 << i, &held);
+    }
+
+    *irq_state = set && (irq_line <= PCI_IRQ_MAX);
+    if (*irq_state) {
+        held = pci_pirq_held(irq_line);
+        pci_pirq_track(irq_line, irq_state, 1);
+        /* A line that is held can have lost its request: to an ISA device
+           that lowered it, or to a change from edge to level. Ask again. */
+        if (held)
+            picint(1 << irq_line);
+        else
+            picintlevel(1 << irq_line, &held);
+    }
+}
+
 /* PCI raise IRQ: the first parameter is slot if < PCI_MIRQ_BASE, MIRQ if >= PCI_MIRQ_BASE
                   and < PCI_DIRQ_BASE, and direct IRQ line if >= PCI_DIRQ_BASE (RichardG's
                   hack that may no longer be needed). */
@@ -458,9 +507,16 @@ pci_irq(uint8_t slot, uint8_t pci_int, int level, int set, uint8_t *irq_state)
             intin = pci_apic_intin_route[pci_cards[slot].bus][pci_cards[slot].id][pci_int_index];
             direct_intin_route = (intin != PCI_APIC_INTIN_INVALID);
 
-            if (pci_flags & FLAG_NO_IRQ_STEERING)
+            if (pci_flags & FLAG_NO_IRQ_STEERING) {
                 irq_line = pci_cards[slot].read(0, PCI_REG_INT_LINE, 1, pci_cards[slot].priv);
-            else {
+
+                /* VFIO is an edge to the 8259, which keeps no state for it. */
+                if (pci_cards[slot].type & PCI_CARD_VFIO)
+                    break;
+
+                pci_line_irq(irq_line, set, irq_state);
+                return;
+            } else {
                 irq_routing = pci_cards[slot].irq_routing[pci_int_index];
 
                 switch (irq_routing) {

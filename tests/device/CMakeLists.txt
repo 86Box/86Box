@@ -52,6 +52,24 @@ if(BUILD_TESTING AND NOT WIN32)
     add_test(NAME pit COMMAND pit_tests)
 endif()
 
+# Relies on the linker leaving out the parts of these files it does not call
+if(BUILD_TESTING AND NOT WIN32)
+    add_executable(pci_shared_irq_tests pci_shared_irq_test.c)
+    target_include_directories(pci_shared_irq_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    target_compile_options(pci_shared_irq_tests PRIVATE
+        $<$<COMPILE_LANG_AND_ID:C,GNU,Clang,AppleClang>:-ffunction-sections;-fdata-sections>
+    )
+    target_link_options(pci_shared_irq_tests PRIVATE
+        $<$<PLATFORM_ID:Darwin>:-Wl,-dead_strip>
+        $<$<AND:$<NOT:$<PLATFORM_ID:Darwin>>,$<C_COMPILER_ID:GNU,Clang>>:-Wl,--gc-sections>
+    )
+    add_test(NAME pci_shared_irq COMMAND pci_shared_irq_tests)
+endif()
+
 if(BUILD_TESTING)
     add_subdirectory(pc98)
     add_executable(cartridge_tests
