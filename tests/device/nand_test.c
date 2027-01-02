@@ -17,15 +17,17 @@ static int close_error;
 
 /* A network drive can fail only when a file is closed. */
 static int
-close_failed(void)
+test_fclose(FILE *fp)
 {
+    int result = fclose(fp);
+
     if (close_error == 0)
-        return 0;
+        return result;
     errno = close_error;
     return EOF;
 }
 
-#define fclose(fp) (fclose(fp) | close_failed())
+#define fclose test_fclose
 #include "../../src/device/flash_nand.c"
 #undef fclose
 #include "../../src/disk/hdd_file_io.c"

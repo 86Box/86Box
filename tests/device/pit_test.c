@@ -36,6 +36,7 @@ static uint32_t   fraction; /* 1 = all timers run in whole CPU cycles */
 static pc_timer_t device_timer;
 
 void rivatimer_init(void) { }
+void video_record_tsc_changed(UNUSED(uint64_t new_tsc)) { }
 void fatal(UNUSED(const char *fmt), ...) { abort(); }
 void picint_common(UNUSED(uint16_t num), UNUSED(int level), UNUSED(int set), UNUSED(uint8_t *irq_state)) { }
 void speaker_set_out(UNUSED(int out)) { }
@@ -52,6 +53,10 @@ const device_t   i8253_fast_device, i8254_fast_device, i8254_ps2_fast_device;
 const pit_intf_t pit_fast_intf;
 void            *device_add(UNUSED(const device_t *d)) { return NULL; }
 const char      *machine_get_internal_name(void) { return "test"; }
+int              machine_xt_ibm5550_init(UNUSED(const machine_t *model)) { return 0; }
+int              machine_xt_ibm5550m_init(UNUSED(const machine_t *model)) { return 0; }
+int              machine_xt_ibm5535_init(UNUSED(const machine_t *model)) { return 0; }
+int              machine_xt_ec1834_init(UNUSED(const machine_t *model)) { return 0; }
 void             video_update_timing(void) { }
 void             device_speed_changed(void) { }
 #endif

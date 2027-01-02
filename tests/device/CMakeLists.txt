@@ -28,8 +28,7 @@ if(BUILD_TESTING)
     add_test(NAME port_6x_failsafe COMMAND port_6x_failsafe_tests)
 endif()
 
-# Relies on the linker leaving out the parts of pit.c it does not call
-if(BUILD_TESTING AND NOT WIN32)
+if(BUILD_TESTING)
     add_executable(pit_tests
         pit_test.c
         ../../src/timer.c
