@@ -65,6 +65,12 @@ static const bios_mode_t mode_12 = {
       0x00, 0x00, 0x00, 0xea, 0x8c, 0xdf, 0x28, 0x00, 0xe7, 0x04, 0xe3, 0xff },
     { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x0f, 0xff }, { 0x01, 0x00, 0x0f, 0x00, 0x00 }
 };
+static const bios_mode_t mode_13 = {
+    "13h", 0x63, { 0x03, 0x01, 0x0f, 0x00, 0x0e },
+    { 0x5f, 0x4f, 0x50, 0x82, 0x54, 0x80, 0xbf, 0x1f, 0x00, 0x41, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x9c, 0x8e, 0x8f, 0x28, 0x40, 0x96, 0xb9, 0xa3, 0xff },
+    { 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x05, 0x0f, 0xff }, { 0x41, 0x00, 0x0f, 0x00, 0x00 }
+};
 
 static svga_t *svga;
 static int     card;
@@ -304,6 +310,43 @@ test_cursor_range(void)
     check(!bad, "cursor shapes");
 }
 
+/* The DAC entry a screen of one byte had in mode 13h, with changes of the
+   attribute controller: pairs of index and value. */
+static void
+test_palette_13(void)
+{
+    static const struct {
+        uint8_t     attrs[10];
+        uint8_t     entries[3]; /* for 12h, 33h and C5h */
+        const char *what;
+    } tests[] = {
+        { { 0xff }, { 0x12, 0x33, 0xc5 }, "mode 13h, palette of the BIOS" },
+        { { 0x01, 0x06, 0x02, 0x09, 0x03, 0x0a, 0x05, 0x0b, 0x0c, 0x01 }, { 0x69, 0xaa, 0x1b }, "mode 13h, palette changed" },
+        { { 0x01, 0x31, 0x02, 0x32, 0x03, 0x33, 0x05, 0x35, 0x0c, 0x3c }, { 0x12, 0x33, 0xc5 }, "mode 13h, palette bits 5 and 4" },
+        { { 0x14, 0x0c, 0xff }, { 0x12, 0x33, 0xc5 }, "mode 13h, color select" }
+    };
+    static const uint8_t fill[3] = { 0x12, 0x33, 0xc5 };
+
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        int bad = 0;
+
+        for (int k = 0; k < 3; k++) {
+            set_mode(&mode_13);
+            for (int addr = 0; addr < 1280; addr++)
+                write_byte(0xa0000 + addr, fill[k]);
+            for (int n = 0; (n < 10) && (tests[i].attrs[n] != 0xff); n += 2)
+                out_attr(tests[i].attrs[n], tests[i].attrs[n + 1]);
+            outp(0x3c0, 0x20);
+            run_frame();
+            draw_frame();
+            for (int x = 0; x < 640; x++)
+                bad += pixel(x, 0) != svga->pallook[tests[i].entries[k]];
+        }
+        check(!bad, tests[i].what);
+    }
+    set_mode(&mode_12);
+}
+
 int
 main(void)
 {
@@ -337,6 +380,7 @@ main(void)
         test_width();
         test_underline();
         test_cursor_range();
+        test_palette_13();
     }
 
     printf("%s\n", failed ? "FAILED" : "All card checks passed.");
