@@ -53,6 +53,12 @@ typedef struct bios_mode_t {
     uint8_t     attr[5]; /* 10h-14h */
 } bios_mode_t;
 
+static const bios_mode_t mode_03 = {
+    "03h", 0x67, { 0x03, 0x00, 0x03, 0x00, 0x02 },
+    { 0x5f, 0x4f, 0x50, 0x82, 0x55, 0x81, 0xbf, 0x1f, 0x00, 0x4f, 0x0d, 0x0e, 0x00,
+      0x00, 0x00, 0x00, 0x9c, 0x8e, 0x8f, 0x28, 0x1f, 0x96, 0xb9, 0xa3, 0xff },
+    { 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x0e, 0x00, 0xff }, { 0x0c, 0x00, 0x0f, 0x08, 0x00 }
+};
 static const bios_mode_t mode_12 = {
     "12h", 0xe3, { 0x03, 0x01, 0x0f, 0x00, 0x06 },
     { 0x5f, 0x4f, 0x50, 0x82, 0x54, 0x80, 0x0b, 0x3e, 0x00, 0x40, 0x00, 0x00, 0x00,
@@ -133,6 +139,12 @@ check(int ok, const char *what)
 }
 
 static void
+write_byte(uint32_t addr, uint8_t val)
+{
+    svga_write(addr, val, svga);
+}
+
+static void
 set_mode(const bios_mode_t *mode)
 {
     outp(0x3c2, mode->misc);
@@ -162,6 +174,58 @@ fill_dac(void)
     }
 }
 
+/* Runs to the start of the next frame. */
+static void
+run_frame(void)
+{
+    do
+        svga_poll(svga);
+    while (svga->linepos || svga->vc);
+}
+
+static void
+draw_frame(void)
+{
+    svga->fullchange = 3;
+    run_frame();
+}
+
+static uint32_t
+pixel(int x, int y)
+{
+    return video_monitor_pending->target_buffer->line[y + svga->y_add][svga->x_add + x];
+}
+
+/* The scan lines of a character row of 16 that have another color than bg at
+   dot x, as bits. */
+static uint16_t
+row_lines(int x, int row, uint8_t bg)
+{
+    uint16_t lines = 0;
+
+    for (int i = 0; i < 16; i++)
+        lines |= (pixel(x, (row * 16) + i) != svga->pallook[bg]) << i;
+    return lines;
+}
+
+/* Mode 3 with a font of blanks, except for a solid character DBh. */
+static void
+set_text(void)
+{
+    set_mode(&mode_12);
+    out_indexed(0x3c4, 2, 0x04);
+    for (int i = 0; i < 0x2000; i++)
+        write_byte(0xa0000 + i, ((i >> 5) == 0xdb) ? 0xff : 0x00);
+    set_mode(&mode_03);
+}
+
+static void
+put_text(int column, int row, uint8_t chr, uint8_t attr)
+{
+    write_byte(0xb8000 + (row * 160) + (column * 2), chr);
+    write_byte(0xb8001 + (row * 160) + (column * 2), attr);
+}
+
 /* The display is one character wider than CRTC 1, even or odd. */
 static void
 test_width(void)
@@ -174,6 +238,37 @@ test_width(void)
         bad += svga->hdisp != ((end + 1) * 8);
     }
     check(!bad, "characters displayed");
+}
+
+/* Blanks with these attributes, one in each row of the screen, and the rows that
+   had an underline. The Millennium gave all of them, the ATI cards 01h and 81h. */
+static void
+test_underline(void)
+{
+    static const uint8_t attrs[12] = { 0x00, 0x01, 0x07, 0x08, 0x09, 0x0f, 0x11, 0x21, 0x41, 0x71, 0x81, 0x89 };
+    static const uint8_t lines[3]  = { 0x0f, 0x05, 0x1f };
+
+    set_text();
+    out_attr(0x10, 0x04);
+    outp(0x3c0, 0x20);
+    out_indexed(0x3d4, 0x0a, 0x20);
+    for (int i = 0; i < 12; i++) {
+        for (int k = 0; k < 80; k++)
+            put_text(k, i, ' ', attrs[i]);
+    }
+    for (int i = 0; i < 3; i++) {
+        int bad = 0;
+
+        out_indexed(0x3d4, 0x14, lines[i]);
+        run_frame();
+        draw_frame();
+        for (int row = 0; row < 12; row++) {
+            const int under = (row == 1) || (row == 4) || (row == 10) || (row == 11);
+
+            bad += row_lines(18, row, attrs[row] >> 4) != ((under && (lines[i] < 16)) ? (1 << lines[i]) : 0);
+        }
+        check(!bad, "underline");
+    }
 }
 
 int
@@ -207,6 +302,7 @@ main(void)
         svga->vga_rules = cards[i].rules;
         fill_dac();
         test_width();
+        test_underline();
     }
 
     printf("%s\n", failed ? "FAILED" : "All card checks passed.");
