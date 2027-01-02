@@ -2768,6 +2768,34 @@ pmodeint(int num, int soft)
     }
 }
 
+/* VIF and VIP both set as an instruction of V86 mode with CR4.VME, or of
+   CPL 3 with CR4.PVI, begins: #GP(0) at it, so that the monitor can deliver
+   the interrupt that waits (Intel Architecture Software Developer's Manual,
+   Volume 3, 1997, 15.3.2, for the Pentium and the P6 family). STI, POPF and
+   IRET out there don't set VIF while VIP is set; the monitor's IRETD can set
+   both, and is where this is asked (a task switch can too, but is not asked).
+   Below IOPL 3 only, as the same manual has it (2.3), but the Pentium MMX does
+   it in V86 mode at IOPL 3 too. After an IRETD that was single-stepped its #DB
+   comes first (5.7, table 5-2); the return from that handler asks again. */
+static void
+virtual_interrupt_check(const int stepped)
+{
+    if (stepped || ((cpu_state.eflags & (VIF_FLAG | VIP_FLAG)) != (VIF_FLAG | VIP_FLAG)))
+        return;
+    /* is_pentium alone holds for the late 486s too */
+    if (!is586 || !(is_pentium || is_p6))
+        return;
+    if (cpu_state.eflags & VM_FLAG) {
+        if (!(cr4 & CR4_VME) || ((IOPL == 3) && (cpu_s->cpu_type != CPU_PENTIUMMMX)))
+            return;
+    } else if (!(cr4 & CR4_PVI) || (CPL != 3) || (IOPL == 3))
+        return;
+
+    flags_extract();
+    cpu_state.oldpc = cpu_state.pc;
+    x86gpf_expected(NULL, 0);
+}
+
 void
 #ifdef OPS_286_386
 pmodeiret_2386(int is32)
@@ -2790,6 +2818,7 @@ pmodeiret(int is32)
     uint32_t      oldsp     = ESP;
     uint32_t     *segdat32  = (uint32_t *) segdat;
     uint32_t     *segdat232 = (uint32_t *) segdat2;
+    const int     stepped   = cpu_state.flags & T_FLAG;
     const x86seg *dt;
 
     if (is386 && (cpu_state.eflags & VM_FLAG)) {
@@ -2930,6 +2959,7 @@ pmodeiret(int is32)
             cpu_cur_status &= ~CPU_STATUS_USE32;
             cpu_state.flags = (tempflags & 0x7fd5) | 2;
             cycles -= timing_iret_v86;
+            virtual_interrupt_check(stepped);
             return;
         }
     } else {
@@ -3119,6 +3149,7 @@ pmodeiret(int is32)
     if (is32)
         cpu_state.eflags = (cpu_state.eflags & (uint16_t) ~eflagmask) |
                            ((tempflags >> 16) & eflagmask);
+    virtual_interrupt_check(stepped);
 }
 
 /* After a task switch, "IF EIP not within code segment limit THEN #GP(0)";

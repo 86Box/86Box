@@ -37,7 +37,9 @@ opINT_n(uint8_t temp, int cycles_old)
 {
     UN_USED(cycles_old);
 
-    if ((cr0 & 1) && (cpu_state.eflags & VM_FLAG) && (IOPL != 3)) {
+    if ((cr0 & 1) && (cpu_state.eflags & VM_FLAG) && ((IOPL != 3) || (cr4 & CR4_VME))) {
+        /* The redirection bit map counts at every IOPL: 0 is the program's
+           own table, 1 is #GP below IOPL 3 and the IDT at 3 */
         if (cr4 & CR4_VME) {
             uint16_t t;
             uint8_t  d;
@@ -63,8 +65,10 @@ opINT_n(uint8_t temp, int cycles_old)
                 }
             }
         }
-        x86gpf_expected(NULL, 0);
-        return 1;
+        if (IOPL != 3) {
+            x86gpf_expected(NULL, 0);
+            return 1;
+        }
     }
 
     x86_int_sw(temp);

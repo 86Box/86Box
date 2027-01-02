@@ -96,6 +96,27 @@ if(BUILD_TESTING)
     target_compile_options(msr_fault_tests PRIVATE -O1 -Wno-unused-function)
     add_test(NAME msr_fault_tests COMMAND msr_fault_tests)
 
+    add_executable(vme_int_tests vme_int_test.c)
+    target_include_directories(vme_int_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_SOURCE_DIR}/src/codegen
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    target_compile_definitions(vme_int_tests PRIVATE USE_DYNAREC)
+    target_compile_options(vme_int_tests PRIVATE
+        $<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-Wno-unused-function>
+    )
+    add_test(NAME vme_int_tests COMMAND vme_int_tests)
+
+    add_executable(vme_iret_tests vme_iret_test.c)
+    target_include_directories(vme_iret_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/include
+        ${PROJECT_SOURCE_DIR}/src/cpu
+        ${PROJECT_BINARY_DIR}/src/include
+    )
+    add_test(NAME vme_iret_tests COMMAND vme_iret_tests)
+
     add_executable(codegen_reuse_tests codegen_reuse_test.cpp)
     set(cpu_test_targets codegen_reuse_tests)
     foreach(target ${cpu_test_targets})

@@ -2108,24 +2108,39 @@ x86_int_sw(int num)
     CPU_BLOCK_END();
 }
 
+/* INT n in V86 mode through the program's own table at linear address 0
+   (CR4.VME) */
 int
 x86_int_sw_rm(int num)
 {
     uint32_t addr;
     uint16_t new_pc;
     uint16_t new_cs;
+    uint16_t pushed;
 
     flags_rebuild();
     cycles -= timing_int;
 
-    addr   = num << 2;
-    new_pc = readmemw(0, addr);
-    new_cs = readmemw(0, addr + 2);
+    /* The processor reads the table, not the program: a page fault there has
+       the error code of the supervisor */
+    addr         = num << 2;
+    cpl_override = 1;
+    new_pc       = readmemw(0, addr);
+    new_cs       = readmemw(0, addr + 2);
+    cpl_override = 0;
 
     if (cpu_state.abrt)
         return 1;
 
-    writememw(ss, ((SP - 2) & 0xFFFF), cpu_state.flags);
+    /* Below IOPL 3 the program sees VIF as its IF, and IOPL 3, as with PUSHF;
+       IRET takes VIF back from there */
+    pushed = cpu_state.flags;
+    if (IOPL != 3) {
+        pushed = (pushed & ~I_FLAG) | 0x3000;
+        if (cpu_state.eflags & VIF_FLAG)
+            pushed |= I_FLAG;
+    }
+    writememw(ss, ((SP - 2) & 0xFFFF), pushed);
 
     if (cpu_state.abrt)
         return 1;
@@ -2138,7 +2153,10 @@ x86_int_sw_rm(int num)
 
     SP -= 6;
 
-    cpu_state.eflags &= ~VIF_FLAG;
+    if (IOPL == 3)
+        cpu_state.flags &= ~I_FLAG;
+    else
+        cpu_state.eflags &= ~VIF_FLAG;
     cpu_state.flags &= ~T_FLAG;
     cpu_state.pc = new_pc;
     cpu_use_exec ? loadcs(new_cs) : loadcs_2386(new_cs);
