@@ -2879,6 +2879,9 @@ rage128_chip_init(const device_t *info, const rage128_chip_cfg_t *cfg)
               rage128_recalctimings,
               rage128_vga_in, rage128_vga_out,
               rage128_hwcursor_draw, rage128_overlay_draw);
+    /* Measured on a Rage 128 Pro, not on the GL of the PCI boards. */
+    if (dev->is_agp)
+        svga->vga_rules = VGA_RULES_RAGE128;
     svga->vsync_callback = rage128_vsync_callback;
     svga->line_callback  = rage128_line_callback;
     svga->vblank_start   = rage128_vblank_start;

@@ -47,6 +47,13 @@
 #    define VGA_RULE_CHAIN4       0x0100 /* Chain-4 has A15 and A14 in the place of A1 and A0. */
 #    define VGA_RULES_IBM         0x01ff
 
+/* What the SVGA cards that were measured have in common, and each of them: a Matrox
+   Millennium (MGA-2064W), an ATI Rage IIC AGP and an ATI Rage 128 Pro. */
+#    define VGA_RULES_SVGA        (VGA_RULE_WIDTH)
+#    define VGA_RULES_MILLENNIUM  (VGA_RULES_SVGA)
+#    define VGA_RULES_RAGE2C      (VGA_RULES_SVGA)
+#    define VGA_RULES_RAGE128     (VGA_RULES_SVGA)
+
 #    define SVGA_SCREEN_OFF(svga) ((svga)->scrblank && !((svga)->adv_flags & FLAG_NO_SCRBLANK))
 struct monitor_t;
 

@@ -960,7 +960,8 @@ svga_recalctimings(svga_t *svga)
     svga->vblankstart++;
 
     svga->hdisp = svga->crtc[1];
-    /* The VGA displays one character more than CRTC 1 also if that is even (PS/2 Model 30 286). */
+    /* The VGA displays one character more than CRTC 1 also if that is even (PS/2 Model 30 286,
+       Millennium, Rage IIC, Rage 128 Pro). */
     if ((svga->crtc[1] & 1) || (svga->vga_rules & VGA_RULE_WIDTH))
         svga->hdisp++;
 
@@ -1215,7 +1216,7 @@ svga_recalctimings(svga_t *svga)
         svga->left_overscan = svga->x_add = ((int) ((uint32_t) svga->htotal - adj_dot - hadj - 1) * svga->dots_per_clock) / svga->clocks_per_dot;
         svga->monitor->mon_overscan_x = (int) ((uint32_t) svga->x_add + ((((uint32_t) svga->hblankstart + 1) * (uint32_t) svga->dots_per_clock) / (uint32_t) svga->clocks_per_dot) - hd);
         /* Compensate for the HDISP code above. */
-        if ((svga->crtc[1] & 1) || svga_vga_rule(svga, VGA_RULE_WIDTH))
+        if ((svga->crtc[1] & 1) || (svga->vga_rules & VGA_RULE_WIDTH))
             svga->monitor->mon_overscan_x++;
 
         if ((svga->hdisp >= 2048) || (svga->left_overscan < 0)) {

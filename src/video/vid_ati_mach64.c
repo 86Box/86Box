@@ -4308,6 +4308,7 @@ mach64gtb_init(const device_t *info)
     else
         mach64->mem_cntl = 11 + ((mach64->vram_size - 8) / 2);
     if (mach64->rage2c) {
+        svga->vga_rules = VGA_RULES_RAGE2C;
         if (info->local & MACH64_FLAG_ONBOARD)
             mach64->config_stat0 = 4 | (1 << 4); /* SDRAM; there is no BIOS list to take it from. */
         else

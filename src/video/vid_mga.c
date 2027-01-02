@@ -7398,6 +7398,8 @@ mystique_init(const device_t *info)
         mystique->svga.clock_gen         = mystique->svga.ramdac;
         mystique->svga.getclock          = tvp3026_getclock;
         mystique->svga.conv_16to32       = tvp3026_conv_16to32;
+        if (mystique->type == MGA_2064W)
+            mystique->svga.vga_rules = VGA_RULES_MILLENNIUM;
         if (mystique->type == MGA_2164W)
             mystique->svga.decode_mask = 0xffffff;
 
