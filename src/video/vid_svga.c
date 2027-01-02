@@ -2360,6 +2360,17 @@ svga_planar_address(const svga_t *svga, uint32_t addr, int odd_even, int linear)
     return addr << 2;
 }
 
+/* The same for chain-4, where A1 and A0 select the plane. The IBM VGA has A15
+   and A14 in their place, and A16 goes nowhere (PS/2 Model 30 286). */
+static inline __attribute__((always_inline)) uint32_t
+svga_chain4_address(const svga_t *svga, uint32_t addr, int linear)
+{
+    if (svga->ibm_vga && !linear)
+        return ((addr & 0xfffc) << 2) | ((addr & 0xc000) >> 12);
+
+    return ((addr & 0xfffc) << 2) | ((addr & 0x30000) >> 14) | (addr & ~0x3ffff);
+}
+
 /* svga_expand8[n]: byte i is FFh if bit i of n is set. A plane's bit in a
    register becomes the byte that plane has in the latches and in memory; the
    low half serves the four-plane modes. */
@@ -2532,7 +2543,7 @@ svga_write_common(uint32_t addr, uint8_t val, uint8_t linear, void *priv)
         writemask2 &= 1 << (addr & 3);
         if (!linear)
             addr &= ~3;
-        addr = ((addr & 0xfffc) << 2) | ((addr & 0x30000) >> 14) | (addr & ~0x3ffff);
+        addr = svga_chain4_address(svga, addr, linear);
     } else {
         if (svga->chain2_write)
             writemask2 &= 0x5 << (addr & 1);
@@ -2648,7 +2659,7 @@ svga_read_common(uint32_t addr, uint8_t linear, void *priv)
         return svga->vram[addr & svga->vram_mask];
     } else if (svga->chain4 && !svga->force_old_addr) {
         readplane = addr & 3;
-        addr      = ((addr & 0xfffc) << 2) | ((addr & 0x30000) >> 14) | (addr & ~0x3ffff);
+        addr      = svga_chain4_address(svga, addr, linear);
         latch_addr = addr;
     } else {
         if (svga->chain2_read)
@@ -2773,7 +2784,7 @@ svga_write_plain(svga_t *svga, uint32_t addr, uint32_t val, const int nbytes)
 
         addr &= ~3;
         if (!svga->packed_chain4 && !svga->force_old_addr && !svga->fb_only)
-            addr = ((addr & 0xfffc) << 2) | ((addr & 0x30000) >> 14) | (addr & ~0x3ffff);
+            addr = svga_chain4_address(svga, addr, 0);
 
         planes = (planes >> plane) & all;
         if (planes && ((vram = svga_plain_vram(svga, addr)) != NULL)) {
@@ -2882,7 +2893,8 @@ svga_window_set(const mem_mapping_t *map)
                 return;
             span = 0x10000;
         } else {
-            if ((bank & 0xffff) || svga->fast)
+            /* On the IBM VGA the window is not laid out evenly. */
+            if ((bank & 0xffff) || svga->fast || svga->ibm_vga)
                 return;
             base   = (bank & ~0x3ffff) | ((bank & 0x30000) >> 14);
             spread = ~3;
@@ -2974,7 +2986,7 @@ svga_debug_ptr_common(uint32_t addr, uint8_t linear, int write, svga_t *svga)
         readplane = 0;
     } else if (svga->chain4 && !svga->force_old_addr) {
         readplane = addr & 3;
-        addr      = ((addr & 0xfffc) << 2) | ((addr & 0x30000) >> 14) | (addr & ~0x3ffff);
+        addr      = svga_chain4_address(svga, addr, linear);
     } else {
         if (svga->chain2_read)
             readplane = (readplane & 2) | (addr & 1);
@@ -3199,7 +3211,7 @@ svga_write_planar(svga_t *svga, uint32_t addr, uint32_t val, int nbytes, uint8_t
             writemask2 &= 1 << (a & 3);
             if (!linear)
                 a &= ~3;
-            a = ((a & 0xfffc) << 2) | ((a & 0x30000) >> 14) | (a & ~0x3ffff);
+            a = svga_chain4_address(svga, a, linear);
         } else {
             if (chain2)
                 writemask2 &= 0x5 << (a & 1);

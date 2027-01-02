@@ -757,7 +757,7 @@ typedef struct packed8_mask_t {
 static bool
 svga_render_is_vga_remap(const svga_t *svga)
 {
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < 20; i++) {
         if (svga->remap_func == address_remap_funcs[i])
             return true;
     }

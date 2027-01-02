@@ -153,6 +153,7 @@ static void
 set_mode(const bios_mode_t *mode)
 {
     outp(0x3c2, mode->misc);
+    outp(0x3c6, 0xff);
     for (int i = 0; i < 5; i++)
         out_indexed(0x3c4, i, mode->seq[i]);
     out_indexed(0x3d4, 0x11, 0x00);
@@ -571,6 +572,156 @@ test_odd_even(void)
     check_bytes(got, p - got, writes, "writes");
 }
 
+/* Where chain-4 puts bytes, and what it reads and loads in the latches:
+   offset (A & FFFCh) | A15:A14 in plane A1:A0, and A16 is not decoded. */
+static void
+test_chain4(void)
+{
+    static const uint8_t     seq4[5] = { 0x0e, 0x0c, 0x0e, 0x0e, 0x0e };
+    static const uint8_t     gdc6[5] = { 0x05, 0x05, 0x01, 0x03, 0x07 };
+    static const uint32_t    base[2][4] = { { 0xa0000, 0xa4000, 0xa8000, 0xac000 }, { 0xa0000, 0xac000, 0xb0000, 0xbc000 } };
+    static const uint16_t    offsets[]  = { 0x0000, 0x0001, 0x0002, 0x0003, 0x4001, 0x8002, 0xc003 };
+    static const char *const window64 =
+        "1112131415162122232425263132333435364142434445461800000011000400"
+        "15000140210005402500028031000680350003c0410007c04501000012010400"
+        "16010140220105402601028032010680360103c0420107c04602000013020140"
+        "23020280330203c0430300001403014024030280340303c044";
+    static const char *const window128 =
+        "3132333435364142434445463132333435364142434445460c00000031000400"
+        "350003c0410007c04501000032010400360103c0420107c046020000330203c0"
+        "43030000340303c044";
+    static const char *const reads =
+        "044444444444444444448444444444c4444444445555555555a666666666f777"
+        "777777";
+    uint8_t  got[256];
+    uint8_t *p;
+    uint8_t *count;
+
+    set_mode(&mode_13);
+    for (int i = 0; i < 5; i++) {
+        const int       wide = (i == 2) || (i == 3);
+        const uint32_t *b    = base[wide];
+
+        p = got;
+        set_planar();
+        for (uint32_t addr = 0; addr < 0x10000; addr += 2)
+            svga_writew(0xa0000 + addr, 0x0000, svga);
+        out_indexed(0x3c4, 4, seq4[i]);
+        out_indexed(0x3ce, 5, 0x40);
+        out_indexed(0x3ce, 6, gdc6[i]);
+        for (int k = 0; k < 24; k++)
+            write_byte(b[k / 6] + (k % 6), (((k / 6) + 1) << 4) | ((k % 6) + 1));
+        for (int k = 0; k < 24; k++)
+            *p++ = read_byte(b[k / 6] + (k % 6));
+        set_planar();
+        count  = p++;
+        *count = 0;
+        for (int map = 0; map < 4; map++) {
+            out_indexed(0x3ce, 4, map);
+            for (uint32_t addr = 0; (addr < 0x10000) && (*count < 48); addr++) {
+                const uint8_t val = read_byte(0xa0000 + addr);
+
+                if (val) {
+                    *p++ = map;
+                    *p++ = addr & 0xff;
+                    *p++ = addr >> 8;
+                    *p++ = val;
+                    (*count)++;
+                }
+            }
+        }
+        check_bytes(got, p - got, wide ? window128 : window64, wide ? "chain-4, 128 KB window" : "chain-4, 64 KB window");
+    }
+
+    p = got;
+    for (int plane = 0; plane < 4; plane++) {
+        out_indexed(0x3c4, 2, 1 << plane);
+        for (int i = 0; i < 16; i++)
+            write_byte(0xa0000 + ((i >> 2) << 14) + (i & 3), (plane << 6) | ((i >> 2) << 4) | 4 | (i & 3));
+    }
+    out_indexed(0x3c4, 2, 0x0f);
+    out_indexed(0x3c4, 4, 0x0e);
+    out_indexed(0x3ce, 5, 0x40);
+    for (size_t i = 0; i < sizeof(offsets) / sizeof(offsets[0]); i++) {
+        read_byte(0xa0100);
+        *p++ = read_byte(0xa0000 + offsets[i]);
+        for (int map = 0; map < 4; map++) {
+            out_indexed(0x3ce, 4, map);
+            outp(0x3d4, 0x22);
+            *p++ = inp(0x3d5);
+        }
+        out_indexed(0x3ce, 4, 0);
+    }
+    check_bytes(got, p - got, reads, "chain-4 reads and latches");
+}
+
+/* Mode 13h displays what was written, from any start address, with bytes,
+   words and doublewords written in the plain and in the general way. */
+static void
+test_mode_13(void)
+{
+    const mem_mapping_t map = { .write_b = svga_write, .write_w = svga_writew, .write_l = svga_writel, .priv = svga };
+    static uint8_t      want[0x10000];
+
+    outp(0x3c8, 0);
+    for (int i = 0; i < 256; i++) {
+        outp(0x3c9, i & 0x3f);
+        outp(0x3c9, i >> 6);
+        outp(0x3c9, 0);
+    }
+    for (int xor = 0; xor < 2; xor++) {
+        int bad = 0;
+
+        set_mode(&mode_13);
+        for (uint32_t i = 0; i < 0x10000; i += 8) {
+            for (int k = 0; k < 8; k++)
+                want[i + k] = ((i + k) * 73) ^ ((i + k) >> 7) ^ (xor ? 0xa5 : 0);
+        }
+        /* With latches of zero XOR changes nothing, but it is not plain. */
+        set_planar();
+        write_byte(0xa0000, 0);
+        read_byte(0xa0000);
+        set_mode(&mode_13);
+        out_indexed(0x3ce, 3, xor ? 0x18 : 0x00);
+        for (uint32_t i = 0; i < 0x10000; i += 8) {
+            uint16_t w;
+            uint32_t l;
+
+            memcpy(&w, &want[i + 2], 2);
+            memcpy(&l, &want[i + 4], 4);
+            write_byte(0xa0000 + i, want[i]);
+            write_byte(0xa0001 + i, want[i + 1]);
+            svga_writew(0xa0002 + i, w, svga);
+            svga_writel(0xa0004 + i, l, svga);
+        }
+        vga_window.set(&map);
+        bad |= vga_window.len != 0;
+        for (uint32_t i = 0; i < 0x10000; i++) {
+            const uint8_t *view = svga_debug_ptr_common(0xa0000 + i, 0, 0, svga);
+
+            bad |= (read_byte(0xa0000 + i) != want[i]) || !view || (*view != want[i]);
+        }
+        check(!bad, xor ? "mode 13h, general writes read back" : "mode 13h, plain writes read back");
+
+        bad = 0;
+        for (int start = 0; start <= 0x3000; start += 0x0c00) {
+            out_indexed(0x3d4, 0x0c, start >> 8);
+            out_indexed(0x3d4, 0x0d, start & 0xff);
+            svga->fullchange = 3;
+            run_frame();
+            svga->fullchange = 3;
+            run_frame();
+            for (int y = 0; y < 200; y++) {
+                const uint32_t *row = &video_monitor_pending->target_buffer->line[(y * 2) + svga->y_add][svga->x_add];
+
+                for (int x = 0; x < 320; x++)
+                    bad += row[x * 2] != svga->pallook[want[((start * 4) + (y * 320) + x) & 0xffff]];
+            }
+        }
+        check(!bad, "mode 13h displays what was written");
+    }
+}
+
 int
 main(void)
 {
@@ -600,6 +751,8 @@ main(void)
     test_dac();
     test_undocumented();
     test_odd_even();
+    test_chain4();
+    test_mode_13();
 
     printf("%s\n", failed ? "FAILED" : "All IBM VGA checks passed.");
     return failed != 0;
