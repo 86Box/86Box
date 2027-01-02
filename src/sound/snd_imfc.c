@@ -189,14 +189,21 @@ imfc_on_out1_rise(void *priv)
     }
 }
 
-/* Control word writes put OUT into its initial level, which is not an edge
-   the card sees. */
+/* True for a level change caused by the CPU access itself. Edges the PIT
+   delivers from its own timer are real, even if they land inside an access
+   (the PIT syncs the TSC first). */
+static int
+imfc_pit_forced(const pit_t *pit, const imfc_t *dev)
+{
+    return dev->pit_ctrl_write && !pit->in_callback_step;
+}
+
 static void
 imfc_pit_out0(int new_out, int old_out, void *priv)
 {
     imfc_t *dev = ((pit_t *) priv)->dev_priv;
 
-    if (!dev->pit_ctrl_write && !old_out && new_out)
+    if (!imfc_pit_forced(priv, dev) && !old_out && new_out)
         imfc_on_out0_rise(dev);
 }
 
@@ -205,7 +212,7 @@ imfc_pit_out1(int new_out, int old_out, void *priv)
 {
     imfc_t *dev = ((pit_t *) priv)->dev_priv;
 
-    if (!dev->pit_ctrl_write && !old_out && new_out)
+    if (!imfc_pit_forced(priv, dev) && !old_out && new_out)
         imfc_on_out1_rise(dev);
 }
 
@@ -216,7 +223,7 @@ imfc_pit_out2(int new_out, int old_out, void *priv)
     pit_t  *pit = priv;
     imfc_t *dev = pit->dev_priv;
 
-    if (!dev->pit_ctrl_write && old_out && !new_out)
+    if (!imfc_pit_forced(pit, dev) && old_out && !new_out)
         pit_classic_intf.ctr_clock(pit, 1);
 }
 
@@ -273,7 +280,11 @@ imfc_pit_write(imfc_t *dev, uint16_t addr, uint8_t val)
 {
     const int saved = cycles;
 
+    /* Writes may drive OUT to its initial level (mode set, or a mode 0 count
+       write), which is not an edge the card sees. */
+    dev->pit_ctrl_write = 1;
     pit_classic_intf.write(addr, val, dev->pit);
+    dev->pit_ctrl_write = 0;
     cycles = saved;
 }
 
@@ -544,6 +555,8 @@ imfc_z80_write_io(void *priv, uint16_t port, uint8_t val)
         case 0x22:
         case 0x23:
             i8255_write(&dev->piu_imf, (uint8_t) (port & 3u), val);
+            if ((port & 3u) == 3 && (val & 0x80) && !dev->piu_pc.obf[I8255_PORT_B])
+                i8255_pc2_w(&dev->piu_imf, 0);
             break;
         default:
             break;
@@ -604,6 +617,10 @@ imfc_write(uint16_t port, uint8_t val, void *priv)
         case 0x2:
         case 0x3:
             i8255_write(&dev->piu_pc, (uint8_t) off, val);
+            /* A mode set discards the latched input, but the other side keeps /STB
+               asserted while its OBF is low, so the byte is captured again. */
+            if (off == 3 && (val & 0x80) && !dev->piu_imf.obf[I8255_PORT_A])
+                i8255_pc4_w(&dev->piu_pc, 0);
             break;
         case 0x4:
         case 0x5:
@@ -611,9 +628,7 @@ imfc_write(uint16_t port, uint8_t val, void *priv)
             imfc_pit_write(dev, (uint16_t) (off - 4u), val);
             break;
         case 0x7:
-            dev->pit_ctrl_write = 1;
             imfc_pit_write(dev, 3, val);
-            dev->pit_ctrl_write = 0;
             break;
         case 0x8:
         case 0x9:
@@ -692,10 +707,12 @@ imfc_reset(void *priv)
     z80_cpu_reset(dev->cpu);
     imfc_opp_reset(dev->opp);
 
+    dev->pit_ctrl_write = 1;
     pit_device_reset(dev->pit);
     pit_classic_intf.set_using_timer(dev->pit, 1, 0); /* clocked by OUT2 */
     for (int i = 0; i < 3; i++)
         pit_classic_intf.set_gate(dev->pit, i, 1);
+    dev->pit_ctrl_write = 0;
 
     i8251_reset_chip(dev->usart);
     i8251_set_clock(dev->usart, IMFC_USART_CLOCK);

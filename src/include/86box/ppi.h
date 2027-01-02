@@ -69,6 +69,7 @@ typedef struct i8255_t {
     int     inte1;     /* mode 2 output interrupt enable */
     int     inte2;     /* mode 2 input interrupt enable */
     int     intr[2];   /* interrupt */
+    int     pin_low[2]; /* mode 1 /STB (input) or /ACK (output) is held low */
 
     uint8_t (*in[3])(void *priv);
     void (*out[3])(uint8_t val, void *priv);
